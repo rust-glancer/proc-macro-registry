@@ -1,4 +1,4 @@
-"""Check the published models through standard LSP requests on real upstream callers."""
+"""Check the registry’s expanders through standard LSP requests on real upstream callers."""
 
 import argparse
 import json
@@ -8,7 +8,7 @@ import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parents[1]
 
 
 def query(
@@ -22,8 +22,9 @@ def query(
             sys.executable,
             str(engine / "tools" / "agent-debug.py"),
             "--no-build",
-            "--isolated-cache",
-            f"registry-smoke-{workspace.name}",
+            # Give each temporary caller its own analysis cache, including on developer machines.
+            "--env",
+            f"CARGO_TARGET_DIR={workspace / 'target'}",
             "--timeout",
             "150s",
             "lsp-query",
@@ -66,7 +67,7 @@ def main() -> None:
             config = workspace / ".rust-glancer"
             config.mkdir(exist_ok=True)
             (config / "proc-macros.toml").write_text(
-                f"central = {json.dumps(str(ROOT), ensure_ascii=False)}\n"
+                f"registries = {json.dumps([str(ROOT)], ensure_ascii=False)}\n"
             )
         check(callers, engine, binary)
 

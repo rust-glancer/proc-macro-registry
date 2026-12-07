@@ -10,7 +10,7 @@ from datetime import date
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parents[1]
 UPSTREAM = ROOT / "upstream"
 
 
@@ -25,13 +25,15 @@ def changed_bundles(base: str, bundles: set[str]) -> set[str]:
     # when an expected result, applicability, caller, or its locked dependencies change.
     smoke = {"thiserror-impl", "ajika_macros"} & bundles
     for relative in result.decode().split("\0"):
-        if relative == "verify.py":
+        if relative == "tools/verify.py":
             selected.update(smoke)
         elif relative.startswith("upstream/"):
             witness = relative.removeprefix("upstream/")
             selected.update(name for name in bundles if witness.startswith(name + "/"))
-        elif relative.endswith(("/fixtures.toml", "/bundle.toml")):
-            name = relative.rsplit("/", 1)[0]
+        elif relative.startswith("expanders/") and relative.endswith(
+            ("/fixtures.toml", "/bundle.toml")
+        ):
+            name = relative.removeprefix("expanders/").rsplit("/", 1)[0]
             if name in bundles:
                 selected.add(name)
     return selected
