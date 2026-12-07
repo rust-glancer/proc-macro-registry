@@ -120,9 +120,13 @@ macro_rules! observe {
 match gives you its captures and `head`, the first written token of the entry. For example,
 `opt.head` above points to the word `level` in the user's file. Rust fragments consume their
 own internal commas. The selector can skip Rust meta options, type-valued options and empty dotted field names.
-If the selector cannot establish the next boundary, it returns the matches found so far.
+If the selector cannot establish the next boundary, its list is incomplete. A read or note
+can still use a match found before that point. One match proves `when any` and disproves
+`when none`. Proving absence or an exact count requires reaching the end. For example,
+in `@custom, skip`, a rule looking for `skip` cannot assume it is absent.
+If such a decision would change the generated Rust, the model withholds its expansion.
 Use `entry(name, (pattern))` to select the named capture from the first match. It returns
-empty tokens if there is no match. You can use this to select a runtime crate override.
+empty tokens only if the scan finishes without a match. You can use this to select a runtime crate override.
 
 `note(token, description)` displays Markdown. An optional third argument is a Rust path for
 Go to Definition. An unresolved path still leaves the description visible. This link gives

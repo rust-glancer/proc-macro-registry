@@ -64,7 +64,7 @@ Use `python3 verify.py --all` to exercise all recorded Cargo callers and `python
 
 | Bundle | Promises exercised by the examples |
 | --- | --- |
-| derive_more-impl | Named, tuple and unit constructors, selected enum conversions, Debug and Display signatures |
+| derive_more-impl | Named, tuple and unit constructors, selected enum conversions, Debug and Display signatures on nongeneric types |
 | thiserror-impl | Single-source conversions, including Option and the difference between from and source |
 | ajika_macros | Keyed input handles, getters, setters, and interned ID methods |
 | tracing-attributes | Written functions and methods, skip lists, explicit field expressions, and option help |
