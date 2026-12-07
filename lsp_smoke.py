@@ -56,7 +56,7 @@ def main() -> None:
     with TemporaryDirectory() as scratch:
         callers = Path(scratch)
         # These checks exercise the rules in this checkout, including unpublished edits.
-        for bundle in ("derive_more-impl", "tracing-attributes", "sqlx-macros"):
+        for bundle in ("ajika_macros", "derive_more-impl", "tracing-attributes", "sqlx-macros"):
             workspace = callers / bundle
             shutil.copytree(
                 ROOT / "upstream" / bundle,
@@ -75,6 +75,12 @@ def check(callers: Path, engine: Path, binary: str) -> None:
     for bundle, marker, delta, expected in [
         ("derive_more-impl", "Packet::new", 9, "fn new(value: u16)"),
         ("tracing-attributes", "skip(request)", 6, "request: &Request"),
+        ("tracing-attributes", "skip_all", 2, "Skips automatic recording"),
+        ("tracing-attributes", "%document", 2, "document: &Document"),
+        ("tracing-attributes", "%document.uri.as_str", 15, "fn as_str"),
+        ("ajika_macros", "ajika::input", 9, "Declare keyed input fields"),
+        ("ajika_macros", "durability = High", 3, "Classifies how often"),
+        ("ajika_macros", "durability = High", 14, "Durability::High"),
     ]:
         result = query(
             callers / bundle,

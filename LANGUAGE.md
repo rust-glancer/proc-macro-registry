@@ -94,3 +94,43 @@ For `#[serde(rename = "codec", with = "codec")]`, only the second string names a
 For an expression call, `($v:expr) => unknown reads { expr($v); };` exposes a bind argument without a promised result type. While typing `bind!(request.)`, the server can test one temporary member name to recognize the argument. It removes that name before asking for completions and keeps the call’s result unknown. This applies inside a selected expression and cannot publish declarations.
 
 The editor can use a modeled fact for navigation without offering a rename. Rename additionally needs evidence that every affected occurrence has an editable source spelling. Rules cannot promise this for omitted inputs or manufactured names.
+
+## Explain an option at the cursor
+
+A bundle can define named Markdown descriptions in its manifest. A rule chooses which written
+token receives a description. Here is a model for an attribute that observes a function.
+
+```toml
+[descriptions]
+level = "Selects the level used to record this operation."
+```
+
+```rust
+macro_rules! observe {
+    attr($($args:tt)*) ($f:fn_item) => { $f } reads {
+        ${for opt in args.entries((level = $v:ident)) {
+            note(${opt.head}, level, ::example::Level);
+            expr(::example::Level::${opt.v});
+        }}
+    };
+}
+```
+
+`entries((pattern), ...)` tries the patterns in order at each comma-separated entry. Each
+match gives you its captures and `head`, the first written token of the entry. For example,
+`opt.head` above points to the word `level` in the user's file. Rust fragments consume their
+own internal commas. Unselected Rust meta options and type-valued options can be skipped.
+If the selector cannot establish the next boundary, it returns the matches found so far.
+Use `entry(name, (pattern))` to select the named capture from the first match. It returns
+empty tokens if there is no match. You can use this to select a runtime crate override.
+
+`note(token, description)` displays Markdown. An optional third argument is a Rust path for
+Go to Definition. An unresolved path still leaves the description visible. This link gives
+no permission to rename the option spelling. A captured enum variant can have both a real
+Rust reference and a usage note. The token receiving a note must be a single token copied from the input.
+
+A forwarding attribute that returns its captured `fn_item` can expose `expr($value)` in the
+written function's parameter scope. Parameters, `self`, and generics are available. Locals
+introduced inside the body are visible only inside that body. Other attributes and derives
+can expose module-scope references, including enum variants. See the Ajika and tracing bundles
+for complete rules.

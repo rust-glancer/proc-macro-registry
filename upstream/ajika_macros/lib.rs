@@ -1,7 +1,7 @@
 #[ajika::interned(name = "model-witness-files")]
 pub struct FileId { path: String }
 
-#[ajika::input(key = u32)]
+#[ajika::input(key = u32, durability = High)]
 pub struct Settings { #[input(arc)] names: Vec<String> }
 
 pub fn accessors(interner: &ajika::Interner, db: &ajika::Db<'_>, update: &mut ajika::InputUpdate) -> ajika::Result<()> {

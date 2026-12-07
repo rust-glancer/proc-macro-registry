@@ -67,7 +67,7 @@ Use `python3 verify.py --all` to exercise all recorded Cargo callers and `python
 | derive_more-impl | Named, tuple and unit constructors, selected enum conversions, Debug and Display signatures |
 | thiserror-impl | Single-source conversions, including Option and the difference between from and source |
 | ajika_macros | Keyed input handles, getters, setters, and interned ID methods |
-| tracing-attributes | Written body and parameter reads in a leading skip list |
+| tracing-attributes | Written functions and methods, skip lists, explicit field expressions, and option help |
 | serde_derive | Module references in field-level with options |
 | clap_derive | Rust expressions in value_parser |
 | futures-macro | Join tuple types and fallible join input expressions |

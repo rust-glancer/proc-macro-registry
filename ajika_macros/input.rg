@@ -1,13 +1,14 @@
 macro_rules! input {
-    attr(key = $key:ty $(, $($rest:tt)*)?) ($s:named_struct) => {
-        ${let runtime = match rest {
-            (crate = $path:path $(, $($more:tt)*)?) => { $path };
-            (durability = $d:ident, crate = $path:path $(,)?) => { $path };
+    attr($($args:tt)*) ($s:named_struct) => {
+        ${when none { let [_] = args.entries((key = $ty:ty)) } { $s }}
+        ${let [key] = args.entries((key = $ty:ty))
+          let runtime = match args.entry(path, (crate = $path:path)) {
+            ($path:path) => { $path };
             _ => { ::ajika };
         } {
-        ${s.outer_attrs} ${s.vis} struct ${s.name} { key: $key }
+        ${s.outer_attrs} ${s.vis} struct ${s.name} { key: ${key.ty} }
         impl ${s.name} {
-            pub fn at(key: $key) -> Self { unimplemented!() }
+            pub fn at(key: ${key.ty}) -> Self { unimplemented!() }
             pub fn forget_all(&self, update: &mut $runtime::InputUpdate) {}
             ${for f in s.fields let [] = f.options(input, (arc)) {
                 pub fn ${f.name}<S: $runtime::Services>(&self, db: &$runtime::Db<'_, S>) -> $runtime::Result<${f.ty}> { unimplemented!() }
@@ -18,6 +19,21 @@ macro_rules! input {
                 pub fn ${concat(set_, ${f.name})}(&self, update: &mut $runtime::InputUpdate, value: impl ::core::convert::Into<::std::sync::Arc<${f.ty}>>) -> $runtime::Result<()> { unimplemented!() }
             }}
         }
+        }}
+    } reads {
+        ${for key in args.entries((key = $ty:ty)) { note(${key.head}, key); }}
+        ${let runtime = match args.entry(path, (crate = $path:path)) {
+            ($path:path) => { $path };
+            _ => { ::ajika };
+        } for policy in args.entries((durability = $value:path))
+          let read = match policy.value {
+              (Low) => { expr($runtime::Durability::${policy.value}); };
+              (Medium) => { expr($runtime::Durability::${policy.value}); };
+              (High) => { expr($runtime::Durability::${policy.value}); note(${policy.value}, high); };
+              _ => { expr(${policy.value}); };
+          } {
+            note(${policy.head}, durability, $runtime::Durability);
+            $read
         }}
     };
 }
