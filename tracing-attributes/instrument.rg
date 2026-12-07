@@ -8,9 +8,9 @@ macro_rules! instrument {
         ${for option in args.entries((fields($($fields:tt)*))) {
             note(${option.head}, fields);
             ${for field in option.fields.entries(
-                ($($part:ident).+ = %$value:expr),
-                ($($part:ident).+ = ?$value:expr),
-                ($($part:ident).+ = $value:expr),
+                ($(%)? $(?)? $($part:ident).+ = %$value:expr),
+                ($(%)? $(?)? $($part:ident).+ = ?$value:expr),
+                ($(%)? $(?)? $($part:ident).+ = $value:expr),
                 (%$value:expr),
                 (?$value:expr)
             ) { expr(${field.value}); }}

@@ -25,7 +25,15 @@ macro_rules! input {
         ${let runtime = match args.entry(path, (crate = $path:path)) {
             ($path:path) => { $path };
             _ => { ::ajika };
-        } for policy in args.entries((durability = $value:path))
+        } let options = match args {
+            _ => {
+                (${args}),
+                ${for f in s.fields for helper in f.attrs(#[input($($opts:tt)*)]) {
+                    (${helper.opts}),
+                }}
+            };
+        } for group in options.entries((($($opts:tt)*)))
+          for policy in group.opts.entries((durability = $value:path))
           let read = match policy.value {
               (Low) => { expr($runtime::Durability::${policy.value}); };
               (Medium) => { expr($runtime::Durability::${policy.value}); };

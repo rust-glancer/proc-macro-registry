@@ -12,9 +12,9 @@ ROOT = Path(__file__).resolve().parent
 
 
 def query(
-    workspace: Path, request: dict, engine: Path, binary: str, overlay: str = ""
-) -> dict:
-    plan = {"file": "lib.rs", "queries": [request]}
+    workspace: Path, requests: list[dict], engine: Path, binary: str, overlay: str = ""
+) -> list[dict]:
+    plan = {"file": "lib.rs", "queries": requests}
     if overlay:
         plan["text"] = (workspace / "lib.rs").read_text() + overlay
     result = subprocess.check_output(
@@ -38,7 +38,7 @@ def query(
         cwd=engine,
         text=True,
     )
-    return json.loads(result)["results"][0]
+    return json.loads(result)["results"]
 
 
 def main() -> None:
@@ -72,36 +72,48 @@ def main() -> None:
 
 
 def check(callers: Path, engine: Path, binary: str) -> None:
-    for bundle, marker, delta, expected in [
-        ("derive_more-impl", "Packet::new", 9, "fn new(value: u16)"),
-        ("tracing-attributes", "skip(request)", 6, "request: &Request"),
-        ("tracing-attributes", "skip_all", 2, "Skips automatic recording"),
-        ("tracing-attributes", "%document", 2, "document: &Document"),
-        ("tracing-attributes", "%document.uri.as_str", 15, "fn as_str"),
-        ("ajika_macros", "ajika::input", 9, "Declare keyed input fields"),
-        ("ajika_macros", "durability = High", 3, "Classifies how often"),
-        ("ajika_macros", "durability = High", 14, "Durability::High"),
-    ]:
-        result = query(
-            callers / bundle,
-            {"kind": "hover", "marker": marker, "delta": delta},
-            engine,
-            binary,
-        )
-        if expected not in (result.get("text") or ""):
-            raise SystemExit(
-                f"{bundle}: expected {expected!r}, got {result.get('text')!r}"
-            )
+    hovers = {
+        "derive_more-impl": [("Packet::new", 9, "fn new(value: u16)")],
+        "tracing-attributes": [
+            ("skip(request)", 6, "request: &Request"),
+            ("skip_all", 2, "Skips automatic recording"),
+            ("%document", 2, "document: &Document"),
+            ("%document.uri.as_str", 15, "fn as_str"),
+            ("empty.label", 7, None),
+            ("%label.value", 3, None),
+            ("= supplied", 4, "supplied: u8"),
+        ],
+        "ajika_macros": [
+            ("ajika::input", 9, "Declare keyed input fields"),
+            ("durability = High", 3, "Classifies how often"),
+            ("durability = High", 14, "Durability::High"),
+            ("input(durability = Medium", 21, "Durability::Medium"),
+            ("Policies::choose", 12, "fn choose"),
+        ],
+    }
+    for bundle, cases in hovers.items():
+        requests = [
+            {"kind": "hover", "marker": marker, "delta": delta}
+            for marker, delta, _ in cases
+        ]
+        results = query(callers / bundle, requests, engine, binary)
+        if len(results) != len(cases):
+            raise SystemExit(f"{bundle}: expected {len(cases)} hover results, got {len(results)}")
+        for (marker, _, expected), result in zip(cases, results):
+            actual = result.get("text") or ""
+            matches = not actual if expected is None else expected in actual
+            if not matches:
+                raise SystemExit(f"{bundle} at {marker!r}: expected {expected!r}, got {actual!r}")
     # Simulate the editor buffer immediately after the user types a dot. Use the
     # public SQLx macro so the request also exercises its declarative forwarding layer.
-    result = query(
+    [result] = query(
         callers / "sqlx-macros",
-        {
+        [{
             "kind": "completion",
             "marker": "probe.",
             "delta": 6,
             "context": {"triggerKind": 2, "triggerCharacter": "."},
-        },
+        }],
         engine,
         binary,
         '\nfn editing(probe: Row) { let _ = sqlx::query_as!(Row, "select ?", probe.); }\n',

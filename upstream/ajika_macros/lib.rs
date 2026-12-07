@@ -12,3 +12,18 @@ pub fn accessors(interner: &ajika::Interner, db: &ajika::Db<'_>, update: &mut aj
     let _: std::sync::Arc<Vec<String>> = settings.names(db)?;
     Ok(())
 }
+
+type Complex<A, B> = (A, B);
+
+struct Policies;
+impl Policies {
+    fn choose(_: &u8) -> ajika::Durability { ajika::Durability::High }
+}
+
+#[ajika::input(key = Complex<u16, u8>, durability = High)]
+pub struct Overrides {
+    #[input(durability = Medium)]
+    setting: bool,
+    #[input(durability = Policies::choose)]
+    counter: u8,
+}

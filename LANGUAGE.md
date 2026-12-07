@@ -119,7 +119,7 @@ macro_rules! observe {
 `entries((pattern), ...)` tries the patterns in order at each comma-separated entry. Each
 match gives you its captures and `head`, the first written token of the entry. For example,
 `opt.head` above points to the word `level` in the user's file. Rust fragments consume their
-own internal commas. Unselected Rust meta options and type-valued options can be skipped.
+own internal commas. The selector can skip Rust meta options, type-valued options and empty dotted field names.
 If the selector cannot establish the next boundary, it returns the matches found so far.
 Use `entry(name, (pattern))` to select the named capture from the first match. It returns
 empty tokens if there is no match. You can use this to select a runtime crate override.
