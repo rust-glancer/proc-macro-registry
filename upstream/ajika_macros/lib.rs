@@ -2,7 +2,16 @@
 pub struct FileId { path: String }
 
 #[ajika::input(key = u32, durability = High)]
-pub struct Settings { #[input(arc)] names: Vec<String> }
+pub struct Settings {
+    #[input(arc, initialize = Settings::load_names)]
+    names: Vec<String>,
+}
+
+impl Settings {
+    fn load_names(_: &u32, _: &dyn ajika::InputInit) -> ajika::Result<Vec<String>> {
+        Ok(Vec::new())
+    }
+}
 
 pub fn accessors(interner: &ajika::Interner, db: &ajika::Db<'_>, update: &mut ajika::InputUpdate) -> ajika::Result<()> {
     let id = FileId::new(interner, String::new())?;

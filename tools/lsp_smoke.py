@@ -90,6 +90,8 @@ def check(callers: Path, engine: Path, binary: str) -> None:
             ("durability = High", 14, "Durability::High"),
             ("input(durability = Medium", 21, "Durability::Medium"),
             ("Policies::choose", 12, "fn choose"),
+            ("initialize = Settings::load_names", 3, "no value is available for the key"),
+            ("Settings::load_names", 12, "fn load_names"),
         ],
     }
     for bundle, cases in hovers.items():
