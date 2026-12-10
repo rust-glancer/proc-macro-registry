@@ -21,7 +21,7 @@ def changed_bundles(base: str, bundles: set[str]) -> set[str]:
         cwd=ROOT,
     )
     selected = set()
-    # A rule rewrite replays the existing offline examples. Native evidence changes
+    # A rule rewrite replays the existing expander tests. Native evidence changes
     # when an expected result, applicability, caller, or its locked dependencies change.
     smoke = {"thiserror-impl", "ajika_macros"} & bundles
     for relative in result.decode().split("\0"):
@@ -31,7 +31,7 @@ def changed_bundles(base: str, bundles: set[str]) -> set[str]:
             witness = relative.removeprefix("upstream/")
             selected.update(name for name in bundles if witness.startswith(name + "/"))
         elif relative.startswith("expanders/") and relative.endswith(
-            ("/fixtures.toml", "/bundle.toml")
+            ("/test_cases.toml", "/bundle.toml")
         ):
             name = relative.removeprefix("expanders/").rsplit("/", 1)[0]
             if name in bundles:

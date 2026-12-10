@@ -66,8 +66,8 @@ def main() -> None:
             )
             config = workspace / ".rust-glancer"
             config.mkdir(exist_ok=True)
-            (config / "proc-macros.toml").write_text(
-                f"registries = {json.dumps([str(ROOT)], ensure_ascii=False)}\n"
+            (config / "config.toml").write_text(
+                f"[proc-macros]\nregistries = {json.dumps([str(ROOT)], ensure_ascii=False)}\n"
             )
         check(callers, engine, binary)
 

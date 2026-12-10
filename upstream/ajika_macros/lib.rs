@@ -1,4 +1,4 @@
-#[ajika::interned(name = "model-witness-files")]
+#[ajika::interned(name = "expander-witness-files")]
 pub struct FileId { path: String }
 
 #[ajika::input(key = u32, durability = High)]
