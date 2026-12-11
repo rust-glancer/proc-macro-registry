@@ -1,0 +1,37 @@
+macro_rules! CSVarLengthEncodable {
+    derive() ($d:named_struct) => {
+        ${let params = match d.impl_generics {
+            (<F: SmallField $(,)?>) => { (supported) };
+            (<F: SmallField, const $n:ident : usize $(,)?>) => { (supported) };
+            _ => {};
+        }
+        let [_] = params.entries(((supported)))
+        let [] = d.attrs(CSVarLengthEncodableBound)
+        when none {
+            for f in d.fields
+            let unsupported = match f.ty {
+                ($path:path) => {};
+                ([$item:ty; $len:expr]) => {};
+                _ => { (unsupported) };
+            }
+            let [_] = unsupported.entries(((unsupported)))
+        }
+        {
+            impl ${d.impl_generics} CircuitVarLengthEncodable<F> for ${d.name}${d.type_generics} ${d.where_clause} {
+                fn encoding_length(&self) -> usize {
+                    0 ${for field in d.fields { + CircuitVarLengthEncodable::<F>::encoding_length(&self.${field.name}) }}
+                }
+
+                fn encode_to_buffer<CS: ConstraintSystem<F>>(&self, cs: &mut CS, dst: &mut Vec<Variable>) {
+                    ${for field in d.fields {
+                        CircuitVarLengthEncodable::<F>::encode_to_buffer(&self.${field.name}, cs, dst);
+                    }}
+                }
+            }
+        }}
+    } reads {
+        ${for attr in d.attrs(#[CSVarLengthEncodableBound($value:literal $(, $($tail:tt)*)?)]) {
+            note(${attr.value}, custom_bound);
+        }}
+    };
+}

@@ -1,0 +1,71 @@
+macro_rules! database {
+    attr($($args:tt)*) ($item:tuple_struct) => {
+        ${let result = match item {
+            ($(#[$attrs:meta])* $vis:vis struct $name:ident ($field_vis:vis $first:ty $(,)?);) => {
+                ($first,)
+            };
+            ($(#[$attrs:meta])* $vis:vis struct $name:ident ($field_vis:vis $first:ty, $second_vis:vis $second:ty $(,)?);) => {
+                ($second, ($first,))
+            };
+            _ => { unsupported };
+        }
+        let schema = match item.name { _ => { ${concat(${item.name}, Schema)} }; }
+        let supported = match result {
+            (unsupported) => { $item };
+            _ => {
+                #[derive(Debug, Copy, Clone)]
+                ${item.vis} struct $schema;
+
+                impl ::liter::Schema for $schema {
+                    type Tables = $result;
+                    const DEFINITIONS: &'static [::liter::table::TableDef] = &[
+                        ${for field in item.fields { <${field.ty} as ::liter::Table>::DEFINITION, }}
+                    ];
+
+                    const CREATE: &'static str = {
+                        const DEFS: &[&str] = &[
+                            ${for field in item.fields { <${field.ty} as ::liter::Table>::CREATE_TABLE, }}
+                        ];
+                        ::liter::util::construe!(&str => ::liter::schema::define(DEFS))
+                    };
+                }
+
+                ${item.outer_attrs}
+                ${item.vis} struct ${item.name} {
+                    connection: ::liter::Database<$schema>,
+                }
+
+                impl ${item.name} {
+                    pub fn open(path: &::std::path::Path) -> ::liter::util::SqlResult<Self> {
+                        let connection = ::liter::Database::open(path)?;
+                        Ok(Self { connection })
+                    }
+
+                    pub fn init(path: &::std::path::Path) -> ::liter::util::SqlResult<Self> {
+                        let connection = ::liter::Database::init(path)?;
+                        Ok(Self { connection })
+                    }
+
+                    pub fn create_in_memory() -> ::liter::util::SqlResult<Self> {
+                        let connection = ::liter::Database::create_in_memory()?;
+                        Ok(Self { connection })
+                    }
+                }
+
+                impl ::core::ops::Deref for ${item.name} {
+                    type Target = ::liter::Database<$schema>;
+                    fn deref(&self) -> &Self::Target { &self.connection }
+                }
+
+                impl ::core::ops::DerefMut for ${item.name} {
+                    fn deref_mut(&mut self) -> &mut Self::Target { &mut self.connection }
+                }
+
+                ${for field in item.fields {
+                    impl ::liter::meta::PartOf<$schema> for ${field.ty} {}
+                    impl ::liter::meta::IsValidFor<$schema> for ${field.ty} {}
+                }}
+            };
+        } { $supported }}
+    };
+}

@@ -1,0 +1,44 @@
+macro_rules! BetterDebug {
+    derive() ($item:named_struct) => {
+        ${let shape = match item.impl_generics { () => { plain }; _ => {}; }
+          for supported in shape.entries((plain))
+          when none { for field in item.fields for option in field.options(better_debug, (cust_formatter = $callback:literal)) }
+        {
+            impl core::fmt::Debug for ${item.name} {
+                fn fmt(&self, f: &mut core::fmt::Formatter) -> core::fmt::Result {
+                    let mut fields = f.debug_struct(stringify!(${item.name}));
+                    ${for field in item.fields
+                      when none {
+                          for attr in field.attrs(#[better_debug($($options:tt)*)])
+                          for flag in attr.options.entries((ignore), (ignore = true))
+                      }
+                      let name = match field.name {
+                          _ => {
+                              ${let [rename] = field.options(better_debug, (rename_to = $alias:literal)) { ${rename.alias} }}
+                              ${let [] = field.options(better_debug, (rename_to = $alias:literal)) { stringify!(${field.name}) }}
+                          };
+                      }
+                      let value = match field.name {
+                          _ => {
+                              ${when none {
+                                  for attr in field.attrs(#[better_debug($($options:tt)*)])
+                                  for flag in attr.options.entries((secret), (secret = true))
+                              } { &self.${field.name} }}
+                              ${when any {
+                                  for attr in field.attrs(#[better_debug($($options:tt)*)])
+                                  for flag in attr.options.entries((secret), (secret = true))
+                              } { &"<SECRET>" }}
+                          };
+                      } {
+                          fields.field($name, $value);
+                      }}
+                    fields.finish()
+                }
+            }
+        }}
+    } reads {
+        ${for field in item.fields
+          for option in field.options(better_debug, (cust_formatter = $callback:literal))
+          { path_in_string(${option.callback}, value); }}
+    };
+}

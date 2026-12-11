@@ -1,0 +1,44 @@
+macro_rules! IntEnum {
+    derive() ($e:enum_item) => {
+        ${when none {
+              for v in e.variants
+              let unit = match v {
+                  ($(#[$a:meta])* $name:ident $(= $value:expr)?) => { yes };
+                  _ => {};
+              }
+              let [] = unit.entries((yes))
+          }
+          let explicit = match e {
+              _ => {
+                  ${for a in e.attrs(#[repr($($args:tt)*)])
+                    for opt in a.args.entries(($name:ident))
+                    let ty = match opt.name {
+                        (u8) => { u8, }; (u16) => { u16, }; (u32) => { u32, };
+                        (u64) => { u64, }; (u128) => { u128, }; (usize) => { usize, };
+                        (i8) => { i8, }; (i16) => { i16, }; (i32) => { i32, };
+                        (i64) => { i64, }; (i128) => { i128, }; (isize) => { isize, };
+                        _ => {};
+                    } { $ty }}
+              };
+          }
+          let carrier = match explicit { () => { isize }; _ => { $explicit }; }
+          let [repr] = carrier.entries(($ty:ident)) {
+            impl ${e.impl_generics} ::core::convert::From<${e.name}${e.type_generics}> for ${repr.ty} ${e.where_clause} {
+                fn from(value: ${e.name}${e.type_generics}) -> Self { value as ${repr.ty} }
+            }
+
+            impl ${e.impl_generics} ::core::convert::TryFrom<${repr.ty}> for ${e.name}${e.type_generics} ${e.where_clause} {
+                type Error = ${repr.ty};
+
+                fn try_from(value: ${repr.ty}) -> ::core::result::Result<Self, ${repr.ty}> {
+                    match value {
+                        ${for v in e.variants {
+                            n if n == Self::${v.name} as ${repr.ty} => ::core::result::Result::Ok(Self::${v.name}),
+                        }}
+                        n => ::core::result::Result::Err(n),
+                    }
+                }
+            }
+        }}
+    };
+}

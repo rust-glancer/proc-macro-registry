@@ -1,0 +1,75 @@
+macro_rules! AccountContext {
+    derive() ($e:enum_item) => {
+        pub mod builders {
+            use super::*;
+
+            ${for variant in e.variants
+              let payload = match variant {
+                  ($(#[$($attrs:tt)*])* $name:ident ($ty:ident $(,)?)) => { (args: $ty) };
+                  ($(#[$($attrs:tt)*])* $name:ident $(= $disc:expr)?) => { () };
+                  _ => {};
+              }
+              let [payload] = payload.entries((($($tokens:tt)*)))
+              {
+                  pub struct ${variant.name} {
+                      ${for arg in variant.attrs(#[args($name:ident : $ty:ty)])
+                        let rust_type = match arg.ty {
+                            ($name:ident) => { ($name) };
+                            ($name:ident<$inner:ident>) => { ($name<$inner>) };
+                            _ => {};
+                        }
+                        let [rust_type] = rust_type.entries((($ty:ty)))
+                        { pub ${arg.name}: ${rust_type.ty}, }}
+                      ${for arg in payload.tokens.entries((args: $ty:ident)) { pub args: ${arg.ty}, }}
+                  }
+
+                  pub struct ${concat(${variant.name}, Builder)} {
+                      ${for arg in variant.attrs(#[args($name:ident : $ty:ty)])
+                        let rust_type = match arg.ty {
+                            ($name:ident) => { ($name) };
+                            ($name:ident<$inner:ident>) => { ($name<$inner>) };
+                            _ => {};
+                        }
+                        let [rust_type] = rust_type.entries((($ty:ty)))
+                        {
+                          pub ${arg.name}: Option<${rust_type.ty}>,
+                      }}
+                  }
+
+                  impl ${concat(${variant.name}, Builder)} {
+                      pub fn new() -> Box<Self> { unimplemented!() }
+
+                      ${for arg in variant.attrs(#[args($name:ident : $ty:ty)])
+                        let rust_type = match arg.ty {
+                            ($name:ident) => { ($name) };
+                            ($name:ident<$inner:ident>) => { ($name<$inner>) };
+                            _ => {};
+                        }
+                        let [rust_type] = rust_type.entries((($ty:ty)))
+                        {
+                          pub fn ${arg.name}(&mut self, ${arg.name}: ${rust_type.ty}) -> &mut Self {
+                              self.${arg.name} = Some(${arg.name});
+                              self
+                          }
+                      }}
+
+                      pub fn build(&mut self ${for arg in payload.tokens.entries((args: $ty:ident)) { , args: ${arg.ty} }})
+                          -> Result<Box<${variant.name}>, Box<dyn std::error::Error>> {
+                          unimplemented!()
+                      }
+                  }
+              }}
+        }
+    } reads {
+        ${for variant in e.variants {
+            ${for attr in variant.attrs(#[$key:ident($name:ident : $ty:ty)])
+              for opt in attr.key.entries((args)) { note(${opt.head}, args); }}
+            ${for attr in variant.attrs(#[$key:ident($($tokens:tt)*)])
+              for opt in attr.key.entries((account)) {
+                  note(${opt.head}, account);
+                  ${for field in attr.tokens.entries((name = $name:literal)) { note(${field.head}, name); }}
+                  ${for flag in attr.tokens.entries((optional)) { note(${flag.head}, optional); }}
+              }}
+        }}
+    };
+}

@@ -1,0 +1,82 @@
+macro_rules! ProtobufConvert {
+    derive() ($d:struct_or_enum) => {
+        ${let [_] = d.options(protobuf_convert, (source = $path:literal))
+        let [] = d.impl_generics.entries(($($params:tt)+))
+        let shape = match d {
+            ($(#[$attrs:meta])* $vis:vis enum $name:ident $($rest:tt)*) => {
+                ${when none {
+                    for variant in d.variants
+                    let field = match variant {
+                        ($(#[$attrs:meta])* $variant_name:ident($ty:path $(,)?) $(= $index:expr)?) => { supported };
+                        _ => {};
+                    }
+                    let [] = field.entries((supported))
+                } { enumeration }}
+            };
+            ($(#[$attrs:meta])* $vis:vis struct $name:ident { $($fields:tt)* }) => { structure };
+            ($(#[$attrs:meta])* $vis:vis struct $name:ident ;) => { structure };
+            _ => {};
+        }
+        let [_] = shape.entries((enumeration), (structure))
+        {
+            ${when any { for flag in d.options(protobuf_convert, (serde_pb_convert)) } {
+                impl ::serde::Serialize for ${d.name} {
+                    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+                    where S: ::serde::Serializer,
+                    { unimplemented!() }
+                }
+
+                impl<'de> ::serde::Deserialize<'de> for ${d.name} {
+                    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+                    where D: ::serde::Deserializer<'de>,
+                    { unimplemented!() }
+                }
+            }}
+
+            ${let [_] = shape.entries((enumeration))
+              when any { for flag in d.options(protobuf_convert, (impl_from_trait)) }
+              for variant in d.variants
+              let [field] = variant.fields
+              {
+                  impl From<${field.ty}> for ${d.name} {
+                      fn from(value: ${field.ty}) -> Self {
+                          Self::${variant.name}(value)
+                      }
+                  }
+
+                  impl ::std::convert::TryFrom<${d.name}> for ${field.ty} {
+                      type Error = ::anyhow::Error;
+
+                      fn try_from(message: ${d.name}) -> Result<Self, Self::Error> {
+                          if let ${d.name}::${variant.name}(inner) = message {
+                              Ok(inner)
+                          } else {
+                              unimplemented!()
+                          }
+                      }
+                  }
+              }}
+        }}
+    } reads {
+        ${for attr in d.attrs(#[protobuf_convert($($args:tt)*)])
+          for opt in attr.args.entries((source = $path:literal), (serde_pb_convert), (impl_from_trait),
+              (oneof_field = $name:literal), (rename($($options:tt)*)))
+          let effect = match opt.head {
+              (source) => { note(${opt.head}, source); path_in_string(${opt.path}, type); };
+              (serde_pb_convert) => { note(${opt.head}, serde); };
+              (impl_from_trait) => { note(${opt.head}, conversions); };
+              (oneof_field) => { note(${opt.head}, oneof); };
+              _ => {};
+          }
+          { ${effect} }}
+
+        ${for field in d.all_fields for attr in field.attrs(#[protobuf_convert($($args:tt)*)])
+          for opt in attr.args.entries((with = $path:literal), (skip))
+          let effect = match opt.head {
+              (with) => { note(${opt.head}, with); path_in_string(${opt.path}, module); };
+              (skip) => { note(${opt.head}, skip); };
+              _ => {};
+          }
+          { ${effect} }}
+    };
+}

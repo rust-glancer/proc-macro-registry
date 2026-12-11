@@ -1,0 +1,52 @@
+macro_rules! bridge {
+    // CXX writes its own error type for fallible imported functions.
+    attr($(namespace = $namespace:literal $(,)?)?) (
+        $(#[$module_attr:meta])* $vis:vis mod $module:ident {
+            $(struct $name:ident { $($field:ident: $ty:ident),+ $(,)? })*
+            $(unsafe extern "C++" {
+                $(include!($header:literal);)*
+                $(
+                    $(#[cxx_name = $cxx_name:tt])?
+                    fn $function:ident ($($argument:ident: $argument_type:ident),* $(,)?)
+                        -> Result<$result:ty>;
+                )+
+            })+
+        }
+    ) => {
+        $(#[$module_attr])* $vis mod $module {
+            $(#[repr(C)] pub struct $name { $(pub $field: $ty,)+ })*
+            $($(pub fn $function ($($argument: $argument_type),*)
+                -> ::cxx::core::result::Result<$result, ::cxx::Exception> {
+                    ::core::unimplemented!()
+                }
+            )+)*
+        }
+    } reads {
+        $(note($namespace, namespace);)?
+        $($(note($header, include);)* $($(note($cxx_name, cxx_name);)?)+)*
+    };
+
+    // Plain shared structs and non-throwing imported free functions need no ABI types in their Rust signatures.
+    attr($(namespace = $namespace:literal $(,)?)?) (
+        $(#[$module_attr:meta])* $vis:vis mod $module:ident {
+            $(struct $name:ident { $($field:ident: $ty:ident),+ $(,)? })*
+            $(unsafe extern "C++" {
+                $(include!($header:literal);)*
+                $(
+                    $(#[cxx_name = $cxx_name:tt])?
+                    fn $function:ident ($($argument:ident: $argument_type:ident),* $(,)?) $(-> $result:ident)?;
+                )*
+            })*
+        }
+    ) => {
+        $(#[$module_attr])* $vis mod $module {
+            $(#[repr(C)] pub struct $name { $(pub $field: $ty,)+ })*
+            $($(pub fn $function ($($argument: $argument_type),*) $(-> $result)? {
+                ::core::unimplemented!()
+            })*)*
+        }
+    } reads {
+        $(note($namespace, namespace);)?
+        $($(note($header, include);)* $($(note($cxx_name, cxx_name);)?)*)*
+    };
+}

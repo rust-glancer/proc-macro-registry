@@ -1,0 +1,44 @@
+macro_rules! chainable {
+    attr() ($s:named_struct) => {
+        $s
+
+        impl ${s.impl_generics} ${s.name}${s.type_generics} ${s.where_clause} {
+            ${for field in s.fields
+              let shape = match field {
+                  _ => {
+                      ${when any { for opt in field.options(chainable, (collapse_option)) }
+                        let result = match field.ty.last_segment {
+                            (Option<$inner:ty>) => { ($inner) (wrap) };
+                            _ => { (${field.ty}) (direct) };
+                        } { $result }}
+                      ${when none { for opt in field.options(chainable, (collapse_option)) } {
+                          (${field.ty}) (direct)
+                      }}
+                  };
+              }
+              let [param] = shape.entries((($ty:ty) ($mode:ident)))
+              let conversion = match field {
+                  _ => {
+                      ${when any { for opt in field.options(chainable, (use_into_impl)) } {
+                          (impl core::convert::Into<${param.ty}>) (${field.name}.into())
+                      }}
+                      ${when none { for opt in field.options(chainable, (use_into_impl)) } {
+                          (${param.ty}) (${field.name})
+                      }}
+                  };
+              }
+              let [argument] = conversion.entries((($arg:ty)($value:expr)))
+              let value = match param.mode {
+                  (wrap) => { Some(${argument.value}) };
+                  _ => { ${argument.value} };
+              }
+              {
+                  #[must_use]
+                  ${s.vis} fn ${field.name}(mut self, ${field.name}: ${argument.arg}) -> Self {
+                      self.${field.name} = $value;
+                      self
+                  }
+              }}
+        }
+    };
+}

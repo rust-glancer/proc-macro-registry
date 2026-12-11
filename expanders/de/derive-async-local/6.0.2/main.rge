@@ -1,0 +1,54 @@
+macro_rules! main {
+    attr($($args:tt)*) ($function:fn_item) => {
+        ${let signature = match function {
+              ($(#[$attr:meta])* $vis:vis async fn main() -> $ret:ty $body:block) => {
+                  (-> $ret) ($ret) $body
+              };
+              ($(#[$attr:meta])* $vis:vis async fn main() $body:block) => {
+                  () (()) $body
+              };
+              _ => {};
+          }
+          let builder = match args.entry(flavor, (flavor = $flavor:literal)) {
+              ("current_thread") => { new_current_thread };
+              ("multi_thread") => { new_multi_thread };
+              _ => { new_multi_thread };
+          }
+          let rewritten = match signature {
+              (($($ret:tt)*) ($output:ty) $body:block) => {
+                  ${function.outer_attrs}
+                  ${function.vis} fn ${function.name}() $ret {
+                      let body = async $body;
+                      let runtime = ::async_local::__runtime::Builder::$builder()
+                          ${for option in args.entries((worker_threads = $count:literal)) {
+                              .worker_threads(${option.count})
+                          }}
+                          ${for option in args.entries((start_paused = $paused:literal)) {
+                              .start_paused(${option.paused})
+                          }}
+                          .enable_all()
+                          .build()
+                          .expect("Failed building the Runtime");
+                      unsafe { runtime.block_on(body) }
+                  }
+              };
+              _ => { $function };
+          } { $rewritten }}
+    } reads {
+        ${for opt in args.entries((flavor = $name:literal))
+          let kind = match opt.name {
+              ("current_thread") => { note(${opt.name}, current_thread); };
+              ("multi_thread") => { note(${opt.name}, multi_thread); };
+              _ => {};
+          } {
+              note(${opt.head}, flavor);
+              $kind
+          }}
+        ${for opt in args.entries((worker_threads = $count:literal)) {
+            note(${opt.head}, worker_threads);
+        }}
+        ${for opt in args.entries((start_paused = $value:literal)) {
+            note(${opt.head}, start_paused);
+        }}
+    };
+}

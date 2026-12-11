@@ -1,0 +1,71 @@
+macro_rules! response {
+    attr($($args:tt)*) ($d:named_struct) => {
+        ${let [identity] = args.entries((identity = $name:literal))
+          let [module] = args.entries((module = $name:literal))
+          let kind = match module.name {
+              ("config") => { module };
+              ("naming") => { module };
+              ("internal") => { module };
+              _ => {};
+          }
+          let no_generics = match d.type_generics {
+              () => { plain };
+              _ => {};
+          }
+          let [allowed] = no_generics.entries((plain))
+          let [selected] = kind.entries((module))
+          let serde_override = match d.name {
+              _ => {
+                  ${for option in args.entries((crates($($crates:tt)*)))
+                    for path in option.crates.entries((serde = $path:path)) { ${path.path} }}
+              };
+          }
+          let serde = match serde_override { () => { ::serde }; _ => { ${serde_override} }; }
+          when none {
+              for option in args.entries((crates($($crates:tt)*)))
+              for path in option.crates.entries((serde = $path:literal))
+          } {
+            ${d.outer_attrs}
+            #[derive(${serde}::Deserialize, ${serde}::Serialize, Clone, Debug, Default)]
+            #[serde(rename_all = "camelCase")]
+            ${d.vis} struct ${d.name} {
+                ${for f in d.fields { ${f.outer_attrs} ${f.vis} ${f.name}: ${f.ty}, }}
+                pub result_code: i32,
+                pub error_code: i32,
+                pub message: Option<String>,
+                pub request_id: Option<String>,
+            }
+
+            impl crate::common::remote::grpc::message::GrpcMessageData for ${d.name} {
+                fn identity<'a>() -> std::borrow::Cow<'a, str> { ${identity.name}.into() }
+            }
+
+            impl crate::common::remote::grpc::message::GrpcResponseMessage for ${d.name} {
+                fn request_id(&self) -> Option<&String> { self.request_id.as_ref() }
+                fn result_code(&self) -> i32 { self.result_code }
+                fn error_code(&self) -> i32 { self.error_code }
+                fn message(&self) -> Option<&String> { self.message.as_ref() }
+                fn is_success(&self) -> bool { self.result_code == 200 }
+            }
+
+            impl ${d.name} {
+                pub fn ok() -> Self {
+                    Self { result_code: 200, message: Some("Response ok".to_owned()), ..Default::default() }
+                }
+                pub fn fail() -> Self {
+                    Self { result_code: 500, message: Some("Response fail".to_owned()), ..Default::default() }
+                }
+            }
+        }}
+    } reads {
+        ${for opt in args.entries((identity = $identity:literal)) { note(${opt.identity}, identity); }}
+        ${for opt in args.entries((module = $module:literal)) { note(${opt.module}, module); }}
+        ${for opt in args.entries((crates($($crates:tt)*))) {
+            ${for path in opt.crates.entries((serde = $path:path)) { note(${path.head}, serde_path); }}
+            ${for path in opt.crates.entries((serde = $path:literal)) {
+                note(${path.head}, serde_path);
+                path_in_string(${path.path}, module);
+            }}
+        }}
+    };
+}

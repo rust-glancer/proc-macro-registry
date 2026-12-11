@@ -1,0 +1,134 @@
+macro_rules! Protocol {
+    derive() ($owner:struct_or_enum) => {
+        ${let supported = match owner.impl_generics { () => { yes }; _ => {}; }
+          let [_] = supported.entries((yes))
+          let shape = match owner {
+              ($(#[$attribute:meta])* $visibility:vis enum $name:ident $($tail:tt)*) => { enum_kind };
+              _ => {};
+          }
+          {
+            impl ::djin_protocol::Parcel for ${owner.name} {
+                const TYPE_NAME: &'static str = stringify!(${owner.name});
+
+                fn read_field(
+                    reader: &mut dyn ::std::io::Read,
+                    settings: &::djin_protocol::Settings,
+                    hints: &mut ::djin_protocol::hint::Hints,
+                ) -> Result<Self, ::djin_protocol::Error> {
+                    unimplemented!()
+                }
+
+                fn write_field(
+                    &self,
+                    writer: &mut dyn ::std::io::Write,
+                    settings: &::djin_protocol::Settings,
+                    hints: &mut ::djin_protocol::hint::Hints,
+                ) -> Result<(), ::djin_protocol::Error> {
+                    unimplemented!()
+                }
+            }
+
+            ${let [_] = shape.entries((enum_kind))
+              let format = match owner.name {
+                  _ => {
+                      ${for option in owner.options(protocol, (discriminant = $format:literal)) {
+                          ${option.format},
+                      }}
+                  };
+              }
+              let explicit_type = match owner.name {
+                  _ => {
+                      ${for attribute in owner.attrs(#[repr($name:ident)]) { ${attribute.name}, }}
+                  };
+              }
+              let discriminant_type = match explicit_type {
+                  ($name:ident,) => { $name };
+                  _ => {
+                      ${let fallback = match format {
+                            ("integer",) => { u32 };
+                            _ => { String };
+                        } { $fallback }}
+                  };
+              }
+              {
+                impl ::djin_protocol::Enum for ${owner.name} {
+                    type Discriminant = $discriminant_type;
+
+                    fn discriminator(&self) -> Self::Discriminant {
+                        match self {
+                            ${for variant in owner.variants
+                              let fields = match variant {
+                                  ($(#[$attr:meta])* $name:ident ($($fields:tt)*) $(= $value:expr)?) => { (..) };
+                                  ($(#[$attr:meta])* $name:ident { $($fields:tt)* } $(= $value:expr)?) => { { .. } };
+                                  _ => {};
+                              }
+                              let assigned = match variant.name {
+                                  _ => {
+                                      ${for option in variant.options(protocol, (discriminator($value:literal))) {
+                                          ${option.value},
+                                      }}
+                                  };
+                              }
+                              let value = match assigned {
+                                  ($value:literal,) => { $value };
+                                  _ => {
+                                      ${let fallback = match variant.discriminant {
+                                          (= $value:literal) => { $value };
+                                          _ => {};
+                                      } { $fallback }}
+                                  };
+                              }
+                              let body = match format {
+                                  ("integer",) => {
+                                      ${let integer = match value {
+                                          ($value:literal) => { $value };
+                                          _ => { unimplemented!() };
+                                      } { $integer }}
+                                  };
+                                  _ => {
+                                      ${let text = match value {
+                                          ($value:literal) => { $value.to_owned() };
+                                          _ => { stringify!(${variant.name}).to_owned() };
+                                      } { $text }}
+                                  };
+                              }
+                              { Self::${variant.name}$fields => $body, }}
+                        }
+                    }
+                }
+            }}
+        }}
+    } reads {
+        ${for attr in owner.attrs(#[protocol($($args:tt)*)])
+          for option in attr.args.entries((discriminant = $format:literal)) {
+            note(${option.head}, format);
+        }}
+        ${let shape = match owner {
+              ($(#[$attribute:meta])* $visibility:vis enum $name:ident $($tail:tt)*) => { enum_kind };
+              _ => {};
+          }
+          let [_] = shape.entries((enum_kind))
+          for variant in owner.variants
+          for attr in variant.attrs(#[protocol($($args:tt)*)])
+          for option in attr.args.entries((discriminator($value:literal))) {
+            note(${option.head}, discriminator);
+        }}
+        ${for field in owner.all_fields
+          for attr in field.attrs(#[protocol($($args:tt)*)])
+          for option in attr.args.entries(
+              (length_prefix($mode:ident($prefix:tt))),
+              (fixed_length($path:path)), (fixed_length($literal:literal)), (skip_if($condition:expr))
+          )
+          let hint = match option.head {
+              (length_prefix) => { note(${option.head}, length_prefix); };
+              (fixed_length) => { note(${option.head}, fixed_length); };
+              _ => { note(${option.head}, skip_if); };
+          } {
+              $hint
+          }}
+        ${for field in owner.all_fields
+          for option in field.options(protocol, (fixed_length($path:path))) {
+            expr(${option.path});
+        }}
+    };
+}

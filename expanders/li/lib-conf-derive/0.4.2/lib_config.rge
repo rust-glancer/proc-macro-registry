@@ -1,0 +1,90 @@
+macro_rules! LibConfig {
+    derive() ($s:named_struct) => {
+        ${let generic = match s.impl_generics { () => { simple }; _ => {}; }
+          let [_] = generic.entries((simple))
+          let [_] = s.options(config, (example_field_name = $example:literal))
+          when none { for field in s.fields let [_] = field.options(config, (override_required)) } {
+            pub struct ${concat(${s.name}, Builder)} {
+                pub(crate) inner: ${s.name},
+            }
+
+            impl ${s.name} {
+                pub(crate) fn new(
+                    ${for field in s.fields
+                      let [] = field.options(config, (default = $value:expr))
+                      let required = match field.ty.last_segment { (Option<$ty:ty>) => {}; _ => { yes }; }
+                      let [_] = required.entries((yes)) {
+                        ${field.name}: ${field.ty},
+                    }}
+                ) -> Self {
+                    Self {
+                        ${for field in s.fields {
+                            ${for default in field.options(config, (default = $value:expr)) { ${field.name}: ${default.value}, }}
+                            ${let [] = field.options(config, (default = $value:expr))
+                              let value = match field.ty.last_segment {
+                                  (Option<$ty:ty>) => { None };
+                                  _ => { ${field.name} };
+                              } {
+                                ${field.name}: $value,
+                            }}
+                        }}
+                    }
+                }
+
+                pub fn builder(
+                    ${for field in s.fields
+                      let [] = field.options(config, (default = $value:expr))
+                      let required = match field.ty.last_segment { (Option<$ty:ty>) => {}; _ => { yes }; }
+                      let [_] = required.entries((yes)) {
+                        ${field.name}: ${field.ty},
+                    }}
+                ) -> ${concat(${s.name}, Builder)} {
+                    ${concat(${s.name}, Builder)} {
+                        inner: Self::new(
+                            ${for field in s.fields
+                              let [] = field.options(config, (default = $value:expr))
+                              let required = match field.ty.last_segment { (Option<$ty:ty>) => {}; _ => { yes }; }
+                              let [_] = required.entries((yes)) {
+                                ${field.name},
+                            }}
+                        ),
+                    }
+                }
+
+                ${for field in s.fields
+                  let [] = field.options(config, (skip_all))
+                  let [] = field.options(config, (config_skip_getter)) {
+                    ${let [] = field.options(config, (copy))
+                      let ty = match field.ty.last_segment {
+                          (String) => { &str };
+                          (Option<String>) => { Option<&str> };
+                          (Option<$inner:ty>) => { Option<&$inner> };
+                          _ => { &${field.ty} };
+                      }
+                      let value = match field.ty.last_segment {
+                          (String) => { self.${field.name}.as_str() };
+                          (Option<String>) => { self.${field.name}.as_ref().map(|value| value.as_str()) };
+                          (Option<$inner:ty>) => { self.${field.name}.as_ref() };
+                          _ => { &self.${field.name} };
+                      } {
+                        pub fn ${field.name}(&self) -> $ty { $value }
+                    }}
+                    ${let [_] = field.options(config, (copy)) {
+                        pub fn ${field.name}(&self) -> ${field.ty} { self.${field.name} }
+                    }}
+                }}
+            }
+
+            impl ${concat(${s.name}, Builder)} {
+                ${for field in s.fields let [] = field.options(config, (skip_all)) let [] = field.options(config, (builder_skip)) {
+                    pub fn ${field.name}(mut self, value: ${field.ty}) -> Self {
+                        self.inner.${field.name} = value;
+                        self
+                    }
+                }}
+
+                pub fn build(self) -> ${s.name} { self.inner }
+            }
+        }}
+    };
+}

@@ -1,0 +1,48 @@
+macro_rules! proptest {
+    attr() ($function:fn_item) => {
+        ${let signature = match function {
+            ($(#[$attr:meta])* $vis:vis fn $name:ident($value:ident: $ty:ty $(,)?) $body:block) => {
+                test([$value] [::proptest::arbitrary::any::<$ty>()] [stringify!($value)] [$body])
+            };
+            ($(#[$attr:meta])* $vis:vis fn $name:ident($first:ident: $a:ty, $second:ident: $b:ty $(,)?) $body:block) => {
+                test(
+                    [($first, $second)]
+                    [(::proptest::arbitrary::any::<$a>(), ::proptest::arbitrary::any::<$b>())]
+                    [(stringify!($first), stringify!($second))]
+                    [$body]
+                )
+            };
+            _ => {};
+        }
+        let lowered = match function.name {
+            _ => {
+                ${let [test] = signature.entries((test([$pattern:pat] [$strategy:expr] [$names:expr] [$body:block]))) {
+                    #[test]
+                    ${function.outer_attrs}
+                    ${function.vis} fn ${function.name}() {
+                        let mut config = ::proptest::test_runner::Config::default();
+                        config.test_name = Some(concat!(module_path!(), "::", stringify!(${function.name})));
+                        config.source_file = Some(file!());
+                        let mut runner = ::proptest::test_runner::TestRunner::new(config);
+                        let names = ${test.names};
+                        match runner.run(
+                            &::proptest::strategy::Strategy::prop_map(
+                                ${test.strategy},
+                                |values| ::proptest::sugar::NamedArguments(names, values),
+                            ),
+                            |::proptest::sugar::NamedArguments(_, ${test.pattern})| {
+                                ${test.body};
+                                Ok(())
+                            },
+                        ) {
+                            Ok(_) => (),
+                            Err(error) => panic!("{}\n{}", error, runner),
+                        }
+                    }
+                }}
+            };
+        }
+        let result = match lowered { () => { $function }; _ => { $lowered }; }
+        { $result }}
+    };
+}

@@ -1,0 +1,56 @@
+macro_rules! Kp {
+    derive() ($record:named_struct) => {
+        ${let shape = match record.impl_generics { () => { (supported) }; _ => {}; }
+          let [_] = shape.entries(((supported))) {
+            impl ${record.name} {
+                pub fn _identity<'a, Root, MutRoot>() -> rust_key_paths::Kp<
+                    ${record.name}, ${record.name}, Root, Root, MutRoot, MutRoot,
+                    fn(Root) -> Option<Root>, fn(MutRoot) -> Option<MutRoot>,
+                >
+                where
+                    Root: std::borrow::Borrow<${record.name}>,
+                    MutRoot: std::borrow::BorrowMut<${record.name}>,
+                {
+                    rust_key_paths::Kp::new(|root: Root| Some(root), |root: MutRoot| Some(root))
+                }
+
+                ${for field in record.fields
+                  when none { for marker in field.attrs(pin) }
+                  let selected = match field.ty.last_segment {
+                      (Option<$inner:ident>) => { ($inner) (optional) };
+                      (Box<$inner:ident>) => { ($inner) (boxed) };
+                      ($plain:ident) => { (${field.ty}) (plain) };
+                      _ => {};
+                  }
+                  let [selection] = selected.entries((($value:ty)($mode:ident)))
+                  let get = match selection.mode {
+                      (optional) => { root.${field.name}.as_ref() };
+                      (boxed) => { Some(&*root.${field.name}) };
+                      _ => { Some(&root.${field.name}) };
+                  }
+                  let get_mut = match selection.mode {
+                      (optional) => { root.${field.name}.as_mut() };
+                      (boxed) => { Some(&mut *root.${field.name}) };
+                      _ => { Some(&mut root.${field.name}) };
+                  }
+                  {
+                      pub fn ${field.name}() -> rust_key_paths::Kp<
+                          ${record.name},
+                          ${selection.value},
+                          &'static ${record.name},
+                          &'static ${selection.value},
+                          &'static mut ${record.name},
+                          &'static mut ${selection.value},
+                          impl Fn(&${record.name}) -> Option<&${selection.value}>,
+                          impl Fn(&mut ${record.name}) -> Option<&mut ${selection.value}>,
+                      > {
+                          rust_key_paths::Kp::new(
+                              rust_key_paths::constrain_get(|root: &${record.name}| $get),
+                              rust_key_paths::constrain_set(|root: &mut ${record.name}| $get_mut),
+                          )
+                      }
+                  }}
+            }
+        }}
+    };
+}

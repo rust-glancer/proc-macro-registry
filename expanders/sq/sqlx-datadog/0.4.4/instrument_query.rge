@@ -1,0 +1,39 @@
+macro_rules! instrument_query {
+    attr($($args:tt)*) ($f:fn_item) => {
+        #[::tracing::instrument(
+            fields(
+                span.kind = "client",
+                span.type = "sql",
+                component = "sqlx",
+                operation = "sqlx.query",
+                resource,
+                peer.hostname,
+                out.host,
+                out.port,
+                db.system,
+                db.instance,
+                db.name,
+                db.statement
+                ${for opt in args.entries((fields($($values:tt)*))) {
+                    , ${opt.values}
+                }}
+            )
+            ${for opt in args.entries((skip($($params:tt)*))) {
+                , skip(${opt.params})
+            }}
+        )]
+        $f
+    } reads {
+        ${for opt in args.entries((db = $db:expr), (query = $query:ident))
+          let target = match opt.head { (db) => { ${opt.db} }; _ => {}; }
+          let [row] = target.entries(($db:expr)) {
+            expr(${row.db});
+            note(${opt.head}, db);
+        }}
+        ${for opt in args.entries((db = $db:expr), (query = $query:ident))
+          let target = match opt.head { (query) => { query }; _ => {}; }
+          let [_] = target.entries((query)) {
+            note(${opt.head}, query);
+        }}
+    };
+}

@@ -1,0 +1,48 @@
+macro_rules! Stream {
+    derive() ($e:enum_item) => {
+        ${when any { for v in e.variants }
+          when none {
+              for v in e.variants
+              let invalid = match v {
+                  ($(#[$a:meta])* $name:ident ($(#[$attr:meta])* $ty:ty $(,)?)) => {};
+                  _ => { invalid };
+              }
+              let [_] = invalid.entries((invalid))
+          }
+          let predicates = match e.where_clause { (where $($rest:tt)*) => { $rest }; _ => {}; }
+          let types = match e { _ => { ${for v in e.variants let [f] = v.fields { payload(${f.ty}), }} }; }
+          let split = match types {
+              (payload($ty:ty), $($rest:tt)*) => { split($ty, ($rest)) };
+              _ => {};
+          }
+          let [first] = split.entries((split($ty:ty, ($($rest:tt)*)))) {
+            impl ${e.impl_generics} ::futures::stream::Stream for ${e.name}${e.type_generics}
+            where
+              ${first.ty}: ::futures::stream::Stream,
+              ${for next in first.rest.entries((payload($ty:ty))) {
+                  ${next.ty}: ::futures::stream::Stream<Item = <${first.ty} as ::futures::stream::Stream>::Item>,
+              }}
+              $predicates
+            {
+                type Item = <${first.ty} as ::futures::stream::Stream>::Item;
+
+                fn poll_next(
+                    self: ::core::pin::Pin<&mut Self>,
+                    cx: &mut ::core::task::Context<'_>,
+                ) -> ::core::task::Poll<::core::option::Option<Self::Item>> {
+                    unimplemented!()
+                }
+
+                fn size_hint(&self) -> (usize, ::core::option::Option<usize>) {
+                    match self {
+                        ${for v in e.variants let [item] = v.fields {
+                            Self::${v.name}(value) => <${item.ty} as ::futures::stream::Stream>::size_hint(value),
+                        }}
+                    }
+                }
+            }
+        }}
+    };
+
+    derive() ($item:item) => {};
+}

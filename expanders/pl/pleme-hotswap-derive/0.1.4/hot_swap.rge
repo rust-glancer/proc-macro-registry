@@ -1,0 +1,32 @@
+macro_rules! HotSwap {
+    derive() ($s:named_struct) => {
+        ${let [] = s.impl_generics.entries(($($generics:tt)+)) {
+            impl HotSwapClassifier for ${s.name} {
+                const FIELD_CLASSES: &'static [(&'static str, HotSwapClass)] = &[
+                    ${for f in s.fields {
+                        ${let [hot] = f.attrs(#[hot_swap]) {
+                            (::core::stringify!(${f.name}), HotSwapClass::Free),
+                        }}
+                        ${let [restart] = f.attrs(#[restart_required(reason = $reason:literal)]) {
+                            (::core::stringify!(${f.name}), HotSwapClass::RequiresRestart { reason: ${restart.reason} }),
+                        }}
+                    }}
+                ];
+
+                fn classify_change(&self, new: &Self) -> SwapDecision {
+                    let mut reasons = Vec::new();
+                    ${for f in s.fields for restart in f.attrs(#[restart_required(reason = $reason:literal)]) {
+                        if self.${f.name} != new.${f.name} {
+                            reasons.push(${restart.reason});
+                        }
+                    }}
+                    if reasons.is_empty() {
+                        SwapDecision::Free
+                    } else {
+                        SwapDecision::RequiresRestart(reasons)
+                    }
+                }
+            }
+        }}
+    };
+}

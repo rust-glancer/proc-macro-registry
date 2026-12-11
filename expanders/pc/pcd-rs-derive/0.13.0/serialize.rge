@@ -1,0 +1,81 @@
+macro_rules! PcdSerialize {
+    derive() ($d:named_struct) => {
+        ${let supported = match d.type_generics { () => { plain }; _ => {}; }
+          let [allowed] = supported.entries((plain))
+          when none {
+              for f in d.fields
+              for option in f.options(pcd, (ignore))
+          }
+
+          let schema = match d.name {
+              _ => {
+                  ${for f in d.fields
+                    let type_info = match f.ty {
+                      ([$kind:ident; $count:expr]) => { ($kind [$count]), };
+                      ($kind:ident) => { ($kind [1]), };
+                      _ => { (unsupported [0]), };
+                    }
+                    for item in type_info.entries((($kind:ident [$($count:tt)*])))
+                    let kind = match item.kind {
+                          (u8) => { U8 };
+                          (u16) => { U16 };
+                          (u32) => { U32 };
+                          (u64) => { U64 };
+                          (i8) => { I8 };
+                          (i16) => { I16 };
+                          (i32) => { I32 };
+                          (i64) => { I64 };
+                          (f32) => { F32 };
+                          (f64) => { F64 };
+                          (Rgb) => { F32 };
+                          (Rgba) => { F32 };
+                          _ => { unsupported };
+                    }
+                    let renamed = match f.name {
+                        _ => {
+                            ${for attr in f.attrs(#[pcd($($args:tt)*)])
+                              for opt in attr.args.entries((rename = $name:literal)) { ${opt.name} }}
+                        };
+                    }
+                    let name = match renamed {
+                        ($name:literal) => { $name };
+                        _ => { stringify!(${f.name}) };
+                    }
+                    {
+                        (${kind} [(${name}).to_owned()] [${item.count}]),
+                    }}
+              };
+          }
+          when none {
+              for field in schema.entries((($kind:ident [$($name:tt)*] [$($count:tt)*])))
+              let invalid = match field.kind { (unsupported) => { bad }; _ => {}; }
+              let [found] = invalid.entries((bad))
+          }
+
+          {
+            impl ::pcd_rs::record::PcdSerialize for ${d.name} {
+                fn is_dynamic() -> bool { false }
+
+                fn write_spec() -> ::pcd_rs::metas::Schema {
+                    vec![
+                        ${for field in schema.entries((($kind:ident [$($name:tt)*] [$($count:tt)*]))) {
+                            (${field.name}, ::pcd_rs::metas::ValueKind::${field.kind}, ${field.count}),
+                        }}
+                    ].into_iter().collect::<::pcd_rs::metas::Schema>()
+                }
+
+                fn write_chunk<R: std::io::Write>(&self, writer: &mut R, fields: &::pcd_rs::metas::Schema)
+                    -> ::pcd_rs::Result<()> { unimplemented!() }
+
+                fn write_line<R: std::io::Write>(&self, writer: &mut R, fields: &::pcd_rs::metas::Schema)
+                    -> ::pcd_rs::Result<()> { unimplemented!() }
+            }
+        }}
+    } reads {
+        ${for f in d.fields
+          for attr in f.attrs(#[pcd($($args:tt)*)]) {
+            ${for opt in attr.args.entries((rename = $name:literal)) { note(${opt.name}, rename); }}
+
+        }}
+    };
+}

@@ -1,0 +1,67 @@
+macro_rules! Encode {
+    derive() ($item:named_struct) => {
+        impl ${item.impl_generics} ::wasm_dbms_api::prelude::Encode
+            for ${item.name}${item.type_generics} ${item.where_clause}
+        {
+            const SIZE: ::wasm_dbms_api::prelude::DataSize = {
+                use ::wasm_dbms_api::prelude::DataSize;
+                let sizes = [${for field in item.fields {
+                    <${field.ty} as ::wasm_dbms_api::prelude::Encode>::SIZE,
+                }}];
+                let mut bytes = 0;
+                let mut index = 0;
+                let mut size = DataSize::Fixed(0);
+                while index < sizes.len() {
+                    match sizes[index] {
+                        DataSize::Fixed(field) => {
+                            bytes += field;
+                            size = DataSize::Fixed(bytes);
+                        }
+                        DataSize::Dynamic => {
+                            size = DataSize::Dynamic;
+                            break;
+                        }
+                    }
+                    index += 1;
+                }
+                size
+            };
+
+            const ALIGNMENT: ::wasm_dbms_api::prelude::PageOffset = match <Self as ::wasm_dbms_api::prelude::Encode>::SIZE {
+                ::wasm_dbms_api::prelude::DataSize::Fixed(0) => 1,
+                ::wasm_dbms_api::prelude::DataSize::Fixed(size) => size,
+                ::wasm_dbms_api::prelude::DataSize::Dynamic => ::wasm_dbms_api::prelude::DEFAULT_ALIGNMENT,
+            };
+
+            fn size(&self) -> ::wasm_dbms_api::prelude::MSize {
+                ::wasm_dbms_api::prelude::MSize::MIN
+                ${for field in item.fields {
+                    .saturating_add(<${field.ty} as ::wasm_dbms_api::prelude::Encode>::size(&self.${field.name}))
+                }}
+            }
+
+            fn encode(&self) -> std::borrow::Cow<'_, [u8]> {
+                ${let [] = item.fields { std::borrow::Cow::Borrowed(&[]) }}
+                ${when any { for field in item.fields } {
+                    let mut __encoded = Vec::with_capacity(self.size() as usize);
+                    ${for field in item.fields {
+                        __encoded.extend_from_slice(&<${field.ty} as ::wasm_dbms_api::prelude::Encode>::encode(&self.${field.name}));
+                    }}
+                    std::borrow::Cow::Owned(__encoded)
+                }}
+            }
+
+            fn decode(__wasm_dbms_data: std::borrow::Cow<[u8]>) -> ::wasm_dbms_api::prelude::MemoryResult<Self> {
+                let mut __wasm_dbms_offset = 0;
+                ${for field in item.fields {
+                    let ${field.name} =
+                        <${field.ty} as ::wasm_dbms_api::prelude::Encode>::decode(
+                            std::borrow::Cow::Borrowed(&__wasm_dbms_data[__wasm_dbms_offset..]),
+                        )?;
+                    __wasm_dbms_offset += <${field.ty} as ::wasm_dbms_api::prelude::Encode>::size(&${field.name}) as usize;
+                }}
+                Ok(Self { ${for field in item.fields { ${field.name}, }} })
+            }
+        }
+    };
+}

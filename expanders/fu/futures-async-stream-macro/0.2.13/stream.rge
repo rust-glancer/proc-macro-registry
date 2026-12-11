@@ -1,0 +1,65 @@
+macro_rules! stream {
+    attr($($args:tt)*) ($function:fn_item) => {
+        ${let result = match function {
+              ($(#[$attr:meta])* $vis:vis async fn $name:ident () $body:block) => {
+                  ${let [item] = args.entries((item = $value:ty))
+                    let mode = match function.name {
+                        _ => {
+                            ${for opt in args.entries((boxed), (boxed_local)) { ${opt.head}, }}
+                        };
+                    }
+                    let ty = match mode {
+                        () => { impl ::futures_async_stream::__private::stream::Stream<Item = ${item.value}> };
+                        (boxed,) => { ::futures_async_stream::__private::Pin<Box<
+                            dyn ::futures_async_stream::__private::stream::Stream<Item = ${item.value}> + ::futures_async_stream::__private::Send
+                        >> };
+                        (boxed_local,) => { ::futures_async_stream::__private::Pin<Box<
+                            dyn ::futures_async_stream::__private::stream::Stream<Item = ${item.value}>
+                        >> };
+                        _ => {};
+                    }
+                    let supported = match ty { () => {}; _ => { yes }; }
+                    let [_] = supported.entries((yes)) {
+                        ${function.outer_attrs}
+                        $vis fn $name() -> $ty {
+                            ${let body = match mode {
+                                () => {
+                                    struct Empty;
+                                    impl ::futures_async_stream::__private::stream::Stream for Empty {
+                                        type Item = ${item.value};
+                                        fn poll_next(
+                                            self: ::core::pin::Pin<&mut Self>,
+                                            _: &mut ::core::task::Context<'_>,
+                                        ) -> ::core::task::Poll<Option<Self::Item>> {
+                                            ::core::task::Poll::Ready(None)
+                                        }
+                                    }
+                                    Empty
+                                };
+                                _ => { unimplemented!() };
+                            } { $body }}
+                        }
+                    }}
+              };
+              _ => {};
+          }
+          let replacement = match result { () => { $function }; _ => { $result }; }
+          { $replacement }}
+    } reads {
+        ${for opt in args.entries((item = $value:ty)) {
+            note(${opt.head}, item);
+            ty(${opt.value});
+        }}
+        ${for opt in args.entries(($key:ident))
+          let detail = match opt.key {
+            (boxed) => { note(${opt.key}, boxed); };
+            (boxed_local) => { note(${opt.key}, boxed_local); };
+            _ => {};
+          } { $detail }}
+        ${let body = match function {
+              ($(#[$attr:meta])* $vis:vis async fn $name:ident () $body:block) => { $body };
+              _ => {};
+          }
+          for block in body.entries(($block:block)) { expr(${block.block}); }}
+    };
+}

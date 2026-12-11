@@ -1,0 +1,96 @@
+macro_rules! FromAttributes {
+    derive() ($s:struct_or_enum) => {
+        ${let overrides = match s.name {
+              _ => {
+                  ${for option in s.options(darling, (crate $($tail:tt)*))
+                    { (crate ${option.tail}) }}
+              };
+          }
+          let runtime = match overrides {
+              () => { ::darling };
+              ((crate = $path:path)) => { $path };
+              _ => {};
+          }
+          // Generic receivers can acquire inferred bounds from the fields that Darling reads.
+          let receiver = match s.type_generics {
+              () => { (${let shape = match s {
+                  ($(#[$attr:meta])* $vis:vis struct $name:ident ($($fields:tt)*) $($rest:tt)*) => {
+                      ${let [_] = s.fields { supported }}
+                  };
+                  ($(#[$attr:meta])* $vis:vis struct $name:ident $($rest:tt)*) => {
+                      ${let [_] = s.options(darling, (transparent))
+                        let [_] = s.fields { supported }}
+                      ${let [] = s.options(darling, (transparent))
+                        let [_] = s.options(darling, (attributes($($entries:tt)*)))
+                        when any {
+                            for attrs in s.attrs(#[darling($($args:tt)*)])
+                            for option in attrs.args.entries((attributes($($name:path),+ $(,)?)))
+                        }
+                        { supported }}
+                  };
+                  _ => {};
+              } { $shape }}) ${runtime} };
+              _ => {};
+          }
+          let generated = match receiver {
+              ((supported) $r:path) => {
+                  impl $r::FromAttributes for ${s.name} ${s.where_clause} {
+                      fn from_attributes(input: &[$r::export::syn::Attribute]) -> $r::Result<Self> {
+                          unimplemented!()
+                      }
+                  }
+              };
+              _ => {};
+          }
+          { $generated }}
+    } reads {
+        ${for attr in s.attrs(#[darling($($args:tt)*)])
+          for opt in attr.args.entries((map = $value:expr), (and_then = $value:expr))
+          let reference = match opt.value {
+              ($path:literal) => { path_in_string($path, value); };
+              _ => { expr(${opt.value}); };
+          }
+          let help = match opt.head {
+              (map) => { note(${opt.head}, map); };
+              (and_then) => { note(${opt.head}, and_then); };
+              _ => {};
+          }
+          { $help $reference }}
+        ${for attr in s.attrs(#[darling($($args:tt)*)])
+          for opt in attr.args.entries(
+              (crate = $value:expr), ($key:ident ($($args:tt)*)), ($key:ident)
+          )
+          let help = match opt.head {
+              (crate) => {
+                  note(${opt.head}, crate);
+                  ${let reference = match opt.value {
+                      ($path:literal) => { path_in_string($path, module); };
+                      _ => {};
+                  } { $reference }}
+              };
+              (attributes) => { note(${opt.head}, attributes); };
+              (forward_attrs) => { note(${opt.head}, forward_attrs); };
+              (transparent) => { note(${opt.head}, transparent); };
+              _ => {};
+          }
+          { $help }}
+        ${for field in s.fields
+          for attr in field.attrs(#[darling($($args:tt)*)])
+          for opt in attr.args.entries(($key:ident $(= $value:expr)?))
+          let reference = match opt.value {
+              () => {};
+              ($path:literal) => { path_in_string($path, value); };
+              _ => { expr(${opt.value}); };
+          }
+          let help = match opt.key {
+              (rename) => { note(${opt.head}, rename); };
+              (skip) => { note(${opt.head}, skip); };
+              (with) => { note(${opt.head}, with); $reference };
+              (map) => { note(${opt.head}, map); $reference };
+              (and_then) => { note(${opt.head}, and_then); $reference };
+              (default) => { note(${opt.head}, default); $reference };
+              _ => {};
+          }
+          { $help }}
+    };
+}

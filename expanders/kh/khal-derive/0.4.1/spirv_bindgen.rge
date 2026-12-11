@@ -1,0 +1,69 @@
+macro_rules! spirv_bindgen {
+    attr($($args:tt)*) ($f:fn_item) => {
+        $f
+
+        ${let output = match args {
+            (spirv_passthrough $(, $($rest:tt)*)?) => {};
+            (force_cpu_coroutines $(, $($rest:tt)*)?) => {};
+            ($wrapper:ident $(, $option:ident)* $(,)?) => {
+                ${let wrapped = match f {
+                    (
+                        $(#[$attr:meta])* $vis:vis fn $name:ident(
+                            #[spirv(storage_buffer, descriptor_set = $set:literal, binding = $index:literal)]
+                            $input:ident : &[$element:ty] $(,)?
+                        ) $body:block
+                    ) => {
+                        #[cfg(not(any(target_arch = "spirv", target_arch = "nvptx64")))]
+                        #[derive(::khal::ShaderArgs)]
+                        ${for attr in f.attrs(#[spirv(compute(threads($($dimensions:tt)*)))]) {
+                            #[workgroup_size(${attr.dimensions})]
+                        }}
+                        pub struct ${concat($wrapper, Args)}<'a> {
+                            #[storage(set = $set, index = $index)]
+                            pub $input: ::khal::backend::GpuBufferSlice<'a, $element>,
+                        }
+
+                        #[cfg(not(any(target_arch = "spirv", target_arch = "nvptx64")))]
+                        pub struct $wrapper {
+                            pub function: ::khal::backend::GpuFunction<${concat($wrapper, Args)}<'static>>,
+                        }
+
+                        #[cfg(not(any(target_arch = "spirv", target_arch = "nvptx64")))]
+                        impl $wrapper {
+                            pub const ENTRY_POINT: &'static str = stringify!($name);
+                            pub const MODULE_PATH: &'static str = module_path!();
+                            ${when any { for flag in args.entries((spirv_passthrough)) } {
+                                pub const SPIRV_PASSTHROUGH: bool = true;
+                            }}
+                            ${when none { for flag in args.entries((spirv_passthrough)) } {
+                                pub const SPIRV_PASSTHROUGH: bool = false;
+                            }}
+
+                            pub fn from_dir(backend: &::khal::backend::GpuBackend, dir: &::khal::re_exports::include_dir::Dir<'static>) -> Result<Self, ::khal::backend::GpuBackendError> {
+                                unimplemented!()
+                            }
+
+                            pub fn from_dir_with_entry_point(backend: &::khal::backend::GpuBackend, dir: &::khal::re_exports::include_dir::Dir<'static>, entry_point: &str) -> Result<Self, ::khal::backend::GpuBackendError> {
+                                unimplemented!()
+                            }
+
+                            pub fn call<'a>(
+                                &self,
+                                pass: &mut ::khal::backend::GpuPass,
+                                grid: impl Into<::khal::backend::DispatchGrid<'a, ::khal::backend::GpuBackend>>,
+                                $input: &'a impl ::khal::AsGpuSlice<$element>,
+                            ) -> Result<(), ::khal::backend::GpuBackendError> {
+                                unimplemented!()
+                            }
+                        }
+                    };
+                    _ => {};
+                } { $wrapped }}
+            };
+            _ => {};
+        } { $output }}
+    } reads {
+        ${for option in args.entries((spirv_passthrough)) { note(${option.head}, spirv_passthrough); }}
+        ${for option in args.entries((force_cpu_coroutines)) { note(${option.head}, force_cpu_coroutines); }}
+    };
+}

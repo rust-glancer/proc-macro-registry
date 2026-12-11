@@ -1,0 +1,156 @@
+macro_rules! Deserialize {
+    derive() ($d:named_struct) => {
+        ${
+          let eligible = match d.impl_generics {
+              () => { supported };
+              (<$t:ident>) => { supported };
+              _ => {};
+          }
+          let [_] = eligible.entries((supported))
+          let written = match d.where_clause {
+              (where $($predicates:tt)+) => { , $predicates };
+              _ => {};
+          }
+          let bounds = match d.impl_generics {
+              (<$t:ident>) => { where $t: microserde::Deserialize $written };
+              _ => { ${d.where_clause} };
+          }
+          let [] = d.attrs(serde)
+          when none {
+              for field in d.fields
+              for opt in field.options(serde, ($written:meta))
+              let [] = opt.written.entries((rename = $name:literal), (default))
+          }
+          let visitor_decl = match d.impl_generics {
+              (<$t:ident>) => { <'__a, $t: '__a> };
+              _ => { <'__a> };
+          }
+          let visitor_args = match d.impl_generics {
+              (<$t:ident>) => { <'__a, $t> };
+              _ => { <'__a> };
+          }
+          {
+              const _: () = {
+                  pub struct __Visitor $visitor_decl ${d.where_clause} {
+                      __out: &'__a mut microserde::export::Option<${d.name}${d.type_generics}>,
+                  }
+
+                  impl ${d.impl_generics} microserde::Deserialize for ${d.name}${d.type_generics} $bounds {
+                      type Visitor<'__a> = __Visitor $visitor_args where Self: '__a;
+
+                      fn begin(__out: &mut microserde::export::Option<Self>) -> Self::Visitor<'_> {
+                          __Visitor { __out }
+                      }
+                  }
+
+                  impl $visitor_decl microserde::de::Visitor for __Visitor $visitor_args $bounds {
+                      fn map<'__s>(self: microserde::export::Box<Self>) -> microserde::Result<microserde::export::Box<dyn microserde::de::Map + '__s>>
+                      where Self: '__s
+                      {
+                          unimplemented!()
+                      }
+                  }
+              };
+          }}
+    } reads {
+        ${for f in d.fields
+          for attr in f.attrs(#[serde($($args:tt)*)]) {
+              ${for opt in attr.args.entries((rename = $name:literal)) { note(${opt.head}, rename); }}
+              ${for opt in attr.args.entries((default)) { note(${opt.head}, default); }}
+          }}
+    };
+
+    derive() ($d:tuple_struct) => {
+        ${
+          let eligible = match d.impl_generics {
+              () => { supported };
+              (<$t:ident>) => { supported };
+              _ => {};
+          }
+          let [_] = eligible.entries((supported))
+          let written = match d.where_clause {
+              (where $($predicates:tt)+) => { , $predicates };
+              _ => {};
+          }
+          let bounds = match d.impl_generics {
+              (<$t:ident>) => { where $t: microserde::Deserialize $written };
+              _ => { ${d.where_clause} };
+          }
+          let [_] = d.attrs(#[serde(transparent $(,)? )])
+          let [inner] = d.fields
+          {
+              impl ${d.impl_generics} microserde::Deserialize for ${d.name}${d.type_generics} $bounds {
+                  type Visitor<'__a> = microserde::de::TransparentVisitor<'__a, Self> where Self: '__a;
+
+                  fn begin(__out: &mut microserde::export::Option<Self>) -> Self::Visitor<'_> {
+                      microserde::de::transparent(__out)
+                  }
+              }
+
+              impl ${d.impl_generics} microserde::de::Transparent for ${d.name}${d.type_generics} $bounds {
+                  type Inner = ${inner.ty};
+
+                  fn wrap(__value: Self::Inner) -> Self { Self(__value) }
+              }
+          }}
+    } reads {
+        ${for attr in d.attrs(#[serde($($args:tt)*)])
+          for opt in attr.args.entries((transparent)) {
+              note(${opt.head}, transparent);
+          }}
+    };
+
+    derive() ($d:enum_item) => {
+        ${
+          let generic = match d.impl_generics { () => { concrete }; _ => {}; }
+          let [_] = generic.entries((concrete))
+          let bounds = match d.where_clause { () => { absent }; _ => {}; }
+          let [_] = bounds.entries((absent))
+          when none { for variant in d.variants for field in variant.fields }
+          when none {
+              for variant in d.variants
+              for opt in variant.options(serde, ($written:meta))
+              let [] = opt.written.entries((rename = $name:literal))
+          }
+          {
+              const _: () = {
+                  pub struct __Visitor<'__a> {
+                      __out: &'__a mut microserde::export::Option<${d.name}>,
+                  }
+
+                  impl microserde::Deserialize for ${d.name} {
+                      type Visitor<'__a> = __Visitor<'__a>;
+
+                      fn begin(__out: &mut microserde::export::Option<Self>) -> Self::Visitor<'_> {
+                          __Visitor { __out }
+                      }
+                  }
+
+                  impl<'__a> microserde::de::Visitor for __Visitor<'__a> {
+                      fn scalar(&mut self, __s: &microserde::de::Scalar) -> microserde::Result<()> {
+                          let microserde::de::Scalar::Str(__s) = __s else {
+                              return microserde::export::Err(microserde::Error);
+                          };
+                          let __value = match *__s {
+                              ${for v in d.variants
+                                for opt in v.options(serde, (rename = $value:literal))
+                                { ${opt.value} => ${d.name}::${v.name}, }}
+                              ${for v in d.variants
+                                let [] = v.options(serde, (rename = $value:literal))
+                                { stringify!(${v.name}) => ${d.name}::${v.name}, }}
+                              _ => return microserde::export::Err(microserde::Error),
+                          };
+                          *self.__out = microserde::export::Some(__value);
+                          microserde::export::Ok(())
+                      }
+                  }
+              };
+          }}
+    } reads {
+        ${for variant in d.variants
+          for attr in variant.attrs(#[serde($($args:tt)*)])
+          for opt in attr.args.entries((rename = $name:literal)) {
+              note(${opt.head}, rename);
+          }}
+    };
+}

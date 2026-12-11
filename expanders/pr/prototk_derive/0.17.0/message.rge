@@ -1,0 +1,149 @@
+macro_rules! Message {
+    derive() ($d:struct_or_enum) => {
+        ${let params = match d.type_generics {
+            () => { (<'prototk>) ('prototk) };
+            (<$lt:lifetime $(,)?>) => { (${d.impl_generics}) ($lt) };
+            (<$lt:lifetime, $t:ident $(,)?>) => { (${d.impl_generics}) ($lt) };
+            (<$t:ident>) => {
+                ${let plain = match d.impl_generics {
+                    (<$t:ident>) => { (<'prototk, $t: 'prototk>) ('prototk) };
+                    _ => {};
+                } { $plain }}
+            };
+            _ => {};
+        }
+        let [g] = params.entries((($($decl:tt)*) ($lt:lifetime)))
+        let shape = match d {
+            ($(#[$attr:meta])* $vis:vis enum $name:ident $($rest:tt)*) => {};
+            _ => {
+                ${let unsupported = match d.name {
+                    _ => {
+                        ${for field in d.fields
+                          let positional = match field {
+                              ($(#[$attr:meta])* $vis:vis $ty:ty) => { (tuple) };
+                              _ => {};
+                          }
+                          { $positional }}
+                    };
+                }
+                let ok = match unsupported { () => { (named) }; _ => {}; }
+                { $ok }}
+            };
+        }
+        let pack_fields = match shape {
+            ((named)) => {
+                ${for f in d.fields
+                  for opt in f.attrs(#[prototk($number:literal, $kind:path $(,)? )])
+                  let codec = match opt.kind {
+                      (message) => {
+                          ${let inner = match f.ty {
+                              (Vec<$inner:ty>) => { $inner };
+                              (Option<$inner:ty>) => { $inner };
+                              _ => { ${f.ty} };
+                          } { ::prototk::field_types::message::<$inner> }}
+                      };
+                      _ => { ::prototk::field_types::${opt.kind} };
+                  }
+                  {
+                      let packet = packet.pack($codec::field_packer(
+                          ::prototk::FieldNumber::must(${opt.number}),
+                          &self.${f.name},
+                      ));
+                  }}
+            };
+            _ => {};
+        }
+        {
+            impl ${g.decl} ::prototk::Message<${g.lt}> for ${d.name}${d.type_generics} ${d.where_clause} {}
+
+            impl ${d.impl_generics} buffertk::Packable for ${d.name}${d.type_generics} ${d.where_clause} {
+                fn pack_sz(&self) -> usize {
+                    ${let body = match shape {
+                        ((named)) => {
+                            use buffertk::Packable;
+                            use prototk::{FieldPackHelper, FieldType};
+                            let packet = ::buffertk::stack_pack(());
+                            $pack_fields
+                            packet.pack_sz()
+                        };
+                        _ => { unimplemented!() };
+                    } { $body }}
+                }
+
+                fn pack(&self, buf: &mut [u8]) {
+                    ${let body = match shape {
+                        ((named)) => {
+                            use prototk::{FieldPackHelper, FieldType};
+                            let packet = ::buffertk::stack_pack(());
+                            $pack_fields
+                            packet.into_slice(buf);
+                        };
+                        _ => { unimplemented!() };
+                    } { $body }}
+                }
+
+                fn stream<W: std::io::Write>(&self, writer: &mut W) -> std::result::Result<usize, std::io::Error> {
+                    ${let body = match shape {
+                        ((named)) => {
+                            use prototk::{FieldPackHelper, FieldType};
+                            let packet = ::buffertk::stack_pack(());
+                            $pack_fields
+                            packet.stream(writer)
+                        };
+                        _ => { unimplemented!() };
+                    } { $body }}
+                }
+            }
+
+            impl ${g.decl} buffertk::Unpackable<${g.lt}> for ${d.name}${d.type_generics} ${d.where_clause} {
+                type Error = ::prototk::SError;
+
+                fn unpack<'b>(buf: &'b [u8]) -> std::result::Result<(Self, &'b [u8]), ::prototk::SError>
+                where
+                    'b: ${g.lt},
+                {
+                    unimplemented!()
+                }
+            }
+
+            impl ${g.decl} ::prototk::FieldPackHelper<
+                ${g.lt}, ::prototk::field_types::message<${d.name}${d.type_generics}>
+            > for ${d.name}${d.type_generics} ${d.where_clause} {
+                fn field_pack_sz(&self, tag: &::prototk::Tag) -> usize { unimplemented!() }
+                fn field_pack(&self, tag: &::prototk::Tag, out: &mut [u8]) { unimplemented!() }
+            }
+
+            impl ${g.decl} ::prototk::FieldUnpackHelper<
+                ${g.lt}, ::prototk::field_types::message<${d.name}${d.type_generics}>
+            > for ${d.name}${d.type_generics} ${d.where_clause} {
+                fn merge_field(&mut self, proto: ::prototk::field_types::message<${d.name}${d.type_generics}>) {
+                    *self = proto.unwrap_message();
+                }
+            }
+
+            impl ${d.impl_generics} From<::prototk::field_types::message<Self>> for ${d.name}${d.type_generics} ${d.where_clause} {
+                fn from(proto: ::prototk::field_types::message<Self>) -> Self {
+                    proto.unwrap_message()
+                }
+            }
+        }}
+    } reads {
+        ${for field in d.all_fields
+          for opt in field.attrs(#[prototk($number:literal, $kind:path $(,)? )])
+          {
+              note(${opt.number}, field_number);
+              ty(::prototk::field_types::${opt.kind});
+          }}
+        ${let variants = match d {
+            ($(#[$attr:meta])* $vis:vis enum $name:ident $($rest:tt)*) => {
+                ${for variant in d.variants
+                  for opt in variant.attrs(#[prototk($number:literal, $kind:path $(,)? )])
+                  {
+                      note(${opt.number}, field_number);
+                      ty(::prototk::field_types::${opt.kind});
+                  }}
+            };
+            _ => {};
+        } { $variants }}
+    };
+}

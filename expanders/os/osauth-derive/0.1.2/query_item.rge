@@ -1,0 +1,41 @@
+macro_rules! QueryItem {
+    derive() ($s:enum_item) => {
+        ${let plain = match s.impl_generics { () => { yes }; _ => {}; }
+          let [_] = plain.entries((yes))
+          when any { for v in s.variants }
+          when none {
+              for v in s.variants
+              let valid = match v {
+                  ($(#[$attrs:meta])* $name:ident($ty:ty $(,)?)) => { yes };
+                  _ => {};
+              }
+              let [] = valid.entries((yes))
+          }
+          when none {
+              for v in s.variants
+              let [] = v.attrs(#[query_item = $name:literal])
+          }
+          {
+              impl ::osauth::QueryItem for ${s.name} {
+                  fn query_item(&self) -> ::std::result::Result<(&str, ::std::borrow::Cow<str>), ::osauth::Error> {
+                      Ok(match self {
+                          ${for v in s.variants
+                            let [field] = v.fields
+                            let [key] = v.attrs(#[query_item = $name:literal])
+                            let value = match field.ty {
+                                (String) => { ::std::borrow::Cow::Borrowed(value.as_str()) };
+                                (bool) => { ::std::borrow::Cow::Borrowed(if *value { "true" } else { "false" }) };
+                                _ => { value.to_string().into() };
+                            }
+                            {
+                                Self::${v.name}(value) => (${key.name}, $value),
+                            }}
+                      })
+                  }
+              }
+          }}
+    } reads {
+        ${for v in s.variants for attr in v.attrs(#[$option:ident = $value:literal])
+          for opt in attr.option.entries((query_item)) { note(${opt.head}, query_item); }}
+    };
+}

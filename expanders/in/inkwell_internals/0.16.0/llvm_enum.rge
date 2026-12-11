@@ -1,0 +1,77 @@
+macro_rules! llvm_enum {
+    attr($llvm:path) ($d:enum_item) => {
+        ${let plain = match d.impl_generics { () => { supported }; _ => {}; }
+          let [_] = plain.entries((supported))
+          when none {
+              for variant in d.variants
+              let shape = match variant {
+                  ($(#[$attribute:meta])* $name:ident $(= $value:expr)?) => { supported };
+                  _ => {};
+              }
+              let [] = shape.entries((supported))
+          }
+          when none { for variant in d.variants for attr in variant.attrs(llvm_versions) }
+          let pairs = match d.name {
+              _ => {
+                  ${for variant in d.variants {
+                      ${let [] = variant.attrs(llvm_variant) {
+                          (${variant.name}, ${concat(LLVM, ${variant.name})}),
+                      }}
+                      ${let [attr] = variant.attrs(#[llvm_variant($name:ident)]) {
+                          (${variant.name}, ${attr.name}),
+                      }}
+                  }}
+              };
+          }
+          when none {
+              for variant in d.variants
+              when any { for attr in variant.attrs(llvm_variant) }
+              when none { let [_] = variant.attrs(#[llvm_variant($name:ident)]) }
+          }
+          {
+              ${d.outer_attrs}
+              ${d.vis} enum ${d.name} {
+                  ${for variant in d.variants {
+                      ${for attr in variant.attrs(#[ $key:ident ]) { #[${attr.key}] }}
+                      ${for attr in variant.attrs(#[ $key:ident ($($written:tt)*) ])
+                        let keep = match attr.key { (llvm_variant) => {}; _ => { yes }; }
+                        let [_] = keep.entries((yes))
+                        { #[${attr.key}(${attr.written})] }}
+                      ${for attr in variant.attrs(#[ $key:ident = $value:expr ]) {
+                          #[${attr.key} = ${attr.value}]
+                      }}
+                      ${variant.name}${variant.discriminant},
+                  }}
+              }
+
+              impl ${d.name} {
+                  fn new(src: $llvm) -> Self {
+                      match src {
+                          ${for pair in pairs.entries((($rust:ident, $llvm_variant:ident))) {
+                              $llvm::${pair.llvm_variant} => { Self::${pair.rust} },
+                          }}
+                      }
+                  }
+              }
+
+              impl From<$llvm> for ${d.name} {
+                  fn from(src: $llvm) -> Self { Self::new(src) }
+              }
+
+              impl Into<$llvm> for ${d.name} {
+                  fn into(self) -> $llvm {
+                      match self {
+                          ${for pair in pairs.entries((($rust:ident, $llvm_variant:ident))) {
+                              Self::${pair.rust} => { $llvm::${pair.llvm_variant} },
+                          }}
+                      }
+                  }
+              }
+          }}
+    } reads {
+        ${for variant in d.variants for attr in variant.attrs(#[ $key:ident ($name:ident) ])
+          let selected = match attr.key { (llvm_variant) => { yes }; _ => {}; }
+          let [_] = selected.entries((yes))
+          { note(${attr.key}, llvm_variant); }}
+    };
+}

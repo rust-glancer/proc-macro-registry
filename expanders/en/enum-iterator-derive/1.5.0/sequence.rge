@@ -1,0 +1,65 @@
+macro_rules! Sequence {
+    derive() ($s:struct_or_enum) => {
+        ${let runtime = match s {
+            _ => {
+                ${let [] = s.attrs(enum_iterator) { (::enum_iterator) }}
+                ${let [opt] = s.options(enum_iterator, (crate = $path:path)) { (${opt.path}) }}
+            };
+        }
+        let [krate] = runtime.entries((($path:path)))
+        let form = match s {
+            ($(#[$a:meta])* $vis:vis enum $name:ident $($rest:tt)*) => { enum_owner };
+            _ => { struct_owner };
+        }
+        let eligibility = match s.impl_generics {
+            () => { yes };
+            _ => {
+                ${when none {
+                    for field in s.all_fields
+                    when none { let [_] = field.parent.fields }
+                    when none { let [_, _] = field.parent.fields }
+                } { yes }}
+            };
+        }
+        let [_] = eligibility.entries((yes))
+        let cardinality = match form {
+            (enum_owner) => {
+                0 ${for v in s.variants {
+                    + (1 ${for f in v.fields { * <${f.ty} as ${krate.path}::Sequence>::CARDINALITY }})
+                }}
+            };
+            _ => { 1 ${for f in s.fields { * <${f.ty} as ${krate.path}::Sequence>::CARDINALITY }} };
+        }
+        let bounds = match s.impl_generics {
+            () => { ${s.where_clause} };
+            _ => {
+                ${when any { for _ in s.all_fields } {
+                    where
+                        ${for f in s.all_fields { ${f.ty}: ${krate.path}::Sequence, }}
+                        ${let clone = match form {
+                            (enum_owner) => {
+                                ${for v in s.variants let [left, _] = v.fields { ${left.ty}: ::core::clone::Clone, }}
+                            };
+                            _ => { ${let [left, _] = s.fields { ${left.ty}: ::core::clone::Clone, }} };
+                        } { $clone }}
+                        ${let tail = match s.where_clause {
+                            (where $($rest:tt)*) => { $rest };
+                            _ => {};
+                        } { $tail }}
+                }}
+                ${let [] = s.all_fields { ${s.where_clause} }}
+            };
+        } {
+            impl ${s.impl_generics} ${krate.path}::Sequence for ${s.name}${s.type_generics} $bounds {
+                const CARDINALITY: usize = $cardinality;
+                fn next(&self) -> ::core::option::Option<Self> { unimplemented!() }
+                fn previous(&self) -> ::core::option::Option<Self> { unimplemented!() }
+                fn first() -> ::core::option::Option<Self> { unimplemented!() }
+                fn last() -> ::core::option::Option<Self> { unimplemented!() }
+            }
+        }}
+    } reads {
+        ${for a in s.attrs(#[enum_iterator($($args:tt)*)])
+          for opt in a.args.entries((crate = $p:path)) { note(${opt.head}, runtime); }}
+    };
+}

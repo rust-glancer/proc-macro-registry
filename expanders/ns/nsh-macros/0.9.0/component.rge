@@ -1,0 +1,73 @@
+macro_rules! component {
+    attr($($args:tt)*) ($f:fn_item) => {
+        ${let signature = match f {
+              ($(#[$a:meta])* $vis:vis fn $name:ident($props:ident : $props_ty:ty, $scope:ident : Scope<$event:ty> $(,)?) -> $out:ty $body:block) => {
+                  signature(($props : $props_ty), ($scope : Scope<$event>), $props_ty, $event, $out, $body)
+              };
+              ($(#[$a:meta])* $vis:vis fn $name:ident($scope:ident : Scope<$event:ty> $(,)?) -> $out:ty $body:block) => {
+                  signature((_ : ()), ($scope : Scope<$event>), (), $event, $out, $body)
+              };
+              ($(#[$a:meta])* $vis:vis fn $name:ident($props:ident : $props_ty:ty $(,)?) -> $out:ty $body:block) => {
+                  signature(($props : $props_ty), (_ : ::nsh_core::element::Scope<::nsh_core::element::NoEvent>), $props_ty, ::nsh_core::element::NoEvent, $out, $body)
+              };
+              ($(#[$a:meta])* $vis:vis fn $name:ident() -> $out:ty $body:block) => {
+                  signature((_ : ()), (_ : ::nsh_core::element::Scope<::nsh_core::element::NoEvent>), (), ::nsh_core::element::NoEvent, $out, $body)
+              };
+              _ => {};
+          }
+          let replacement = match signature {
+              () => { $f };
+              _ => {
+                  ${let [sig] = signature.entries((signature(
+                      ($($props:tt)*), ($($scope:tt)*), $prop_type:ty, $event:ty, $out:ty, $body:block
+                  )))
+                  let element = match f.name { _ => { ${concat(${f.name}, Element)} }; } {
+                    ${f.vis} struct $element(::nsh_core::element::ComponentElement<${f.name}>);
+
+                    impl ::nsh_core::element::Element for $element {
+                        fn node(&mut self) -> &mut ::nsh_core::element::ElNode {
+                            ::nsh_core::element::Element::node(&mut self.0)
+                        }
+                    }
+
+                    impl ::nsh_core::element::ParentElement for $element {}
+
+                    impl ::nsh_core::element::IntoElement for $element {
+                        fn into_element(self) -> ::nsh_core::element::AnyElement {
+                            ::nsh_core::element::IntoElement::into_element(self.0)
+                        }
+                    }
+
+                    impl ::nsh_core::element::ComponentBuilder for $element {
+                        type Component = ${f.name};
+
+                        fn __element(&mut self) -> &mut ::nsh_core::element::ComponentElement<${f.name}> {
+                            &mut self.0
+                        }
+                    }
+
+                    ${f.outer_attrs}
+                    #[derive(Debug, Default, Clone, Copy)]
+                    ${f.vis} struct ${f.name};
+
+                    impl ::nsh_core::element::Component for ${f.name} {
+                        type Props = ${sig.prop_type};
+                        type Event = ${sig.event};
+                        const DOC: &'static str = "";
+
+                        ${let [opt] = args.entries((methods = $api:path)) {
+                            const METHODS: ::nsh_core::element::Methods = ::nsh_core::element::Methods::of::<${opt.api}>();
+                        }}
+
+                        fn view(${sig.props}, ${sig.scope}) -> ${sig.out} ${sig.body}
+                    }
+                  }}
+              };
+          } { $replacement }}
+    } reads {
+        ${for opt in args.entries((methods = $api:path)) {
+            note(${opt.head}, methods);
+            ty(${opt.api});
+        }}
+    };
+}

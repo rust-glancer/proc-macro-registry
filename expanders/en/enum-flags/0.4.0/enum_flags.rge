@@ -1,0 +1,191 @@
+macro_rules! enum_flags {
+    attr($($args:tt)*) ($e:enum_item) => {
+        ${let selected = match e.name {
+              _ => {
+                  ${let [attr] = e.attrs(#[repr($ty:ident)]) { ${attr.ty} }}
+                  ${let [] = e.attrs(repr) { usize }}
+              };
+          }
+          let [repr] = selected.entries(($ty:ident))
+          let plain = match e.type_generics { () => { yes }; _ => {}; }
+          let [_] = plain.entries((yes))
+          when none {
+              for v in e.variants
+              let shape = match v {
+                  ($(#[$attr:meta])* $name:ident $(= $value:expr)?) => {};
+                  _ => { unsupported };
+              }
+              let [_] = shape.entries((unsupported))
+          } {
+            ${e.outer_attrs}
+            ${let [] = e.attrs(repr) { #[repr(usize)] }}
+            ${when none { for attr in e.attrs(#[derive($($args:tt)*)]) let [_] = attr.args.entries((Copy)) } {
+                #[derive(Copy)]
+            }}
+            ${when none { for attr in e.attrs(#[derive($($args:tt)*)]) let [_] = attr.args.entries((Clone)) } {
+                #[derive(Clone)]
+            }}
+            ${when none { for attr in e.attrs(#[derive($($args:tt)*)]) let [_] = attr.args.entries((PartialEq)) } {
+                #[derive(PartialEq)]
+            }}
+            ${e.vis} enum ${e.name} {
+                ${for v in e.variants { ${v.outer_attrs} ${v.name} ${v.discriminant}, }}
+                __Composed__(${repr.ty}),
+            }
+
+            impl ${e.name} {
+                ${e.vis} fn has_flag(&self, other: Self) -> bool { self.contains(other) }
+                ${e.vis} fn is_empty(&self) -> bool { self.as_num() == 0 }
+
+                ${e.vis} fn is_all(&self) -> bool {
+                    let all = 0 ${for v in e.variants { | Self::${v.name}.as_num() }};
+                    *self == Self::from(all)
+                }
+
+                ${e.vis} fn contains(&self, other: Self) -> bool {
+                    let current = self.as_num();
+                    let mask = other.as_num();
+                    if current == 0 { mask == 0 } else { (current & mask) != 0 }
+                }
+
+                ${e.vis} fn clear(&mut self) { *self = Self::from(0); }
+                ${e.vis} fn insert(&mut self, other: Self) { *self |= other; }
+                ${e.vis} fn remove(&mut self, other: Self) { *self &= !other; }
+                ${e.vis} fn toggle(&mut self, other: Self) { *self ^= other; }
+
+                ${e.vis} fn set(&mut self, other: Self, enabled: bool) {
+                    if enabled { self.insert(other); } else { self.remove(other); }
+                }
+
+                ${e.vis} fn intersection(&self, other: Self) -> Self { *self & other }
+                ${e.vis} fn union(&self, other: Self) -> Self { *self | other }
+                ${e.vis} fn difference(&self, other: Self) -> Self { *self & !other }
+                ${e.vis} fn symmetric_difference(&self, other: Self) -> Self { *self ^ other }
+                ${e.vis} fn from_num(value: ${repr.ty}) -> Self { value.into() }
+                ${e.vis} fn as_num(&self) -> ${repr.ty} { self.into() }
+            }
+
+            impl From<${repr.ty}> for ${e.name} {
+                fn from(value: ${repr.ty}) -> Self {
+                    let mut ordinal: ${repr.ty} = 0;
+                    ${for v in e.variants {
+                        ${let [start] = v.discriminant.entries((= $value:expr)) { ordinal = ${start.value}; }}
+                        if value == ordinal {
+                            return Self::${v.name};
+                        }
+                        ordinal = ordinal.wrapping_add(1);
+                    }}
+                    Self::__Composed__(value)
+                }
+            }
+
+            impl From<${e.name}> for ${repr.ty} {
+                fn from(value: ${e.name}) -> Self {
+                    if let ${e.name}::__Composed__(bits) = value {
+                        return bits;
+                    }
+
+                    let mut ordinal: ${repr.ty} = 0;
+                    ${for v in e.variants {
+                        ${let [start] = v.discriminant.entries((= $value:expr)) { ordinal = ${start.value}; }}
+                        if matches!(value, ${e.name}::${v.name}) {
+                            return ordinal;
+                        }
+                        ordinal = ordinal.wrapping_add(1);
+                    }}
+                    unreachable!()
+                }
+            }
+
+            impl From<&${e.name}> for ${repr.ty} {
+                fn from(value: &${e.name}) -> Self { (*value).into() }
+            }
+
+            impl ::core::ops::BitOr for ${e.name} {
+                type Output = Self;
+
+                fn bitor(self, rhs: Self) -> Self {
+                    Self::from(self.as_num() | rhs.as_num())
+                }
+            }
+
+            impl ::core::ops::BitOrAssign for ${e.name} {
+                fn bitor_assign(&mut self, rhs: Self) {
+                    *self = *self | rhs;
+                }
+            }
+
+            impl ::core::ops::BitAnd for ${e.name} {
+                type Output = Self;
+
+                fn bitand(self, rhs: Self) -> Self {
+                    Self::from(self.as_num() & rhs.as_num())
+                }
+            }
+
+            impl ::core::ops::BitAndAssign for ${e.name} {
+                fn bitand_assign(&mut self, rhs: Self) {
+                    *self = *self & rhs;
+                }
+            }
+
+            impl ::core::ops::BitXor for ${e.name} {
+                type Output = Self;
+
+                fn bitxor(self, rhs: Self) -> Self {
+                    Self::from(self.as_num() ^ rhs.as_num())
+                }
+            }
+
+            impl ::core::ops::BitXorAssign for ${e.name} {
+                fn bitxor_assign(&mut self, rhs: Self) {
+                    *self = *self ^ rhs;
+                }
+            }
+
+            impl ::core::ops::Sub for ${e.name} {
+                type Output = Self;
+
+                fn sub(self, rhs: Self) -> Self {
+                    self & !rhs
+                }
+            }
+
+            impl ::core::ops::SubAssign for ${e.name} {
+                fn sub_assign(&mut self, rhs: Self) {
+                    *self = *self - rhs;
+                }
+            }
+
+            impl ::core::ops::Not for ${e.name} {
+                type Output = Self;
+                fn not(self) -> Self { Self::from(!self.as_num()) }
+            }
+
+            impl ::core::cmp::PartialEq<${repr.ty}> for ${e.name} {
+                fn eq(&self, other: &${repr.ty}) -> bool { self.as_num() == *other }
+            }
+
+            impl ::core::cmp::PartialEq<${e.name}> for ${repr.ty} {
+                fn eq(&self, other: &${e.name}) -> bool { *self == other.as_num() }
+            }
+
+            impl ::core::fmt::Debug for ${e.name} {
+                fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+                    let mut separator = "";
+                    f.write_str("(")?;
+                    ${for v in e.variants {
+                        if self.contains(Self::${v.name}) {
+                            f.write_str(separator)?;
+                            f.write_str(concat!(stringify!(${e.name}), "::", stringify!(${v.name})))?;
+                            separator = " | ";
+                        }
+                    }}
+                    f.write_str(")")
+                }
+            }
+        }}
+    };
+
+    attr($($args:tt)*) ($owner:item) => { $owner };
+}

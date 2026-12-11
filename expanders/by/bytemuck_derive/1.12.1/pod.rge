@@ -1,0 +1,51 @@
+macro_rules! Pod {
+    derive() ($e:enum_item) => {};
+    derive() ($d:struct_or_enum) => {
+        ${let [] = d.attrs(bytemuck)
+          let [_] = d.attrs(repr)
+          let [repr] = d.attrs(#[repr($($options:tt)*)])
+          let kind = match repr.options {
+              (transparent $(,)?) => { no_padding };
+              (C, packed $(,)?) => { no_padding };
+              (packed, C $(,)?) => { no_padding };
+              (C, packed(1) $(,)?) => { no_padding };
+              (packed(1), C $(,)?) => { no_padding };
+              (C $(,)?) => { c };
+              _ => {};
+          }
+          let layout = match kind {
+              (no_padding) => { supported };
+              (c) => {
+                  ${let [_] = d.fields
+                    let nongeneric = match d.impl_generics {
+                        () => { supported };
+                        _ => {};
+                    } { $nongeneric }}
+              };
+              _ => {};
+          }
+          let [_] = layout.entries((supported))
+          let bounds = match d.impl_generics {
+              () => { supported (${d.where_clause}) };
+              (<$p:ident>) => {
+                  supported (where $p: ::bytemuck::Pod,
+                  ${let predicates = match d.where_clause {
+                      (where $($rest:tt)*) => { $rest };
+                      _ => {};
+                  } { $predicates }})
+              };
+              _ => {};
+          }
+          let [supported] = bounds.entries((supported ($($clause:tt)*)))
+          {
+              unsafe impl ${d.impl_generics} ::bytemuck::Pod
+                  for ${d.name}${d.type_generics} ${supported.clause} {}
+          }}
+    } reads {
+        ${for option in d.options(bytemuck, ($key:ident = $path:literal))
+          for key in option.key.entries((crate)) {
+            note(${key.head}, runtime);
+            path_in_string(${option.path}, module);
+        }}
+    };
+}

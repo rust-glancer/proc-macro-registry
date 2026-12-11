@@ -1,0 +1,99 @@
+macro_rules! Reformation {
+    derive() ($d:struct_or_enum) => {
+        ${
+          let generics = match d.impl_generics {
+              () => { (plain) ('_input) };
+              (<$source:lifetime>) => { (borrowed) ('_input: $source, $source) };
+              _ => {};
+          }
+          let [impl_params] = generics.entries((( $kind:ident ) ( $($params:tt)* )))
+          let kind = match d {
+              ($(#[$attr:meta])* $vis:vis enum $name:ident $($body:tt)*) => {
+                  ${when any {
+                      for variant in d.variants
+                      for attr in variant.attrs(#[reformation($($args:tt)*)])
+                      for opt in attr.args.entries((fromstr = true), (slack = true), (no_regex = true), ($format:literal))
+                      let found = match opt.head { ($format:literal) => { yes }; _ => {}; }
+                      let [_] = found.entries((yes))
+                  } { yes }}
+              };
+              _ => {
+                  ${when any {
+                      for attr in d.attrs(#[reformation($($args:tt)*)])
+                      for opt in attr.args.entries((fromstr = true), (slack = true), (no_regex = true), ($format:literal))
+                      let found = match opt.head { ($format:literal) => { yes }; _ => {}; }
+                      let [_] = found.entries((yes))
+                  } { yes }}
+              };
+          }
+          let [_] = kind.entries((yes))
+          let fromstr = match d {
+              _ => {
+                  ${when any {
+                      for attr in d.attrs(#[reformation($($args:tt)*)])
+                      for opt in attr.args.entries((fromstr = true), (slack = true), (no_regex = true), ($format:literal))
+                      let flag = match opt.head { (fromstr) => { yes }; _ => {}; }
+                      let [_] = flag.entries((yes))
+                  } { yes }}
+              };
+          }
+          when none {
+              let params = match impl_params.kind { (borrowed) => { borrowed }; _ => {}; }
+              let [_] = params.entries((borrowed))
+              let [_] = fromstr.entries((yes))
+          }
+          {
+              impl<${impl_params.params}> ::reformation::Reformation<'_input>
+                  for ${d.name}${d.type_generics} ${d.where_clause}
+              {
+                  fn regex_str() -> &'static str { unimplemented!() }
+                  fn captures_count() -> usize { unimplemented!() }
+
+                  fn from_captures<'_cap>(
+                      captures: &::reformation::Captures<'_cap, '_input>,
+                      offset: usize,
+                  ) -> Result<Self, ::reformation::Error> { unimplemented!() }
+
+                  fn parse(input: &'_input str) -> Result<Self, ::reformation::Error> {
+                      unimplemented!()
+                  }
+              }
+
+              ${when any { let [_] = fromstr.entries((yes)) } {
+                  impl ::std::str::FromStr for ${d.name} ${d.where_clause} {
+                      type Err = ::reformation::Error;
+
+                      fn from_str(input: &str) -> Result<Self, Self::Err> {
+                          <Self as ::reformation::Reformation>::parse(input)
+                      }
+                  }
+              }}
+          }}
+    } reads {
+        ${for attr in d.attrs(#[reformation($($args:tt)*)])
+          for opt in attr.args.entries((fromstr = true), (slack = true), (no_regex = true), ($value:literal)) {
+              ${let help = match opt.head {
+                    (fromstr) => { note(${opt.head}, fromstr); };
+                    (slack) => { note(${opt.head}, slack); };
+                    (no_regex) => { note(${opt.head}, no_regex); };
+                    _ => { note(${opt.head}, format); };
+                  }
+                  { ${help} }}
+          }}
+        ${let owner = match d {
+              ($(#[$attr:meta])* $vis:vis enum $name:ident $($body:tt)*) => { enum_item };
+              _ => {};
+          }
+          let [_] = owner.entries((enum_item))
+          for variant in d.variants
+          for attr in variant.attrs(#[reformation($($args:tt)*)])
+          for opt in attr.args.entries((slack = true), (no_regex = true), ($value:literal)) {
+              ${let help = match opt.head {
+                    (slack) => { note(${opt.head}, slack); };
+                    (no_regex) => { note(${opt.head}, no_regex); };
+                    _ => { note(${opt.head}, format); };
+                  }
+                  { ${help} }}
+          }}
+    };
+}

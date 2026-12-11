@@ -1,0 +1,41 @@
+macro_rules! Read {
+    derive() ($item:named_struct) => {
+        ${when any { for opt in item.options(buffalo, (size = "dynamic")) }
+          let [] = item.options(buffalo, (index_type = $value:literal)) {
+            #[derive(Clone, Copy, Debug)]
+            ${item.vis} struct ${concat(${item.name}, Reader)}<'a>(buffalo::DynamicStructReader<'a, u16>);
+
+            impl<'a> buffalo::Read<'a> for ${concat(${item.name}, Reader)}<'a> {
+                type Output = Self;
+
+                fn read(bytes: &'a [u8], position: buffalo::Position<Self>) -> Self::Output {
+                    Self(buffalo::DynamicStructReader::read(bytes, position.cast()))
+                }
+            }
+
+            impl<'a> buffalo::ReadType<'a> for ${item.name} {
+                type ReadType = buffalo::Pointer<${concat(${item.name}, Reader)}<'a>>;
+            }
+
+            impl<'a> ${concat(${item.name}, Reader)}<'a> {
+                ${for field in item.fields
+                  let [id] = field.options(buffalo, (id = $value:literal)) {
+                    ${when any { for marker in field.options(buffalo, (required)) } {
+                        ${item.vis} fn ${field.name}(self) -> <<${field.ty} as buffalo::ReadType<'a>>::ReadType as buffalo::Read<'a>>::Output {
+                            self.0.get_field_value::<<${field.ty} as buffalo::ReadType<'a>>::ReadType>(
+                                buffalo::DynamicStructIndexFieldId(${id.value})
+                            ).unwrap()
+                        }
+                    }}
+                    ${let [] = field.options(buffalo, (required)) {
+                        ${item.vis} fn ${field.name}(self) -> Option<<<${field.ty} as buffalo::ReadType<'a>>::ReadType as buffalo::Read<'a>>::Output> {
+                            self.0.get_field_value::<<${field.ty} as buffalo::ReadType<'a>>::ReadType>(
+                                buffalo::DynamicStructIndexFieldId(${id.value})
+                            )
+                        }
+                    }}
+                }}
+            }
+        }}
+    };
+}

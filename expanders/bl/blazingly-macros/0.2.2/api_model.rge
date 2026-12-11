@@ -1,0 +1,71 @@
+macro_rules! api_model {
+    attr($($args:tt)*) ($item:named_struct) => {
+        ${let supported = match item.type_generics {
+              () => { plain };
+              (<$lt:lifetime $(,)?>) => { borrowed };
+              _ => {};
+          }
+          when none {
+              for f in item.fields
+              for a in f.attrs(#[$key:ident $($rest:tt)*])
+              let [] = a.key.entries((doc), (serde))
+          }
+          when any {
+              let [_] = supported.entries((plain))
+              let [] = args.entries((borrowed))
+          } {
+            #[derive(::blazingly::__private::serde::Serialize, ::blazingly::__private::serde::Deserialize)]
+            #[serde(crate = "::blazingly::__private::serde")]
+            ${for r in args.entries((rename_all = $style:literal)) { #[serde(rename_all = ${r.style})] }}
+            $item
+
+            impl ::blazingly::ApiModel for ${item.name} {
+                fn model_descriptor() -> ::blazingly::ModelDescriptor {
+                    unimplemented!()
+                }
+
+                fn validate(&self) -> ::core::result::Result<(), ::blazingly::ValidationErrors> {
+                    let mut errors = ::blazingly::ValidationErrors::new();
+                    ${for v in args.entries((validate_with = $validator:path)) {
+                        if let ::core::result::Result::Err(failure) = ${v.validator}(self) {
+                            ::blazingly::validation::merge_model_violations(&mut errors, failure);
+                        }
+                    }}
+
+                    if errors.is_empty() {
+                        Ok(())
+                    } else {
+                        Err(errors)
+                    }
+                }
+            }
+        }}
+
+        ${let supported = match item.type_generics {
+              () => { yes };
+              (<$lt:lifetime $(,)?>) => { yes };
+              _ => {};
+          }
+          let [_] = supported.entries((yes))
+          let [_] = args.entries((borrowed))
+          let [] = args.entries((validate_with = $validator:path))
+          when none {
+              for f in item.fields
+              for a in f.attrs(#[$key:ident $($rest:tt)*])
+              let [] = a.key.entries((doc), (serde))
+          } {
+            #[derive(::blazingly::__private::serde::Serialize)]
+            #[serde(crate = "::blazingly::__private::serde")]
+            ${for r in args.entries((rename_all = $style:literal)) { #[serde(rename_all = ${r.style})] }}
+            $item
+
+            impl ${item.impl_generics} ::blazingly::ApiSchema for ${item.name}${item.type_generics}
+            ${item.where_clause}
+            {
+                fn type_descriptor() -> ::blazingly::TypeDescriptor {
+                    unimplemented!()
+                }
+            }
+        }}
+    };
+}

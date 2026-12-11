@@ -1,0 +1,112 @@
+macro_rules! Refineable {
+    derive() ($d:named_struct) => {
+        ${let output = match d.type_generics {
+            () => {
+                #[derive(Clone)]
+                ${for helper in d.attrs(#[refineable($($opts:tt)*)])
+                  for config in helper.opts.entries(($trait:path))
+                  let additional_derive = match config.trait {
+                      (Debug) => {};
+                      _ => { #[derive(${config.trait})] };
+                  }
+                  { $additional_derive }}
+                pub struct ${concat(${d.name}, Refinement)} {
+                    ${for f in d.fields
+                      let optional = match f.ty {
+                          (Option<$inner:ty $(,)?>) => { ${f.ty} };
+                          _ => { ::core::option::Option<${f.ty}> };
+                      }
+                      {
+                          ${let [] = f.attrs(refineable) {
+                              ${when any { for serde in d.options(refineable, (Serialize)) } {
+                                  #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+                              }}
+                              ${f.vis} ${f.name}: $optional,
+                          }}
+                          ${when any { for helper in f.attrs(refineable) } {
+                              ${when any { for serde in d.options(refineable, (Serialize)) } {
+                                  #[serde(default, skip_serializing_if = "::refineable::IsEmpty::is_empty")]
+                              }}
+                              ${f.vis} ${f.name}: <${f.ty} as Refineable>::Refinement,
+                          }}
+                      }}
+                }
+
+                impl Refineable for ${d.name} {
+                    type Refinement = ${concat(${d.name}, Refinement)};
+                    fn refine(&mut self, _: &Self::Refinement) { unimplemented!() }
+                    fn refined(self, _: Self::Refinement) -> Self { unimplemented!() }
+                    fn is_superset_of(&self, _: &Self::Refinement) -> bool { unimplemented!() }
+                    fn subtract(&self, _: &Self::Refinement) -> Self::Refinement { unimplemented!() }
+                }
+
+                impl Refineable for ${concat(${d.name}, Refinement)} {
+                    type Refinement = Self;
+                    fn refine(&mut self, _: &Self::Refinement) { unimplemented!() }
+                    fn refined(self, _: Self::Refinement) -> Self { unimplemented!() }
+                    fn is_superset_of(&self, _: &Self::Refinement) -> bool { unimplemented!() }
+                    fn subtract(&self, _: &Self::Refinement) -> Self::Refinement { unimplemented!() }
+                }
+
+                impl ::refineable::IsEmpty for ${concat(${d.name}, Refinement)} {
+                    fn is_empty(&self) -> bool {
+                        true
+                        ${for f in d.fields
+                          let predicate = match f.name {
+                              _ => {
+                                  ${let [] = f.attrs(refineable) { self.${f.name}.is_none() }}
+                                  ${when any { for helper in f.attrs(refineable) } {
+                                      ::refineable::IsEmpty::is_empty(&self.${f.name})
+                                  }}
+                              };
+                          }
+                          { && $predicate }}
+                    }
+                }
+
+                impl ::core::default::Default for ${concat(${d.name}, Refinement)} {
+                    fn default() -> Self {
+                        Self {
+                            ${for f in d.fields { ${f.name}: ::core::default::Default::default(), }}
+                        }
+                    }
+                }
+
+                impl ::core::convert::From<${concat(${d.name}, Refinement)}> for ${d.name} {
+                    fn from(_: ${concat(${d.name}, Refinement)}) -> Self { unimplemented!() }
+                }
+
+                impl ${concat(${d.name}, Refinement)} {
+                    pub fn is_some(&self) -> bool {
+                        false ${for f in d.fields { || self.${f.name}.is_some() }}
+                    }
+                }
+
+                ${when any { for debug in d.options(refineable, (Debug)) } {
+                    impl ::core::fmt::Debug for ${concat(${d.name}, Refinement)} {
+                        fn fmt(&self, _: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+                            unimplemented!()
+                        }
+                    }
+                }}
+            };
+            _ => {};
+        } { $output }}
+    } reads {
+        ${for f in d.fields
+          for helper in f.attrs(#[$name:ident])
+          let info = match helper.name {
+              (refineable) => { note(${helper.name}, nested); };
+              _ => {};
+          }
+          { $info }}
+        ${for helper in d.attrs(#[refineable($($opts:tt)*)])
+          for option in helper.opts.entries((Debug), (Serialize))
+          let info = match option.head {
+              (Debug) => { note(${option.head}, debug); };
+              (Serialize) => { note(${option.head}, serialize); };
+              _ => {};
+          }
+          { $info }}
+    };
+}

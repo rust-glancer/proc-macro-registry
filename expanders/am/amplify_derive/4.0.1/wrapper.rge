@@ -1,0 +1,109 @@
+macro_rules! Wrapper {
+    derive() ($d:enum_item) => {};
+
+    derive() ($d:struct_or_enum) => {
+        ${let selected = match d.name {
+            _ => {
+                ${for f in d.fields for attr in f.attrs(wrap) { (${f.ty}), }}
+                ${let [f] = d.fields let [] = f.attrs(wrap) { (${f.ty}), }}
+            };
+        }
+        let [field] = selected.entries((($ty:ty)))
+        let path = match d.name {
+            _ => { ${for a in d.attrs(#[amplify_crate($path:path)]) { (${a.path}), }} };
+        }
+        let runtime = match path {
+            (($path:path),) => { $path };
+            () => { amplify };
+            _ => {};
+        }
+        let [_] = runtime.entries(($path:path))
+        let flags = match d.name {
+            _ => { ${for a in d.attrs(#[wrapper($($args:tt)*)]) { ${a.args}, }} };
+        }
+        let operators = match d.name {
+            _ => {
+                ${for opt in flags.entries(
+                    (MathOps), (BoolOps), (BitOps),
+                    (Neg), (Not), (Add), (Sub), (Mul), (Div), (Rem), (Shl), (Shr), (BitAnd), (BitOr), (BitXor)
+                )
+                  let methods = match opt.head {
+                    (Neg) => { (Neg, neg), };
+                    (Not) => { (Not, not), };
+                    (Add) => { (Add, add), };
+                    (Sub) => { (Sub, sub), };
+                    (Mul) => { (Mul, mul), };
+                    (Div) => { (Div, div), };
+                    (Rem) => { (Rem, rem), };
+                    (Shl) => { (Shl, shl), };
+                    (Shr) => { (Shr, shr), };
+                    (BitAnd) => { (BitAnd, bitand), };
+                    (BitOr) => { (BitOr, bitor), };
+                    (BitXor) => { (BitXor, bitxor), };
+                    (MathOps) => { (Neg, neg), (Add, add), (Sub, sub), (Mul, mul), (Div, div), (Rem, rem), };
+                    (BoolOps) => { (Not, not), (BitAnd, bitand), (BitOr, bitor), (BitXor, bitxor), };
+                    (BitOps) => { (Not, not), (BitAnd, bitand), (BitOr, bitor), (BitXor, bitxor), (Shl, shl), (Shr, shr), };
+                    _ => {};
+                  } { ${methods} }}
+            };
+        }
+        {
+            ${for op in operators.entries((($trait:ident, $method:ident))) {
+                impl ${d.impl_generics} ::core::ops::${op.trait} for ${d.name}${d.type_generics} ${d.where_clause} {
+                    type Output = Self;
+                    ${let parameters = match op.trait {
+                        (Neg) => { self };
+                        (Not) => { self };
+                        _ => { self, rhs: Self };
+                    } {
+                        fn ${op.method}(${parameters}) -> Self { unimplemented!() }
+                    }}
+                }
+            }}
+            impl ${d.impl_generics} ${runtime}::Wrapper for ${d.name}${d.type_generics} ${d.where_clause} {
+                type Inner = ${field.ty};
+                fn from_inner(inner: Self::Inner) -> Self { unimplemented!() }
+                fn as_inner(&self) -> &Self::Inner { unimplemented!() }
+                fn into_inner(self) -> Self::Inner { unimplemented!() }
+            }
+            impl ${d.impl_generics} ::core::convert::From<${d.name}${d.type_generics}> for ${field.ty} ${d.where_clause} {
+                fn from(wrapped: ${d.name}${d.type_generics}) -> Self { unimplemented!() }
+            }
+            ${let [] = flags.entries((NoRefs)) {
+                impl ${d.impl_generics} ::core::convert::AsRef<${field.ty}> for ${d.name}${d.type_generics} ${d.where_clause} {
+                    fn as_ref(&self) -> &${field.ty} { unimplemented!() }
+                }
+                impl ${d.impl_generics} ::core::borrow::Borrow<${field.ty}> for ${d.name}${d.type_generics} ${d.where_clause} {
+                    fn borrow(&self) -> &${field.ty} { unimplemented!() }
+                }
+            }}
+            ${when any { for opt in flags.entries((Deref)) } {
+                impl ${d.impl_generics} ::core::ops::Deref for ${d.name}${d.type_generics} ${d.where_clause} {
+                    type Target = ${field.ty};
+                    fn deref(&self) -> &Self::Target { unimplemented!() }
+                }
+            }}
+            ${for opt in flags.entries((Display), (Debug), (Octal), (LowerHex), (UpperHex), (LowerExp), (UpperExp)) {
+                impl ${d.impl_generics} ::core::fmt::${opt.head} for ${d.name}${d.type_generics} ${d.where_clause} {
+                    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result { unimplemented!() }
+                }
+            }}
+            ${when any { for opt in flags.entries((FromStr)) } {
+                impl ${d.impl_generics} ::core::str::FromStr for ${d.name}${d.type_generics} ${d.where_clause} {
+                    type Err = <<Self as ${runtime}::Wrapper>::Inner as ::core::str::FromStr>::Err;
+                    fn from_str(s: &str) -> ::core::result::Result<Self, Self::Err> { unimplemented!() }
+                }
+            }}
+        }}
+    } reads {
+        ${for f in d.fields for a in f.attrs(#[$name:ident $($args:tt)*])
+          let item = match a.name { (wrap) => { wrap }; _ => {}; }
+          let [_] = item.entries((wrap)) { note(${a.name}, selected_field); }}
+        ${for a in d.attrs(#[amplify_crate($path:path)]) { ty(${a.path}); }}
+        ${for a in d.attrs(#[wrapper($($args:tt)*)]) {
+            ${for opt in a.args.entries((MathOps), (BoolOps), (BitOps)) { note(${opt.head}, operator_group); }}
+            ${for opt in a.args.entries((NoRefs)) { note(${opt.head}, no_refs); }}
+            ${for opt in a.args.entries((Deref)) { note(${opt.head}, deref, ::core::ops::Deref); }}
+        }}
+    };
+}

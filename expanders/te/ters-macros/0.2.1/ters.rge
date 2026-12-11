@@ -1,0 +1,48 @@
+macro_rules! ters {
+    attr($($ignored:tt)*) ($s:named_struct) => {
+        ${s.outer_attrs}
+        ${s.vis} struct ${s.name}${s.impl_generics} ${s.where_clause} {
+            ${for f in s.fields {
+                ${for opt in f.attrs(#[$meta:meta])
+                  let kept = match opt.meta {
+                      (get) => {};
+                      (get($($args:tt)*)) => {};
+                      (set) => {};
+                      (set($($args:tt)*)) => {};
+                      _ => { #[${opt.meta}] };
+                  } { $kept }}
+                ${f.vis} ${f.name}: ${f.ty},
+            }}
+        }
+
+        impl ${s.impl_generics} ${s.name}${s.type_generics} ${s.where_clause} {
+            ${for f in s.fields {
+                ${when any { for attr in f.attrs(get) }
+                  let copy = match f.name {
+                      _ => {
+                          ${when any { for attr in f.attrs(#[get(deref)]) } { yes }}
+                      };
+                  }
+                  let result = match copy {
+                      (yes) => { ${f.ty} };
+                      _ => { &${f.ty} };
+                  }
+                  let value = match copy {
+                      (yes) => { self.${f.name} };
+                      _ => { &self.${f.name} };
+                  } {
+                    ${for doc in f.attrs(#[doc = $text:literal]) { #[doc = ${doc.text}] }}
+                    #[inline]
+                    pub fn ${f.name}(&self) -> $result { $value }
+                }}
+                ${when any { for attr in f.attrs(set) } {
+                    ${for doc in f.attrs(#[doc = $text:literal]) { #[doc = ${doc.text}] }}
+                    #[inline]
+                    pub fn ${concat(set_, ${f.name})}(&mut self, value: ${f.ty}) {
+                        self.${f.name} = value;
+                    }
+                }}
+            }}
+        }
+    };
+}

@@ -1,0 +1,79 @@
+macro_rules! sm {
+    ($(
+        $name:ident {
+            InitialStates { $initial:ident $(,)? }
+            $event:ident { $from:ident => $to:ident }
+        }
+    )+) => {
+        use sm::{AsEnum, Initializer, Machine as M, Transition};
+
+        $(
+            #[allow(non_snake_case)]
+            mod $name {
+                use sm::{AsEnum, Event, InitialState, Initializer, Machine as M, NoneEvent, State, Transition};
+
+                #[derive(Debug, Eq, PartialEq, Clone)]
+                pub struct Machine<S: State, E: Event>(S, Option<E>);
+
+                impl<S: State, E: Event> M for Machine<S, E> {
+                    type State = S;
+                    type Event = E;
+
+                    fn state(&self) -> Self::State { self.0.clone() }
+
+                    fn trigger(&self) -> Option<Self::Event> { self.1.clone() }
+                }
+
+                impl<S: InitialState> Initializer<S> for Machine<S, NoneEvent> {
+                    type Machine = Machine<S, NoneEvent>;
+
+                    fn new(state: S) -> Self::Machine { Machine(state, None) }
+                }
+
+                #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+                pub struct $from;
+                impl State for $from {}
+
+                #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+                pub struct $to;
+                impl State for $to {}
+
+                impl PartialEq<$from> for $to {
+                    fn eq(&self, other: &$from) -> bool { false }
+                }
+
+                impl PartialEq<$to> for $from {
+                    fn eq(&self, other: &$to) -> bool { false }
+                }
+
+                impl InitialState for $initial {}
+
+                #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+                pub struct $event;
+                impl Event for $event {}
+
+                #[derive(Debug, Clone)]
+                pub enum Variant {
+                    ${concat(Initial, $initial)}(Machine<$initial, NoneEvent>),
+                    ${concat($to, By, $event)}(Machine<$to, $event>),
+                }
+
+                impl AsEnum for Machine<$initial, NoneEvent> {
+                    type Enum = Variant;
+                    fn as_enum(self) -> Self::Enum { Variant::${concat(Initial, $initial)}(self) }
+                }
+
+                impl AsEnum for Machine<$to, $event> {
+                    type Enum = Variant;
+                    fn as_enum(self) -> Self::Enum { Variant::${concat($to, By, $event)}(self) }
+                }
+
+                impl<E: Event> Transition<$event> for Machine<$from, E> {
+                    type Machine = Machine<$to, $event>;
+
+                    fn transition(self, event: $event) -> Self::Machine { Machine($to, Some(event)) }
+                }
+            }
+        )+
+    };
+}

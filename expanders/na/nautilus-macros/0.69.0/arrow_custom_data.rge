@@ -1,0 +1,122 @@
+macro_rules! arrow_custom_data {
+    attr($($args:tt)*) ($d:named_struct) => {
+        ${
+          let generics = match d.impl_generics { () => { concrete }; _ => {}; }
+          let [_] = generics.entries((concrete))
+          when none {
+              let [] = args.entries((pyo3))
+              for opt in args.entries((stub_module = $name:literal))
+          }
+          when none {
+              for field in d.fields
+              let arrow_type = match field.ty.last_segment {
+                  (Option<$inner:ty>) => { $inner };
+                  _ => { ${field.ty.last_segment} };
+              }
+              let elementary = match arrow_type {
+                  (InstrumentId) => { supported }; (AccountId) => { supported };
+                  (Currency) => { supported }; (BarType) => { supported };
+                  (Params) => { supported }; (String) => { supported };
+                  (Price) => { supported }; (Quantity) => { supported };
+                  (Decimal) => { supported }; (Money) => { supported };
+                  (UnixNanos) => { supported }; (u64) => { supported };
+                  (u32) => { supported }; (f64) => { supported };
+                  (f32) => { supported }; (bool) => { supported };
+                  (i64) => { supported }; (i32) => { supported };
+                  (u8) => {}; (u16) => {}; (i8) => {}; (i16) => {};
+                  (usize) => {}; (isize) => {}; (char) => {};
+                  ($ident:ident) => {
+                      ${let [_] = field.options(custom_data_field, (native_enum)) { supported }}
+                  };
+                  _ => {
+                      ${
+                          let direct = match field.ty.last_segment {
+                              (Vec<u8>) => { supported };
+                              (Vec<f64>) => { supported };
+                              _ => {};
+                          }
+                          { $direct }
+                      }
+                  };
+              }
+              let [] = elementary.entries((supported))
+              let [] = field.options(custom_data_field, (serde))
+          }
+          let model = match d.name {
+              _ => {
+                  ${when any {
+                      for attr in d.attrs(#[$($contents:tt)*])
+                      let kind = match attr.contents {
+                          (custom_data $($rest:tt)*) => { model };
+                          ($module:ident :: custom_data $($rest:tt)*) => { model };
+                          _ => {};
+                      }
+                      let [_] = kind.entries((model))
+                  } { active }}
+              };
+          }
+          {
+              ${let [_] = model.entries((active)) { $d }}
+              ${let [] = model.entries((active)) {
+                  ${d.outer_attrs}
+                  ${d.vis} struct ${d.name} ${d.where_clause} {
+                      ${for field in d.fields sep(,) {
+                          ${for attr in field.attrs(#[$($contents:tt)*])
+                            let preserved = match attr.contents {
+                                (custom_data_field($($args:tt)*)) => {};
+                                _ => { #[${attr.contents}] };
+                            }
+                            { $preserved }}
+                          ${field.vis} ${field.name}: ${field.ty}
+                      }}
+                  }
+              }}
+
+              impl nautilus_serialization::arrow::custom::CustomDataSerialize
+                  for ${d.name} ${d.where_clause} {
+                  fn schema(&self) -> anyhow::Result<arrow::datatypes::Schema> { unimplemented!() }
+                  fn encode_record_batch(
+                      &self,
+                      items: &[std::sync::Arc<dyn nautilus_model::data::CustomDataTrait>],
+                  ) -> anyhow::Result<arrow::record_batch::RecordBatch> { unimplemented!() }
+              }
+
+              impl nautilus_serialization::arrow::ArrowSchemaProvider
+                  for ${d.name} ${d.where_clause} {
+                  fn get_schema(metadata: Option<std::collections::HashMap<String, String>>) -> arrow::datatypes::Schema {
+                      unimplemented!()
+                  }
+              }
+
+              impl nautilus_serialization::arrow::EncodeToRecordBatch
+                  for ${d.name} ${d.where_clause} {
+                  fn encode_batch<T>(
+                      metadata: &std::collections::HashMap<String, String>,
+                      data: &[T],
+                  ) -> Result<arrow::record_batch::RecordBatch, arrow::error::ArrowError>
+                  where T: std::borrow::Borrow<Self>
+                  { unimplemented!() }
+
+                  fn metadata(&self) -> std::collections::HashMap<String, String> { unimplemented!() }
+              }
+
+              impl nautilus_serialization::arrow::DecodeDataFromRecordBatch
+                  for ${d.name} ${d.where_clause} {
+                  fn decode_data_batch(
+                      metadata: &std::collections::HashMap<String, String>,
+                      record_batch: arrow::record_batch::RecordBatch,
+                  ) -> Result<Vec<nautilus_model::data::Data>, nautilus_serialization::arrow::EncodingError> {
+                      unimplemented!()
+                  }
+              }
+          }}
+    } reads {
+        ${for opt in args.entries((pyo3)) { note(${opt.head}, pyo3); }}
+        ${for opt in args.entries((stub_module = $name:literal)) { note(${opt.head}, stub_module); }}
+        ${for field in d.fields
+          for attr in field.attrs(#[custom_data_field($($args:tt)*)]) {
+              ${for opt in attr.args.entries((serde)) { note(${opt.head}, serde_field); }}
+              ${for opt in attr.args.entries((native_enum)) { note(${opt.head}, native_enum); }}
+          }}
+    };
+}

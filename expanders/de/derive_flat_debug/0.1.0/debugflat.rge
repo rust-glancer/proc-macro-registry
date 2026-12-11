@@ -1,0 +1,72 @@
+macro_rules! DebugFlat {
+    derive() ($e:enum_item) => {
+        impl ::std::fmt::Debug for ${e.name} {
+            fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+                match self {
+                    ${for v in e.variants
+                       let shape = match v {
+                           ($(#[$attr:meta])* $name:ident ($($(#[$field_attr:meta])* $field:ty),* $(,)?)) => { tuple };
+                           ($(#[$attr:meta])* $name:ident { $($fields:tt)* }) => { named };
+                           ($(#[$attr:meta])* $name:ident $(= $value:expr)?) => { unit };
+                           _ => {};
+                       }
+                       {
+                           ${let [_] = shape.entries((unit)) {
+                               Self::${v.name} => f.write_str(stringify!(${v.name})),
+                           }}
+                           ${let [_] = shape.entries((named)) {
+                               Self::${v.name} { ${for field in v.fields { ${field.name}, }} } => {
+                                   let mut dbg = f.debug_struct(stringify!(${v.name}));
+                                   ${for field in v.fields {
+                                       dbg.field(stringify!(${field.name}), ${field.name});
+                                   }}
+                                   dbg.finish()
+                               },
+                           }}
+                           ${let two_fields = match v {
+                               ($(#[$attr:meta])* $name:ident ($left:ty, $right:ty $(,)?)) => { tuple };
+                               _ => {};
+                           }
+                           let [_] = two_fields.entries((tuple)) {
+                               Self::${v.name}(left, right) => f.debug_tuple(stringify!(${v.name}))
+                                   .field(left)
+                                   .field(right)
+                                   .finish(),
+                           }}
+                           ${let [_] = shape.entries((tuple))
+                             let [field] = v.fields
+                             {
+                                 ${let [_] = field.options(debug, (skip)) {
+                                     Self::${v.name}(_) => f.write_str(stringify!(${v.name})),
+                                 }}
+                                 ${let [] = field.options(debug, (skip))
+                                    let prefix = match field.ty.last_segment {
+                                        ($ty:ident) => { stringify!($ty) };
+                                        _ => { "" };
+                                    } {
+                                     Self::${v.name}(value) => {
+                                         let label = stringify!(${v.name});
+                                         let prefix = $prefix;
+                                         let flatten = label == prefix;
+                                         ${let [_] = v.options(debug, (flatten)) { let flatten = true; }}
+                                         ${let [_] = v.options(debug, (skip)) { let flatten = false; }}
+                                         if flatten {
+                                             let rendered = if f.alternate() { format!("{:#?}", value) } else { format!("{:?}", value) };
+                                             if let Some(rest) = rendered.strip_prefix(prefix) {
+                                                 f.write_str(label)?;
+                                                 f.write_str(rest)
+                                             } else {
+                                                 ::std::fmt::Debug::fmt(value, f)
+                                             }
+                                         } else {
+                                             f.debug_tuple(label).field(value).finish()
+                                         }
+                                     },
+                                 }}
+                             }}
+                       }}
+                }
+            }
+        }
+    };
+}

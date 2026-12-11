@@ -1,0 +1,75 @@
+macro_rules! RlpDecodable {
+    derive() ($s:named_struct) => {
+        const _: () = {
+            extern crate open_fastrlp;
+
+            impl ${s.impl_generics} open_fastrlp::Decodable for ${s.name}${s.type_generics} ${s.where_clause} {
+                fn decode(buf: &mut &[u8]) -> Result<Self, open_fastrlp::DecodeError> {
+                    let b = &mut &**buf;
+                    let header = open_fastrlp::Header::decode(b)?;
+                    if !header.list {
+                        return Err(open_fastrlp::DecodeError::UnexpectedString);
+                    }
+
+                    let started_len = b.len();
+                    let this = Self {
+                        ${for f in s.fields { ${f.name}: open_fastrlp::Decodable::decode(b)?, }}
+                    };
+
+                    let consumed = started_len - b.len();
+                    if consumed != header.payload_length {
+                        return Err(open_fastrlp::DecodeError::ListLengthMismatch {
+                            expected: header.payload_length,
+                            got: consumed,
+                        });
+                    }
+
+                    *buf = *b;
+                    Ok(this)
+                }
+            }
+        };
+    };
+
+    derive() ($s:tuple_struct) => {
+        ${let fields = match s {
+            _ => {
+                  ${let [a] = s.fields { field(0), }}
+                  ${let [a, b] = s.fields { field(0), field(1), }}
+                  ${let [a, b, c] = s.fields { field(0), field(1), field(2), }}
+                  ${let [a, b, c, d] = s.fields { field(0), field(1), field(2), field(3), }}
+            };
+        }
+        when any { for _ in fields.entries((field($id:tt))) } {
+        const _: () = {
+            extern crate open_fastrlp;
+
+            impl ${s.impl_generics} open_fastrlp::Decodable for ${s.name}${s.type_generics} ${s.where_clause} {
+                fn decode(buf: &mut &[u8]) -> Result<Self, open_fastrlp::DecodeError> {
+                    let b = &mut &**buf;
+                    let header = open_fastrlp::Header::decode(b)?;
+                    if !header.list {
+                        return Err(open_fastrlp::DecodeError::UnexpectedString);
+                    }
+
+                    let started_len = b.len();
+                    let this = Self {
+                        ${for f in fields.entries((field($id:tt))) { ${f.id}: open_fastrlp::Decodable::decode(b)?, }}
+                    };
+
+                    let consumed = started_len - b.len();
+                    if consumed != header.payload_length {
+                        return Err(open_fastrlp::DecodeError::ListLengthMismatch {
+                            expected: header.payload_length,
+                            got: consumed,
+                        });
+                    }
+
+                    *buf = *b;
+                    Ok(this)
+                }
+            }
+        };
+        }}
+    };
+}

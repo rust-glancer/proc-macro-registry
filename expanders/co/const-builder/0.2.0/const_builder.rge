@@ -1,0 +1,64 @@
+macro_rules! ConstBuilder {
+    derive() ($d:named_struct) => {
+        ${let form = match d.impl_generics { () => { nongeneric }; _ => {}; }
+        let [_] = form.entries((nongeneric))
+        let [field] = d.fields
+        when none { for skip in field.options(builder, (skip)) }
+        when none { for setter in field.options(builder, (setter($($options:tt)*))) }
+        when none { for rename_fn in d.options(builder, (rename_fn = $($token:tt)+)) }
+        let names = match d.name {
+            ($name:ident) => {
+                ${when none { for rename in d.options(builder, (rename = $name:ident)) } { ${concat($name, Builder)} }}
+                ${for rename in d.options(builder, (rename = $name:ident)) { ${rename.name} }}
+            };
+            _ => {};
+        }
+        let [name] = names.entries(($builder:ident))
+        let setters = match field.name {
+            ($field_name:ident) => {
+                ${when none { for rename in field.options(builder, (rename = $name:ident)) } { $field_name }}
+                ${for rename in field.options(builder, (rename = $name:ident)) { ${rename.name} }}
+            };
+            _ => {};
+        }
+        let [setter] = setters.entries(($name:ident)) {
+            ${d.vis} struct ${name.builder}<const SET: bool = false>;
+
+            impl ${d.name} {
+                ${d.vis} const fn builder() -> ${name.builder} {
+                    ${name.builder}::new()
+                }
+            }
+
+            impl ${name.builder}<false> {
+                pub const fn new() -> Self { Self }
+
+                pub const fn ${setter.name}(self, value: ${field.ty}) -> ${name.builder}<true> {
+                    unimplemented!()
+                }
+            }
+
+            ${when none { for default in field.options(builder, (default = $value:expr)) } {
+                impl ${name.builder}<true> {
+                    pub const fn build(self) -> ${d.name} { unimplemented!() }
+                }
+            }}
+            ${when any { for default in field.options(builder, (default = $value:expr)) } {
+                impl<const SET: bool> ${name.builder}<SET> {
+                    pub const fn build(self) -> ${d.name} { unimplemented!() }
+                }
+            }}
+        }}
+    } reads {
+        ${for field in d.fields
+          for helper in field.attrs(#[builder($($options:tt)*)])
+          {
+              ${for default in helper.options.entries((default = $value:expr)) {
+                  note(${default.head}, default);
+                  expr(${default.value});
+              }}
+              ${for skip in helper.options.entries((skip)) { note(${skip.head}, skip); }}
+              ${for rename in helper.options.entries((rename = $name:ident)) { note(${rename.head}, rename); }}
+          }}
+    };
+}

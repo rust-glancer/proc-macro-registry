@@ -1,0 +1,86 @@
+macro_rules! Type {
+    derive() ($d:struct_or_enum) => {
+        // A string-valued crate override cannot be turned into a Rust path by the rule.
+        ${let [] = d.options(zbus, (crate = $path:literal))
+          let [] = d.options(zvariant, (crate = $path:literal))
+          let explicit = match d.name {
+              _ => {
+                  ${for item in d.options(zbus, (signature = $value:literal)) { (${item.value}) }}
+                  ${for item in d.options(zvariant, (signature = $value:literal)) { (${item.value}) }}
+              };
+          }
+          let shape = match d {
+              ($(#[$attrs:meta])* $vis:vis struct $name:ident ;) => { unit };
+              ($(#[$attrs:meta])* $vis:vis struct $name:ident { $($fields:tt)* }) => {
+                  ${let [] = d.fields { empty }}
+                  ${when any { for field in d.fields } { structure }}
+              };
+              ($(#[$attrs:meta])* $vis:vis struct $name:ident ($($fields:tt)*) $($rest:tt)*) => {
+                  ${let [_] = d.fields { newtype }}
+                  ${when none { let [_] = d.fields } { structure }}
+              };
+              ($(#[$attrs:meta])* $vis:vis enum $name:ident {
+                  $($(#[$variant_attrs:meta])* $variant:ident $(= $discriminant:expr)?),+ $(,)?
+              }) => { enumeration };
+              _ => {};
+          }
+          let implicit = match shape {
+              (unit) => { &::zbus::wire::Signature::Unit };
+              (empty) => { &::zbus::wire::Signature::U8 };
+              (newtype) => {
+                  ${let [field] = d.fields { <${field.ty} as ::zbus::wire::Type>::SIGNATURE }}
+              };
+              (structure) => {
+                  &::zbus::wire::Signature::Structure(::zbus::wire::signature::Fields::Static {
+                      fields: &[${for field in d.fields sep(,) { <${field.ty} as ::zbus::wire::Type>::SIGNATURE }}],
+                  })
+              };
+              (enumeration) => {
+                  ${let repr = match d.name {
+                      _ => { ${for attr in d.attrs(#[repr($ty:ty)]) { (${attr.ty}) }} };
+                  }
+                  let sig = match repr {
+                      () => { <u32 as ::zbus::wire::Type>::SIGNATURE };
+                      (($t:ty)) => { <$t as ::zbus::wire::Type>::SIGNATURE };
+                      _ => {};
+                  }
+                  { $sig }}
+              };
+              _ => {};
+          }
+          let signature = match explicit {
+              (($sig:literal)) => { &::zbus::signature!($sig) };
+              () => { $implicit };
+              _ => {};
+          }
+          let generated = match signature {
+              () => {};
+              _ => {
+                  impl ${d.impl_generics} ::zbus::wire::Type for ${d.name}${d.type_generics} ${d.where_clause} {
+                      const SIGNATURE: &'static ::zbus::wire::Signature = $signature;
+                  }
+              };
+          }
+          { $generated }}
+    } reads {
+        ${for attr in d.attrs(#[$list:ident($($args:tt)*)])
+          let help = match attr.list {
+              (zbus) => { zbus };
+              (zvariant) => { zvariant };
+              _ => {};
+          }
+          let notes = match help {
+              () => {};
+              _ => {
+                  ${for opt in attr.args.entries((crate = $value:literal), (signature = $value:literal))
+                    let read = match opt.head {
+                        (crate) => { note(${opt.head}, crate); path_in_string(${opt.value}, module); };
+                        (signature) => { note(${opt.head}, signature); };
+                        _ => {};
+                    }
+                    { $read }}
+              };
+          }
+          { $notes }}
+    };
+}

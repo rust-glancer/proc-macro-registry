@@ -1,0 +1,184 @@
+macro_rules! ItemWithFeatures {
+    derive() ($d:named_struct) => {
+        ${let nongeneric = match d.type_generics { () => { (concrete) }; _ => {}; }
+        let [_] = nongeneric.entries(((concrete)))
+        let texts = match d.name {
+            _ => {
+                ${for attr in d.attrs(#[ai($($options:tt)*)])
+                  for opt in attr.options.entries(($text:literal))
+                  sep(,) { (${opt.text}) }}
+                ${for attr in d.attrs(#[ai = $text:literal])
+                  sep(,) { (${attr.text}) }}
+            };
+        }
+        let desc = match texts.entry(value, (($value:literal))) {
+            ($value:literal) => { ($value) };
+            _ => {};
+        }
+        let [message] = desc.entries((($text:literal)))
+        let display = match d.name {
+            _ => {
+                ${when any {
+                    for attr in d.attrs(#[ai($($options:tt)*)])
+                    for opt in attr.options.entries((Display), ($value:literal))
+                    let token = match opt.head { (Display) => { (yes) }; _ => {}; }
+                    let [_] = token.entries(((yes)))
+                } { (display) }}
+            };
+        }
+        {
+            impl ItemWithFeatures for ${d.name} {
+                fn header(&self) -> std::borrow::Cow<'_, str> {
+                    std::borrow::Cow::Borrowed(${message.text})
+                }
+
+                fn features(&self) -> Vec<std::borrow::Cow<'_, str>> {
+                    let mut features = Vec::new();
+                    ${for field in d.fields
+                      let field_options = match d.name {
+                          _ => {
+                              ${for attr in field.attrs(#[ai($($options:tt)*)])
+                                for opt in attr.options.entries(($key:ident = $value:literal), ($key:ident))
+                                let value = match opt.key {
+                                    (feature_if_none) => { (fallback ${opt.value}) };
+                                    _ => { (unknown) };
+                                }
+                                { $value }}
+                          };
+                      }
+                      let kind = match field.ty.last_segment {
+                          (Option<$ty:ty>) => { (optional) };
+                          _ => { (required) };
+                      }
+                      let body = match field_options {
+                          ((fallback $value:literal)) => {
+                              ${let optional = match kind {
+                                  ((optional)) => {
+                                      match &self.${field.name} {
+                                          Some(value) => features.push(std::borrow::Cow::Owned(format!("{}", value.text()))),
+                                          None => features.push(std::borrow::Cow::Owned(format!("{}", $value))),
+                                      }
+                                  };
+                                  _ => {};
+                              } { $optional }}
+                          };
+                          () => {
+                              ${let statement = match kind {
+                                  ((optional)) => {
+                                      if let Some(value) = &self.${field.name} {
+                                          features.push(std::borrow::Cow::Owned(format!("{}", value.text())));
+                                      }
+                                  };
+                                  _ => {
+                                      features.push(std::borrow::Cow::Owned(format!("{}", self.${field.name}.text())));
+                                  };
+                              } { $statement }}
+                          };
+                          _ => { unimplemented!(); };
+                      }
+                      { $body }}
+                    features
+                }
+            }
+
+            ${let display_impl = match display {
+                ((display)) => {
+                    impl std::fmt::Display for ${d.name} {
+                        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                            write!(f, "{}", self.ai())
+                        }
+                    }
+                };
+                _ => {};
+            } { $display_impl }}
+        }}
+    } reads {
+        ${for field in d.fields
+          for attr in field.attrs(#[ai($($options:tt)*)])
+          for opt in attr.options.entries((feature_if_none = $value:literal))
+          { note(${opt.head}, feature_if_none); }}
+    };
+
+    derive() ($d:enum_item) => {
+        ${let plain = match d.type_generics { () => { (concrete) }; _ => {}; }
+        let [_] = plain.entries(((concrete)))
+        when none {
+            for variant in d.variants
+            let unsupported = match variant {
+                ($(#[$attr:meta])* $name:ident ($($fields:tt)*) $($rest:tt)*) => {
+                    ${when none { let [_] = variant.fields } { (unsupported) }}
+                };
+                _ => { (unsupported) };
+            }
+            let [_] = unsupported.entries(((unsupported)))
+        }
+        {
+            impl ItemWithFeatures for ${d.name} {
+                fn header(&self) -> std::borrow::Cow<'_, str> {
+                    match self {
+                        ${for variant in d.variants
+                          let opts = match variant.name {
+                              _ => {
+                                  ${for attr in variant.attrs(#[ai($($args:tt)*)])
+                                    sep(,) { ${attr.args} }}
+                              };
+                          }
+                          let label = match opts.entry(desc, ($desc:literal)) {
+                              ($desc:literal) => { ($desc) };
+                              _ => {};
+                          }
+                          let header = match label {
+                              (($desc:literal)) => {
+                                  ${when any {
+                                      for opt in opts.entries((wrap = "ItemWithFeatures"), ($text:literal))
+                                      let is_wrap = match opt.head { (wrap) => { (yes) }; _ => {}; }
+                                      let [_] = is_wrap.entries(((yes)))
+                                  } {
+                                      std::borrow::Cow::Owned(format!("{} {}", $desc, ItemWithFeatures::header(inner)))
+                                  }}
+                                  ${when none {
+                                      for opt in opts.entries((wrap = "ItemWithFeatures"), ($text:literal))
+                                      let is_wrap = match opt.head { (wrap) => { (yes) }; _ => {}; }
+                                      let [_] = is_wrap.entries(((yes)))
+                                  } { std::borrow::Cow::Owned(format!("{}", $desc)) }}
+                              };
+                              _ => { ItemWithFeatures::header(inner) };
+                          }
+                          {
+                              Self::${variant.name}(inner) => { $header }
+                          }}
+                    }
+                }
+
+                fn features(&self) -> Vec<std::borrow::Cow<'_, str>> {
+                    match self {
+                        ${for variant in d.variants
+                          let opts = match variant.name {
+                              _ => {
+                                  ${for attr in variant.attrs(#[ai($($args:tt)*)])
+                                    sep(,) { ${attr.args} }}
+                              };
+                          }
+                          let wrapped = match opts {
+                              (wrap = "ItemWithFeatures" $(, $($rest:tt)*)?) => { (yes) };
+                              _ => {
+                                  ${when any {
+                                      for opt in opts.entries((wrap = "ItemWithFeatures"), ($text:literal))
+                                      let is_wrap = match opt.head { (wrap) => { (yes) }; _ => {}; }
+                                      let [_] = is_wrap.entries(((yes)))
+                                  } { (yes) }}
+                              };
+                          }
+                          let value = match wrapped {
+                              ((yes)) => { ItemWithFeatures::features(inner) };
+                              _ => { vec![ItemFeature::text(inner)] };
+                          }
+                          {
+                              Self::${variant.name}(inner) => { $value }
+                          }}
+                    }
+                }
+            }
+        }}
+    };
+}

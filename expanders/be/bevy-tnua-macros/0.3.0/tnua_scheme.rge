@@ -1,0 +1,128 @@
+macro_rules! TnuaScheme {
+    derive() ($d:enum_item) => {
+        ${let plain = match d.impl_generics { () => { supported }; _ => {}; }
+          let [_] = plain.entries((supported))
+          let [basis] = d.options(scheme, (basis = $value:ty))
+          when none {
+              for variant in d.variants
+              let shape = match variant {
+                  ($(#[$attr:meta])* $variant:ident($(#[$field_attr:meta])* $action:ty $(, $($payload:tt)*)?)) => { supported };
+                  _ => {};
+              }
+              let [] = shape.entries((supported))
+          }
+          let discriminant = match d.name { _ => { ${concat(${d.name}, ActionDiscriminant)} }; }
+          let state = match d.name { _ => { ${concat(${d.name}, ActionState)} }; }
+          {
+              #[derive(Debug, Copy, Clone, PartialEq, Eq, bevy_tnua::serde::Serialize, bevy_tnua::serde::Deserialize)]
+              #[serde(crate = "bevy_tnua::serde")]
+              ${d.vis} enum ${discriminant} {
+                  ${for variant in d.variants { ${variant.name}, }}
+              }
+
+              impl bevy_tnua::TnuaActionDiscriminant for ${discriminant} {
+                  const NUM_FEED_STATUS_SLOTS: usize = 0
+                      ${for variant in d.variants
+                        let [] = variant.options(scheme, (same_trigger($target:ident)))
+                        { + 1 }};
+
+                  fn feed_status_slot(&self) -> usize {
+                      enum FeedSlot {
+                          ${for variant in d.variants
+                            let [] = variant.options(scheme, (same_trigger($target:ident)))
+                            { ${variant.name}, }}
+                      }
+                      match self {
+                          ${for variant in d.variants {
+                              ${let [] = variant.options(scheme, (same_trigger($target:ident))) {
+                                  Self::${variant.name} => FeedSlot::${variant.name} as usize,
+                              }}
+                              ${let [target] = variant.options(scheme, (same_trigger($name:ident))) {
+                                  Self::${variant.name} => FeedSlot::${target.name} as usize,
+                              }}
+                          }}
+                          #[allow(unreachable_patterns)]
+                          _ => unreachable!(),
+                      }
+                  }
+              }
+
+              ${when any { for opt in d.options(scheme, (serde)) } {
+                  #[derive(bevy_tnua::serde::Serialize, bevy_tnua::serde::Deserialize)]
+                  #[serde(crate = "bevy_tnua::serde")]
+              }}
+              ${d.vis} enum ${state} {
+                  ${for variant in d.variants
+                    let shape = match variant {
+                        ($(#[$attr:meta])* $variant:ident($(#[$field_attr:meta])* $action:ty $(, $($payload:tt)*)?)) => {
+                            (($action) ($payload))
+                        };
+                        _ => {};
+                    }
+                    let [action] = shape.entries(((($ty:ty) ($($payload:tt)*))))
+                    {
+                        ${variant.name}(
+                            bevy_tnua::action_state::TnuaActionState<${action.ty}, ${basis.value}>
+                            ${for payload in action.payload.entries(($(#[$attr:meta])* $ty:ty)) {
+                                , ${payload.ty}
+                            }}
+                        ),
+                    }}
+              }
+
+              impl bevy_tnua::TnuaActionState for ${state} {
+                  type Basis = ${basis.value};
+                  type Discriminant = ${discriminant};
+
+                  fn discriminant(&self) -> ${discriminant} {
+                      match self {
+                          ${for variant in d.variants {
+                              Self::${variant.name}(_, ..) => ${discriminant}::${variant.name},
+                          }}
+                          #[allow(unreachable_patterns)]
+                          _ => unreachable!(),
+                      }
+                  }
+
+                  fn interface(&self) -> &dyn bevy_tnua::action_state::TnuaActionStateInterface<Self::Basis> {
+                      match self {
+                          ${for variant in d.variants {
+                              Self::${variant.name}(state, ..) => state,
+                          }}
+                          #[allow(unreachable_patterns)]
+                          _ => unreachable!(),
+                      }
+                  }
+
+                  fn interface_mut(&mut self) -> &mut dyn bevy_tnua::action_state::TnuaActionStateInterface<Self::Basis> {
+                      match self {
+                          ${for variant in d.variants {
+                              Self::${variant.name}(state, ..) => state,
+                          }}
+                          #[allow(unreachable_patterns)]
+                          _ => unreachable!(),
+                      }
+                  }
+
+                  fn modify_basis_config(&self, basis_config: &mut <Self::Basis as bevy_tnua::TnuaBasis>::Config) {
+                      unimplemented!()
+                  }
+              }
+          }}
+    } reads {
+        ${for attr in d.attrs(#[scheme($($args:tt)*)]) {
+            ${for opt in attr.args.entries((basis = $value:ty)) {
+                note(${opt.head}, basis);
+                ty(${opt.value});
+            }}
+            ${for opt in attr.args.entries((config_ext = $value:ty)) {
+                note(${opt.head}, config_ext);
+                ty(${opt.value});
+            }}
+        }}
+        ${for variant in d.variants for attr in variant.attrs(#[scheme($($args:tt)*)])
+          for opt in attr.args.entries((same_trigger($name:ident))) {
+              note(${opt.head}, same_trigger);
+          }}
+    };
+}

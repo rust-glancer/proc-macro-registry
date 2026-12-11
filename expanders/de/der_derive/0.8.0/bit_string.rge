@@ -1,0 +1,71 @@
+macro_rules! BitString {
+    derive() ($d:named_struct) => {
+        ${
+          when none {
+              for f in d.fields
+              let bit = match f.ty { (bool) => { yes }; _ => {}; }
+              let [] = bit.entries((yes))
+          }
+          let order = match d.name {
+              _ => {
+                  ${for f in d.fields {
+                      ${let [_] = f.options(asn1, (optional = "true")) { optional }}
+                      ${let [] = f.options(asn1, (optional = "true")) { required }}
+                  }}
+              };
+          }
+          let allowed = match order {
+              ($(required)* $(optional)*) => { yes };
+              _ => {};
+          }
+          let [_] = allowed.entries((yes))
+          let decoding = match d.impl_generics {
+              () => { ('__der_lifetime, (<'__der_lifetime>)) };
+              (<$l:lifetime>) => { ($l, (<$l>)) };
+              (<$t:ident>) => { ('__der_lifetime, (<'__der_lifetime, $t>)) };
+              _ => {};
+          }
+          let [l] = decoding.entries((($lifetime:lifetime, ($($decl:tt)+))))
+          {
+              impl ::der::FixedTag for ${d.name}${d.type_generics} ${d.where_clause} {
+                  const TAG: ::der::Tag = ::der::Tag::BitString;
+              }
+
+              impl ::der::AllowedLenBitString for ${d.name}${d.type_generics} ${d.where_clause} {
+                  const ALLOWED_LEN_RANGE: ::core::ops::RangeInclusive<u16> = {
+                      let all: &[()] = &[${for f in d.fields { (), }}];
+                      let required: &[()] = &[
+                          ${for f in d.fields let [] = f.options(asn1, (optional = "true")) { (), }}
+                      ];
+                      required.len() as u16..=all.len() as u16
+                  };
+              }
+
+              impl ${l.decl} ::der::DecodeValue<${l.lifetime}>
+                  for ${d.name}${d.type_generics} ${d.where_clause} {
+                  type Error = ::der::Error;
+
+                  fn decode_value<R: ::der::Reader<${l.lifetime}>>(
+                      reader: &mut R, header: ::der::Header,
+                  ) -> ::core::result::Result<Self, Self::Error> { unimplemented!() }
+              }
+
+              impl ${d.impl_generics} ::der::EncodeValue for ${d.name}${d.type_generics} ${d.where_clause} {
+                  fn value_len(&self) -> ::der::Result<::der::Length> { unimplemented!() }
+
+                  fn encode_value(&self, writer: &mut impl ::der::Writer) -> ::der::Result<()> {
+                      unimplemented!()
+                  }
+              }
+          }}
+    } reads {
+        ${for f in d.fields
+          for attr in f.attrs(#[asn1($($args:tt)*)]) {
+              ${for opt in attr.args.entries((type = $value:literal)) { note(${opt.head}, encoding); }}
+              ${for opt in attr.args.entries((optional = $value:literal)) { note(${opt.head}, optional); }}
+              ${for opt in attr.args.entries((context_specific = $number:literal)) {
+                  note(${opt.head}, context_specific);
+              }}
+          }}
+    };
+}

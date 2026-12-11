@@ -7,8 +7,8 @@ description: Write, extend, and test declarative procedural macro expanders for 
 
 Read the [bundle and test guide](../../../docs/expanders.md) and the
 [expander language guide](../../../docs/language.md). The
-[thiserror bundle](../../../expanders/thiserror-impl/) shows generated impls and tests.
-The [tracing bundle](../../../expanders/tracing-attributes/) shows option help and
+[thiserror bundle](../../../expanders/th/thiserror-impl/1.0.69/) shows generated impls and tests.
+The [tracing bundle](../../../expanders/tr/tracing-attributes/0.1.31/) shows option help and
 references in an attribute that keeps the written function.
 
 ## Choose the macro
@@ -57,10 +57,11 @@ which reads the test data and runs `.rge` rules without compiling the upstream c
    summarize what the documentation or implementation says. When a behavior cannot be
    modeled reliably, leave the result unknown or narrow the matching rule.
 4. Add or update `bundle.toml`, the `.rge` files, and `test_cases.toml` under
-   `expanders/<bundle>/`. List new bundles under their defining package in
-   [the registry index](../../../index.toml). Use applicability constraints for known version,
-   feature, and target differences. Keep the change within the bundle and its corresponding
-   upstream caller, plus the index entry when adding a bundle.
+   `expanders/<prefix>/<package>/<version>/`. List the package's bundles oldest first in
+   [the registry index](../../../index.toml). When adding a release bundle, give it an open
+   upper bound and close the preceding bundle at the new release. Give each bundle its own
+   complete set of rules. Use per-export requirements for feature or target differences.
+   Keep the change within the bundle, its upstream caller, and the index entry.
 
 ## Verify the changed bundle
 
@@ -74,10 +75,11 @@ which reads the test data and runs `.rge` rules without compiling the upstream c
   when relevant. Use `editor_only_reason` for a bundle whose behavior can only be checked in
   the editor. Reuse a reviewed lockfile where available. If you cannot safely obtain a
   lockfile or run a native check, report what is pending.
-- From the registry root, run `rust-glancer registry check . expanders/<bundle>` for the changed
-  bundle paths. This also checks for overlaps with their sibling bundles for the same Cargo
-  packages. After upstream source review, use `python3 tools/verify.py --bundles <bundle>` for
-  the corresponding native callers, subject to the execution conditions above.
+- From the registry root, run `python3 tools/check.py expanders/<prefix>/<package>/<version>`
+  for each changed bundle. This checks the layout and version sequence, then runs the selected
+  expander cases. After upstream source review, use
+  `python3 tools/verify.py --bundles <prefix>/<package>/<version>` for the corresponding
+  native callers, subject to the execution conditions above.
 - In a shared checkout, verify the bundles you changed. Reserve whole-registry runs and broad
   native checks for publishing, changes to shared behavior, or an explicit request. Leave
   unrelated edits and failures with their owners.

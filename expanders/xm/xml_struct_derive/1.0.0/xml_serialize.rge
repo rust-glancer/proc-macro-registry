@@ -1,0 +1,81 @@
+macro_rules! XmlSerialize {
+    derive() ($item:named_struct) => {
+        ${let [] = item.attrs(xml_struct) {
+            #[automatically_derived]
+            impl ${item.impl_generics} ::xml_struct::XmlSerialize for ${item.name}${item.type_generics} ${item.where_clause} {
+                fn serialize_as_element<W: std::io::Write>(&self, writer: &mut ::quick_xml::writer::Writer<W>, name: &str) -> Result<(), ::xml_struct::Error> {
+                    let mut start_tag = ::quick_xml::events::BytesStart::new(name);
+                    ${for field in item.fields
+                      when any { for opt in field.options(xml_struct, (attribute)) } {
+                        <${field.ty} as ::xml_struct::XmlSerializeAttr>::serialize_as_attribute(
+                            &self.${field.name}, &mut start_tag, stringify!(${field.name}),
+                        );
+                    }}
+
+                    ${when any {
+                        for field in item.fields
+                        let [] = field.options(xml_struct, (attribute))
+                    } {
+                        writer.write_event(::quick_xml::events::Event::Start(start_tag))?;
+                        self.serialize_child_nodes(writer)?;
+                        writer.write_event(::quick_xml::events::Event::End(::quick_xml::events::BytesEnd::new(name)))?;
+                    }}
+
+                    ${when none {
+                        for field in item.fields
+                        let [] = field.options(xml_struct, (attribute))
+                    } {
+                        writer.write_event(::quick_xml::events::Event::Empty(start_tag))?;
+                    }}
+
+                    Ok(())
+                }
+
+                fn serialize_child_nodes<W: std::io::Write>(&self, writer: &mut ::quick_xml::writer::Writer<W>) -> Result<(), ::xml_struct::Error> {
+                    ${for field in item.fields
+                      let [] = field.options(xml_struct, (attribute)) {
+                        ${when any { for opt in field.options(xml_struct, (flatten)) } {
+                            <${field.ty} as ::xml_struct::XmlSerialize>::serialize_child_nodes(&self.${field.name}, writer)?;
+                        }}
+                        ${let [] = field.options(xml_struct, (flatten)) {
+                            <${field.ty} as ::xml_struct::XmlSerialize>::serialize_as_element(
+                                &self.${field.name}, writer, stringify!(${field.name}),
+                            )?;
+                        }}
+                    }}
+                    Ok(())
+                }
+            }
+        }}
+    };
+
+    derive() ($item:enum_item) => {
+        ${when any { for opt in item.options(xml_struct, (text)) }
+          when none { for variant in item.variants for field in variant.fields } {
+            #[automatically_derived]
+            impl ::xml_struct::XmlSerialize for ${item.name} {
+                fn serialize_child_nodes<W: std::io::Write>(&self, writer: &mut ::quick_xml::writer::Writer<W>) -> Result<(), ::xml_struct::Error> {
+                    let text = match self {
+                        ${for variant in item.variants {
+                            Self::${variant.name} => stringify!(${variant.name}),
+                        }}
+                    };
+                    writer.write_event(::quick_xml::events::Event::Text(::quick_xml::events::BytesText::new(text)))?;
+                    Ok(())
+                }
+            }
+
+            #[automatically_derived]
+            impl ::xml_struct::XmlSerializeAttr for ${item.name} {
+                fn serialize_as_attribute(&self, start_tag: &mut ::quick_xml::events::BytesStart, name: &str) {
+                    let text = match self {
+                        ${for variant in item.variants {
+                            Self::${variant.name} => stringify!(${variant.name}),
+                        }}
+                    };
+                    start_tag.push_attribute((name, text));
+                }
+            }
+        }}
+    };
+}

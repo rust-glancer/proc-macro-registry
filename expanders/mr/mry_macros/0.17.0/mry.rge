@@ -1,0 +1,76 @@
+macro_rules! mry {
+    attr($($options:tt)*) ($s:named_struct) => {
+        ${let plain = match s.impl_generics { () => { yes }; _ => {}; }
+          let [_] = plain.entries((yes))
+          {
+              ${s.outer_attrs}
+              ${s.vis} struct ${s.name} {
+                  ${for f in s.fields
+                    let vis = match f {
+                        ($(#[$($attrs:tt)*])* $vis:vis $name:ident : $ty:ty) => { $vis };
+                        _ => {};
+                    } {
+                        ${for attr in f.attrs(#[$($tokens:tt)*]) { #[${attr.tokens}] }}
+                        $vis ${f.name}: ${f.ty},
+                    }}
+
+                  ${when any {
+                      for attr in s.attrs(#[derive($($derives:tt)*)])
+                      for item in attr.derives.entries((Serialize), (Deserialize), (serde::Serialize), (serde::Deserialize))
+                  } { #[serde(skip)] }}
+                  pub mry: mry::Mry,
+              }
+
+              impl mry::MockDefault for ${s.name}
+              where
+                  ${for f in s.fields { for<'__mry> ${f.ty}: Default, }}
+              {
+                  fn mock_default() -> Self { unimplemented!() }
+              }
+          }}
+    };
+
+    attr($($options:tt)*) ($s:unit_struct) => {
+        ${let plain = match s.impl_generics { () => { yes }; _ => {}; }
+          let [_] = plain.entries((yes))
+          {
+              ${s.outer_attrs}
+              ${s.vis} struct ${s.name} {
+                  ${when any {
+                      for attr in s.attrs(#[derive($($derives:tt)*)])
+                      for item in attr.derives.entries((Serialize), (Deserialize), (serde::Serialize), (serde::Deserialize))
+                  } { #[serde(skip)] }}
+                  pub mry: mry::Mry,
+              }
+              impl mry::MockDefault for ${s.name} {
+                  fn mock_default() -> Self { unimplemented!() }
+              }
+          }}
+    };
+
+    attr() ($(#[$attr:meta])* $vis:vis fn $name:ident() -> $ret:ident $body:block) => {
+        #[cfg_attr(debug_assertions, track_caller)]
+        $(#[$attr])*
+        $vis fn $name() -> $ret $body
+
+        #[cfg(debug_assertions)]
+        #[must_use]
+        pub fn ${concat(mock_, $name)}() -> mry::MockLocator<(), $ret, $ret, mry::Behavior0<(), $ret>> {
+            unimplemented!()
+        }
+    };
+
+    attr() ($(#[$attr:meta])* $vis:vis fn $name:ident($arg:ident: $ty:ident $(,)?) -> $ret:ident $body:block) => {
+        #[cfg_attr(debug_assertions, track_caller)]
+        $(#[$attr])*
+        $vis fn $name($arg: $ty) -> $ret $body
+
+        #[cfg(debug_assertions)]
+        #[must_use]
+        pub fn ${concat(mock_, $name)}(
+            $arg: impl Into<mry::ArgMatcher<$ty>>,
+        ) -> mry::MockLocator<($ty,), $ret, $ret, mry::Behavior1<($ty,), $ret>> {
+            unimplemented!()
+        }
+    };
+}

@@ -1,0 +1,162 @@
+macro_rules! Setters {
+    derive() ($s:named_struct) => {
+        ${let global = match s {
+              _ => {
+                  ${for a in s.attrs(#[setters($($args:tt)*)])
+                    for opt in a.args.entries(($key:ident $(= $flag:literal)?))
+                    let value = match opt.flag {
+                        () => { on }; (true) => { on }; (false) => { off }; _ => {};
+                    }
+                    let [flag] = value.entries(($state:ident)) {
+                      ${flag.state}(${opt.key}),
+                  }}
+              };
+          }
+          let prefix = match s {
+              _ => {
+                  ${let [custom] = s.options(setters, (prefix = $text:literal)) { ${custom.text} }}
+                  ${let [] = s.options(setters, (prefix = $text:literal)) { "" }}
+              };
+          }
+          let members = match s {
+            _ => {
+                ${for f in s.fields
+                  let local = match f {
+                      _ => {
+                          ${for a in f.attrs(#[setters($($args:tt)*)])
+                            for opt in a.args.entries(($key:ident $(= $flag:literal)?))
+                            let value = match opt.flag {
+                                () => { on }; (true) => { on }; (false) => { off }; _ => {};
+                            }
+                            let [flag] = value.entries(($state:ident)) {
+                              ${flag.state}(${opt.key}),
+                          }}
+                      };
+                  }
+                  when none { for _ in local.entries((on(skip))) }
+                  let generate = match f.vis {
+                      (pub) => { generate_public };
+                      _ => { generate_private };
+                  }
+                  let enabled = match f {
+                      _ => {
+                          ${when any { for _ in local.entries((on(generate))) } { yes, }}
+                          ${when none { for _ in global.entries((off(generate))) }
+                            when none {
+                                for opt in global.entries((off($key:ident)))
+                                let disabled = match opt.key {
+                                    (generate_public) => {
+                                        ${let [_] = generate.entries((generate_public)) { yes }}
+                                    };
+                                    (generate_private) => {
+                                        ${let [_] = generate.entries((generate_private)) { yes }}
+                                    };
+                                    _ => {};
+                                }
+                                let [_] = disabled.entries((yes))
+                            } { yes, }}
+                      };
+                  }
+                  when any { for _ in enabled.entries((yes)) }
+                  let [] = f.options(setters, (rename = $name:literal))
+                  let method = match prefix {
+                      ("") => { ${f.name} };
+                      ("set_") => { ${concat(set_, ${f.name})} };
+                      ("with_") => { ${concat(with_, ${f.name})} };
+                      _ => {};
+                  }
+                  let [name] = method.entries(($method:ident))
+                  let borrow_self = match f {
+                      _ => {
+                          ${when any { for _ in local.entries((on(borrow_self))) } { on }}
+                          ${when none { for _ in local.entries((on(borrow_self)), (off(borrow_self))) }
+                            when any { for _ in global.entries((on(borrow_self))) } { on }}
+                      };
+                  }
+                  let strip_option = match f {
+                      _ => {
+                          ${when any { for _ in local.entries((on(strip_option))) } { on }}
+                          ${when none { for _ in local.entries((on(strip_option)), (off(strip_option))) }
+                            when any { for _ in global.entries((on(strip_option))) } { on }}
+                      };
+                  }
+                  let into = match f {
+                      _ => {
+                          ${when any { for _ in local.entries((on(into))) } { on }}
+                          ${when none { for _ in local.entries((on(into)), (off(into))) }
+                            when any { for _ in global.entries((on(into))) } { on }}
+                      };
+                  }
+                  let bool = match f {
+                      _ => {
+                          ${when any { for _ in local.entries((on(bool))) } { on }}
+                          ${when none { for _ in local.entries((on(bool)), (off(bool))) }
+                            when any { for _ in global.entries((on(bool))) } { on }}
+                      };
+                  }
+                  let inner = match strip_option {
+                      (on) => {
+                          ${let ty = match f.ty.last_segment {
+                                (Option<$ty:ty $(,)?>) => { wrapped($ty) };
+                                _ => { plain(${f.ty}) };
+                            } { $ty }}
+                      };
+                      _ => { plain(${f.ty}) };
+                  }
+                  let [arg] = inner.entries(($storage:ident($ty:ty)))
+                  let parameter = match into {
+                      (on) => { impl ::core::convert::Into<${arg.ty}> };
+                      _ => { ${arg.ty} };
+                  }
+                  let value = match into {
+                      (on) => { value.into() };
+                      _ => { value };
+                  }
+                  let value = match bool {
+                      (on) => { true };
+                      _ => { $value };
+                  }
+                  let value = match arg.storage {
+                      (wrapped) => { Some($value) };
+                      _ => { $value };
+                  }
+                  let params = match bool {
+                      (on) => {};
+                      _ => { , value: $parameter };
+                  }
+                  let receiver = match borrow_self {
+                      (on) => { (&mut self) (&mut Self) () };
+                      _ => { (mut self) (Self) (#[must_use]) };
+                  }
+                  let [signature] = receiver.entries((($($receiver:tt)*) ($($result:tt)*) ($($attr:tt)*))) {
+                    ${signature.attr}
+                    pub fn ${name.method}(${signature.receiver} $params) -> ${signature.result} {
+                        self.${f.name} = $value;
+                        self
+                    }
+                }}
+            };
+          }
+          when any { let present = match members { () => {}; _ => { yes }; } let [_] = present.entries((yes)) } {
+            impl ${s.impl_generics} ${s.name}${s.type_generics} ${s.where_clause} { $members }
+        }}
+    } reads {
+        ${let attrs = match s {
+              _ => {
+                  ${for a in s.attrs(#[setters($($args:tt)*)]) { options(${a.args}), }}
+                  ${for f in s.fields for a in f.attrs(#[setters($($args:tt)*)]) { options(${a.args}), }}
+              };
+          }
+          for a in attrs.entries((options($($args:tt)*)))
+          for opt in a.args.entries(($key:ident $(= $flag:literal)?))
+          let note = match opt.key {
+              (borrow_self) => { note(${opt.key}, borrow_self); };
+              (into) => { note(${opt.key}, into); };
+              (strip_option) => { note(${opt.key}, strip_option); };
+              (skip) => { note(${opt.key}, skip); };
+              (rename) => { note(${opt.key}, rename); };
+              (prefix) => { note(${opt.key}, prefix); };
+              _ => {};
+          } { $note }}
+    };
+}

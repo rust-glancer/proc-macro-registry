@@ -1,0 +1,56 @@
+macro_rules! BsonSchema {
+    derive() ($item:named_struct) => {
+        ${let supported = match item.impl_generics {
+              () => { yes };
+              (<$param:ident $(,)?>) => { yes };
+              (<$left:ident, $right:ident $(,)?>) => { yes };
+              _ => {};
+          }
+          let [_] = supported.entries((yes))
+          when none { for option in item.options(serde, (rename_all = $rule:literal)) }
+          when none { for field in item.fields for attr in field.attrs(magnet) }
+          let written = match item.where_clause {
+              (where $($predicates:tt)+) => { $predicates };
+              _ => {};
+          }
+          let bounds = match item.impl_generics {
+              () => { ${item.where_clause} };
+              (<$param:ident $(,)?>) => { where $param: ::magnet_schema::BsonSchema, $written };
+              (<$left:ident, $right:ident $(,)?>) => {
+                  where $left: ::magnet_schema::BsonSchema, $right: ::magnet_schema::BsonSchema, $written
+              };
+              _ => {};
+          }
+        {
+            impl ${item.impl_generics} ::magnet_schema::BsonSchema
+                for ${item.name} ${item.type_generics} $bounds
+            {
+                fn bson_schema() -> ::bson::Document {
+                    let mut required = ::std::vec::Vec::new();
+                    let mut properties = ::bson::Document::new();
+
+                    ${for field in item.fields
+                        let key = match field.name {
+                            _ => {
+                                ${let [rename] = field.options(serde, (rename = $name:literal)) { ${rename.name} }}
+                                ${let [] = field.options(serde, (rename = $name:literal)) { stringify!(${field.name}) }}
+                            };
+                        } {
+                            required.push(::bson::Bson::String($key.to_owned()));
+                            properties.insert($key, ::bson::Bson::Document(
+                                <${field.ty} as ::magnet_schema::BsonSchema>::bson_schema(),
+                            ));
+                        }
+                    }
+
+                    let mut schema = ::bson::Document::new();
+                    schema.insert("type", ::bson::Bson::String("object".to_owned()));
+                    schema.insert("additionalProperties", ::bson::Bson::Boolean(false));
+                    schema.insert("required", ::bson::Bson::Array(required));
+                    schema.insert("properties", ::bson::Bson::Document(properties));
+                    schema
+                }
+            }
+        }}
+    };
+}

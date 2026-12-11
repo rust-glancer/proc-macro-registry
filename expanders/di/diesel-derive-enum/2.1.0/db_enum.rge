@@ -1,0 +1,73 @@
+macro_rules! DbEnum {
+    derive() ($s:enum_item) => {
+        ${let [] = s.attrs(DieselType)
+          let [] = s.attrs(ExistingTypePath)
+          let shape = match s.impl_generics { () => { nongeneric }; _ => {}; }
+          let [_] = shape.entries((nongeneric))
+          when none {
+              for v in s.variants
+              let shape = match v {
+                  ($(#[$($attrs:tt)*])* $name:ident $(= $value:expr)?) => {};
+                  _ => { payload };
+              }
+              let [_] = shape.entries((payload))
+          }
+          let mapping = match s.name { _ => { ${concat(${s.name}, Mapping)} }; }
+          let module = match s.name { _ => { ${concat(db_enum_impl_, ${s.name})} }; }
+          {
+              pub use self::$module::$mapping;
+              #[allow(non_snake_case)]
+              mod $module {
+                  use super::${s.name};
+                  use ::diesel::backend::Backend;
+                  use ::diesel::expression::AsExpression;
+                  use ::diesel::internal::derives::as_expression::Bound;
+                  use ::diesel::serialize::{self, Output, ToSql};
+                  use ::diesel::sql_types::Nullable;
+
+                  #[derive(Clone, ::diesel::sql_types::SqlType, ::diesel::query_builder::QueryId)]
+                  #[diesel(mysql_type(name = "Enum"))]
+                  #[diesel(sqlite_type(name = "Text"))]
+                  ${for attr in s.attrs(#[PgType = $name:literal]) {
+                      #[diesel(postgres_type(name = ${attr.name}))]
+                  }}
+                  pub struct $mapping;
+
+                  impl AsExpression<$mapping> for ${s.name} {
+                      type Expression = Bound<$mapping, Self>;
+                      fn as_expression(self) -> Self::Expression { unimplemented!() }
+                  }
+                  impl AsExpression<Nullable<$mapping>> for ${s.name} {
+                      type Expression = Bound<Nullable<$mapping>, Self>;
+                      fn as_expression(self) -> Self::Expression { unimplemented!() }
+                  }
+                  impl<'a> AsExpression<$mapping> for &'a ${s.name} {
+                      type Expression = Bound<$mapping, Self>;
+                      fn as_expression(self) -> Self::Expression { unimplemented!() }
+                  }
+                  impl<'a> AsExpression<Nullable<$mapping>> for &'a ${s.name} {
+                      type Expression = Bound<Nullable<$mapping>, Self>;
+                      fn as_expression(self) -> Self::Expression { unimplemented!() }
+                  }
+                  impl<'a, 'b> AsExpression<$mapping> for &'a &'b ${s.name} {
+                      type Expression = Bound<$mapping, Self>;
+                      fn as_expression(self) -> Self::Expression { unimplemented!() }
+                  }
+                  impl<'a, 'b> AsExpression<Nullable<$mapping>> for &'a &'b ${s.name} {
+                      type Expression = Bound<Nullable<$mapping>, Self>;
+                      fn as_expression(self) -> Self::Expression { unimplemented!() }
+                  }
+                  impl<DB> ToSql<Nullable<$mapping>, DB> for ${s.name}
+                  where DB: Backend, Self: ToSql<$mapping, DB> {
+                      fn to_sql<'b>(&'b self, out: &mut Output<'b, '_, DB>) -> serialize::Result {
+                          unimplemented!()
+                      }
+                  }
+              }
+          }}
+    } reads {
+        ${for attr in s.attrs(#[ExistingTypePath = $path:literal]) { path_in_string(${attr.path}, type); }}
+        ${for attr in s.attrs(#[DbValueStyle = $style:literal]) { note(${attr.style}, value_style); }}
+        ${for v in s.variants for attr in v.attrs(#[db_rename = $value:literal]) { note(${attr.value}, rename); }}
+    };
+}

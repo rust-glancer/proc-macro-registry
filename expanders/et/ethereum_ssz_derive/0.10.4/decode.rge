@@ -1,0 +1,139 @@
+macro_rules! Decode {
+    derive() ($d:struct_or_enum) => {
+        ${let kind = match d {
+            ($(#[$attr:meta])* $vis:vis enum $name:ident $($tail:tt)*) => { (enum) };
+            ($(#[$attr:meta])* $vis:vis struct $name:ident $($tail:tt)*) => { (struct) };
+            _ => {};
+        }
+        let mode = match kind {
+            ((enum)) => {
+                ${let [setting] = d.options(ssz, (enum_behaviour = $mode:literal))
+                  let result = match setting.mode {
+                      ("tag") => { (tag) };
+                      ("union") => { (variable) };
+                      ("transparent") => { (variable) };
+                      _ => {};
+                  } { $result }}
+            };
+            ((struct)) => {
+                ${let mode = match d {
+                    _ => {
+                        ${let [] = d.options(ssz, (struct_behaviour = $value:literal)) { (fields) }}
+                        ${let [setting] = d.options(ssz, (struct_behaviour = $value:literal))
+                          let value = match setting.value {
+                              ("container") => { (fields) };
+                              ("transparent") => { (transparent) };
+                              _ => {};
+                          } { $value }}
+                    };
+                } { $mode }}
+            };
+            _ => {};
+        }
+        let [encoding] = mode.entries((($style:ident)))
+        let valid = match kind {
+            ((enum)) => {
+                ${when none {
+                    for variant in d.variants
+                    let shape = match variant {
+                        ($(#[$attr:meta])* $name:ident $(= $value:expr)?) => { unit };
+                        ($(#[$attr:meta])* $name:ident ($ty:ty $(,)?) $(= $value:expr)?) => { tuple };
+                        _ => {};
+                    }
+                    let accepted = match encoding.style {
+                        (tag) => { ${let [_] = shape.entries((unit)) { yes }} };
+                        _ => { ${let [_] = shape.entries((tuple)) { yes }} };
+                    }
+                    let [] = accepted.entries((yes))
+                } { yes }}
+            };
+            _ => { yes };
+        }
+        let [_] = valid.entries((yes))
+        let inner = match encoding.style {
+            (transparent) => {
+                ${for field in d.fields
+                  let [] = field.options(ssz, (skip_deserializing)) { (${field.ty}), }}
+            };
+            _ => {};
+        }
+        when none {
+            let [_] = encoding.style.entries((transparent))
+            when none { let [_] = inner.entries((($ty:ty))) }
+        }
+        {
+                impl ${d.impl_generics} ssz::Decode for ${d.name}${d.type_generics} ${d.where_clause} {
+                    fn is_ssz_fixed_len() -> bool {
+                        ${let fixed = match encoding.style {
+                            (tag) => { true };
+                            (fields) => {
+                                true ${for field in d.all_fields
+                                    when none { for opt in field.options(ssz, (skip_deserializing)) } {
+                                        ${let provider = match field {
+                                            _ => {
+                                                ${let [module] = field.options(ssz, (with = $module:ident)) {
+                                                    (module ${module.module})
+                                                }}
+                                                ${let [module] = field.options(ssz, (with = $module:literal)) {
+                                                    (literal)
+                                                }}
+                                            };
+                                        }
+                                        let check = match provider {
+                                            ((module $module:ident)) => { $module::decode::is_ssz_fixed_len() };
+                                            ((literal)) => { (loop {}) };
+                                            _ => { <${field.ty} as ssz::Decode>::is_ssz_fixed_len() };
+                                        } { && $check }}
+                                    }}
+                            };
+                            (transparent) => {
+                                true ${for field in d.all_fields
+                                    when none { for opt in field.options(ssz, (skip_deserializing)) } {
+                                        && <${field.ty} as ssz::Decode>::is_ssz_fixed_len()
+                                    }
+                                }
+                            };
+                            _ => { false };
+                        } { $fixed }}
+                    }
+
+                    fn ssz_fixed_len() -> usize {
+                        ${let length = match encoding.style {
+                            (tag) => { 1 };
+                            (transparent) => {
+                                ${let [field] = inner.entries((($ty:ty))) {
+                                    <${field.ty} as ssz::Decode>::ssz_fixed_len()
+                                }}
+                            };
+                            _ => { loop {} };
+                        } { $length }}
+                    }
+
+                    fn from_ssz_bytes(bytes: &[u8]) -> Result<Self, ssz::DecodeError> { loop {} }
+                }
+        }}
+    } reads {
+        ${for attr in d.attrs(#[ssz($($args:tt)*)])
+          for opt in attr.args.entries((struct_behaviour = $value:literal), (enum_behaviour = $value:literal))
+          let help = match opt.head {
+              (struct_behaviour) => { note(${opt.head}, struct_behaviour); };
+              (enum_behaviour) => { note(${opt.head}, enum_behaviour); };
+              _ => {};
+          } { $help }}
+        ${for field in d.all_fields
+          for attr in field.attrs(#[ssz($($args:tt)*)])
+          for opt in attr.args.entries((skip_deserializing), (with = $module:ident), (with = $module:literal))
+          let help = match opt.head {
+              (skip_deserializing) => { note(${opt.head}, skip_deserializing); };
+              (with) => {
+                  note(${opt.head}, with);
+                  ${let module = match opt.module {
+                      ($module:literal) => { path_in_string($module, module); };
+                      ($module:ident) => { module($module); };
+                      _ => {};
+                  } { $module }}
+              };
+              _ => {};
+          } { $help }}
+    };
+}

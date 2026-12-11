@@ -1,0 +1,44 @@
+macro_rules! Deserialize_tuple {
+    derive() ($d:tuple_struct) => {};
+
+    derive() ($d:named_struct) => {
+        ${let generics = match d.impl_generics {
+            () => { (<'de>) };
+            (<$l:lifetime $(,)?>) => { (<$l, 'de: $l>) };
+            (<$l:lifetime, $other:lifetime $(,)?>) => { (<$l, $other, 'de: $l + $other>) };
+            (<$t:ident $(,)?>) => { (<'de, $t>) };
+            (<$t:ident : $bound:path $(,)?>) => { (<'de, $t: $bound>) };
+            _ => {};
+        }
+        let [header] = generics.entries((($($tokens:tt)*))) {
+            impl ${header.tokens} serde::Deserialize<'de> for ${d.name}${d.type_generics} ${d.where_clause} {
+                fn deserialize<D>(deserializer: D) -> ::core::result::Result<Self, D::Error>
+                where D: serde::Deserializer<'de>
+                {
+                    unimplemented!()
+                }
+            }
+        }}
+    } reads {
+        ${for a in d.attrs(#[serde($($args:tt)*)]) {
+            ${for opt in a.args.entries((rename = $name:literal)) { note(${opt.head}, tuple_name); }}
+            ${for opt in a.args.entries((crate = $path:literal)) { path_in_string(${opt.path}, module); }}
+        }}
+        ${for f in d.fields for a in f.attrs(#[serde($($args:tt)*)]) {
+            ${for opt in a.args.entries((with = $path:literal)) {
+                path_in_string(${opt.path}, module);
+                note(${opt.head}, codec);
+            }}
+            ${for opt in a.args.entries((deserialize_with = $path:literal)) {
+                path_in_string(${opt.path}, value);
+                note(${opt.head}, read_callback);
+            }}
+            ${for opt in a.args.entries((default = $path:literal)) {
+                path_in_string(${opt.path}, value);
+                note(${opt.head}, default_callback);
+            }}
+            ${for opt in a.args.entries((borrow), (borrow = $lifetimes:literal)) { note(${opt.head}, borrow); }}
+            ${for opt in a.args.entries((skip), (skip_deserializing)) { note(${opt.head}, skip_de); }}
+        }}
+    };
+}

@@ -1,0 +1,51 @@
+macro_rules! WorkGraph {
+    derive() ($e:enum_item) => {
+        ${let nongeneric = match e.impl_generics { () => { yes }; _ => {}; }
+          let [_] = nongeneric.entries((yes))
+          let invalid = match e {
+              _ => {
+                  ${for v in e.variants let shape = match v {
+                      ($(#[$a:meta])* $name:ident $(= $disc:expr)?) => {};
+                      _ => { invalid, };
+                  } { $shape }}
+              };
+          }
+          let [] = invalid.entries((invalid))
+          let names = match e { _ => { ${for v in e.variants { ${v.name}, }} }; }
+          let initial = match names {
+              ($first:ident, $second:ident, $($rest:tt)*) => { start($first) };
+              _ => {};
+          }
+          let [first] = initial.entries((start($name:ident)))
+          let core = match e {
+              _ => {
+                  ${let [] = e.options(work, (core = $core:path)) { ::dope::core }}
+                  ${let [opt] = e.options(work, (core = $core:path)) { ${opt.core} }}
+              };
+          } {
+            ${e.vis} type ${concat(${e.name}, Graph)} = $core::executor::work::Arbiter<${e.name}>;
+
+            impl $core::executor::work::Cycle for ${e.name} {
+                const FIRST: Self = Self::${first.name};
+                const SLOTS: usize = 0 ${for _ in e.variants { + 1 }};
+
+                fn next(self) -> Self {
+                    let current = ::core::mem::discriminant(&self);
+                    let mut variants = ::core::iter::IntoIterator::into_iter([
+                        ${for v in e.variants { Self::${v.name}, }}
+                    ]);
+                    let _ = variants.by_ref().find(|variant| ::core::mem::discriminant(variant) == current);
+                    variants.next().unwrap_or(Self::FIRST)
+                }
+            }
+
+            const _: () = {
+                ::core::assert!(<${e.name} as $core::executor::work::Cycle>::SLOTS <= 256);
+                ::core::assert!(::core::mem::size_of::<${concat(${e.name}, Graph)}>() == 1);
+            };
+        }}
+    } reads {
+        ${for a in e.attrs(#[work($($opts:tt)*)])
+          for opt in a.opts.entries((core = $path:path)) { note(${opt.head}, core); }}
+    };
+}

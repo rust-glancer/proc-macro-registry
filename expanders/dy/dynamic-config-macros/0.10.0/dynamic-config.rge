@@ -1,0 +1,182 @@
+macro_rules! dynamic_config {
+    attr() ($owner:named_struct) => {
+        ${let conflict = match owner.name {
+            ($name:ident) => {
+                ${when any {
+                    for field in owner.fields
+                    for opt in field.options(config, (secret))
+                    for debug in owner.options(derive, (Debug))
+                } { conflicting_debug }}
+            };
+            _ => {};
+        }
+        let valid = match owner.impl_generics {
+            () => {
+                ${let supported = match conflict {
+                    () => { supported };
+                    _ => {};
+                } { $supported }}
+            };
+            _ => {};
+        }
+        let result = match valid {
+            (supported) => {
+                ${owner.outer_attrs}
+                ${owner.vis} struct ${owner.name} {
+                    ${for field in owner.fields {
+                        ${for attr in field.attrs(#[$key:ident $($tail:tt)*])
+                          let display = match attr.key {
+                              (config) => {};
+                              _ => { #[${attr.key} ${attr.tail}] };
+                          } { $display }}
+                        ${field.vis} ${field.name}: ${field.ty},
+                    }}
+                }
+
+                ${when any {
+                    for field in owner.fields
+                    for opt in field.options(config, (secret))
+                } {
+                    impl ::core::fmt::Debug for ${owner.name} {
+                        fn fmt(&self, formatter: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+                            formatter.debug_struct(stringify!(${owner.name}))
+                                ${for field in owner.fields {
+                                    ${when any { for opt in field.options(config, (secret)) } {
+                                        .field(stringify!(${field.name}), &"***")
+                                    }}
+                                    ${when none { for opt in field.options(config, (secret)) } {
+                                        .field(stringify!(${field.name}), &self.${field.name})
+                                    }}
+                                }}
+                                .finish()
+                        }
+                    }
+                }}
+
+                impl ${owner.name} {
+                    const DYNAMIC_CONFIG_FIELDS: &'static [&'static str] = &[
+                        ${when none {
+                            for field in owner.fields
+                            for opt in field.options(serde, (flatten))
+                        } {
+                            ${for field in owner.fields {
+                                ${when none { for opt in field.options(serde, (rename = $name:literal)) } {
+                                    stringify!(${field.name}),
+                                }}
+                                ${for opt in field.options(serde, (rename = $name:literal)) { ${opt.name}, }}
+                                ${for opt in field.options(serde, (alias = $name:literal)) { ${opt.name}, }}
+                            }}
+                        }}
+                    ];
+
+                    fn dynamic_config_cell() -> &'static ::dynamic_config::ConfigCell<Self> {
+                        static SLOT: ::dynamic_config::ConfigCell<${owner.name}> =
+                            ::dynamic_config::ConfigCell::new();
+                        &SLOT
+                    }
+
+                    pub fn builder(key: &str) -> ::dynamic_config::Builder<Self> {
+                        unimplemented!()
+                    }
+
+                    pub fn prepare() -> ::core::result::Result<::dynamic_config::Commit, ::dynamic_config::Error> {
+                        unimplemented!()
+                    }
+
+                    pub fn replace(config: Self) {
+                        Self::dynamic_config_cell().store(config);
+                    }
+
+                    pub fn current() -> ::std::sync::Arc<Self> {
+                        Self::dynamic_config_cell().get_or_panic(stringify!(${owner.name}))
+                    }
+
+                    pub fn try_current() -> ::core::option::Option<::std::sync::Arc<Self>> {
+                        Self::dynamic_config_cell().load()
+                    }
+
+                    pub fn generation() -> u64 {
+                        Self::dynamic_config_cell().generation()
+                    }
+
+                    pub fn meta() -> ::core::option::Option<::dynamic_config::SnapshotMeta> {
+                        Self::dynamic_config_cell().meta()
+                    }
+
+                    pub fn status() -> ::dynamic_config::ConfigStatus {
+                        Self::dynamic_config_cell().status()
+                    }
+
+                    pub fn fingerprint() -> ::core::option::Option<::std::sync::Arc<String>> {
+                        Self::dynamic_config_cell().fingerprint()
+                    }
+
+                    pub fn explain(path: &str) -> ::core::result::Result<::dynamic_config::Explanation, ::dynamic_config::Error> {
+                        unimplemented!()
+                    }
+
+                    pub fn source_of(path: &str) -> ::core::result::Result<::core::option::Option<::dynamic_config::Origin>, ::dynamic_config::Error> {
+                        unimplemented!()
+                    }
+
+                    pub fn is_set(path: &str) -> ::core::result::Result<bool, ::dynamic_config::Error> {
+                        unimplemented!()
+                    }
+
+                    pub fn snapshot() -> ::core::result::Result<::dynamic_config::Snapshot, ::dynamic_config::Error> {
+                        unimplemented!()
+                    }
+
+                    pub fn check() -> ::core::result::Result<::dynamic_config::Report, ::dynamic_config::Error> {
+                        unimplemented!()
+                    }
+
+                    pub fn on_reload<Hook>(hook: Hook)
+                    where
+                        Hook: ::core::ops::Fn(&::std::sync::Arc<Self>, &::std::sync::Arc<Self>) + ::core::marker::Send + ::core::marker::Sync + 'static,
+                    {
+                        Self::dynamic_config_cell().on_reload(hook);
+                    }
+
+                    pub fn on_reload_scoped<Hook>(hook: Hook) -> ::dynamic_config::HookGuard<Self>
+                    where
+                        Hook: ::core::ops::Fn(&::std::sync::Arc<Self>, &::std::sync::Arc<Self>) + ::core::marker::Send + ::core::marker::Sync + 'static,
+                    {
+                        Self::dynamic_config_cell().on_reload_scoped(hook)
+                    }
+
+                    pub fn on_reload_with<Hook>(hook: Hook)
+                    where
+                        Hook: ::core::ops::Fn(&::dynamic_config::ReloadEvent<Self>) + ::core::marker::Send + ::core::marker::Sync + 'static,
+                    {
+                        Self::dynamic_config_cell().on_reload_with(hook);
+                    }
+
+                    pub fn on_reload_failed<Hook>(hook: Hook)
+                    where
+                        Hook: ::core::ops::Fn(&::dynamic_config::FailureStatus) + ::core::marker::Send + ::core::marker::Sync + 'static,
+                    {
+                        Self::dynamic_config_cell().on_reload_failed(hook);
+                    }
+                }
+
+                impl ::dynamic_config::Reloadable for ${owner.name} {
+                    fn prepare() -> ::core::result::Result<::dynamic_config::Commit, ::dynamic_config::Error> {
+                        Self::prepare()
+                    }
+
+                    fn name() -> &'static str {
+                        stringify!(${owner.name})
+                    }
+                }
+            };
+            _ => { $owner };
+        } { $result }}
+    } reads {
+        ${for field in owner.fields
+          for attr in field.attrs(#[config($($args:tt)*)])
+          for opt in attr.args.entries((secret)) {
+              note(${opt.head}, secret);
+          }}
+    };
+}

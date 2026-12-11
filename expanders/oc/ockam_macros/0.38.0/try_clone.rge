@@ -1,0 +1,47 @@
+macro_rules! TryClone {
+    derive() ($owner:named_struct) => {
+        ${let paths = match owner.name {
+            _ => {
+                ${for attr in owner.attrs(#[try_clone($($args:tt)*)])
+                  for opt in attr.args.entries((crate = $path:literal)) { ${opt.path} }}
+            };
+        }
+        let runtime = match paths {
+            ("ockam_core") => { ::ockam_core };
+            ("ockam") => { ::ockam };
+            ("crate") => { crate };
+            () => { ::ockam };
+            _ => {};
+        }
+        let [path] = runtime.entries(($path:path))
+        let predicates = match owner.where_clause {
+            (where $($rest:tt)*) => { $rest };
+            _ => {};
+        }
+        let where_clause = match owner.impl_generics {
+            (<$param:ident>) => {
+                where $param: ::core::marker::Send + ::core::marker::Sync,
+                ${for field in owner.fields { ${field.ty}: ${path.path}::TryClone, }}
+                $predicates
+            };
+            _ => { ${owner.where_clause} };
+        } {
+            impl ${owner.impl_generics} ${path.path}::TryClone
+                for ${owner.name}${owner.type_generics} $where_clause
+            {
+                fn try_clone(&self) -> ${path.path}::Result<Self> {
+                    ${for field in owner.fields {
+                        let ${field.name} = self.${field.name}.try_clone()?;
+                    }}
+                    Ok(Self { ${for field in owner.fields { ${field.name}, }} })
+                }
+            }
+        }}
+    } reads {
+        ${for attr in owner.attrs(#[try_clone($($args:tt)*)])
+          for opt in attr.args.entries((crate = $path:literal)) {
+            note(${opt.head}, crate_path);
+            path_in_string(${opt.path}, module);
+        }}
+    };
+}

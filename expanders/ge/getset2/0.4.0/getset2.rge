@@ -1,0 +1,126 @@
+macro_rules! Getset2 {
+    derive() ($s:named_struct) => {
+        ${let defaults = match s {
+              _ => { ${let [a] = s.attrs(#[getset2($($opts:tt)*)]) { ${a.opts} }} };
+          } {
+            impl ${s.impl_generics} ${s.name}${s.type_generics} ${s.where_clause} {
+                ${for f in s.fields
+                  let local = match f {
+                      _ => { ${let [a] = f.attrs(#[getset2($($opts:tt)*)]) { ${a.opts} }} };
+                  }
+                  let [] = local.entries((skip))
+                  let skipped = match f {
+                      _ => { ${for skip in local.entries((skip($($list:tt)*))) { ${skip.list}, }} };
+                  }
+                  let local_getter = match f {
+                      _ => {
+                          ${let selected = match local.entry(head, (get_ref $(($($settings:tt)*))?), (get_copy $(($($settings:tt)*))?)) {
+                                (get_ref) => {
+                                    ${let [] = skipped.entries((get_ref))
+                                      let [cfg] = local.entries((get_ref $(($($settings:tt)*))?)) {
+                                        get_ref(${cfg.settings}),
+                                    }}
+                                };
+                                (get_copy) => {
+                                    ${let [] = skipped.entries((get_copy))
+                                      let [cfg] = local.entries((get_copy $(($($settings:tt)*))?)) {
+                                        get_copy(${cfg.settings}),
+                                    }}
+                                };
+                                _ => {};
+                            } { $selected }}
+                      };
+                  }
+                  let members = match f {
+                      _ => {
+                        $local_getter
+                        ${when none { for _ in local_getter.entries((get_ref $(($($settings:tt)*))?), (get_copy $(($($settings:tt)*))?)) }
+                          let selected = match defaults.entry(head, (get_ref $(($($settings:tt)*))?), (get_copy $(($($settings:tt)*))?)) {
+                              (get_ref) => {
+                                  ${let [] = skipped.entries((get_ref))
+                                    let [cfg] = defaults.entries((get_ref $(($($settings:tt)*))?)) {
+                                      get_ref(${cfg.settings}),
+                                  }}
+                              };
+                              (get_copy) => {
+                                  ${let [] = skipped.entries((get_copy))
+                                    let [cfg] = defaults.entries((get_copy $(($($settings:tt)*))?)) {
+                                      get_copy(${cfg.settings}),
+                                  }}
+                              };
+                              _ => {};
+                          } { $selected }}
+                        ${let [] = skipped.entries((get_mut)) {
+                            ${let [cfg] = local.entries((get_mut $(($($settings:tt)*))?)) { get_mut(${cfg.settings}), }}
+                            ${let [] = local.entries((get_mut $(($($settings:tt)*))?))
+                              let [cfg] = defaults.entries((get_mut $(($($settings:tt)*))?)) { get_mut(${cfg.settings}), }}
+                        }}
+                        ${let [] = skipped.entries((set)) {
+                            ${let [cfg] = local.entries((set $(($($settings:tt)*))?)) { set(${cfg.settings}), }}
+                            ${let [] = local.entries((set $(($($settings:tt)*))?))
+                              let [cfg] = defaults.entries((set $(($($settings:tt)*))?)) { set(${cfg.settings}), }}
+                        }}
+                        ${let [] = skipped.entries((set_with)) {
+                            ${let [cfg] = local.entries((set_with $(($($settings:tt)*))?)) { set_with(${cfg.settings}), }}
+                            ${let [] = local.entries((set_with $(($($settings:tt)*))?))
+                              let [cfg] = defaults.entries((set_with $(($($settings:tt)*))?)) { set_with(${cfg.settings}), }}
+                        }}
+                      };
+                  }
+                  for method in members.entries(($mode:ident($($settings:tt)*)))
+                  let flags = match f {
+                      _ => {
+                          ${for option in method.settings.entries((const), (pub $(= $name:literal)?))
+                            let flag = match option.head {
+                                (const) => { constant, };
+                                (pub) => {
+                                    ${let scope = match option.name {
+                                        ("self") => { visible(pub(self)), };
+                                        ("crate") => { visible(pub(crate)), };
+                                        ("super") => { visible(pub(crate)), };
+                                        _ => { visible(pub), };
+                                    } { $scope }}
+                                };
+                                _ => {};
+                            } { $flag }}
+                      };
+                  }
+                  let visibility = match f {
+                      _ => {
+                          ${let [v] = flags.entries((visible($($vis:tt)*))) { ${v.vis} }}
+                          ${let [] = flags.entries((visible($($vis:tt)*))) { ${f.vis} }}
+                      };
+                  }
+                  let constness = match f {
+                      _ => { ${let [_] = flags.entries((constant)) { const }} };
+                  }
+                  let signature = match method.mode {
+                      (get_ref) => { ${f.name}(&self) -> &${f.ty} { &self.${f.name} } };
+                      (get_copy) => { ${f.name}(&self) -> ${f.ty} { self.${f.name} } };
+                      (get_mut) => { ${concat(${f.name}, _mut)}(&mut self) -> &mut ${f.ty} { &mut self.${f.name} } };
+                      (set) => {
+                          ${concat(set_, ${f.name})}(&mut self, value: ${f.ty}) -> &mut Self {
+                              self.${f.name} = value;
+                              self
+                          }
+                      };
+                      (set_with) => {
+                          ${concat(with_, ${f.name})}(mut self, value: ${f.ty}) -> Self {
+                              self.${f.name} = value;
+                              self
+                          }
+                      };
+                      _ => {};
+                  } {
+                    ${for doc in f.attrs(#[doc = $text:literal]) { #[doc = ${doc.text}] }}
+                    #[inline(always)]
+                    $visibility $constness fn $signature
+                }}
+            }
+        }}
+    } reads {
+        ${for f in s.fields for a in f.attrs(#[getset2($($args:tt)*)])
+          for opt in a.args.entries((skip $(($($modes:tt)*))?), ($mode:ident $(($($opts:tt)*))?))
+          let help = match opt.head { (skip) => { note(${opt.head}, skip); }; _ => {}; } { $help }}
+    };
+}

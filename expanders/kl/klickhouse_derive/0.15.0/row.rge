@@ -1,0 +1,143 @@
+macro_rules! Row {
+    derive() ($d:named_struct) => {
+        ${let [] = d.type_generics.entries(($($parameters:tt)+))
+          let display_names = match d.name {
+              _ => {
+                  ${when none {
+                        for opt in d.options(klickhouse, (rename_all = $name:literal))
+                        let converted = match opt.name {
+                            ("lowercase") => {};
+                            ("snake_case") => {};
+                            _ => { yes };
+                        }
+                        let [_] = converted.entries((yes))
+                    } { yes }}
+              };
+          }
+          {
+              impl ::klickhouse::Row for ${d.name} {
+                  const COLUMN_COUNT: Option<usize> =
+                      ${when any {
+                            for opt in d.options(klickhouse, (into = $name:literal))
+                        } { None }}
+                      ${let [] = d.options(klickhouse, (into = $name:literal))
+                        when any {
+                            for field in d.fields
+                            for opt in field.options(klickhouse, (flatten))
+                        } { None }}
+                      ${let [] = d.options(klickhouse, (into = $name:literal))
+                        when none {
+                            for field in d.fields
+                            for opt in field.options(klickhouse, (flatten))
+                        } {
+                            {
+                                let count = Some(0usize);
+                                ${for field in d.fields
+                                  let [] = field.options(klickhouse, (skip))
+                                  let [] = field.options(klickhouse, (skip_serializing))
+                                  {
+                                      ${let [] = field.options(klickhouse, (nested)) {
+                                          let count = match count {
+                                              Some(value) => Some(value + 1),
+                                              None => None,
+                                          };
+                                      }}
+                                      ${let [_] = field.options(klickhouse, (nested))
+                                        let element = match field.ty { (Vec<$element:ty>) => { $element }; _ => {}; }
+                                        let [_] = element.entries(($ty:ty))
+                                        {
+                                            let count = match (count, <$element as ::klickhouse::Row>::COLUMN_COUNT) {
+                                                (Some(current), Some(length)) => Some(current + length),
+                                                _ => None,
+                                            };
+                                        }}
+                                  }}
+                                count
+                            }
+                        }};
+
+                  fn column_names() -> Option<Vec<::std::borrow::Cow<'static, str>>> {
+                      ${when any {
+                            for opt in d.options(klickhouse, (into = $name:literal))
+                        } { None }}
+                      ${let [] = d.options(klickhouse, (into = $name:literal))
+                        let [_] = display_names.entries((yes))
+                        {
+                            let mut names = Vec::new();
+                            ${for field in d.fields
+                              let [] = field.options(klickhouse, (skip))
+                              let [] = field.options(klickhouse, (skip_serializing))
+                              let name = match field.name {
+                                  _ => {
+                                      ${let [opt] = field.options(klickhouse, (rename = $name:literal)) { ${opt.name} }}
+                                      ${let [] = field.options(klickhouse, (rename = $name:literal)) { ::core::stringify!(${field.name}) }}
+                                  };
+                              }
+                              {
+                                  ${let [_] = field.options(klickhouse, (flatten)) {
+                                      names.extend(<${field.ty} as ::klickhouse::Row>::column_names()?);
+                                  }}
+                                  ${let [] = field.options(klickhouse, (flatten))
+                                    let [] = field.options(klickhouse, (nested)) {
+                                      names.push(::std::borrow::Cow::Borrowed($name));
+                                  }}
+                                  ${let [_] = field.options(klickhouse, (nested))
+                                    let element = match field.ty { (Vec<$element:ty>) => { $element }; _ => {}; }
+                                    let [_] = element.entries(($ty:ty))
+                                    {
+                                        names.extend(
+                                            <$element as ::klickhouse::Row>::column_names()?
+                                                .into_iter()
+                                                .map(|child| ::std::borrow::Cow::Owned(format!("{}.{}", $name, child))),
+                                        );
+                                    }}
+                              }}
+                            Some(names)
+                        }}
+                      ${let [] = d.options(klickhouse, (into = $name:literal))
+                        let [] = display_names.entries((yes))
+                        { ::core::unimplemented!() }}
+                  }
+
+                  fn deserialize_row(map: Vec<(&str, &::klickhouse::Type, ::klickhouse::Value)>) -> ::klickhouse::Result<Self> {
+                      ::core::unimplemented!()
+                  }
+
+                  fn serialize_row(self, type_hints: &::klickhouse::IndexMap<String, ::klickhouse::Type>) -> ::klickhouse::Result<Vec<(::std::borrow::Cow<'static, str>, ::klickhouse::Value)>> {
+                      ::core::unimplemented!()
+                  }
+              }
+          }}
+    } reads {
+        ${for opt in d.options(klickhouse, ($key:ident = $value:literal))
+          let help = match opt.key {
+              (rename_all) => { note(${opt.key}, rename_all); };
+              (default) => { note(${opt.key}, default); path_in_string(${opt.value}, value); };
+              (into) => { note(${opt.key}, into); path_in_string(${opt.value}, type); };
+              (from) => { note(${opt.key}, from); path_in_string(${opt.value}, type); };
+              (try_from) => { note(${opt.key}, try_from); path_in_string(${opt.value}, type); };
+              _ => {};
+          } { $help }}
+        ${for field in d.fields
+          for opt in field.options(klickhouse, ($key:ident = $value:literal))
+          let help = match opt.key {
+              (rename) => { note(${opt.key}, rename); };
+              (default) => { note(${opt.key}, default); path_in_string(${opt.value}, value); };
+              (serialize_with) => { note(${opt.key}, serialize_with); path_in_string(${opt.value}, value); };
+              (deserialize_with) => { note(${opt.key}, deserialize_with); path_in_string(${opt.value}, value); };
+              (with) => { note(${opt.key}, with); path_in_string(${opt.value}, module); };
+              _ => {};
+          } { $help }}
+        ${for field in d.fields
+          for opt in field.options(klickhouse, ($key:ident))
+          let help = match opt.key {
+              (default) => { note(${opt.key}, default); };
+              (flatten) => { note(${opt.key}, flatten); };
+              (nested) => { note(${opt.key}, nested); };
+              (skip) => { note(${opt.key}, skip); };
+              (skip_serializing) => { note(${opt.key}, skip_serializing); };
+              (skip_deserializing) => { note(${opt.key}, skip_deserializing); };
+              _ => {};
+          } { $help }}
+    };
+}

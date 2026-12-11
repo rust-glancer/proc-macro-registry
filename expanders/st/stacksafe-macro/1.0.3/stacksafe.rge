@@ -1,0 +1,32 @@
+macro_rules! stacksafe {
+    attr($($args:tt)*) ($f:fn_item) => {
+        ${let crate_path = match args {
+            () => { ::stacksafe };
+            (crate = $path:path $(,)?) => { $path };
+            _ => {};
+        }
+        let generated = match f {
+            ($(#[$attrs:meta])* $vis:vis fn $name:ident $(<$generic:ident>)? ($($parameters:tt)*) $(-> $result:ty)? $body:block) => {
+                ${let output = match result { () => {}; _ => { -> $result }; }
+                  let generics = match generic { () => {}; _ => { <$generic> }; }
+                  let wrapped = match crate_path {
+                      ($runtime:path) => {
+                          ${f.outer_attrs} $vis fn $name $generics ($parameters) $output {
+                              $runtime::internal::stacker::maybe_grow(
+                                  $runtime::get_minimum_stack_size(),
+                                  $runtime::get_stack_allocation_size(),
+                                  $runtime::internal::with_protected(move || $body),
+                              )
+                          }
+                      };
+                      _ => { $f };
+                  }
+                  { $wrapped }}
+            };
+            _ => { $f };
+        }
+        { $generated }}
+    } reads {
+        ${for opt in args.entries((crate = $value:path)) { note(${opt.head}, crate); }}
+    };
+}

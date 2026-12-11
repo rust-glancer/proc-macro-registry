@@ -1,0 +1,30 @@
+macro_rules! main {
+    attr() ($(#[$attr:meta])* $vis:vis $(async)? fn $name:ident(
+        $first:ident: $parser:ty $(, $($rest:tt)*)?
+    ) -> $result:ty $body:block) => {
+        #[tokio::main]
+        async fn $name() {
+            use ::clapper::prelude::*;
+
+            let args = <$parser>::parse();
+            let terminated = ::std::sync::Arc::new(::std::sync::atomic::AtomicBool::new(false));
+
+            ::clapper::ctrlc::set_handler({
+                let terminated = terminated.clone();
+                move || {
+                    terminated.store(true, ::std::sync::atomic::Ordering::Relaxed);
+                }
+            }).expect("failed to set sigterm handler");
+
+            if let Err(err) = ${concat($name, _inner)}(args, terminated).await {
+                eprintln!("Error: {err}");
+                ::std::process::exit(err.exit_code());
+            }
+        }
+
+        async fn ${concat($name, _inner)}(
+            args: $parser,
+            terminated: ::std::sync::Arc<::std::sync::atomic::AtomicBool>,
+        ) -> $result $body
+    };
+}

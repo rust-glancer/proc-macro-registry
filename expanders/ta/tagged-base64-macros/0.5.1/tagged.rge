@@ -1,0 +1,104 @@
+macro_rules! tagged {
+    attr($($args:tt)*) ($d:struct_or_enum) => {
+        ${let input = match args {
+              ($tag:literal, $($tail:tt)*) => { ($tag)($tail) };
+              ($tag:path, $($tail:tt)*) => { ($tag)($tail) };
+              ($tag:literal) => { ($tag)() };
+              ($tag:path) => { ($tag)() };
+              _ => {};
+          }
+          let [parts] = input.entries((($tag:expr)($($marks:tt)*)))
+          let mode = match d.name {
+              _ => {
+                  ${when any { for opt in parts.marks.entries((compressed)) } { compressed }}
+                  ${when any { for opt in parts.marks.entries((checked)) } { checked }}
+              };
+          }
+          let serialize = match mode {
+              (compressed checked) => { serialize_compressed };
+              (compressed) => { serialize_compressed };
+              _ => { serialize_uncompressed };
+          }
+          let deserialize = match mode {
+              (compressed checked) => { deserialize_compressed };
+              (compressed) => { deserialize_compressed_unchecked };
+              (checked) => { deserialize_uncompressed };
+              _ => { deserialize_uncompressed_unchecked };
+          }
+          {
+              $d
+
+              impl ${d.impl_generics} tagged_base64::Tagged for ${d.name}${d.type_generics} ${d.where_clause} {
+                  fn tag() -> ark_std::string::String {
+                      ark_std::string::String::from(${parts.tag})
+                  }
+              }
+
+              impl ${d.impl_generics} core::convert::TryFrom<tagged_base64::TaggedBase64>
+                  for ${d.name}${d.type_generics} ${d.where_clause} {
+                  type Error = tagged_base64::Tb64Error;
+                  fn try_from(t: tagged_base64::TaggedBase64) -> Result<Self, Self::Error> {
+                      (&t).try_into()
+                  }
+              }
+
+              impl ${d.impl_generics} core::convert::TryFrom<&tagged_base64::TaggedBase64>
+                  for ${d.name}${d.type_generics} ${d.where_clause} {
+                  type Error = tagged_base64::Tb64Error;
+
+                  fn try_from(t: &tagged_base64::TaggedBase64) -> Result<Self, Self::Error> {
+                      if t.tag() != <Self as tagged_base64::Tagged>::tag() {
+                          return Err(tagged_base64::Tb64Error::InvalidTag);
+                      }
+                      let mut bytes: &[u8] = t.as_ref();
+                      let value = <Self as CanonicalDeserialize>::$deserialize(&mut bytes)
+                          .map_err(|_| tagged_base64::Tb64Error::InvalidData)?;
+                      if bytes.is_empty() { Ok(value) } else { Err(tagged_base64::Tb64Error::InvalidData) }
+                  }
+              }
+
+              impl ${d.impl_generics} core::convert::From<${d.name}${d.type_generics}>
+                  for tagged_base64::TaggedBase64 ${d.where_clause} {
+                  fn from(value: ${d.name}${d.type_generics}) -> Self { (&value).into() }
+              }
+
+              impl ${d.impl_generics} core::convert::From<&${d.name}${d.type_generics}>
+                  for tagged_base64::TaggedBase64 ${d.where_clause} {
+                  fn from(value: &${d.name}${d.type_generics}) -> Self {
+                      let mut bytes = ark_std::vec![];
+                      CanonicalSerialize::$serialize(value, &mut bytes).unwrap();
+                      Self::new(&<${d.name}${d.type_generics} as tagged_base64::Tagged>::tag(), &bytes).unwrap()
+                  }
+              }
+
+              impl ${d.impl_generics} ark_std::fmt::Display
+                  for ${d.name}${d.type_generics} ${d.where_clause} {
+                  fn fmt(&self, f: &mut ark_std::fmt::Formatter<'_>) -> ark_std::fmt::Result {
+                      ark_std::write!(f, "{}", tagged_base64::TaggedBase64::from(self))
+                  }
+              }
+
+              impl ${d.impl_generics} ark_std::str::FromStr
+                  for ${d.name}${d.type_generics} ${d.where_clause} {
+                  type Err = tagged_base64::Tb64Error;
+                  fn from_str(s: &str) -> Result<Self, Self::Err> {
+                      Self::try_from(tagged_base64::TaggedBase64::from_str(s)?)
+                          .map_err(|_| tagged_base64::Tb64Error::InvalidData)
+                  }
+              }
+          }}
+    } reads {
+        ${let config = match args {
+              ($tag:literal, $($tail:tt)*) => { $tail };
+              ($tag:path, $($tail:tt)*) => { $tail };
+              _ => {};
+          }
+          for opt in config.entries((compressed), (checked))
+          let help = match opt.head {
+              (compressed) => { note(${opt.head}, compressed); };
+              (checked) => { note(${opt.head}, checked); };
+              _ => {};
+          }
+          { $help }}
+    };
+}

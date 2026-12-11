@@ -1,0 +1,50 @@
+version = "0.25.0"
+
+[[case]]
+export = "TableMeta"
+name = "table metadata includes the DB column names and primary key"
+input = '''
+#[ormlite(table = "records")]
+struct Record {
+    #[ormlite(primary_key, column = "record_key")]
+    key: i64,
+    visible: bool,
+    #[ormlite(skip)]
+    transient: u16,
+}
+'''
+contains = ["impl::ormlite::model::TableMetaforRecord", '''fntable_name()->&'staticstr{"records"}''', '"record_key",stringify!(visible)', 'returnSome("record_key");']
+excludes = ["transient"]
+
+[[case]]
+export = "FromRow"
+name = "row decoding uses the declared database and column aliases"
+input = '#[ormlite(database = "sqlite")] struct Info { #[ormlite(column = "written")] count: u16 }'
+contains = ["impl<'a>::ormlite::model::FromRow<'a,::ormlite::sqlite::SqliteRow>forInfo", 'Self::from_row_using_aliases(row,&["written",])']
+notes = ["database database"]
+
+[[case]]
+export = "IntoArguments"
+name = "database arguments skip transient values and wrap JSON columns"
+input = '#[ormlite(database = "postgres")] struct Info { #[ormlite(json)] value: Value, #[ormlite(skip)] temp: u8 }'
+contains = ["impl::ormlite::IntoArguments<::ormlite::postgres::Postgres>forInfo", "::ormlite::Arguments::add(&mutargs,::ormlite::types::Json(self.value))"]
+excludes = ["self.temp"]
+
+[[case]]
+export = "Model"
+name = "the generated model builder contains the settable fields"
+input = '#[ormlite(database = "sqlite")] pub struct Person { id: i64, name: String }'
+contains = ["pubstructPersonBuilder<'a>", "pubname:Option<String>", "pubfnname<T:Into<String>>(mutself,value:T)->Self", "impl::ormlite::model::Model<::ormlite::sqlite::Sqlite>forPerson", "typeModelBuilder<'a>=PersonBuilder<'a>whereSelf:'a"]
+
+[[case]]
+export = "Insert"
+name = "insert types refer to the result model named in their helper"
+input = '#[ormlite(returns = "models::Person")] struct InsertPerson { name: String }'
+notes = ["returns returns"]
+reads = ['type_path "models::Person"']
+
+[[case]]
+export = "Enum"
+name = "database enums expose parsing and Postgres encoding interfaces"
+input = "enum State { Active, Archived }"
+contains = ["implstd::str::FromStrforState", "implstd::convert::TryFrom<&str>forState", "implsqlx::Decode<'_,sqlx::Postgres>forState", 'PgTypeInfo::with_name("VARCHAR")']

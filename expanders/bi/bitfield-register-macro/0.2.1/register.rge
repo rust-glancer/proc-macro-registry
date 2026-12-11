@@ -1,0 +1,118 @@
+macro_rules! register {
+    attr($($args:tt)*) ($s:named_struct) => {
+        ${when any { for field in s.fields }
+          when none {
+              for field in s.fields
+              when none {
+                  let [layout] = field.attrs(#[bitfield($($parts:tt)*)])
+                  let range = match layout.parts {
+                      (at = $at:literal $(,)?) => { ($at, $at) };
+                      (from = $from:literal, to = $to:literal $(,)?) => { ($from, $to) };
+                      (to = $to:literal, from = $from:literal $(,)?) => { ($from, $to) };
+                      _ => {};
+                  }
+                  let [_] = range.entries((($start:literal, $end:literal)))
+              }
+          }
+          let size = match s.name { _ => { ${concat(__register_size_, ${s.name})} }; }
+          {
+              #[allow(non_upper_case_globals)]
+              const $size: usize = {
+                  let ends = [
+                      ${for field in s.fields
+                        let [layout] = field.attrs(#[bitfield($($parts:tt)*)])
+                        let range = match layout.parts {
+                            (at = $at:literal $(,)?) => { ($at, $at) };
+                            (from = $from:literal, to = $to:literal $(,)?) => { ($from, $to) };
+                            (to = $to:literal, from = $from:literal $(,)?) => { ($from, $to) };
+                            _ => {};
+                        }
+                        let [range] = range.entries((($start:literal, $end:literal)))
+                        {
+                            (${range.end} as u8) as usize,
+                        }}
+                  ];
+                  let mut index = 0;
+                  let mut last = 0;
+                  while index < ends.len() {
+                      if ends[index] > last {
+                          last = ends[index];
+                      }
+                      index += 1;
+                  }
+                  last / 8 + 1
+              };
+
+              #[derive(Clone)]
+              pub struct ${s.name}([u8; $size]);
+
+              impl ::bitfield_register::BitfieldRegister for ${s.name} {
+                  type Data = [u8; $size];
+                  const REGISTER_SIZE: usize = $size;
+
+                  fn data(&self) -> &Self::Data {
+                      &self.0
+                  }
+              }
+
+              impl From<[u8; $size]> for ${s.name} {
+                  fn from(buffer: [u8; $size]) -> Self {
+                      Self(buffer)
+                  }
+              }
+
+              impl Default for ${s.name} {
+                  fn default() -> Self {
+                      Self([0; $size])
+                  }
+              }
+
+              impl ${s.name} {
+                  ${for field in s.fields
+                    let [layout] = field.attrs(#[bitfield($($parts:tt)*)])
+                    let range = match layout.parts {
+                        (at = $at:literal $(,)?) => { ($at, $at) };
+                        (from = $from:literal, to = $to:literal $(,)?) => { ($from, $to) };
+                        (to = $to:literal, from = $from:literal $(,)?) => { ($from, $to) };
+                        _ => {};
+                    }
+                    let [range] = range.entries((($start:literal, $end:literal)))
+                    {
+                        pub fn ${concat(get_, ${field.name})}(&self) -> ${field.ty} {
+                            const START: usize = (${range.start} as u8) as usize;
+                            const END: usize = (${range.end} as u8) as usize;
+                            let mut value: [u8; (END - START) / 8 + 1] = [0; (END - START) / 8 + 1];
+                            for bit in START..=END {
+                                let source = (self.0[bit / 8] >> (bit % 8)) & 1;
+                                let offset = bit - START;
+                                value[offset / 8] |= source << (offset % 8);
+                            }
+                            ::bitfield_register::FromBitfield::from_bitfield(value)
+                        }
+
+                        pub fn ${concat(set_, ${field.name})}(&mut self, value: ${field.ty}) {
+                            const START: usize = (${range.start} as u8) as usize;
+                            const END: usize = (${range.end} as u8) as usize;
+                            let value: [u8; (END - START) / 8 + 1] =
+                                ::bitfield_register::IntoBitfield::into_bitfield(value);
+                            for bit in START..=END {
+                                let offset = bit - START;
+                                let source = (value[offset / 8] >> (offset % 8)) & 1;
+                                self.0[bit / 8] &= !(1 << (bit % 8));
+                                self.0[bit / 8] |= source << (bit % 8);
+                            }
+                        }
+                    }}
+              }
+          }}
+    } reads {
+        ${for field in s.fields
+          for option in field.options(bitfield, ($key:ident = $value:literal))
+          let help = match option.key {
+              (at) => { note(${option.key}, at); };
+              (from) => { note(${option.key}, from); };
+              (to) => { note(${option.key}, to); };
+              _ => {};
+          } { $help }}
+    };
+}

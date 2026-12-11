@@ -1,0 +1,59 @@
+macro_rules! FromEvent {
+    derive() ($s:struct_or_enum) => {
+        ${let plain = match s.impl_generics { () => { yes }; _ => {}; }
+          let [_] = plain.entries((yes))
+          let settings = match s.name {
+              _ => { ${for attr in s.attrs(#[from_event($($opts:tt)*)]) sep(,) { ${attr.opts} }} };
+          }
+          let [_] = settings.entries((interface = $value:literal))
+          let shape = match s {
+              ($(#[$attrs:meta])* $vis:vis struct $name:ident { $($fields:tt)* }) => {
+                  ${let [_] = settings.entries((aggregation = "object"))
+                    let [_] = settings.entries((path = $path:literal))
+                    let [] = settings.entries((interface_type = "properties")) { yes }}
+              };
+              ($(#[$attrs:meta])* $vis:vis enum $name:ident { $($variants:tt)* }) => {
+                  ${let [] = settings.entries((aggregation = "object"))
+                    when none {
+                        for v in s.variants
+                        let shape = match v {
+                            ($(#[$attrs:meta])* $name:ident($ty:ty $(,)?)) => { newtype };
+                            _ => {};
+                        }
+                        let [] = shape.entries((newtype))
+                    }
+                    when none {
+                        for v in s.variants
+                        when none {
+                            for attr in v.attrs(#[mapping($($opts:tt)*)])
+                            for opt in attr.opts.entries((endpoint = $value:literal))
+                        }
+                    }
+                    { yes }}
+              };
+              _ => {};
+          }
+          let [_] = shape.entries((yes))
+          {
+              impl ::astarte_device_sdk::FromEvent for ${s.name} {
+                  type Err = ::astarte_device_sdk::astarte_device_error::Error<::astarte_device_sdk::event::FromEventError>;
+
+                  fn from_event(event: ::astarte_device_sdk::DeviceEvent) -> ::std::result::Result<Self, Self::Err> {
+                      unimplemented!()
+                  }
+              }
+          }}
+    } reads {
+        ${for attr in s.attrs(#[from_event($($opts:tt)*)])
+          for opt in attr.opts.entries((interface = $value:literal)) { note(${opt.head}, interface); }}
+        ${for attr in s.attrs(#[from_event($($opts:tt)*)])
+          for opt in attr.opts.entries((aggregation = $value:literal)) { note(${opt.head}, aggregation); }}
+        ${let shape = match s {
+              ($(#[$attrs:meta])* $vis:vis enum $name:ident $($rest:tt)*) => { choice };
+              _ => {};
+          }
+          let [_] = shape.entries((choice))
+          for v in s.variants for attr in v.attrs(#[mapping($($opts:tt)*)])
+          for opt in attr.opts.entries((endpoint = $value:literal)) { note(${opt.head}, endpoint); }}
+    };
+}

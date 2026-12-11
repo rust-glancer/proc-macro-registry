@@ -1,0 +1,149 @@
+macro_rules! ToJson {
+    derive() ($s:named_struct) => {
+        ${let original = match s.where_clause {
+              (where $($predicates:tt)*) => { $predicates };
+              _ => {};
+          }
+          let clauses = match s.impl_generics {
+              () => { ${s.where_clause} };
+              _ => {
+                  where
+                      ${for f in s.fields let [] = f.options(bourne, (skip)) { ${f.ty}: ::json_bourne::ToJson, }}
+                      $original
+              };
+          } {
+            impl ${s.impl_generics} ::json_bourne::ToJson for ${s.name}${s.type_generics} $clauses {
+                fn write_json<__W: ::json_bourne::JsonWrite + ?Sized>(&self, w: &mut __W) -> Result<(), __W::Error> {
+                    w.begin_object()?;
+                    let mut first = true;
+                    ${for f in s.fields let [] = f.options(bourne, (skip))
+                    let key = match f {
+                        _ => {
+                            ${let [a] = f.options(bourne, (rename = $name:literal)) { ${a.name} }}
+                            ${let [] = f.options(bourne, (rename = $name:literal)) {
+                                ${let [a] = s.options(bourne, (rename_all = $case:literal)) {
+                                    ::json_bourne::__Casing::rename(stringify!(${f.name}), ${a.case}).as_str()
+                                }}
+                                ${let [] = s.options(bourne, (rename_all = $case:literal)) { stringify!(${f.name}) }}
+                            }}
+                        };
+                    }
+                      let condition = match f {
+                          _ => {
+                              ${let [_] = f.options(bourne, (skip_if_none)) {
+                                  {
+                                      use ::json_bourne::__OptionShapeFallback as _;
+                                      !::json_bourne::__OptionShape(&self.${f.name}).bourne_is_none()
+                                  }
+                              }}
+                              ${let [] = f.options(bourne, (skip_if_none)) { true }}
+                          };
+                      } {
+                        if $condition {
+                            if !first { w.separator()?; }
+                            w.object_key($key)?;
+                            ::json_bourne::ToJson::write_json(&self.${f.name}, w)?;
+                            first = false;
+                        }
+                    }}
+                    w.end_object()?;
+                    Ok(())
+                }
+            }
+        }}
+    } reads {
+        ${for a in s.attrs(#[bourne($($args:tt)*)])
+          for opt in a.args.entries((rename_all = $case:literal), (deny_unknown_fields = $flag:literal), (deny_unknown_fields))
+          let help = match opt.head {
+              (rename_all) => { note(${opt.head}, rename_all); };
+              (deny_unknown_fields) => { note(${opt.head}, deny_unknown_fields); };
+              _ => {};
+          } { $help }}
+        ${for f in s.fields for a in f.attrs(#[bourne($($args:tt)*)])
+          for opt in a.args.entries((rename = $name:literal), (skip), (skip_if_none), (default))
+          let help = match opt.head {
+              (rename) => { note(${opt.head}, rename); };
+              (skip) => { note(${opt.head}, skip); };
+              (skip_if_none) => { note(${opt.head}, skip_if_none); };
+              (default) => { note(${opt.head}, default); };
+              _ => {};
+          } { $help }}
+    };
+
+    derive() ($s:tuple_struct) => {
+        ${let original = match s.where_clause {
+              (where $($predicates:tt)*) => { $predicates };
+              _ => {};
+          }
+          let clauses = match s.impl_generics {
+              () => { ${s.where_clause} };
+              _ => {
+                  where
+                      ${for f in s.fields let [] = f.options(bourne, (skip)) { ${f.ty}: ::json_bourne::ToJson, }}
+                      $original
+              };
+          }
+          let [f] = s.fields {
+            impl ${s.impl_generics} ::json_bourne::ToJson for ${s.name}${s.type_generics} $clauses {
+                fn write_json<__W: ::json_bourne::JsonWrite + ?Sized>(&self, w: &mut __W) -> Result<(), __W::Error> {
+                    ::json_bourne::ToJson::write_json(&self.0, w)
+                }
+            }
+        }}
+    };
+
+    derive() ($e:enum_item) => {
+        ${let plain = match e.impl_generics { () => { yes }; _ => {}; }
+          let [_] = plain.entries((yes))
+          let [] = e.options(bourne, (tag = $name:literal))
+          let [] = e.options(bourne, (content = $name:literal))
+          let [] = e.options(bourne, (untagged))
+          let invalid = match e {
+              _ => {
+                  ${for v in e.variants let shape = match v {
+                      ($(#[$a:meta])* $name:ident $(= $disc:expr)?) => {};
+                      _ => { invalid, };
+                  } { $shape }}
+              };
+          }
+          let [] = invalid.entries((invalid)) {
+            impl ::json_bourne::ToJson for ${e.name} {
+                fn write_json<__W: ::json_bourne::JsonWrite + ?Sized>(&self, w: &mut __W) -> Result<(), __W::Error> {
+                    match self {
+                        ${for v in e.variants
+                          let key = match v {
+                              _ => {
+                                  ${let [a] = v.options(bourne, (rename = $name:literal)) { ${a.name} }}
+                                  ${let [] = v.options(bourne, (rename = $name:literal)) {
+                                      ${let [a] = e.options(bourne, (rename_all = $case:literal)) {
+                                          ::json_bourne::__Casing::rename(stringify!(${v.name}), ${a.case}).as_str()
+                                      }}
+                                      ${let [] = e.options(bourne, (rename_all = $case:literal)) { stringify!(${v.name}) }}
+                                  }}
+                              };
+                          }
+                          { Self::${v.name} => w.write_escaped_str($key), }}
+                        _ => unimplemented!(),
+                    }
+                }
+            }
+        }}
+    } reads {
+        ${for a in e.attrs(#[bourne($($args:tt)*)])
+          for opt in a.args.entries((rename_all = $case:literal), (deny_unknown_fields = $flag:literal), (deny_unknown_fields))
+          let help = match opt.head {
+              (rename_all) => { note(${opt.head}, rename_all); };
+              (deny_unknown_fields) => { note(${opt.head}, deny_unknown_fields); };
+              _ => {};
+          } { $help }}
+        ${for f in e.variants for a in f.attrs(#[bourne($($args:tt)*)])
+          for opt in a.args.entries((rename = $name:literal), (skip), (skip_if_none), (default))
+          let help = match opt.head {
+              (rename) => { note(${opt.head}, rename); };
+              (skip) => { note(${opt.head}, skip); };
+              (skip_if_none) => { note(${opt.head}, skip_if_none); };
+              (default) => { note(${opt.head}, default); };
+              _ => {};
+          } { $help }}
+    };
+}

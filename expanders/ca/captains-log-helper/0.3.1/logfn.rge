@@ -1,0 +1,53 @@
+macro_rules! logfn {
+    attr($($args:tt)*) ($function:fn_item) => {
+        ${let level = match args {
+            () => { (info) };
+            (trace) => { (trace) };
+            ("trace") => { (trace) };
+            (debug) => { (debug) };
+            ("debug") => { (debug) };
+            (info) => { (info) };
+            ("info") => { (info) };
+            (warn) => { (warn) };
+            ("warn") => { (warn) };
+            (error) => { (error) };
+            ("error") => { (error) };
+            _ => {};
+        }
+        let [chosen] = level.entries((($level:ident)))
+        let harness = match function {
+            ($(#[$attrs:meta])* $vis:vis fn $name:ident ($($parameters:tt)*) $(-> $ret:ty)? $body:block) => {
+                ${let returns = match ret {
+                    ($ty:ty) => { -> $ty };
+                    _ => {};
+                } {
+                    ${function.outer_attrs}
+                    $vis fn $name($parameters) $returns {
+                        log::${chosen.level}!("<<< {} enter <<<", stringify!($name));
+                        let started = std::time::Instant::now();
+                        let returned = (move || $body)();
+                        log::${chosen.level}!(">>> {} return {:?} in {:?} >>>", stringify!($name), returned, started.elapsed());
+                        returned
+                    }
+                }}
+            };
+
+            ($(#[$attrs:meta])* $vis:vis async fn $name:ident ($($parameters:tt)*) $(-> $ret:ty)? $body:block) => {
+                ${let returns = match ret {
+                    ($ty:ty) => { -> $ty };
+                    _ => {};
+                } {
+                    ${function.outer_attrs}
+                    $vis async fn $name($parameters) $returns {
+                        log::${chosen.level}!("<<< {} enter <<<", stringify!($name));
+                        let started = std::time::Instant::now();
+                        let returned = (async $body).await;
+                        log::${chosen.level}!(">>> {} return {:?} in {:?} >>>", stringify!($name), returned, started.elapsed());
+                        returned
+                    }
+                }}
+            };
+            _ => { $function };
+        } { $harness }}
+    };
+}

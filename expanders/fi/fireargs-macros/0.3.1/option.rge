@@ -1,0 +1,68 @@
+macro_rules! option {
+    attr($($args:tt)*) ($d:struct_or_enum) => {
+        ${let shape = match d {
+            ($(#[$attr:meta])* $vis:vis struct $name:ident ($($fields:tt)*) ;) => {
+                ${let [_] = d.fields { newtype }}
+            };
+            ($(#[$attr:meta])* $vis:vis struct $name:ident <$t:ident> ($($fields:tt)*) ;) => {
+                ${let [_] = d.fields { newtype }}
+            };
+            ($(#[$attr:meta])* $vis:vis enum $name:ident $($rest:tt)*) => { enumeration };
+            _ => {};
+        }
+        let [_] = shape.entries((newtype), (enumeration))
+        let [] = args.entries((default))
+        {
+            #[derive(::fireargs::__private::serde::Deserialize, ::fireargs::__private::serde::Serialize,
+                ::fireargs::__private::schemars::JsonSchema)]
+            #[serde(crate = "::fireargs::__private::serde")]
+            #[schemars(crate = "::fireargs::__private::schemars")]
+            ${when any { for state in shape.entries((enumeration)) }
+              let [] = d.options(serde, (rename_all = $rule:literal))
+              { #[serde(rename_all = "kebab-case")] }}
+            $d
+            ${let [_] = shape.entries((newtype))
+              let [field] = d.fields
+              {
+                  impl ${d.impl_generics} ::core::ops::Deref for ${d.name}${d.type_generics} ${d.where_clause} {
+                      type Target = ${field.ty};
+                      fn deref(&self) -> &Self::Target { &self.0 }
+                  }
+
+                  impl ${d.impl_generics} ::core::ops::DerefMut for ${d.name}${d.type_generics} ${d.where_clause} {
+                      fn deref_mut(&mut self) -> &mut Self::Target { &mut self.0 }
+                  }
+
+                  impl ${d.impl_generics} ::core::convert::From<${field.ty}> for ${d.name}${d.type_generics} ${d.where_clause} {
+                      fn from(value: ${field.ty}) -> Self { Self(value) }
+                  }
+              }}
+
+            ${when any { for opt in args.entries((default = $value:expr)) } {
+                impl ${d.impl_generics} ::core::default::Default for ${d.name}${d.type_generics} ${d.where_clause} {
+                    fn default() -> Self { unimplemented!() }
+                }
+            }}
+
+            impl ${d.impl_generics} ::fireargs::__private::ValueSpec for ${d.name}${d.type_generics} ${d.where_clause} {
+                fn default_value() -> ::core::option::Option<::fireargs::__private::serde_json::Value> {
+                    ${let [] = args.entries((default = $value:expr)) { None }}
+                    ${when any { for opt in args.entries((default = $value:expr)) } {
+                        ::fireargs::__private::serde_json::to_value(<Self as ::core::default::Default>::default()).ok()
+                    }}
+                }
+
+                fn parser() -> ::core::option::Option<::fireargs::__private::ParseFn> {
+                    ${let [] = args.entries((parse = $value:expr)) { None }}
+                    ${for opt in args.entries((parse = $value:expr)) {
+                        Some(::fireargs::__private::wrap_parse(${opt.value}))
+                    }}
+                }
+            }
+        }}
+    } reads {
+        ${for opt in args.entries((parse = $value:expr)) { note(${opt.head}, parse); }}
+        ${for opt in args.entries((default = $value:expr)) { note(${opt.head}, default); }}
+        ${for opt in args.entries((name = $value:literal)) { note(${opt.head}, name); }}
+    };
+}

@@ -1,0 +1,95 @@
+macro_rules! Error {
+    derive() ($item:struct_or_enum) => {
+        impl ${item.impl_generics} ::core::fmt::Display for ${item.name}${item.type_generics} ${item.where_clause} {
+            fn fmt(&self, formatter: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+                ${for a in item.attrs(#[error($($opts:tt)*)])
+                  let format = match a.opts {
+                      (transparent) => { return unimplemented!(); };
+                      ($msg:literal $(,)?) => { return ::core::write!(formatter, $msg); };
+                      (display = $msg:literal $(,)?) => { return ::core::write!(formatter, $msg); };
+                      _ => {};
+                  }
+                  let binding = match item {
+                      ($(#[$attr:meta])* $vis:vis struct $name:ident { $($members:tt)* }) => {
+                          let Self { ${for field in item.fields sep(,) { ${field.name} }} } = self;
+                      };
+                      _ => {};
+                  } { $binding $format }}
+                ${let shape = match item { ($(#[$attr:meta])* $vis:vis enum $name:ident $($body:tt)*) => { enumeration }; _ => {}; }
+                  let [_] = shape.entries((enumeration))
+                  for v in item.variants
+                  let unit = match v {
+                      ($(#[$attr:meta])* $name:ident $(= $value:expr)?) => { yes };
+                      _ => {};
+                  }
+                  let [_] = unit.entries((yes))
+                  for a in v.attrs(#[error($($opts:tt)*)])
+                  let format = match a.opts {
+                      ($msg:literal $(,)?) => { ::core::write!(formatter, $msg) };
+                      (display = $msg:literal $(,)?) => { ::core::write!(formatter, $msg) };
+                      _ => { unimplemented!() };
+                  } {
+                    if let Self::${v.name} = self { return $format; }
+                }}
+                unimplemented!()
+            }
+        }
+
+        impl ${item.impl_generics} ::core::error::Error for ${item.name}${item.type_generics} ${item.where_clause} {
+            fn source(&self) -> Option<&(dyn ::core::error::Error + 'static)> {
+                unimplemented!()
+            }
+        }
+
+        ${for event in item.all_fields
+          let [_] = event.parent.fields
+          let [_] = event.attrs(#[from])
+          let source = match event.ty.last_segment {
+              (Option $(::)? < $inner:ty $(,)? >) => { $inner };
+              _ => { ${event.ty} };
+          } {
+            impl ${item.impl_generics} ::core::convert::From<$source>
+                for ${item.name}${item.type_generics} ${item.where_clause}
+            {
+                fn from(value: $source) -> Self { unimplemented!() }
+            }
+        }}
+
+        ${for a in item.attrs(#[app_error($($opts:tt)*)])
+          let [kind] = a.opts.entries((kind = $path:path))
+          let supported = match item.where_clause { () => { yes }; _ => {}; }
+          let [_] = supported.entries((yes))
+          let bound = match a.opts {
+              _ => {
+                  ${when none { for _ in a.opts.entries((no_source), (no_source = true)) } {
+                      where ${item.name}${item.type_generics}:
+                          ::core::error::Error + ::core::marker::Send + ::core::marker::Sync + 'static
+                  }}
+                  ${when any { for _ in a.opts.entries((no_source), (no_source = true)) } { ${item.where_clause} }}
+              };
+          } {
+            impl ${item.impl_generics} ::core::convert::From<${item.name}${item.type_generics}>
+                for masterror::AppError $bound
+            {
+                fn from(value: ${item.name}${item.type_generics}) -> Self { unimplemented!() }
+            }
+            ${for code in a.opts.entries((code = $expr:expr)) {
+                impl ${item.impl_generics} ::core::convert::From<${item.name}${item.type_generics}>
+                    for masterror::AppCode ${item.where_clause}
+                {
+                    fn from(_: ${item.name}${item.type_generics}) -> Self { ${code.expr} }
+                }
+            }}
+        }}
+    } reads {
+        ${for f in item.all_fields for a in f.attrs(#[$name:ident])
+          let help = match a.name { (from) => { note(${a.name}, from); }; _ => {}; } { $help }}
+        ${for a in item.attrs(#[app_error($($opts:tt)*)])
+          for opt in a.opts.entries((kind = $path:path), (code = $expr:expr))
+          let help = match opt.head {
+              (kind) => { note(${opt.head}, category); expr(${opt.path}); };
+              (code) => { note(${opt.head}, code); expr(${opt.expr}); };
+              _ => {};
+          } { $help }}
+    };
+}

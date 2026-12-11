@@ -1,0 +1,92 @@
+macro_rules! FromScanf {
+    derive() ($d:struct_or_enum) => {
+        ${let concrete = match d.type_generics { () => { yes }; _ => {}; }
+          let [_] = concrete.entries((yes))
+          let candidates = match d {
+              ($(#[$attr:meta])* $vis:vis struct $name:ident $($rest:tt)*) => {
+                  ${for attr in d.attrs(#[sscanf($format:literal $(,)? )]) { yes, }}
+                  ${for opt in d.options(sscanf, (format = $format:literal)) { yes, }}
+                  ${for opt in d.options(sscanf, (format_regex = $format:literal)) { yes, }}
+                  ${let [_] = d.fields
+                    for opt in d.options(sscanf, (transparent)) { yes, }}
+              };
+              ($(#[$attr:meta])* $vis:vis enum $name:ident $($rest:tt)*) => {
+                  ${for variant in d.variants
+                    let [] = variant.options(sscanf, (skip)) {
+                        ${for attr in variant.attrs(#[sscanf($format:literal $(,)? )]) { yes, }}
+                        ${for opt in variant.options(sscanf, (format = $format:literal)) { yes, }}
+                        ${for opt in variant.options(sscanf, (format_regex = $format:literal)) { yes, }}
+                    }}
+                  ${when any { for v in d.variants }
+                    when none {
+                        for v in d.variants
+                        when any { for field in v.fields }
+                    }
+                    for attr in d.attrs(#[sscanf($($options:tt)*)])
+                    for opt in attr.options.entries(
+                        (autogen), (autogenerate),
+                        (autogen = $case:literal), (autogenerate = $case:literal)
+                    )
+                    { yes, }}
+              };
+              _ => {};
+          }
+          when any { for candidate in candidates.entries((yes)) }
+          {
+              impl<'input> ::sscanf::FromScanf<'input> for ${d.name} {
+                  fn get_matcher(_: &::sscanf::advanced::FormatOptions) -> ::sscanf::advanced::Matcher {
+                      unimplemented!()
+                  }
+
+                  fn from_match(_: ::sscanf::advanced::Match<'_, 'input>, _: &::sscanf::advanced::FormatOptions) -> ::core::option::Option<Self> {
+                      unimplemented!()
+                  }
+              }
+          }}
+    } reads {
+        ${for opt in d.options(sscanf, ($key:ident = $value:literal))
+          let help = match opt.key {
+              (format) => { note(${opt.key}, format); };
+              (format_regex) => { note(${opt.key}, format_regex); };
+              (autogen) => { note(${opt.key}, autogen); };
+              (autogenerate) => { note(${opt.key}, autogen); };
+              _ => {};
+          } { $help }}
+        ${for opt in d.options(sscanf, ($key:ident))
+          let help = match opt.key {
+              (transparent) => { note(${opt.key}, transparent); };
+              (autogen) => { note(${opt.key}, autogen); };
+              (autogenerate) => { note(${opt.key}, autogen); };
+              _ => {};
+          } { $help }}
+        ${let variants = match d {
+            ($(#[$attr:meta])* $vis:vis enum $name:ident $($rest:tt)*) => {
+                ${for variant in d.variants
+                  for attribute in variant.attrs(#[sscanf($($args:tt)*)])
+                  for option in attribute.args.entries((format = $format:literal), (format_regex = $format:literal), (skip))
+                  let help = match option.head {
+                      (format) => { note(${option.head}, format); };
+                      (format_regex) => { note(${option.head}, format_regex); };
+                      (skip) => { note(${option.head}, skip_variant); };
+                      _ => {};
+                  } { $help }}
+            };
+            _ => {};
+        } { $variants }}
+        ${for f in d.all_fields
+          for opt in f.options(sscanf, ($key:ident = $value:expr))
+          let help = match opt.key {
+              (default) => { note(${opt.key}, default); expr(${opt.value}); };
+              (map) => { note(${opt.key}, map); expr(${opt.value}); };
+              (filter_map) => { note(${opt.key}, filter_map); expr(${opt.value}); };
+              _ => {};
+          } { $help }}
+        ${for f in d.all_fields
+          for opt in f.options(sscanf, ($key:ident = $ty:ty))
+          let help = match opt.key {
+              (from) => { note(${opt.key}, from); ty(${opt.ty}); };
+              (try_from) => { note(${opt.key}, try_from); ty(${opt.ty}); };
+              _ => {};
+          } { $help }}
+    };
+}

@@ -1,0 +1,95 @@
+macro_rules! HttpRequest {
+    derive() ($d:struct_or_enum) => {
+        ${let shape = match d {
+              ($(#[$attr:meta])* $vis:vis struct $name:ident { $($fields:tt)* }) => { named };
+              ($(#[$attr:meta])* $vis:vis struct $name:ident ;) => { unit };
+              _ => {};
+          }
+          let [_] = shape.entries(($shape:ident))
+          let [method] = d.options(http_request, (method = $verb:literal))
+          let [response] = d.options(http_request, (response = $target:path))
+          let [route] = d.options(http_request, (path = $value:literal))
+          let verb = match method.verb {
+              ("GET") => { GET };
+              ("get") => { GET };
+              ("Get") => { GET };
+              ("POST") => { POST };
+              ("post") => { POST };
+              ("Post") => { POST };
+              ("PUT") => { PUT };
+              ("put") => { PUT };
+              ("Put") => { PUT };
+              ("DELETE") => { DELETE };
+              ("delete") => { DELETE };
+              ("Delete") => { DELETE };
+              ("HEAD") => { HEAD };
+              ("head") => { HEAD };
+              ("Head") => { HEAD };
+              ("OPTIONS") => { OPTIONS };
+              ("options") => { OPTIONS };
+              ("Options") => { OPTIONS };
+              ("CONNECT") => { CONNECT };
+              ("connect") => { CONNECT };
+              ("Connect") => { CONNECT };
+              ("PATCH") => { PATCH };
+              ("patch") => { PATCH };
+              ("Patch") => { PATCH };
+              ("TRACE") => { TRACE };
+              ("trace") => { TRACE };
+              ("Trace") => { TRACE };
+              _ => {};
+          }
+          let [_] = verb.entries(($method:ident))
+          {
+              impl ::http_request_derive::HttpRequest for ${d.name} {
+                  type Response = ${response.target};
+                  ${when none { for f in d.fields for a in f.options(http_request, (query)) }
+                    { type Query = (); fn query(&self) -> Option<&Self::Query> { None } }}
+                  ${for f in d.fields let [_] = f.options(http_request, (query))
+                    { type Query = ${f.ty}; fn query(&self) -> Option<&Self::Query> { Some(&self.${f.name}) } }}
+                  ${when none { for f in d.fields for a in f.options(http_request, (body)) }
+                    { type Body = (); fn body(&self) -> Option<&Self::Body> { None } }}
+                  ${for f in d.fields let [_] = f.options(http_request, (body))
+                    { type Body = ${f.ty}; fn body(&self) -> Option<&Self::Body> { Some(&self.${f.name}) } }}
+
+                  const METHOD: ::http_request_derive::__exports::http::Method =
+                      ::http_request_derive::__exports::http::Method::$verb;
+
+                  fn path(&self) -> ::std::string::String {
+                      ::core::unimplemented!()
+                  }
+
+                  fn apply_headers(&self, headers: &mut ::http_request_derive::__exports::http::HeaderMap) {
+                      use ::http_request_derive::HttpRequestBody as _;
+                      ${for f in d.fields let [_] = f.options(http_request, (header))
+                        { headers.extend(self.${f.name}.clone()); }}
+                      if let Some(body) = self.body() {
+                          body.apply_headers(headers);
+                      }
+                  }
+              }
+          }}
+    } reads {
+        ${for a in d.options(http_request, ($key:ident = $value:literal))
+          let help = match a.key {
+              (method) => { note(${a.key}, method); };
+              (path) => { note(${a.key}, path); };
+              _ => {};
+          }
+          { $help }}
+        ${for a in d.options(http_request, ($key:ident = $value:path))
+          let help = match a.key {
+              (response) => { note(${a.key}, response); };
+              _ => {};
+          }
+          { $help }}
+        ${for f in d.fields for a in f.options(http_request, ($key:ident))
+          let help = match a.key {
+              (query) => { note(${a.key}, query); };
+              (body) => { note(${a.key}, body); };
+              (header) => { note(${a.key}, header); };
+              _ => {};
+          }
+          { $help }}
+    };
+}

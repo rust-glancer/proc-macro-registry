@@ -1,0 +1,148 @@
+macro_rules! Decode {
+    derive() ($d:enum_item) => {
+        ${
+          let behaviour = match d.name {
+              _ => {
+                  ${for opt in d.options(ssz, (enum_behaviour = $mode:literal)) { ${opt.mode} }}
+              };
+          }
+          let kind = match behaviour { ("union") => { union }; _ => {}; }
+          let [_] = kind.entries((union))
+          when none {
+              for v in d.variants
+              let tuple_payload = match v {
+                  ($(#[$attr:meta])* $name:ident ($ty:ty $(,)?) $(= $discriminant:expr)?) => { valid };
+                  _ => {};
+              }
+              let [] = tuple_payload.entries((valid))
+          }
+          {
+              impl ${d.impl_generics} ssz::Decode for ${d.name}${d.type_generics} ${d.where_clause} {
+                  fn is_ssz_fixed_len() -> bool { false }
+
+                  fn from_ssz_bytes(bytes: &[u8]) -> Result<Self, ssz::DecodeError> {
+                      unimplemented!()
+                  }
+              }
+          }}
+    } reads {
+        ${for attr in d.attrs(#[ssz($($args:tt)*)]) {
+            ${for opt in attr.args.entries((enum_behaviour = "transparent")) { note(${opt.head}, transparent); }}
+            ${for opt in attr.args.entries((enum_behaviour = "union")) { note(${opt.head}, union); }}
+        }}
+    };
+
+    derive() ($d:struct_or_enum) => {
+        ${
+          let [] = d.options(ssz, (enum_behaviour = $mode:literal))
+          when none {
+              for f in d.fields
+              let named = match f {
+                  ($(#[$attr:meta])* $vis:vis $name:ident : $ty:ty) => { allowed };
+                  _ => {};
+              }
+              let [] = named.entries((allowed))
+          }
+          let with = match d.name {
+              _ => { ${for f in d.fields let [] = f.options(ssz, (skip_deserializing)) let [] = f.options(ssz, (skip_deserializing = true)) for opt in f.options(ssz, (with = $codec:literal)) { custom }} };
+          }
+          {
+              impl ${d.impl_generics} ssz::Decode for ${d.name}${d.type_generics} ${d.where_clause} {
+                  fn is_ssz_fixed_len() -> bool {
+                      ${when any { for choice in with.entries((custom)) } { unimplemented!() }}
+                      ${when none { for choice in with.entries((custom)) } {
+                          ${for f in d.fields let [] = f.options(ssz, (skip_deserializing)) let [] = f.options(ssz, (skip_deserializing = true)) { <${f.ty} as ssz::Decode>::is_ssz_fixed_len() && }}
+                          true
+                      }}
+                  }
+
+                  fn ssz_fixed_len() -> usize {
+                      ${when any { for choice in with.entries((custom)) } { unimplemented!() }}
+                      ${when none { for choice in with.entries((custom)) } {
+                          if <Self as ssz::Decode>::is_ssz_fixed_len() {
+                              let mut size: usize = 0;
+                              ${for f in d.fields let [] = f.options(ssz, (skip_deserializing)) let [] = f.options(ssz, (skip_deserializing = true)) {
+                                  size = size.checked_add(<${f.ty} as ssz::Decode>::ssz_fixed_len())
+                                      .expect("SSZ fixed length overflow");
+                              }}
+                              size
+                          } else {
+                              ssz::BYTES_PER_LENGTH_OFFSET
+                          }
+                      }}
+                  }
+
+                  fn from_ssz_bytes(bytes: &[u8]) -> Result<Self, ssz::DecodeError> {
+                      ${when any { for choice in with.entries((custom)) } { unimplemented!() }}
+                      ${when none { for choice in with.entries((custom)) } {
+                          if <Self as ssz::Decode>::is_ssz_fixed_len() {
+                              let expected = <Self as ssz::Decode>::ssz_fixed_len();
+                              if bytes.len() != expected {
+                                  return Err(ssz::DecodeError::InvalidByteLength {
+                                      len: bytes.len(),
+                                      expected,
+                                  });
+                              }
+
+                              let mut offset = 0usize;
+                              Ok(Self {
+                                  ${for field in d.fields {
+                                      ${when any {
+                                          for opt in field.options(ssz, (skip_deserializing))
+                                      } { ${field.name}: ::core::default::Default::default(), }}
+                                      ${when any {
+                                          for opt in field.options(ssz, (skip_deserializing = true))
+                                      } { ${field.name}: ::core::default::Default::default(), }}
+                                      ${let [] = field.options(ssz, (skip_deserializing))
+                                        let [] = field.options(ssz, (skip_deserializing = true)) {
+                                            ${field.name}: {
+                                                let end = offset.checked_add(<${field.ty} as ssz::Decode>::ssz_fixed_len())
+                                                    .ok_or(ssz::DecodeError::OutOfBoundsByte { i: usize::MAX })?;
+                                                let slice = bytes.get(offset..end)
+                                                    .ok_or(ssz::DecodeError::InvalidByteLength { len: bytes.len(), expected: end })?;
+                                                offset = end;
+                                                <${field.ty} as ssz::Decode>::from_ssz_bytes(slice)?
+                                            },
+                                        }}
+                                  }}
+                              })
+                          } else {
+                              let mut builder = ssz::SszDecoderBuilder::new(bytes);
+                              ${for field in d.fields
+                                let [] = field.options(ssz, (skip_deserializing))
+                                let [] = field.options(ssz, (skip_deserializing = true)) {
+                                    builder.register_type::<${field.ty}>()?;
+                                }}
+                              let mut decoder = builder.build()?;
+                              Ok(Self {
+                                  ${for field in d.fields
+                                    let omitted = match field.name {
+                                        _ => {
+                                            ${for opt in field.options(ssz, (skip_deserializing)) { yes, }}
+                                            ${for opt in field.options(ssz, (skip_deserializing = true)) { yes, }}
+                                        };
+                                    }
+                                    let value = match omitted {
+                                        () => { decoder.decode_next()? };
+                                        _ => { ::core::default::Default::default() };
+                                    } {
+                                        ${field.name}: $value,
+                                    }}
+                              })
+                          }
+                      }}
+                  }
+              }
+          }}
+    } reads {
+        ${for f in d.fields for attr in f.attrs(#[ssz($($args:tt)*)]) {
+            ${for opt in attr.args.entries((with = $module:literal)) {
+                path_in_string(${opt.module}, module);
+                note(${opt.head}, with);
+            }}
+            ${for opt in attr.args.entries((skip_deserializing), (skip_deserializing = true)) {
+                note(${opt.head}, skip_deserializing);
+            }}
+        }}
+    };
+}

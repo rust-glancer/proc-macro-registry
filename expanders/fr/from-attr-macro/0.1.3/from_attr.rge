@@ -1,0 +1,134 @@
+macro_rules! FromAttr {
+    derive() ($item:named_struct) => {
+        ${let generic = match item.impl_generics { () => {}; _ => { generic }; }
+          let [] = generic.entries((generic))
+          let [opt] = item.options(attribute, (idents = [$($idents:tt)*])) {
+              #[doc(hidden)]
+              #[allow(non_camel_case_types)]
+              #[derive(Default)]
+              ${item.vis} struct ${concat(${item.name}, _Parser)} {
+                  ${for field in item.fields {
+                      ${field.name}: Option<::from_attr::PathValue<<${field.ty} as ::from_attr::ConvertParsed>::Type>>,
+                  }}
+              }
+
+              impl ::from_attr::ParseMeta for ${concat(${item.name}, _Parser)} {
+                  fn is_unit() -> bool {
+                      ${when any { for field in item.fields } { false }}
+                      ${when none { for field in item.fields } { true }}
+                  }
+
+                  fn parse_meta(&mut self, meta: ::from_attr::__internal::syn::meta::ParseNestedMeta) -> ::from_attr::__internal::syn::Result<()> {
+                      use ::from_attr::__internal::syn::{spanned::Spanned, Token};
+
+                      ${for field in item.fields
+                        let rename = match field.name {
+                            _ => {
+                                ${let [opt] = field.options(attribute, (rename = $name:literal)) { ${opt.name} }}
+                                ${let [] = field.options(attribute, (rename = $name:literal)) { ::core::stringify!(${field.name}) }}
+                            };
+                        } {
+                            if meta.path.is_ident($rename) {
+                                if self.${field.name}.is_some() {
+                                    return Err(meta.error(::std::format!("duplicate argument `{}`", $rename)));
+                                }
+                                let flag = if meta.input.peek(Token![=]) {
+                                    None
+                                } else {
+                                    <${field.ty} as ::from_attr::ConvertParsed>::flag()
+                                };
+                                let value = match flag {
+                                    Some(value) => value,
+                                    None => meta.value()?.parse()?,
+                                };
+                                self.${field.name} = Some(::from_attr::PathValue { path: meta.path.span(), value });
+                                return Ok(());
+                            }
+                        }}
+                      ${when any { for field in item.fields } { Err(meta.error("unknown attribute argument")) }}
+                      ${when none { for field in item.fields } { Ok(()) }}
+                  }
+              }
+
+              impl ::from_attr::AttributeIdent for ${item.name} {
+                  const IDENTS: &'static [&'static str] = &[
+                      ${for name in opt.idents.entries(($value:ident)) { ::core::stringify!(${name.value}), }}
+                  ];
+              }
+
+              impl ::from_attr::FromAttr for ${item.name} {
+                  type Parser = ${concat(${item.name}, _Parser)};
+
+                  fn from_parser(parser: Self::Parser, spans: &[::from_attr::__internal::proc_macro2::Span]) -> ::from_attr::__internal::syn::Result<Self> {
+                      Ok(Self {
+                          ${for field in item.fields
+                            let default_value = match field.name {
+                                _ => {
+                                    ${let [opt] = field.options(attribute, (default = $value:expr)) { ${opt.value} }}
+                                    ${let [_] = field.options(attribute, (default)) { ::core::default::Default::default() }}
+                                    ${let [] = field.options(attribute, (default = $value:expr))
+                                      let [] = field.options(attribute, (default)) {
+                                          <${field.ty} as ::from_attr::ConvertParsed>::default().ok_or_else(|| {
+                                              let span = spans.first().copied().unwrap_or_else(::from_attr::__internal::proc_macro2::Span::call_site);
+                                              ::from_attr::__internal::syn::Error::new(
+                                                  span,
+                                                  ::core::concat!("missing attribute field `", ::core::stringify!(${field.name}), "`"),
+                                              )
+                                          })?
+                                      }}
+                                };
+                            } {
+                                ${field.name}: match parser.${field.name} {
+                                    Some(value) => <${field.ty} as ::from_attr::ConvertParsed>::convert(value)?,
+                                    None => $default_value,
+                                },
+                            }}
+                      })
+                  }
+              }
+          }}
+    } reads {
+        ${for attr in item.attrs(#[attribute($($options:tt)*)])
+          for option in attr.options.entries((idents = [$($ids:tt)*])) {
+              note(${option.head}, idents);
+          }}
+        ${for field in item.fields for attr in field.attrs(#[attribute($($options:tt)*)]) {
+            ${for option in attr.options.entries((rename = $name:literal)) { note(${option.head}, rename); }}
+            ${for option in attr.options.entries((default)) { note(${option.head}, default); }}
+            ${for option in attr.options.entries((default = $value:expr)) {
+                note(${option.head}, default);
+                expr(${option.value});
+            }}
+        }}
+    };
+    derive() ($item:unit_struct) => {
+        ${let [opt] = item.options(attribute, (idents = [$($idents:tt)*])) {
+            #[doc(hidden)]
+            #[allow(non_camel_case_types)]
+            #[derive(Default)]
+            ${item.vis} struct ${concat(${item.name}, _Parser)};
+
+            impl ::from_attr::ParseMeta for ${concat(${item.name}, _Parser)} {
+                fn is_unit() -> bool { true }
+
+                fn parse_meta(&mut self, _: ::from_attr::__internal::syn::meta::ParseNestedMeta) -> ::from_attr::__internal::syn::Result<()> {
+                    Ok(())
+                }
+            }
+
+            impl ::from_attr::AttributeIdent for ${item.name} {
+                const IDENTS: &'static [&'static str] = &[
+                    ${for name in opt.idents.entries(($value:ident)) { ::core::stringify!(${name.value}), }}
+                ];
+            }
+
+            impl ::from_attr::FromAttr for ${item.name} {
+                type Parser = ${concat(${item.name}, _Parser)};
+
+                fn from_parser(_: Self::Parser, _: &[::from_attr::__internal::proc_macro2::Span]) -> ::from_attr::__internal::syn::Result<Self> {
+                    Ok(Self)
+                }
+            }
+        }}
+    };
+}

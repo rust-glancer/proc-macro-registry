@@ -1,0 +1,102 @@
+macro_rules! DefaultBuilder {
+    derive() ($d:named_struct) => {
+        impl ${d.impl_generics} ${d.name}${d.type_generics} ${d.where_clause} {
+            ${for field in d.fields
+              let [] = field.options(builder, (skip $(= true)?))
+              let supported = match d.impl_generics {
+                  () => { yes };
+                  (<$($lifetime:lifetime),+ $(,)?>) => { yes };
+                  _ => {
+                      ${for option in field.options(builder, (keep_type $(= true)?)) { yes }}
+                  };
+              }
+              let [_] = supported.entries((yes))
+              let convert = match field {
+                  _ => {
+                      ${for option in field.options(builder, (into $(= true)?)) { yes }}
+                  };
+              }
+              let wrappers = match field {
+                  _ => {
+                      ${let [] = field.options(builder, (keep_outer $(= true)?)) { ${field.ty.last_segment} }}
+                  };
+              }
+              let wrapper = match wrappers {
+                  (Box<$inner:ty>) => { [Box] [$inner] };
+                  (Rc<$inner:ty>) => { [Rc] [$inner] };
+                  (Arc<$inner:ty>) => { [Arc] [$inner] };
+                  _ => {};
+              }
+              let option = match field.ty.last_segment {
+                  (Option<$inner:ty>) => { [$inner] };
+                  _ => {};
+              }
+              let trailing = match field {
+                  _ => {
+                      ${when none { let [_] = d.fields } { ..self }}
+                  };
+              }
+              let setter = match convert {
+                  (yes) => {
+                      ${let method = match option {
+                          ([$inner:ty]) => {
+                              pub fn ${field.name}<OptionInnerType>(
+                                  self,
+                                  value: impl ::core::convert::Into<Option<OptionInnerType>>,
+                              ) -> Self where OptionInnerType: ::core::convert::Into<$inner> {
+                                  Self { ${field.name}: value.into().map(|v| v.into()), $trailing }
+                              }
+                          };
+                          _ => {
+                              pub fn ${field.name}(self, value: impl ::core::convert::Into<${field.ty}>) -> Self {
+                                  Self { ${field.name}: value.into(), $trailing }
+                              }
+                          };
+                      } { $method }}
+                  };
+                  _ => {
+                      ${let method = match wrapper {
+                          ([$wrapper:ident] [$inner:ty]) => {
+                              ${let value_type = match inner {
+                                  (dyn $($bounds:tt)+) => { impl $bounds + 'static };
+                                  _ => { $inner };
+                              } {
+                                  pub fn ${field.name}(self, value: $value_type) -> Self {
+                                      Self { ${field.name}: $wrapper::new(value), $trailing }
+                                  }
+                              }}
+                          };
+                          _ => {
+                              pub fn ${field.name}(self, value: ${field.ty}) -> Self {
+                                  Self { ${field.name}: value, $trailing }
+                              }
+                          };
+                      } { $method }}
+                  };
+              } {
+                  ${for attr in field.attrs(#[$name:ident $($args:tt)*])
+                    let forward = match attr.name {
+                        (allow) => { #[allow ${attr.args}] };
+                        (doc) => { #[doc ${attr.args}] };
+                        (cfg) => { #[cfg ${attr.args}] };
+                        _ => {};
+                    } { $forward }}
+                  $setter
+              }}
+        }
+    } reads {
+        ${for field in d.fields
+          for attr in field.attrs(#[builder($($args:tt)*)])
+          for option in attr.args.entries(
+              (into $(= $value:literal)?), (skip $(= $value:literal)?),
+              (keep_outer $(= $value:literal)?), (keep_type $(= $value:literal)?)
+          )
+          let note = match option.head {
+              (into) => { note(${option.head}, into); };
+              (skip) => { note(${option.head}, skip); };
+              (keep_outer) => { note(${option.head}, keep_outer); };
+              (keep_type) => { note(${option.head}, keep_type); };
+              _ => {};
+          } { $note }}
+    };
+}

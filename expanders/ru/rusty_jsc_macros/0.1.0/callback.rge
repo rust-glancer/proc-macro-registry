@@ -1,0 +1,42 @@
+macro_rules! callback {
+    attr($($args:tt)*) (
+        $(#[$attrs:meta])*
+        $vis:vis $(unsafe)? fn $name:ident(
+            $context:ident: $context_ty:ty,
+            $function:ident: $function_ty:ty,
+            $this:ident: $this_ty:ty,
+            $arguments:ident: $arguments_ty:ty $(,)?
+        ) $(-> $result:ty)? $body:block
+    ) => {
+        $(#[$attrs])*
+        $vis unsafe extern "C" fn $name(
+            __base_ctx: rusty_jsc::private::JSContextRef,
+            __function: rusty_jsc::private::JSObjectRef,
+            __this_object: rusty_jsc::private::JSObjectRef,
+            __argument_count: rusty_jsc::private::size_t,
+            __arguments: *const rusty_jsc::private::JSValueRef,
+            mut __exception: *mut rusty_jsc::private::JSValueRef,
+        ) -> rusty_jsc::private::JSValueRef {
+            let $context = rusty_jsc::JSContext::from(__base_ctx);
+            let $function: rusty_jsc::JSObject = __function.into();
+            let $this: rusty_jsc::JSObject = __this_object.into();
+            let $arguments = if __argument_count == 0 {
+                vec![]
+            } else {
+                let values = unsafe { std::slice::from_raw_parts(__arguments, __argument_count as _) };
+                values.iter().map(|value| (*value).into()).collect::<Vec<_>>()
+            };
+            let $arguments: &[JSValue] = &$arguments;
+
+            let result: Result<JSValue, JSValue> = $body;
+            match result {
+                Ok(value) => value.into(),
+                Err(error) => {
+                    unsafe { *__exception = error.into() };
+                    let context = rusty_jsc::JSContext::from(__base_ctx);
+                    rusty_jsc::JSValue::undefined(&context).into()
+                }
+            }
+        }
+    };
+}

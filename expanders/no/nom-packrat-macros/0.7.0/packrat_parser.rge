@@ -1,0 +1,81 @@
+macro_rules! packrat_parser {
+    attr($($options:meta),* $(,)?)
+        ($(#[$attr:meta])* $vis:vis fn $name:ident $(<$l:lifetime>)? (
+            $input:ident: $input_ty:ty $(, $arg:ident: $arg_ty:ty)* $(,)?
+        ) -> $output:ty $body:block) => {
+        $(#[$attr])*
+        $vis fn $name $(<$l>)? ($input: $input_ty $(, $arg: $arg_ty)*) -> $output {
+        let org_input = if let Some(x) = crate::PACKRAT_STORAGE.with(|storage| {
+            use nom::AsBytes;
+            use nom_packrat::HasExtraState;
+            let ptr = $input.as_bytes().as_ptr();
+            let extra = $input.get_extra_state();
+            if let Some(x) = storage.borrow_mut().get(&(stringify!($name), ptr, extra)) {
+                if let Some((x, y)) = x {
+                    return Some(Some((x.clone(), *y)))
+                } else {
+                    return Some(None)
+                }
+            } else {
+                return None
+            }
+        }) {
+            if let Some((x, y)) = x {
+                use nom::InputTake;
+                let (s, _) = $input.take_split(y);
+                use std::convert::TryInto;
+                let x = x.try_into().map_err(|_| nom::Err::Error(nom::error::make_error($input, nom::error::ErrorKind::Fix)))?;
+                #[cfg(feature = "trace")]
+                {
+                    use nom_tracable::Tracable;
+                    nom_tracable::custom_trace(&$input, stringify!($name), "packrat cache hit (accepted)", "\u{001b}[1;33m")
+                };
+                return Ok((s, x))
+            } else {
+                #[cfg(feature = "trace")]
+                {
+                    use nom_tracable::Tracable;
+                    nom_tracable::custom_trace(&$input, stringify!($name), "packrat cache hit (rejected)", "\u{001b}[1;33m")
+                };
+                return Err(nom::Err::Error(nom::error::make_error($input, nom::error::ErrorKind::Fix)));
+            }
+        } else {
+            $input
+        };
+
+        let body_ret = {
+            let body = || { $body };
+            body()
+        };
+
+        {
+            use nom::AsBytes;
+            use nom_packrat::HasExtraState;
+            let ptr = org_input.as_bytes().as_ptr();
+            let extra = org_input.get_extra_state();
+            if let Ok((s, x)) = &body_ret {
+                use nom::Offset;
+                let len = org_input.offset(&s);
+                crate::PACKRAT_STORAGE.with(|storage| {
+                    storage.borrow_mut().insert((stringify!($name), ptr, extra), Some(((*x).clone().into(), len)));
+                });
+                #[cfg(feature = "trace")]
+                {
+                    use nom_tracable::Tracable;
+                    nom_tracable::custom_trace(&org_input, stringify!($name), "packrat cache store (accepted)", "\u{001b}[1;33m");
+                };
+            } else {
+                crate::PACKRAT_STORAGE.with(|storage| {
+                    storage.borrow_mut().insert((stringify!($name), ptr, extra), None);
+                });
+                #[cfg(feature = "trace")]
+                {
+                    use nom_tracable::Tracable;
+                    nom_tracable::custom_trace(&org_input, stringify!($name), "packrat cache store (rejected)", "\u{001b}[1;33m");
+                };
+            }
+            body_ret
+        }
+        }
+    };
+}

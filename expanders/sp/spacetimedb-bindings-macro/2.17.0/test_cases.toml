@@ -1,0 +1,138 @@
+version = "2.17.0"
+
+[[case]]
+export = "Serialize"
+name = "a direct SATS derive uses the selected runtime and imposes a field trait bound"
+input = "#[sats(crate = crate::sats)] struct Row<T>(T);"
+contains = ["impl<T>crate::sats::ser::SerializeforRow<T>whereT:crate::sats::ser::Serialize", "fnserialize<S:crate::sats::ser::Serializer>"]
+notes = ["sats_crate crate"]
+
+[[case]]
+export = "Deserialize"
+name = "deserializing into a generic type bounds the argument over the reader lifetime"
+input = 'struct Row<T> { value: T }'
+contains = ["impl<'de,T>spacetimedb_lib::de::Deserialize<'de>forRow<T>whereT:spacetimedb_lib::de::Deserialize<'de>", "fnvalidate<D:spacetimedb_lib::de::Deserializer<'de>>"]
+
+[[case]]
+export = "SpacetimeType"
+name = "the facade derive exposes the type and both SATS serialization traits"
+input = '#[sats(name = "entry")] enum Mode { Empty, Data(u32) }'
+contains = ["implspacetimedb::spacetimedb_lib::SpacetimeTypeforMode", "implspacetimedb::spacetimedb_lib::ser::SerializeforMode", "impl<'de>spacetimedb::spacetimedb_lib::de::Deserialize<'de>forMode"]
+notes = ["sats_name name"]
+
+[[case]]
+export = "SpacetimeType"
+name = "tuple enum variants cannot hold more than one value"
+input = "enum Mode { Data(u32, u32) }"
+excludes = ["SpacetimeTypeforMode"]
+
+[[case]]
+export = "EnvironmentValue"
+name = "the environment parser accepts renamed and ordinary enum values"
+input = 'enum Mode { #[env(value = "in-progress")] Active, Idle }'
+contains = ["impl::spacetimedb::rt::EnvironmentValueforMode", '"in-progress")=>Self::Active', "stringify!(Idle))=>Self::Idle", "impl::spacetimedb::rt::RequiredEnvironmentValueforMode"]
+notes = ["value value"]
+
+[[case]]
+export = "env"
+name = "environment declarations expose typed getters and reserve the built-in get method"
+input = '''
+pub struct Config {
+    #[env(values("first", "second"))]
+    pub MODE: String,
+    get: Option<String>,
+}
+'''
+contains = ["pubtraitConfigAccess{fnMODE(&self)->String;}", "implConfigAccessfor::spacetimedb::Environment", "pubMODE:String"]
+excludes = ["fnget(&self)", "#[env(values("]
+notes = ["values values"]
+
+[[case]]
+export = "reducer"
+name = "the reducer keeps its function and gains a metadata type with the same name"
+args = 'init, name = "add_default", on_result(tasks)'
+input = "pub fn add(ctx: &ReducerContext, row: u32) {}"
+contains = ["pubfnadd(ctx:&ReducerContext,row:u32)", "pubstructadd{_never:", "implspacetimedb::rt::FnInfoforadd", "typeFnKind=spacetimedb::rt::FnKindReducer", "LifecycleReducer::Init", "Some(stringify!(row))", 'insert_function(stringify!(add),"add_default")']
+reads = ["expr tasks"]
+notes = ["export_name name", "lifecycle init", "on_result on_result"]
+
+[[case]]
+export = "procedure"
+name = "the procedure metadata retains the declared return type"
+input = "pub fn fetch(ctx: &mut ProcedureContext, key: u32) -> String { String::new() }"
+contains = ["typeFnKind=spacetimedb::rt::FnKindProcedure<String>", "typeInvoke=spacetimedb::rt::ProcedureFn", "<Stringasspacetimedb::SpacetimeType>::make_type(ts)"]
+
+[[case]]
+export = "view"
+name = "a public view has a metadata type with its row and key listing"
+args = "accessor = active, public, primary_key = id"
+input = "pub fn active_rows(ctx: &ViewContext) -> Vec<Row> { vec![] }"
+contains = ["implspacetimedb::rt::FnInfoforactive_rows", "typeFnKind=spacetimedb::rt::FnKindView", "VIEW_PRIMARY_KEY_COLUMNS:", "stringify!(active)", "<Vec<Row>asspacetimedb::SpacetimeType>::make_type(ts)"]
+notes = ["accessor accessor", "primary_key primary_key"]
+
+[[case]]
+export = "http_handler"
+name = "routing uses a Handler constant while the original body lives in the renamed function"
+input = "pub fn echo(ctx: &Context, request: Request) -> Response { reply(request) }"
+contains = ["pubfn__spacetimedb_http_handler_echo(ctx:&Context,request:Request)->Response{reply(request)}", "pubconstecho:spacetimedb::http::Handler=spacetimedb::http::Handler::new(stringify!(echo))"]
+excludes = ["pubfnecho("]
+
+[[case]]
+export = "http_router"
+name = "the registration keeps the zero-argument router type"
+input = "pub fn routes() -> Router { Router::new() }"
+contains = ["pubfnroutes()->Router", "let_f:fn()->spacetimedb::http::Router=routes", "spacetimedb::rt::register_http_router(routes)"]
+
+[[case]]
+export = "client_visibility_filter"
+name = "a row policy remains a constant and registers its SQL text"
+input = 'pub const FILTER: Filter = Filter::Sql("SELECT 1");'
+contains = ["pubconstFILTER:Filter", "spacetimedb::rt::register_row_level_security(FILTER.sql_text())"]
+
+[[case]]
+export = "settings"
+name = "case conversion is registered using the declared constant"
+input = "const CASE_CONVERSION_POLICY: CaseConversionPolicy = CaseConversionPolicy::SnakeCase;"
+contains = ["constCASE_CONVERSION_POLICY:CaseConversionPolicy", "register_case_conversion_policy(CASE_CONVERSION_POLICY)"]
+
+[[case]]
+export = "table"
+name = "the explicit accessor gives typed read, write, and query handles"
+args = "accessor = records, public"
+input = '''
+pub struct Record {
+    #[primary_key]
+    pub id: u64,
+    #[auto_inc]
+    pub code: u32,
+}
+'''
+contains = [
+    "pubtraitrecords{fnrecords(&self)->records__TableHandle",
+    "implrecords__viewforspacetimedb::LocalReadOnly",
+    "spacetimedb::query_builder::Table<Record>",
+    "pubstructRecordCols{pubid:spacetimedb::query_builder::Col<Record,u64>",
+    "implspacetimedb::Tableforrecords__TableHandle{typeRow=Record",
+    "typeUniqueConstraintViolation=spacetimedb::UniqueConstraintViolation",
+    "typeAutoIncOverflow=spacetimedb::AutoIncOverflow",
+]
+notes = ["accessor accessor", "primary_key primary_key", "auto_inc auto_inc"]
+
+[[case]]
+export = "env"
+name = "a string constraint needs at least one allowed value"
+input = "struct Config { #[env(values())] MODE: String }"
+excludes = ["traitConfigAccess"]
+
+[[case]]
+export = "duration"
+name = "a human-readable literal produces a core Duration"
+input = '"2s 50ms"'
+contains = ["->::core::time::Duration"]
+notes = ['duration_literal "2s 50ms"']
+
+[[case]]
+export = "duration"
+name = "runtime strings are parsed outside this macro"
+input = "runtime_value"
+miss = true

@@ -1,0 +1,66 @@
+macro_rules! JsonRpcRequest {
+    derive() ($message:struct_or_enum) => {
+        ${let options = match message {
+            _ => {
+                ${for attr in message.attrs(#[request($($args:tt)*)])
+                  for option in attr.args.entries((crate = $value:path), (method = $value:literal), (response = $value:ty))
+                  { ${option.head} = ${option.value}, }}
+            };
+        }
+        let [method] = options.entries((method = $value:literal))
+        let [response] = options.entries((response = $ty:ty))
+        let runtime = match options.entry(path, (crate = $path:path)) {
+            ($path:path) => { $path };
+            _ => { agent_client_protocol };
+        }
+        let written = match message.where_clause {
+            (where $($predicates:tt)+) => { $predicates };
+            _ => {};
+        } {
+            #[automatically_derived]
+            impl ${message.impl_generics} $runtime::JsonRpcMessage
+                for ${message.name}${message.type_generics}
+            where
+                Self: ::core::fmt::Debug + ::core::clone::Clone + ::core::marker::Send
+                    + $runtime::__private::serde::Serialize
+                    + $runtime::__private::serde::de::DeserializeOwned + 'static,
+                $written
+            {
+                fn matches_method(__acp_method: &str) -> bool { __acp_method == ${method.value} }
+                fn method(&self) -> &str { ${method.value} }
+
+                fn to_untyped_message(&self) -> ::core::result::Result<$runtime::UntypedMessage, $runtime::Error> {
+                    $runtime::UntypedMessage::new(${method.value}, self)
+                }
+
+                fn parse_message(__acp_method: &str, __acp_params: &$runtime::__private::serde_json::Value)
+                    -> ::core::result::Result<Self, $runtime::Error>
+                {
+                    if __acp_method != ${method.value} {
+                        return ::core::result::Result::Err($runtime::Error::method_not_found());
+                    }
+                    $runtime::__private::deserialize_params(__acp_params)
+                }
+            }
+
+            #[automatically_derived]
+            impl ${message.impl_generics} $runtime::JsonRpcRequest for ${message.name}${message.type_generics}
+            where
+                Self: $runtime::JsonRpcMessage,
+                ${response.ty}: $runtime::JsonRpcResponse,
+                $written
+            {
+                type Response = ${response.ty};
+            }
+        }}
+    } reads {
+        ${for attr in message.attrs(#[request($($args:tt)*)])
+          for option in attr.args.entries((crate = $value:path), (method = $value:literal), (response = $value:ty))
+          let read = match option.head {
+              (crate) => { note(${option.head}, crate_path); };
+              (method) => { note(${option.head}, method); };
+              (response) => { note(${option.head}, response); ty(${option.value}); };
+              _ => {};
+          } { $read }}
+    };
+}

@@ -1,0 +1,80 @@
+macro_rules! Tsify {
+    derive() ($d:struct_or_enum) => {
+        const _: () = {
+            #[wasm_bindgen::prelude::wasm_bindgen]
+            extern "C" {
+                pub type JsType;
+            }
+
+            impl ${d.impl_generics} tsify_next::Tsify for ${d.name}${d.type_generics} ${d.where_clause} {
+                type JsType = JsType;
+                const DECL: &'static str = "";
+            }
+
+            ${when any {
+                for attr in d.attrs(#[tsify($($args:tt)*)])
+                for opt in attr.args.entries((into_wasm_abi), (from_wasm_abi))
+            } {
+                impl ${d.impl_generics} ::wasm_bindgen::describe::WasmDescribe for ${d.name}${d.type_generics} ${d.where_clause} {
+                    fn describe() { unimplemented!() }
+                }
+
+                impl ${d.impl_generics} ::wasm_bindgen::describe::WasmDescribeVector for ${d.name}${d.type_generics} ${d.where_clause} {
+                    fn describe_vector() { unimplemented!() }
+                }
+            }}
+
+            ${let [] = d.options(serde, (crate = $path:literal))
+              let written = match d.where_clause {
+                  (where $($clauses:tt)+) => { $clauses };
+                  _ => {};
+              } {
+                  ${when any { for opt in d.options(tsify, (into_wasm_abi)) } {
+                      impl ${d.impl_generics} ::wasm_bindgen::convert::IntoWasmAbi for ${d.name}${d.type_generics}
+                      where ${d.name}${d.type_generics}: ::serde::Serialize, $written {
+                          type Abi = <JsType as ::wasm_bindgen::convert::IntoWasmAbi>::Abi;
+                          fn into_abi(self) -> Self::Abi { unimplemented!() }
+                      }
+
+                      impl ${d.impl_generics} ::wasm_bindgen::convert::OptionIntoWasmAbi for ${d.name}${d.type_generics}
+                      where ${d.name}${d.type_generics}: ::serde::Serialize, $written {
+                          fn none() -> Self::Abi { unimplemented!() }
+                      }
+
+                      impl ${d.impl_generics} ::core::convert::From<${d.name}${d.type_generics}> for ::wasm_bindgen::JsValue
+                      where ${d.name}${d.type_generics}: ::serde::Serialize, $written {
+                          fn from(value: ${d.name}${d.type_generics}) -> Self { unimplemented!() }
+                      }
+                  }}
+
+                  ${when any { for opt in d.options(tsify, (from_wasm_abi)) } {
+                      impl ${d.impl_generics} ::wasm_bindgen::convert::FromWasmAbi for ${d.name}${d.type_generics}
+                      where Self: ::serde::de::DeserializeOwned, $written {
+                          type Abi = <JsType as ::wasm_bindgen::convert::FromWasmAbi>::Abi;
+                          unsafe fn from_abi(value: Self::Abi) -> Self { unimplemented!() }
+                      }
+
+                      impl ${d.impl_generics} ::wasm_bindgen::convert::OptionFromWasmAbi for ${d.name}${d.type_generics}
+                      where Self: ::serde::de::DeserializeOwned, $written {
+                          fn is_none(value: &Self::Abi) -> bool { unimplemented!() }
+                      }
+                  }}
+              }}
+        };
+    } reads {
+        ${for attr in d.attrs(#[tsify($($args:tt)*)])
+          for opt in attr.args.entries(($key:ident $(= $value:literal)?))
+          let help = match opt.head {
+              (type_prefix) => { note(${opt.head}, type_prefix); };
+              (type_suffix) => { note(${opt.head}, type_suffix); };
+              (into_wasm_abi) => { note(${opt.head}, into_wasm_abi); };
+              (from_wasm_abi) => { note(${opt.head}, from_wasm_abi); };
+              (namespace) => { note(${opt.head}, namespace); };
+              _ => {};
+          }
+          { $help }}
+        ${for field in d.all_fields
+          for attr in field.attrs(#[tsify($($args:tt)*)])
+          for opt in attr.args.entries((type = $value:literal)) { note(${opt.head}, type); }}
+    };
+}

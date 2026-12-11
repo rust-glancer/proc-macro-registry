@@ -1,0 +1,139 @@
+macro_rules! Trace {
+    derive() ($d:struct_or_enum) => {
+        ${let params = match d.type_generics {
+            () => { (() (<'new_gc, S: ::zerogc::CollectorId>) (${d.name})) };
+            (<'gc>) => { ((<'gc>) (<'gc, 'new_gc, S: ::zerogc::CollectorId>) (${d.name}<'new_gc>)) };
+            _ => {};
+        }
+        let [g] = params.entries(((($($trace:tt)*) ($($brand:tt)*) ($branded:ty))))
+        when none {
+            for attr in d.attrs(#[zerogc($($args:tt)*)])
+            for opt in attr.args.entries((gc_lifetime = $value:literal), (ignore_params($($names:tt)*)), (ignore_lifetimes($($names:tt)*)))
+        }
+        let nop = match d.name {
+            _ => { ${when any { for opt in d.options(zerogc, (nop_trace)) } { (nop) }} };
+        }
+        let copy = match d.name {
+            _ => { ${when any { for opt in d.options(zerogc, (copy)) } { (copy) }} };
+        }
+        let forwards = match d {
+            ($(#[$attr:meta])* $vis:vis enum $name:ident $($rest:tt)*) => {};
+            _ => {
+                ${when none {
+                    for field in d.fields
+                    let positional = match field {
+                        ($(#[$attr:meta])* $vis:vis $ty:ty) => { (positional) };
+                        _ => {};
+                    }
+                    let [_] = positional.entries(((positional)))
+                } { (named) }}
+            };
+        }
+        {
+            unsafe impl ${g.trace} ::zerogc::Trace for ${d.name}${d.type_generics} ${d.where_clause} {
+                const NEEDS_TRACE: bool = false
+                    ${let visits = match nop {
+                        ((nop)) => {};
+                        _ => { ${for field in d.all_fields { || <${field.ty} as ::zerogc::Trace>::NEEDS_TRACE }} };
+                    } { $visits }};
+
+                fn visit<V: ::zerogc::GcVisitor>(&mut self, visitor: &mut V) -> Result<(), V::Err> {
+                    ${let body = match nop {
+                        ((nop)) => { Ok(()) };
+                        _ => {
+                            ${let child = match forwards {
+                                ((named)) => {
+                                    ${for field in d.fields { ::zerogc::Trace::visit(&mut self.${field.name}, &mut *visitor)?; }}
+                                    Ok(())
+                                };
+                                _ => { unimplemented!() };
+                            } { $child }}
+                        };
+                    } { $body }}
+                }
+            }
+
+            unsafe impl ${g.brand} ::zerogc::GcBrand<'new_gc, S> for ${d.name}${d.type_generics} ${d.where_clause} {
+                type Branded = ${g.branded};
+            }
+
+            unsafe impl ${g.trace} ::zerogc::GcSafe for ${d.name}${d.type_generics} ${d.where_clause} {
+                const NEEDS_DROP: bool = false
+                    ${let fields = match copy {
+                        ((copy)) => {};
+                        _ => { ${for field in d.all_fields { || <${field.ty} as ::zerogc::GcSafe>::NEEDS_DROP }} };
+                    } { $fields }};
+
+                fn assert_gc_safe() {
+                    ${let verifier = match copy {
+                        ((copy)) => { ::zerogc::assert_copy::<Self>(); };
+                        _ => { ${for field in d.all_fields { <${field.ty} as ::zerogc::GcSafe>::assert_gc_safe(); }} };
+                    } { $verifier }}
+                }
+            }
+
+            ${let [_] = nop.entries(((nop))) {
+                unsafe impl ${g.trace} ::zerogc::TraceImmutable for ${d.name}${d.type_generics} ${d.where_clause} {
+                    fn visit_immutable<V: ::zerogc::GcVisitor>(&self, visitor: &mut V) -> Result<(), V::Err> {
+                        Ok(())
+                    }
+                }
+
+                unsafe impl ${g.trace} ::zerogc::NullTrace for ${d.name}${d.type_generics} ${d.where_clause} {}
+            }}
+
+            ${let [] = copy.entries(((copy))) {
+                impl ${g.trace} Drop for ${d.name}${d.type_generics} ${d.where_clause} {
+                    fn drop(&mut self) {}
+                }
+            }}
+
+            ${let mutators = match d.type_generics {
+                (<'gc>) => {
+                    ${let [_] = forwards.entries(((named))) {
+                        impl<'gc> ${d.name}<'gc> ${d.where_clause} {
+                            ${for field in d.fields
+                              for opt in field.attrs(#[zerogc($($args:tt)*)])
+                              for item in opt.args.entries((mutable(public)), (mutable))
+                              let public = match opt.args {
+                                  (mutable(public)) => { pub };
+                                  _ => {};
+                              }
+                              let captured = match field.ty.last_segment {
+                                  (GcCell<$inner:ty>) => { ($inner) };
+                                  _ => {};
+                              }
+                              let [cell] = captured.entries((($inner:ty)))
+                              {
+                                  $public fn ${concat(set_, ${field.name})}<Id>(
+                                      self: ::zerogc::Gc<'gc, Self, Id>, value: ${cell.inner}
+                                  )
+                                  where
+                                      Id: ::zerogc::CollectorId,
+                                      ${cell.inner}: ::zerogc::GcDirectBarrier<'gc, ::zerogc::Gc<'gc, Self, Id>>,
+                                  {
+                                      unimplemented!()
+                                  }
+                              }}
+                        }
+                    }}
+                };
+                _ => {};
+            } { $mutators }}
+        }}
+    } reads {
+        ${for attribute in d.attrs(#[zerogc($($args:tt)*)])
+          for opt in attribute.args.entries((nop_trace), (copy), (gc_lifetime = $_value:literal))
+          let help = match opt.head {
+              (nop_trace) => { note(${opt.head}, nop_trace); };
+              (copy) => { note(${opt.head}, copy); };
+              _ => { note(${opt.head}, gc_lifetime); };
+          }
+          { $help }}
+        ${for field in d.all_fields
+          for attribute in field.attrs(#[zerogc($($args:tt)*)])
+          for opt in attribute.args.entries((mutable(public)), (mutable)) {
+              note(${opt.head}, mutable);
+          }}
+    };
+}

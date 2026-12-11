@@ -1,0 +1,66 @@
+macro_rules! instrument {
+    attr($($args:tt)*) ($function:fn_item) => { $function } reads {
+        ${for option in args.entries((skip_all)) { note(${option.head}, skip_all); }}
+        ${for option in args.entries((skip($($names:tt)*))) {
+            note(${option.head}, skip);
+            ${for p in option.names.entries(($name:ident)) { parameter(${p.name}); }}
+        }}
+        ${for option in args.entries((fields($($fields:tt)*))) {
+            note(${option.head}, fields);
+            ${for field in option.fields.entries(
+                ({$key:expr} = %$value:expr),
+                ({$key:expr} = ?$value:expr),
+                ({$key:expr} = $value:expr),
+                ($(%)? $(?)? $($part:ident).+ = %$value:expr),
+                ($(%)? $(?)? $($part:ident).+ = ?$value:expr),
+                ($(%)? $(?)? $($part:ident).+ = $value:expr),
+                (%$value:expr),
+                (?$value:expr)
+            ) let key_read = match field.head {
+                ({$key:expr}) => { expr($key); };
+                _ => {};
+            } {
+                $key_read
+                expr(${field.value});
+            }}
+        }}
+        ${for option in args.entries(
+            (name = $value:ident), (target = $value:ident), (level = $value:path),
+            (parent = $value:expr), (follows_from = $value:expr)
+        ) let description = match option.head {
+            (name) => { name };
+            (target) => { target };
+            (level) => { level };
+            (parent) => { parent };
+            _ => { follows_from };
+        } {
+            note(${option.head}, $description);
+            expr(${option.value});
+        }}
+        ${for option in args.entries(
+            (name = $value:literal), (target = $value:literal), (level = $value:literal),
+            (ret), (err)
+        ) let description = match option.head {
+            (name) => { name };
+            (target) => { target };
+            (level) => { level };
+            (ret) => { ret };
+            _ => { err };
+        } { note(${option.head}, $description); }}
+        ${for event in args.entries((ret($($settings:tt)*)), (err($($settings:tt)*)))
+          let description = match event.head { (ret) => { ret }; _ => { err }; } {
+            note(${event.head}, $description);
+            ${for level in event.settings.entries((level = $value:path)) {
+                note(${level.head}, level);
+                expr(${level.value});
+            }}
+            ${for option in event.settings.entries((level = $value:literal)) {
+                note(${option.head}, level);
+            }}
+            ${for format in event.settings.entries((Debug), (Display))
+              let description = match format.head { (Debug) => { debug }; _ => { display }; } {
+                note(${format.head}, $description);
+            }}
+        }}
+    };
+}

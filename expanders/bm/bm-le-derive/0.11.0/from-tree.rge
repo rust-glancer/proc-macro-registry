@@ -1,0 +1,80 @@
+macro_rules! FromTree {
+    derive() ($owner:named_struct) => {
+        ${let generated = match owner.where_clause {
+            () => {
+                impl ${owner.impl_generics} bm_le::FromTree for ${owner.name}${owner.type_generics} where
+                    ${for field in owner.all_fields {
+                        ${when any { for option in field.options(bm, (compact)) } {
+                            bm_le::Compact<${field.ty}>: bm_le::FromTree,
+                        }}
+                        ${when none { for option in field.options(bm, (compact)) } {
+                            ${field.ty}: bm_le::FromTree,
+                        }}
+                    }}
+                {
+                    fn from_tree<DB: bm_le::ReadBackend>(root: &<DB::Construct as bm_le::Construct>::Value, db: &mut DB)
+                        -> Result<Self, bm_le::Error<DB::Error>>
+                        where DB::Construct: bm_le::CompatibleConstruct
+                    {
+                        use bm_le::Leak;
+                        let field_names: &[&str] = &[${for field in owner.fields { stringify!(${field.name}), }}];
+                        let vector = bm_le::DanglingVector::<DB::Construct>::from_leaked((root.clone(), field_names.len(), None));
+                        let mut indices = 0..field_names.len();
+
+                        Ok(Self {
+                            ${for field in owner.fields {
+                                ${field.name}: {
+                                    let index = indices.next().expect("each field has an index");
+                                    ${when any { for option in field.options(bm, (compact)) } {
+                                        <bm_le::Compact<${field.ty}> as bm_le::FromTree>::from_tree(&vector.get(db, index)?, db)?.0
+                                    }}
+                                    ${when none { for option in field.options(bm, (compact)) } {
+                                        bm_le::FromTree::from_tree(&vector.get(db, index)?, db)?
+                                    }}
+                                },
+                            }}
+                        })
+                    }
+                }
+            };
+            _ => {};
+        } { $generated }}
+    } reads {
+        ${for field in owner.all_fields
+          for attr in field.attrs(#[bm($($args:tt)*)])
+          for option in attr.args.entries((compact)) {
+              note(${option.head}, compact);
+          }}
+    };
+
+    derive() ($owner:struct_or_enum) => {
+        ${let generated = match owner.where_clause {
+            () => {
+                impl ${owner.impl_generics} bm_le::FromTree for ${owner.name}${owner.type_generics} where
+                    ${for field in owner.all_fields {
+                        ${when any { for option in field.options(bm, (compact)) } {
+                            bm_le::Compact<${field.ty}>: bm_le::FromTree,
+                        }}
+                        ${when none { for option in field.options(bm, (compact)) } {
+                            ${field.ty}: bm_le::FromTree,
+                        }}
+                    }}
+                {
+                    fn from_tree<DB: bm_le::ReadBackend>(root: &<DB::Construct as bm_le::Construct>::Value, db: &mut DB)
+                        -> Result<Self, bm_le::Error<DB::Error>>
+                        where DB::Construct: bm_le::CompatibleConstruct
+                    {
+                        unimplemented!()
+                    }
+                }
+            };
+            _ => {};
+        } { $generated }}
+    } reads {
+        ${for field in owner.all_fields
+          for attr in field.attrs(#[bm($($args:tt)*)])
+          for option in attr.args.entries((compact)) {
+              note(${option.head}, compact);
+          }}
+    };
+}

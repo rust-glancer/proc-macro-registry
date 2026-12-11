@@ -1,0 +1,50 @@
+macro_rules! GetCorresponding {
+    derive() ($item:named_struct) => {
+        ${let shape = match item.impl_generics { () => { supported }; _ => {}; }
+          let [_] = shape.entries((supported)) {
+            pub trait GetCorresponding<T: Sized> {
+                fn get_corresponding(&self, model: &${item.name}) -> IdxSet<T>;
+            }
+
+            impl ${item.name} {
+                pub fn get_corresponding<T, U>(&self, from: &IdxSet<T>) -> IdxSet<U>
+                where IdxSet<T>: GetCorresponding<U> {
+                    from.get_corresponding(self)
+                }
+
+                pub fn get_corresponding_from_idx<T, U>(&self, from: Idx<T>) -> IdxSet<U>
+                where IdxSet<T>: GetCorresponding<U> {
+                    self.get_corresponding(&Some(from).into_iter().collect())
+                }
+            }
+
+            ${let [field] = item.fields
+              let [_] = field.options(get_corresponding, (weight = "1"))
+              let relation = match field.ty.last_segment {
+                  (OneToMany<$from:ty, $to:ty>) => { ($from, $to) };
+                  _ => {};
+              }
+              let [edge] = relation.entries((($from:ty, $to:ty))) {
+                impl GetCorresponding<${edge.to}> for IdxSet<${edge.from}> {
+                    fn get_corresponding(&self, model: &${item.name}) -> IdxSet<${edge.to}> {
+                        model.${field.name}.get_corresponding_forward(self)
+                    }
+                }
+
+                impl GetCorresponding<${edge.from}> for IdxSet<${edge.to}> {
+                    fn get_corresponding(&self, model: &${item.name}) -> IdxSet<${edge.from}> {
+                        model.${field.name}.get_corresponding_backward(self)
+                    }
+                }
+
+                impl GetCorresponding<${edge.from}> for IdxSet<${edge.from}> {
+                    fn get_corresponding(&self, _: &${item.name}) -> IdxSet<${edge.from}> { self.clone() }
+                }
+
+                impl GetCorresponding<${edge.to}> for IdxSet<${edge.to}> {
+                    fn get_corresponding(&self, _: &${item.name}) -> IdxSet<${edge.to}> { self.clone() }
+                }
+            }}
+        }}
+    };
+}

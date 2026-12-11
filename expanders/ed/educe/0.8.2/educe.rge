@@ -1,0 +1,189 @@
+macro_rules! Educe {
+    derive() ($s:struct_or_enum) => {
+        ${for attr in s.attrs(#[educe($($opts:tt)*)])
+          for flag in attr.opts.entries(($trait:ident $(($($args:tt)*))?))
+          let eligible = match flag.trait {
+              (Deref) => { yes };
+              (DerefMut) => { yes };
+              _ => {
+                  ${when any { for _ in flag.args.entries((bound(false)), (bound = false)) } { yes, }}
+                  ${when none { for _ in flag.args.entries((bound($($args:tt)*)), (bound = $v:expr)) }
+                    let shape = match s.type_generics { () => { yes, }; _ => {}; }
+                    { $shape }}
+              };
+          }
+          when any { for _ in eligible.entries((yes)) }
+          let implementation = match flag.trait {
+              (Clone) => {
+                  impl ${s.impl_generics} ::core::clone::Clone for ${s.name}${s.type_generics} ${s.where_clause} {
+                      fn clone(&self) -> Self { unimplemented!() }
+                  }
+              };
+              (Copy) => {
+                  impl ${s.impl_generics} ::core::marker::Copy for ${s.name}${s.type_generics} ${s.where_clause} {}
+              };
+              (Debug) => {
+                  impl ${s.impl_generics} ::core::fmt::Debug for ${s.name}${s.type_generics} ${s.where_clause} {
+                      fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result { unimplemented!() }
+                  }
+              };
+              (PartialEq) => {
+                  impl ${s.impl_generics} ::core::cmp::PartialEq for ${s.name}${s.type_generics} ${s.where_clause} {
+                      fn eq(&self, other: &Self) -> bool { unimplemented!() }
+                  }
+              };
+              (Eq) => {
+                  impl ${s.impl_generics} ::core::cmp::Eq for ${s.name}${s.type_generics} ${s.where_clause} {}
+              };
+              (PartialOrd) => {
+                  impl ${s.impl_generics} ::core::cmp::PartialOrd for ${s.name}${s.type_generics} ${s.where_clause} {
+                      fn partial_cmp(&self, other: &Self) -> ::core::option::Option<::core::cmp::Ordering> { unimplemented!() }
+                  }
+              };
+              (Ord) => {
+                  impl ${s.impl_generics} ::core::cmp::Ord for ${s.name}${s.type_generics} ${s.where_clause} {
+                      fn cmp(&self, other: &Self) -> ::core::cmp::Ordering { unimplemented!() }
+                  }
+              };
+              (Hash) => {
+                  impl ${s.impl_generics} ::core::hash::Hash for ${s.name}${s.type_generics} ${s.where_clause} {
+                      fn hash<H: ::core::hash::Hasher>(&self, state: &mut H) { unimplemented!() }
+                  }
+              };
+              (Default) => {
+                  ${when any {
+                      let selected = match s {
+                          ($(#[$attr:meta])* $vis:vis enum $name:ident $($rest:tt)*) => {
+                              ${let [v] = s.variants { selected, }}
+                              ${when none { let [_] = s.variants }
+                                let variants = match s {
+                                    _ => { ${for v in s.variants let [_] = v.options(educe, (Default)) { selected, }} };
+                                }
+                                let [_] = variants.entries((selected)) { selected, }}
+                              ${when any { for _ in flag.args.entries((expression = $e:expr), (expression($e:expr)), (expr = $e:expr), (expr($e:expr))) } { selected, }}
+                          };
+                          _ => { selected, };
+                      }
+                      for _ in selected.entries((selected))
+                  } {
+                      impl ${s.impl_generics} ::core::default::Default for ${s.name}${s.type_generics} ${s.where_clause} {
+                          fn default() -> Self {
+                              ${let value = match flag.args {
+                                  _ => {
+                                      ${let [opt] = flag.args.entries((expression = $e:expr), (expression($e:expr)), (expr = $e:expr), (expr($e:expr)))
+                                        let body = match opt.e {
+                                            ($literal:literal) => { ::core::convert::Into::into($literal) };
+                                            _ => { ${opt.e} };
+                                        }
+                                        { $body }}
+                                      ${let [] = flag.args.entries((expression = $e:expr), (expression($e:expr)), (expr = $e:expr), (expr($e:expr))) { unimplemented!() }}
+                                  };
+                              } { $value }}
+                          }
+                      }
+                      ${when any { for _ in flag.args.entries((new), (new = true), (new(true))) } {
+                          impl ${s.impl_generics} ${s.name}${s.type_generics} ${s.where_clause} {
+                              pub fn new() -> Self { <Self as ::core::default::Default>::default() }
+                          }
+                      }}
+                  }}
+              };
+              (Into) => {
+                  ${let [field] = s.fields
+                    let selection = match flag.args {
+                        ($target:ty) => { (from ($target)) };
+                        ($target:ty, into $(,)?) => { (into ($target)) };
+                        _ => {};
+                    }
+                    let [opt] = selection.entries((($kind:ident ($target:ty)))
+                    )
+                    let conversion = match opt.kind {
+                        (from) => {
+                            impl ${s.impl_generics} ::core::convert::From<${s.name}${s.type_generics}> for ${opt.target} ${s.where_clause} {
+                                fn from(value: ${s.name}${s.type_generics}) -> Self { unimplemented!() }
+                            }
+                        };
+                        _ => {
+                            impl ${s.impl_generics} ::core::convert::Into<${opt.target}> for ${s.name}${s.type_generics} ${s.where_clause} {
+                                fn into(self) -> ${opt.target} { unimplemented!() }
+                            }
+                        };
+                    } { $conversion }}
+              };
+              (Deref) => {
+                  ${let targets = match s {
+                      _ => {
+                          ${let [f] = s.fields { (${f.ty}), }}
+                          ${when none { let [_] = s.fields }
+                            for f in s.fields let [_] = f.options(educe, (Deref)) { (${f.ty}), }}
+                      };
+                  }
+                  let [f] = targets.entries((($ty:ty)))
+                  let target = match f.ty {
+                      (& $lt:lifetime mut $ty:ty) => { ($ty) };
+                      (& $lt:lifetime $ty:ty) => { ($ty) };
+                      (& mut $ty:ty) => { ($ty) };
+                      (& $ty:ty) => { ($ty) };
+                      _ => { (${f.ty}) };
+                  }
+                  let [target] = target.entries((($ty:ty)))
+                  let shape = match target.ty { (& $($rest:tt)*) => {}; _ => { yes }; }
+                  let [_] = shape.entries((yes)) {
+                      impl ${s.impl_generics} ::core::ops::Deref for ${s.name}${s.type_generics} ${s.where_clause} {
+                          type Target = ${target.ty};
+                          fn deref(&self) -> &Self::Target { unimplemented!() }
+                      }
+                  }}
+              };
+              (DerefMut) => {
+                  ${let targets = match s {
+                      _ => {
+                          ${let [f] = s.fields { (${f.ty}), }}
+                          ${when none { let [_] = s.fields }
+                            for f in s.fields let [_] = f.options(educe, (DerefMut)) { (${f.ty}), }}
+                      };
+                  }
+                  let [f] = targets.entries((($ty:ty)))
+                  let target = match f.ty {
+                      (& $lt:lifetime mut $ty:ty) => { ($ty) };
+                      (& $lt:lifetime $ty:ty) => { ($ty) };
+                      (& mut $ty:ty) => { ($ty) };
+                      (& $ty:ty) => { ($ty) };
+                      _ => { (${f.ty}) };
+                  }
+                  let [target] = target.entries((($ty:ty)))
+                  let shape = match target.ty { (& $($rest:tt)*) => {}; _ => { yes }; }
+                  let [_] = shape.entries((yes)) {
+                      impl ${s.impl_generics} ::core::ops::DerefMut for ${s.name}${s.type_generics} ${s.where_clause} {
+                          fn deref_mut(&mut self) -> &mut Self::Target { unimplemented!() }
+                      }
+                  }}
+              };
+              _ => {};
+          } { $implementation }}
+    } reads {
+        ${let helpers = match s {
+            _ => {
+                ${for a in s.attrs(#[educe($($opts:tt)*)]) { (${a.opts}), }}
+                ${for f in s.all_fields for a in f.attrs(#[educe($($opts:tt)*)]) { (${a.opts}), }}
+            };
+        }
+        for a in helpers.entries((($($opts:tt)*)))
+        for flag in a.opts.entries(($name:ident $(($($args:tt)*))?)) {
+            ${for opt in flag.args.entries((ignore), (new), (new = true), (new(true)), (bound($($args:tt)*)), (bound = $v:expr))
+              let help = match opt.head {
+                  (ignore) => { note(${opt.head}, ignore); };
+                  (new) => { note(${opt.head}, new); };
+                  _ => { note(${opt.head}, bound); };
+              } { $help }}
+            ${for opt in flag.args.entries((method($p:path)), (method = $p:path)) {
+                note(${opt.head}, method);
+                expr(${opt.p});
+            }}
+            ${for opt in flag.args.entries((expression = $value:expr), (expression($value:expr)), (expr = $value:expr), (expr($value:expr))) {
+                note(${opt.head}, expression);
+                expr(${opt.value});
+            }}
+        }}
+    };
+}

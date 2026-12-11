@@ -1,0 +1,87 @@
+macro_rules! NetworkBehaviour {
+    derive() ($item:struct_or_enum) => {
+        ${let [event] = item.options(behaviour, (to_swarm = $path:literal))
+          when none { for alt in item.options(behaviour, (out_event = $path:literal)) }
+          let supported_event = match event.path { ("Event") => { supported }; _ => {}; }
+          let [_] = supported_event.entries((supported))
+          let where_clause = match item.where_clause {
+              () => { absent };
+              _ => {};
+          }
+          let [_] = where_clause.entries((absent))
+          let prelude = match item.outer_attrs {
+              _ => {
+                  ${when none { for opt in item.options(behaviour, (prelude = $path:literal)) } {
+                      ::libp2p::swarm::derive_prelude
+                  }}
+                  ${let [option] = item.options(behaviour, (prelude = $path:literal))
+                    let path = match option.path {
+                        ("libp2p_swarm::derive_prelude") => { ::libp2p_swarm::derive_prelude };
+                        ("::libp2p_swarm::derive_prelude") => { ::libp2p_swarm::derive_prelude };
+                        _ => {};
+                    } { $path }}
+              };
+          }
+          let [_] = prelude.entries(($path:path))
+          let connection_handler = match prelude {
+              _ => {
+                  ${let [field] = item.fields { $prelude::THandler<${field.ty}> }}
+                  ${let [first, second] = item.fields {
+                      $prelude::ConnectionHandlerSelect<$prelude::THandler<${first.ty}>, $prelude::THandler<${second.ty}>>
+                  }}
+              };
+          }
+          let [_] = connection_handler.entries(($handler:ty)) {
+              impl ${item.impl_generics} $prelude::NetworkBehaviour for ${item.name}${item.type_generics}
+              where
+                  ${for field in item.fields {
+                      ${field.ty}: $prelude::NetworkBehaviour,
+                      Event: ::core::convert::From<<${field.ty} as $prelude::NetworkBehaviour>::ToSwarm>,
+                  }}
+              {
+                  type ConnectionHandler = $connection_handler;
+                  type ToSwarm = Event;
+
+                  fn handle_established_inbound_connection(
+                      &mut self, _: $prelude::ConnectionId, _: $prelude::PeerId,
+                      _: &$prelude::Multiaddr, _: &$prelude::Multiaddr,
+                  ) -> ::core::result::Result<$prelude::THandler<Self>, $prelude::ConnectionDenied> {
+                      ::core::unimplemented!()
+                  }
+
+                  fn handle_established_outbound_connection(
+                      &mut self, _: $prelude::ConnectionId, _: $prelude::PeerId,
+                      _: &$prelude::Multiaddr, _: $prelude::Endpoint, _: $prelude::PortUse,
+                  ) -> ::core::result::Result<$prelude::THandler<Self>, $prelude::ConnectionDenied> {
+                      ::core::unimplemented!()
+                  }
+
+                  fn on_connection_handler_event(
+                      &mut self, _: $prelude::PeerId, _: $prelude::ConnectionId,
+                      _: $prelude::THandlerOutEvent<Self>,
+                  ) {}
+
+                  fn on_swarm_event(&mut self, _: $prelude::FromSwarm<'_>) {}
+
+                  fn poll(&mut self, _: &mut ::core::task::Context<'_>)
+                      -> ::core::task::Poll<$prelude::ToSwarm<Self::ToSwarm, $prelude::THandlerInEvent<Self>>>
+                  {
+                      ::core::unimplemented!()
+                  }
+              }
+          }}
+    } reads {
+        ${for option in item.options(behaviour, (prelude = $path:literal)) {
+            note(${option.path}, prelude);
+            path_in_string(${option.path}, module);
+        }}
+        ${for option in item.options(behaviour, (to_swarm = $path:literal)) {
+            note(${option.path}, to_swarm);
+            path_in_string(${option.path}, type);
+        }}
+        ${for option in item.options(behaviour, (out_event = $path:literal)) {
+            note(${option.path}, to_swarm);
+            path_in_string(${option.path}, type);
+        }}
+    };
+}

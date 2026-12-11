@@ -1,0 +1,48 @@
+macro_rules! FromAttributes {
+    derive() ($item:named_struct) => {
+        ${let implementation = match item.impl_generics {
+            () => {
+                impl ${item.name} {
+                    pub fn try_from_attributes(_: &[syn::Attribute]) -> syn::Result<Option<Self>> {
+                        unimplemented!()
+                    }
+
+                    pub fn from_attributes(_: &[syn::Attribute]) -> syn::Result<Self> {
+                        unimplemented!()
+                    }
+                }
+
+                impl syn::parse::Parse for ${item.name} {
+                    fn parse(input: syn::parse::ParseStream) -> syn::Result<Self> {
+                        ${for field in item.fields { let mut ${field.name} = ::std::option::Option::None; }}
+
+                        while !input.is_empty() {
+                            let bae_attr_ident = input.parse::<syn::Ident>()?;
+                            match bae_attr_ident.to_string().as_str() {
+                                ${for field in item.fields
+                                  let read = match field.ty.last_segment {
+                                      (Option<()>) => { Some(()) };
+                                      _ => { { input.parse::<syn::Token![=]>()?; Some(input.parse()?) } };
+                                  } {
+                                      stringify!(${field.name}) => { ${field.name} = ${read}; },
+                                  }}
+                                _ => return Err(syn::Error::new(bae_attr_ident.span(), "unknown argument")),
+                            }
+                            let _ = input.parse::<syn::Token![,]>();
+                        }
+
+                        ${for field in item.fields
+                          let required = match field.ty.last_segment { (Option<$ty:ty>) => {}; _ => { yes }; }
+                          let [_] = required.entries((yes)) {
+                              let ${field.name} = ${field.name}.ok_or_else(|| {
+                                  input.error(concat!("missing argument ", stringify!(${field.name})))
+                              })?;
+                          }}
+                        Ok(Self { ${for field in item.fields { ${field.name}, }} })
+                    }
+                }
+            };
+            _ => {};
+        } { $implementation }}
+    };
+}

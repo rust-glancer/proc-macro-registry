@@ -1,0 +1,107 @@
+macro_rules! Comparable {
+    derive() ($item:named_struct) => {
+        ${let implementation = match item.impl_generics {
+              () => {
+                  ${let [field] = item.fields
+                    let [] = field.attrs(comparable_synthetic)
+                    let [] = field.attrs(comparable_ignore)
+                    let change_name = match item.name {
+                        ($name:ident) => {
+                            ${for opt in item.attrs(#[comparable_change_suffix($suffix:ident)]) {
+                                ${concat($name, ${opt.suffix})}
+                            }}
+                            ${let [] = item.attrs(comparable_change_suffix) { ${concat($name, Change)} }}
+                        };
+                        _ => {};
+                    }
+                    let desc_name = match item.name {
+                        ($name:ident) => {
+                            ${for opt in item.attrs(#[comparable_desc_suffix($suffix:ident)]) {
+                                ${concat($name, ${opt.suffix})}
+                            }}
+                            ${let [] = item.attrs(comparable_desc_suffix) { ${concat($name, Desc)} }}
+                        };
+                        _ => {};
+                    }
+                    let description = match item.name {
+                        ($name:ident) => {
+                            ${let [] = item.attrs(no_description) {
+                                ${for opt in item.attrs(#[describe_type($ty:ty)]) { ${opt.ty} }}
+                                ${let [] = item.attrs(describe_type) {
+                                    ${when any { for attr in item.attrs(self_describing) } { Self }}
+                                    ${let [] = item.attrs(self_describing) {
+                                        ${when any { for attr in item.attrs(compare_default) } { Self::Change }}
+                                        ${let [] = item.attrs(compare_default) { $desc_name }}
+                                    }}
+                                }}
+                            }}
+                            ${when any { for attr in item.attrs(no_description) } { () }}
+                        };
+                        _ => {};
+                    }
+                    let vis = match item.vis {
+                        ($decl:vis) => {
+                            ${let [] = item.attrs(comparable_private) {
+                                ${when any { for attr in item.attrs(comparable_public) } { pub }}
+                                ${let [] = item.attrs(comparable_public) { $decl }}
+                            }}
+                        };
+                        _ => {};
+                    }
+                    let members = match field {
+                        ($(#[$attr:meta])* $field_vis:vis $field_name:ident: $field_type:ty) => {
+                            ${let [] = item.attrs(no_description)
+                              let [] = item.attrs(describe_type)
+                              let [] = item.attrs(self_describing)
+                              let [] = item.attrs(compare_default) {
+                                  #[derive(PartialEq, Debug)]
+                                  $vis struct $desc_name {
+                                      $field_vis $field_name: <$field_type as comparable::Comparable>::Desc,
+                                  }
+                              }}
+                            #[derive(PartialEq, Debug)]
+                            $vis struct $change_name {
+                                $field_vis $field_name: <$field_type as comparable::Comparable>::Change,
+                            }
+                        };
+                        _ => {};
+                    } {
+                        $members
+                        impl comparable::Comparable for ${item.name} ${item.where_clause} {
+                            type Desc = $description;
+                            fn describe(&self) -> Self::Desc { unimplemented!() }
+                            type Change = $change_name;
+                            fn comparison(&self, other: &Self) -> comparable::Changed<Self::Change> {
+                                unimplemented!()
+                            }
+                        }
+                    }}
+              };
+              _ => {};
+          } { $implementation }}
+    } reads {
+        ${for attr in item.attrs(#[ $key:ident ($suffix:ident) ])
+          let detail = match attr.key {
+              (comparable_desc_suffix) => { note(${attr.key}, desc_suffix); };
+              (comparable_change_suffix) => { note(${attr.key}, change_suffix); };
+              _ => {};
+          } { $detail }}
+        ${for attr in item.attrs(#[ $key:ident ($ty:ty) ])
+          let detail = match attr.key {
+              (describe_type) => { note(${attr.key}, describe_type); ty(${attr.ty}); };
+              _ => {};
+          } { $detail }}
+        ${for attr in item.attrs(#[ $key:ident ])
+          let detail = match attr.key {
+              (no_description) => { note(${attr.key}, no_description); };
+              (self_describing) => { note(${attr.key}, self_describing); };
+              _ => {};
+          } { $detail }}
+        ${for field in item.fields
+          for attr in field.attrs(#[ $key:ident ])
+          let detail = match attr.key {
+              (comparable_ignore) => { note(${attr.key}, ignore); };
+              _ => {};
+          } { $detail }}
+    };
+}

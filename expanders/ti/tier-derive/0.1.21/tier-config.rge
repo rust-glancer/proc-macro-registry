@@ -1,0 +1,155 @@
+macro_rules! TierConfig {
+    derive() ($owner:named_struct) => {
+        impl ${owner.impl_generics} ::tier::TierMetadata for ${owner.name}${owner.type_generics} ${owner.where_clause} {
+            fn metadata() -> ::tier::ConfigMetadata {
+                ${when any {
+                    for attr in owner.attrs(tier)
+                } { unimplemented!() }}
+
+                ${when none {
+                    for attr in owner.attrs(tier)
+                } {
+                    ${when any {
+                        for attr in owner.attrs(#[serde($($args:tt)*)])
+                        for opt in attr.args.entries((rename_all = $value:literal), (rename_all($($options:tt)*)))
+                    } { unimplemented!() }}
+
+                    ${when none {
+                        for attr in owner.attrs(#[serde($($args:tt)*)])
+                        for opt in attr.args.entries((rename_all = $value:literal), (rename_all($($options:tt)*)))
+                    } {
+                        let mut metadata = ::tier::ConfigMetadata::new();
+
+                        ${for field in owner.fields
+                          when none {
+                              for attr in field.attrs(#[serde($($args:tt)*)])
+                              for opt in attr.args.entries((skip), (skip_deserializing))
+                          }
+                          let names = match field.name {
+                              ($name:ident) => {
+                                  ${for opt in field.options(serde, (rename = $value:literal)) { ${opt.value} }}
+                              };
+                              _ => {};
+                          }
+                          let name = match names {
+                              ($value:literal) => { $value };
+                              _ => { stringify!(${field.name}) };
+                          }
+                          let aliases = match field.name {
+                              ($name:ident) => {
+                                  ${for opt in field.options(serde, (alias = $value:literal)) { ${opt.value}, }}
+                              };
+                              _ => {};
+                          }
+                          let data = match field.ty.last_segment {
+                              (Secret<$value:ty>) => { explicit_secret };
+                              _ => {};
+                          }
+                          let secret = match data {
+                              (explicit_secret) => { .secret() };
+                              _ => {
+                                  ${when any { for opt in field.options(tier, (secret)) } { .secret() }}
+                              };
+                          } {
+                              ${when any { for opt in field.options(serde, (flatten)) } {
+                                  metadata.extend(<${field.ty} as ::tier::TierMetadata>::metadata());
+                              }}
+                              ${when none { for opt in field.options(serde, (flatten)) } {
+                                  ${when none { for opt in field.options(tier, (leaf)) } {
+                                      metadata.extend(::tier::metadata::prefixed_metadata(
+                                          $name,
+                                          vec![${for opt in field.options(serde, (alias = $value:literal)) {
+                                              ::std::string::String::from(${opt.value}),
+                                          }}],
+                                          <${field.ty} as ::tier::TierMetadata>::metadata(),
+                                      ));
+                                  }}
+                                  metadata.push(
+                                      ::tier::FieldMetadata::new($name)
+                                          ${for alias in aliases.entries(($value:literal)) { .alias(${alias.value}) }}
+                                          $secret
+                                          ${for attr in field.attrs(#[tier($($args:tt)*)])
+                                            for opt in attr.args.entries((sources($($values:tt)*)), (deny_sources($($values:tt)*)))
+                                            let method = match opt.head {
+                                                (sources) => { allow_sources };
+                                                (deny_sources) => { deny_sources };
+                                                _ => {};
+                                            } {
+                                                .$method([
+                                                    ${for kind in opt.values.entries(($name:literal))
+                                                      let source = match kind.name {
+                                                          ("default") => { ::tier::SourceKind::Default };
+                                                          ("file") => { ::tier::SourceKind::File };
+                                                          ("env") => { ::tier::SourceKind::Environment };
+                                                          ("environment") => { ::tier::SourceKind::Environment };
+                                                          ("cli") => { ::tier::SourceKind::Arguments };
+                                                          ("arguments") => { ::tier::SourceKind::Arguments };
+                                                          ("normalize") => { ::tier::SourceKind::Normalization };
+                                                          ("normalization") => { ::tier::SourceKind::Normalization };
+                                                          ("custom") => { ::tier::SourceKind::Custom };
+                                                          _ => { unimplemented!() };
+                                                      } { $source, }}
+                                                ])
+                                            }}
+                                          ${for opt in field.options(tier, (env = $value:literal)) { .env(${opt.value}) }}
+                                          ${for opt in field.options(tier, (doc = $value:literal)) { .doc(${opt.value}) }}
+                                          ${for opt in field.options(tier, (example = $value:literal)) { .example(${opt.value}) }}
+                                          ${for opt in field.options(tier, (min = $value:expr)) { .min(${opt.value}) }}
+                                          ${for opt in field.options(tier, (max = $value:expr)) { .max(${opt.value}) }}
+                                          ${for opt in field.options(tier, (min_length = $value:literal)) { .min_length(${opt.value}) }}
+                                          ${for opt in field.options(tier, (max_length = $value:literal)) { .max_length(${opt.value}) }}
+                                          ${when any { for opt in field.options(tier, (non_empty)) } { .non_empty() }}
+                                          ${when any {
+                                              for attr in field.attrs(#[serde($($args:tt)*)])
+                                              for opt in attr.args.entries((default $(= $value:literal)?))
+                                          } { .defaulted() }},
+                                  );
+                              }}
+                          }}
+
+                        metadata
+                    }}
+                }}
+            }
+        }
+    } reads {
+        ${for field in owner.fields
+          for attr in field.attrs(#[tier($($args:tt)*)])
+          for opt in attr.args.entries(
+              (secret), (leaf), (env = $value:literal), (non_empty), (example = $value:literal), (doc = $value:literal),
+              (min = $value:expr), (max = $value:expr), (min_length = $value:literal), (max_length = $value:literal),
+              (deny_sources($($kinds:tt)*)), (sources($($kinds:tt)*))
+          )
+          let read = match opt.head {
+              (secret) => { note(${opt.head}, secret); };
+              (leaf) => { note(${opt.head}, leaf); };
+              (env) => { note(${opt.head}, env); };
+              (non_empty) => { note(${opt.head}, non_empty); };
+              (example) => { note(${opt.head}, example); };
+              (doc) => { note(${opt.head}, doc); };
+              (min) => { note(${opt.head}, min); };
+              (max) => { note(${opt.head}, max); };
+              (min_length) => { note(${opt.head}, min_length); };
+              (max_length) => { note(${opt.head}, max_length); };
+              (deny_sources) => { note(${opt.head}, deny_sources); };
+              (sources) => { note(${opt.head}, sources); };
+              _ => {};
+          } { $read }}
+        ${for attr in owner.attrs(#[tier($($args:tt)*)])
+          for opt in attr.args.entries(
+              (at_least_one_of_expr($($paths:tt)*)),
+              (exactly_one_of_expr($($paths:tt)*)),
+              (mutually_exclusive_expr($($paths:tt)*))
+          ) {
+              ${for path in opt.paths.entries(($path:expr)) { expr(${path.path}); }}
+          }}
+    };
+
+    derive() ($owner:struct_or_enum) => {
+        impl ${owner.impl_generics} ::tier::TierMetadata for ${owner.name}${owner.type_generics} ${owner.where_clause} {
+            fn metadata() -> ::tier::ConfigMetadata {
+                unimplemented!()
+            }
+        }
+    };
+}

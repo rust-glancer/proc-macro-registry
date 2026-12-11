@@ -1,0 +1,67 @@
+macro_rules! Model {
+    derive() ($d:named_struct) => {
+        impl ${d.impl_generics} ::bubbletea::Model for ${d.name}${d.type_generics} ${d.where_clause} {
+            fn init(&self) -> ::std::option::Option<::bubbletea::Cmd> {
+                ${d.name}::init(self)
+            }
+
+            fn update(&mut self, msg: ::bubbletea::Message) -> ::std::option::Option<::bubbletea::Cmd> {
+                ${d.name}::update(self, msg)
+            }
+
+            fn view(&self) -> ::std::string::String {
+                ${d.name}::view(self)
+            }
+        }
+
+        impl ${d.impl_generics} ${d.name}${d.type_generics} ${d.where_clause} {
+            pub fn __bubbletea_type_name() -> &'static str { stringify!(${d.name}) }
+        }
+
+        ${let name = match d.name {
+            ($name:ident) => { ${concat(__, $name, StateSnapshot)} };
+            _ => {};
+        }
+        let [name] = name.entries(($snapshot:ident))
+        when any { for f in d.fields when any { for state in f.attrs(state) } when none { for skip in f.options(state, (skip)) } } {
+            #[derive(Clone)]
+            pub struct ${name.snapshot} ${d.impl_generics} ${d.where_clause} {
+                ${for f in d.fields when any { for state in f.attrs(state) } when none { for skip in f.options(state, (skip)) } {
+                    ${f.name}: ${f.ty},
+                }}
+            }
+
+            impl ${d.impl_generics} ${d.name}${d.type_generics} ${d.where_clause} {
+                pub fn __snapshot_state(&self) -> ${name.snapshot}${d.type_generics} {
+                    ${name.snapshot} {
+                        ${for f in d.fields when any { for state in f.attrs(state) } when none { for skip in f.options(state, (skip)) } {
+                            ${f.name}: self.${f.name}.clone(),
+                        }}
+                    }
+                }
+
+                pub fn __state_changed(&self, previous: &${name.snapshot}${d.type_generics}) -> bool {
+                    false ${for f in d.fields
+                      when any { for state in f.attrs(state) }
+                      when none { for skip in f.options(state, (skip)) }
+                      when none { for custom in f.options(state, (eq = $function:literal)) }
+                      { || self.${f.name} != previous.${f.name} }}
+                }
+            }
+        }}
+        ${when none { for f in d.fields when any { for state in f.attrs(state) } when none { for skip in f.options(state, (skip)) } } {
+            impl ${d.impl_generics} ${d.name}${d.type_generics} ${d.where_clause} {
+                pub fn __state_changed(&self, _prev: &()) -> bool { false }
+
+                pub fn __snapshot_state(&self) {}
+            }
+        }}
+    } reads {
+        ${for field in d.fields for state in field.attrs(#[state($($options:tt)*)])
+          for option in state.options.entries((eq = $function:literal))
+          {
+              note(${option.head}, equality);
+              path_in_string(${option.function}, value);
+          }}
+    };
+}

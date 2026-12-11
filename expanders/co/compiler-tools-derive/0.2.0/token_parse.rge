@@ -1,0 +1,77 @@
+macro_rules! token_parse {
+    attr() ($e:enum_item) => {
+        ${let lifetime = match e.impl_generics {
+              () => { () };
+              (<$life:lifetime>) => { (<'a>) };
+              _ => {};
+          }
+          let [generics] = lifetime.entries((($($tokens:tt)*)))
+          {
+              ${e.outer_attrs}
+              ${e.vis} enum ${e.name}${e.impl_generics} {
+                  ${for v in e.variants {
+                      ${for a in v.attrs(#[$($tokens:tt)*])
+                        let kept = match a.tokens {
+                            (token($($options:tt)*)) => {};
+                            _ => { #[${a.tokens}] };
+                        }
+                        { $kept }}
+                      ${v.name}
+                      ${let [f] = v.fields { (${f.ty}) }},
+                  }}
+              }
+
+              impl ${generics.tokens} ::core::fmt::Display for ${e.name}${generics.tokens} {
+                  fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+                      ::core::unimplemented!()
+                  }
+              }
+
+              impl ${generics.tokens} ::compiler_tools::TokenExt for ${e.name}${generics.tokens} {
+                  fn matches_class(&self, other: &Self) -> bool {
+                      ::core::mem::discriminant(self) == ::core::mem::discriminant(other)
+                  }
+              }
+
+              ${let tokenizer = match e.name { (Token) => { Tokenizer }; (Tok) => { TokTokenizer }; _ => {}; }
+                let [_] = tokenizer.entries(($name:ident))
+                {
+                    ${e.vis} struct $tokenizer<'a> {
+                        line: u64,
+                        col: u64,
+                        inner: &'a str,
+                    }
+
+                    impl<'a> $tokenizer<'a> {
+                        pub fn new(input: &'a str) -> Self {
+                            Self { line: 0, col: 0, inner: input }
+                        }
+                    }
+
+                    impl<'a> ::compiler_tools::TokenParse<'a> for $tokenizer<'a> {
+                        type Token = ${e.name}${generics.tokens};
+
+                        fn next(&mut self) -> Option<::compiler_tools::Spanned<Self::Token>> {
+                            ::core::unimplemented!()
+                        }
+                    }
+                }}
+          }}
+    } reads {
+        ${for v in e.variants for a in v.options(token, ($key:ident = $value:literal))
+          let help = match a.key {
+              (literal) => { note(${a.key}, literal); };
+              (regex) => { note(${a.key}, regex); };
+              (regex_full) => { note(${a.key}, regex_full); };
+              (parse_fn) => { note(${a.key}, parse_fn); path_in_string(${a.value}, value); };
+              _ => {};
+          }
+          { $help }}
+        ${for v in e.variants for a in v.options(token, ($key:ident))
+          let help = match a.key {
+              (illegal) => { note(${a.key}, illegal); };
+              _ => {};
+          }
+          { $help }}
+    };
+}

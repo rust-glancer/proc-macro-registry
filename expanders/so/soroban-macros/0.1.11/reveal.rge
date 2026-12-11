@@ -1,0 +1,68 @@
+macro_rules! reveal {
+    attr($($args:tt)*) ($f:fn_item) => {
+        ${let output = match f {
+              ($(#[$attribute:meta])* $vis:vis fn $name:ident ($($params:tt)*) $(-> $ret:ty)? $body:block) => {
+                  ${let valid = match args {
+                        ($($opts:tt)*) => {
+                            ${when none {
+                                  for item in args.entries(($meta:meta))
+                                  let known = match item.meta {
+                                      (storage = "persistent") => { yes };
+                                      (storage = "temporary") => { yes };
+                                      (storage = "instance") => { yes };
+                                      (hash_func = "sha256") => { yes };
+                                      (hash_func = "keccak256") => { yes };
+                                      (clear_commit = true) => { yes };
+                                      (clear_commit = false) => { yes };
+                                      _ => {};
+                                  }
+                                  let [] = known.entries((yes))
+                              }
+                              { yes }}
+                        };
+                        _ => {};
+                    }
+                    {
+                        ${let [] = valid.entries((yes)) { ${f} }}
+                        ${let [_] = valid.entries((yes)) {
+                            ${f.outer_attrs}
+                            $vis fn $name($params) ${let result = match ret {
+                                ($out:ty) => { -> $out }; _ => {};
+                            } { $result }} {
+                                ${let storage = match args {
+                                      ($($input:tt)*) => {
+                                          ${for opt in args.entries((storage = "persistent")) { persistent }}
+                                          ${for opt in args.entries((storage = "temporary")) { temporary }}
+                                          ${when none { for opt in args.entries((storage = "persistent"), (storage = "temporary")) }
+                                            { instance }}
+                                      };
+                                      _ => {};
+                                  }
+                                  {
+                                      let computed_hash = env.crypto().${let hasher = match args {
+                                              ($($input:tt)*) => {
+                                                  ${for opt in args.entries((hash_func = "keccak256")) { keccak256 }}
+                                                  ${when none { for opt in args.entries((hash_func = "keccak256")) } { sha256 }}
+                                              };
+                                              _ => {};
+                                          } { $hasher }}(&data);
+                                      assert!(env.storage().${storage}().has::<BytesN<32>>(&computed_hash));
+                                      ${when none { for opt in args.entries((clear_commit = false)) } {
+                                          env.storage().${storage}().remove::<BytesN<32>>(&computed_hash);
+                                      }}
+                                  }}
+                                $body
+                            }
+                        }}
+                    }}
+              };
+              _ => { ${f} };
+          }
+          { $output }}
+    } reads {
+        ${for opt in args.entries((storage = $value:literal)) { note(${opt.head}, storage_kind); }}
+        ${for opt in args.entries((data = $value:literal)) { note(${opt.head}, data_expr); path_in_string(${opt.value}, value); }}
+        ${for opt in args.entries((hash_func = $value:literal)) { note(${opt.head}, hash_func); }}
+        ${for opt in args.entries((clear_commit = $value:literal)) { note(${opt.head}, clear_commit); }}
+    };
+}

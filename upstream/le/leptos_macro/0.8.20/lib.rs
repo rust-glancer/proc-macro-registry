@@ -1,0 +1,67 @@
+#![allow(dead_code)]
+
+use leptos::prelude::*;
+use leptos_router::params::Params;
+
+#[derive(Params, PartialEq)]
+struct DocParams {
+    id: Option<u64>,
+}
+
+#[derive(Default)]
+struct AppState {
+    active: (bool, usize),
+}
+
+fn fields() {
+    let state = RwSignal::new(AppState::default());
+    let count = memo!(state.active.1);
+    let (shown, set_shown) = slice!(state.active.0);
+    let _: usize = count.get();
+    let _: bool = shown.get();
+    set_shown.set(true);
+}
+
+#[lazy(load_visible)]
+fn hidden() -> &'static str {
+    "visible"
+}
+
+async fn show_hidden() -> &'static str {
+    hidden().await
+}
+
+fn preload() {
+    let _: ReadSignal<bool> = lazy_preload!(hidden);
+}
+
+#[component(transparent)]
+fn Card(#[prop(default = "hello")] label: &'static str) -> impl IntoView {
+    view! { { label } }
+}
+
+#[island]
+fn LocalCard(#[prop(optional)] enabled: bool) -> impl IntoView {
+    enabled.then_some("enabled")
+}
+
+#[slot]
+struct ButtonSlot {
+    #[prop(default = "Next")]
+    label: &'static str,
+}
+
+#[server(name = FindItem)]
+pub async fn find_item(id: u64) -> Result<u64, ServerFnError> {
+    Ok(id)
+}
+
+fn model_request() {
+    let _ = FindItem { id: 42 };
+}
+
+fn view_examples() {
+    let _: &str = view! { { "hello" } };
+    let _ = template! { { "hello" } };
+    let _ = include_view!("sample.rstml");
+}

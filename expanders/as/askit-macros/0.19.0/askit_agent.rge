@@ -1,0 +1,78 @@
+macro_rules! askit_agent {
+    attr($($args:tt)*) ($s:named_struct) => {
+        $s
+
+        ${let [title] = args.entries((title = $title:expr))
+        let [category] = args.entries((category = $category:expr))
+        let kind = match args.entry(value, (kind = $value:expr)) {
+            ($value:expr) => { $value };
+            _ => { "Agent" };
+        }
+        let name = match args.entry(value, (name = $value:expr)) {
+            ($value:expr) => { $value };
+            _ => { concat!(module_path!(), "::", stringify!(${s.name})) };
+        }
+        when any {
+            for field in s.fields
+            let candidate = match field.name {
+                (data) => {
+                    ${let shape = match field.ty.last_segment {
+                        (AgentData) => { data };
+                        _ => {};
+                    } { $shape }}
+                };
+                _ => {};
+            }
+            let [_data] = candidate.entries((data))
+        } {
+            impl ${s.impl_generics} ::agent_stream_kit::HasAgentData for ${s.name} ${s.type_generics} ${s.where_clause} {
+                fn data(&self) -> &::agent_stream_kit::AgentData {
+                    &self.data
+                }
+                fn mut_data(&mut self) -> &mut ::agent_stream_kit::AgentData {
+                    &mut self.data
+                }
+            }
+
+            impl ${s.impl_generics} ${s.name} ${s.type_generics} ${s.where_clause} {
+                pub const DEF_NAME: &'static str = $name;
+
+                pub fn def_name() -> &'static str {
+                    Self::DEF_NAME
+                }
+
+                pub fn agent_definition() -> ::agent_stream_kit::AgentDefinition {
+                    ::agent_stream_kit::AgentDefinition::new(
+                        $kind,
+                        Self::DEF_NAME,
+                        Some(::agent_stream_kit::new_agent_boxed::<Self>),
+                    )
+                    .title(${title.title})
+                    .category(${category.category})
+                    ${for option in args.entries((description = $value:expr)) { .description(${option.value}) }}
+                    ${for option in args.entries((hide_title)) { .hide_title() }}
+                    ${for option in args.entries((inputs = [$($ports:tt)*]), (inputs($($ports:tt)*))) {
+                        .inputs(vec![${option.ports}])
+                    }}
+                    ${for option in args.entries((outputs = [$($ports:tt)*]), (outputs($($ports:tt)*))) {
+                        .outputs(vec![${option.ports}])
+                    }}
+                }
+
+                pub fn register(askit: &::agent_stream_kit::ASKit) {
+                    askit.register_agent_definiton(Self::agent_definition());
+                }
+            }
+
+            ::agent_stream_kit::inventory::submit! {
+                ::agent_stream_kit::AgentRegistration {
+                    build: ${s.name}::agent_definition,
+                }
+            }
+        }}
+    } reads {
+        ${for option in args.entries((kind = $value:expr), (name = $value:expr), (title = $value:expr), (category = $value:expr), (description = $value:expr)) {
+            expr(${option.value});
+        }}
+    };
+}

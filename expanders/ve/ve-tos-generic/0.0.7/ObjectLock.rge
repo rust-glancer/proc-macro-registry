@@ -1,0 +1,61 @@
+// Adapted for the editor from ve-tos-generic 0.0.7.
+// Copyright (2024) Volcengine. SPDX-License-Identifier: Apache-2.0
+macro_rules! ObjectLock {
+    derive() ($item:named_struct) => {
+        ${let receiver = match item.name {
+            _ => {
+                ${when none { for attr in item.attrs(use_inner) } { self }}
+                ${when any { for attr in item.attrs(use_inner) } { self.inner }}
+            };
+        }
+        let modes = match item.name {
+            _ => {
+                ${for attr in item.attrs(#[$($arguments:tt)*])
+                  for mode in attr.arguments.entries((handle_stream), (handle_async), (handle_content))
+                  { ${mode.head}, }}
+            };
+        }
+        let kind = match modes {
+            () => { plain };
+            (handle_stream,) => { handle_stream };
+            (handle_async,) => { handle_async };
+            (handle_content,) => { handle_content };
+            _ => {};
+        }
+        for selected in kind.entries((plain), (handle_stream), (handle_async), (handle_content))
+        let implementation = match selected.head {
+            (plain) => { impl };
+            _ => { impl<B> };
+        }
+        let constraints = match selected.head {
+            (handle_stream) => { <B> where B: std::io::Read + Send + 'static };
+            (handle_async) => { <B> where B: Stream<Item = Result<bytes::Bytes, crate::error::CommonError>> + Send };
+            (handle_content) => { <B> };
+            _ => {};
+        } {
+            $implementation ${item.name} $constraints {
+                pub fn object_lock_mode(&self) -> &Option<crate::enumeration::ObjectLockModeType> {
+                    &$receiver.object_lock_mode
+                }
+                pub fn object_lock_retain_util_date(&self) -> Option<chrono::DateTime<chrono::Utc>> {
+                    $receiver.object_lock_retain_util_date
+                }
+                pub fn set_object_lock_mode(&mut self, object_lock_mode: impl Into<crate::enumeration::ObjectLockModeType>) {
+                    self.object_lock_mode = Some(object_lock_mode.into());
+                }
+                pub fn set_object_lock_retain_util_date(&mut self, object_lock_retain_util_date: impl Into<chrono::DateTime<chrono::Utc>>) {
+                    self.object_lock_retain_util_date = Some(object_lock_retain_util_date.into());
+                }
+            }
+
+            $implementation crate::internal::ObjectLock for ${item.name} $constraints {
+                fn object_lock_mode(&self) -> &Option<crate::enumeration::ObjectLockModeType> {
+                    &$receiver.object_lock_mode
+                }
+                fn object_lock_retain_util_date(&self) -> Option<chrono::DateTime<chrono::Utc>> {
+                    $receiver.object_lock_retain_util_date
+                }
+            }
+        }}
+    };
+}

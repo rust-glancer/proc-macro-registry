@@ -1,0 +1,54 @@
+macro_rules! EnumModify {
+    derive() ($e:enum_item) => {
+        ${let [] = e.options(delve, (rename_all = $rule:literal))
+          let [] = e.options(delve, (rename_fields = $rule:literal))
+          let [] = e.options(delve, (resolve($source:ty, $target:ty)))
+          let [f] = e.all_fields
+          let [] = f.options(delve, (skip))
+          let shape = match f.parent {
+              ($(#[$attr:meta])* $name:ident { $($fields:tt)* }) => { named($name) };
+              ($(#[$attr:meta])* $name:ident ($($fields:tt)*)) => { tuple($name) };
+              _ => {};
+          }
+          let [matched] = shape.entries((named($variant:ident)), (tuple($variant:ident)))
+          let pattern = match matched.head {
+              (named) => { Self::${matched.variant} { ${f.name}: member, .. } };
+              (tuple) => { Self::${matched.variant}(member) };
+              _ => {};
+          }
+          let key_type = match matched.head {
+              (named) => { &str };
+              (tuple) => { usize };
+              _ => {};
+          }
+          let key = match matched.head {
+              (named) => { ${let [rename] = f.options(delve, (rename_field = $label:literal)) { ${rename.label} }}
+                              ${let [] = f.options(delve, (rename_field = $label:literal)) { stringify!(${f.name}) }} };
+              (tuple) => { 0 };
+              _ => {};
+          } {
+            impl ${e.impl_generics} ::delve::ModifyField<$key_type, ${f.ty}>
+                for ${e.name} ${e.type_generics} ${e.where_clause}
+            {
+                fn get_field(&self, field: $key_type) -> Option<&${f.ty}> {
+                    match self {
+                        $pattern if field == $key => Some(member),
+                        _ => None,
+                    }
+                }
+
+                fn set_field(&mut self, field: $key_type, value: ${f.ty}) -> Option<()> {
+                    match self {
+                        $pattern if field == $key => {
+                            *member = value;
+                            Some(())
+                        }
+                        _ => None,
+                    }
+                }
+            }
+        }}
+    };
+
+    derive() ($item:item) => {};
+}

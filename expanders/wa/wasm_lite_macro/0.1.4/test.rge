@@ -1,0 +1,39 @@
+macro_rules! wasm_lite_test {
+    attr($($args:tt)*) ($item:fn_item) => {
+        ${let runtime = match args.entry(path, (crate = $path:path)) {
+            ($path:path) => { $path };
+            _ => { ::wasm_lite };
+        }
+          let std_runtime = match args.entry(path, (std_crate = $path:path)) {
+            ($path:path) => { $path };
+            _ => { ::wasm_lite_std };
+        }
+          let sync_entry = match item {
+              ($(#[$attr:meta])* $vis:vis fn $name:ident () $(-> ())? $body:block) => {
+                  ${when none { for marker in item.attrs(test) } {
+                      #[cfg_attr(not(target_arch = "wasm32"), test)]
+                  }}
+                  $item
+                  #[cfg(target_arch = "wasm32")]
+                  pub extern "C" fn ${concat(__wl_test_, ${item.name})}() {
+                      $runtime::set_panic_hook();
+                      ${when none { for opt in args.entries((worker)) } {
+                          $name();
+                      }}
+                      ${when any { for opt in args.entries((worker)) } {
+                          $std_runtime::__rt::test_pending();
+                          $std_runtime::spawn_local(async {
+                              $std_runtime::spawn($name).join_async().await.unwrap();
+                              $std_runtime::__rt::test_pass();
+                          });
+                      }}
+                  }
+              };
+              _ => { $item };
+          } { $sync_entry }}
+    } reads {
+        ${for option in args.entries((crate = $path:path)) { note(${option.head}, crate_path); }}
+        ${for option in args.entries((std_crate = $path:path)) { note(${option.head}, std_path); }}
+        ${for option in args.entries((worker)) { note(${option.head}, worker); }}
+    };
+}

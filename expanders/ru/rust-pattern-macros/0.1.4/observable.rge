@@ -1,0 +1,49 @@
+macro_rules! observable {
+    attr($($args:tt)*) ($s:named_struct) => {
+        ${let [state] = args.entries((state = $ty:ty))
+          let [error] = args.entries((error = $ty:ty))
+          let nongeneric = match s.type_generics { () => { yes }; _ => {}; }
+          let [_] = nongeneric.entries((yes))
+          {
+              ${s.outer_attrs}
+              ${s.vis} struct ${s.name} {
+                  ${for field in s.fields {
+                      ${for attr in field.attrs(#[$meta:meta]) { #[${attr.meta}] }}
+                      ${field.vis} ${field.name}: ${field.ty},
+                  }}
+                  registry: ::rust_patterns::ObserverRegistry<${s.name}>,
+              }
+
+              impl ::rust_patterns::Observable for ${s.name} {
+                  type State = ${state.ty};
+                  type Error = ${error.ty};
+
+                  fn attach(&mut self, observer: ::std::sync::Arc<dyn ::rust_patterns::Observer<Subject = Self>>) {
+                      self.registry.attach(observer);
+                  }
+
+                  fn detach(&mut self, observer: ::std::sync::Arc<dyn ::rust_patterns::Observer<Subject = Self>>) {
+                      self.registry.detach(observer);
+                  }
+              }
+
+              impl ${s.name} {
+                  fn notify(&self, state: &${state.ty}) -> Result<(), ${error.ty}> {
+                      self.registry.notify(state)
+                  }
+
+                  fn notify_ignore_error(&self, state: &${state.ty}) {
+                      self.registry.notify_ignore_error(state);
+                  }
+              }
+          }}
+    } reads {
+        ${for option in args.entries(($key:ident = $ty:ty))
+          let help = match option.key {
+              (state) => { note(${option.key}, state); ty(${option.ty}); };
+              (error) => { note(${option.key}, error); ty(${option.ty}); };
+              _ => {};
+          }
+          { $help }}
+    };
+}

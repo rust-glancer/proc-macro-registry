@@ -1,0 +1,55 @@
+macro_rules! CopyGetters {
+    derive() ($s:named_struct) => {
+        ${let default = match s.name {
+              _ => {
+                  ${for attr in s.attrs(#[get_copy]) { ("") }}
+                  ${for attr in s.attrs(#[get_copy = $value:literal]) { (${attr.value}) }}
+                  ${for opt in s.options(getset, (get_copy)) { ("") }}
+                  ${for opt in s.options(getset, (get_copy = $value:literal)) { (${opt.value}) }}
+              };
+          }
+          {
+              impl ${s.impl_generics} ${s.name}${s.type_generics} ${s.where_clause} {
+                  ${for f in s.fields
+                    let [] = f.options(getset, (skip))
+                    let local = match f.name {
+                        _ => {
+                            ${for attr in f.attrs(#[get_copy]) { ("") }}
+                            ${for attr in f.attrs(#[get_copy = $value:literal]) { (${attr.value}) }}
+                            ${for opt in f.options(getset, (get_copy)) { ("") }}
+                            ${for opt in f.options(getset, (get_copy = $value:literal)) { (${opt.value}) }}
+                        };
+                    }
+                    let chosen = match local { () => { $default }; _ => { $local }; }
+                    let [setting] = chosen.entries((($value:literal)))
+                    let prefix = match setting.value {
+                        ("") => { () };
+                        ("pub") => { (pub) };
+                        ("pub(crate)") => { (pub(crate)) };
+                        ("pub(super)") => { (pub(super)) };
+                        ("pub(self)") => { (pub(self)) };
+                        _ => {};
+                    }
+                    let [prefix] = prefix.entries((($($tokens:tt)*)))
+                    {
+                        ${for doc in f.attrs(#[doc = $text:literal]) { #[doc = ${doc.text}] }}
+                        ${prefix.tokens} fn ${f.name}(&self) -> ${f.ty} { self.${f.name} }
+                    }}
+              }
+          }}
+    } reads {
+        ${for attr in s.attrs(#[getset($($args:tt)*)])
+          for opt in attr.args.entries((get_copy $(= $value:literal)?)) { note(${opt.head}, get_copy); }}
+        ${for f in s.fields {
+            ${for attr in f.attrs(#[$key:ident $($args:tt)*])
+              for opt in attr.key.entries((get_copy)) { note(${opt.head}, get_copy); }}
+            ${for attr in f.attrs(#[getset($($args:tt)*)])
+              for opt in attr.args.entries((get_copy $(= $value:literal)?), (skip))
+              let help = match opt.head {
+                  (get_copy) => { note(${opt.head}, get_copy); };
+                  (skip) => { note(${opt.head}, skip); };
+                  _ => {};
+              } { $help }}
+        }}
+    };
+}

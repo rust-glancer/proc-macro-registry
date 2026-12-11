@@ -1,0 +1,251 @@
+version = "2.0.4"
+features = ["derive", "strum"]
+
+[[case]]
+export = "FromQueryResult"
+name = "named projection keeps generic predicates and option help"
+input = '''
+struct Projection<T> where T: Clone {
+    #[sea_orm(from_alias = "title")]
+    label: String,
+    #[sea_orm(nested(prefix = "child_"))]
+    child: T,
+    #[sea_orm(skip)]
+    cache: Vec<String>,
+}
+'''
+contains = [
+    "impl<T>::sea_orm::FromQueryResultforProjection<T>whereT:Clone",
+    "fnfrom_query_result(row:&::sea_orm::QueryResult,pre:&str)->::core::result::Result<Self,::sea_orm::DbErr>",
+    "fnfrom_query_result_nullable(row:&::sea_orm::QueryResult,pre:&str)->::core::result::Result<Self,::sea_orm::TryGetError>",
+]
+notes = ["alias from_alias", "nested nested", "nested_prefix prefix", "skip skip"]
+
+[[case]]
+export = "FromQueryResult"
+name = "tuples cannot name result columns"
+input = "struct Projection(i32);"
+miss = true
+
+[[case]]
+export = "DeriveActiveModelBehavior"
+name = "derive targets the generated active model"
+input = "pub struct Model { id: i32 }"
+contains = ["impl::sea_orm::ActiveModelBehaviorforActiveModel{}"]
+excludes = ["forModel"]
+
+[[case]]
+export = "DeriveEntityModel"
+name = "active model fields exclude ignored and compound fields"
+input = '''
+#[sea_orm(table_name = "notes", schema_name = "tenant")]
+pub struct Model {
+    #[sea_orm(primary_key)]
+    pub id: i32,
+    pub title: String,
+    #[sea_orm(ignore)]
+    pub scratch: Vec<String>,
+    pub comments: sea_orm::HasMany<comment::Entity>,
+}
+'''
+contains = [
+    "pubstructEntity;",
+    "fntable_name",
+    "Option::Some(\"tenant\")",
+    "pubstructActiveModel",
+    "pubid:::sea_orm::ActiveValue<i32>",
+    "pubtitle:::sea_orm::ActiveValue<String>",
+    "IntoActiveModel<ActiveModel>forModel",
+]
+excludes = ["scratch:", "comments:"]
+notes = ["table_name table_name", "schema_name schema_name", "primary_key primary_key", "ignore ignore"]
+
+[[case]]
+export = "DeriveEntityModel"
+name = "a model without its own table uses an existing Entity"
+input = "struct Model { #[sea_orm(primary_key)] id: i32 }"
+contains = ["structActiveModel", "FromQueryResultforModel"]
+excludes = ["structEntity"]
+notes = ["primary_key primary_key"]
+
+[[case]]
+export = "DeriveEntityModel"
+name = "the derive requires the type name Model"
+input = "struct Note { #[sea_orm(primary_key)] id: i32 }"
+excludes = ["structActiveModel"]
+notes = ["primary_key primary_key"]
+
+[[case]]
+export = "DeriveDisplay"
+name = "explicit display value documents its use"
+input = 'enum Color { Red, #[sea_orm(display_value = "deep blue")] Blue }'
+contains = ["impl::core::fmt::DisplayforColor", "fnfmt"]
+notes = ["display_value display_value"]
+
+[[case]]
+export = "EnumIter"
+name = "enum exposes its concrete iterator type"
+input = "pub enum Priority { High, #[strum(disabled)] Internal }"
+contains = [
+    "pubstructPriorityIter",
+    "IntoEnumIteratorforPriority",
+    "typeIterator=PriorityIter",
+    "IteratorforPriorityIter{typeItem=Priority",
+    "DoubleEndedIteratorforPriorityIter",
+]
+notes = ["disabled disabled"]
+
+[[case]]
+export = "EnumIter"
+name = "iterator cannot invent lifetimes for yielded values"
+input = "enum Borrowed<'row> { Text(&'row str) }"
+excludes = ["IntoEnumIterator", "BorrowedIter"]
+
+[[case]]
+export = "DeriveRelation"
+name = "relation target and columns are Rust paths"
+input = '''
+enum Relation {
+    #[sea_orm(belongs_to = "super::owner::Entity", from = "Column::Owner", to = "super::owner::Column::Id")]
+    Owner,
+}
+'''
+contains = ["RelationTraitforRelation", "fndef(&self)->::sea_orm::entity::RelationDef"]
+reads = ['type_path "super::owner::Entity"', 'value "Column::Owner"', 'value "super::owner::Column::Id"']
+notes = ["relation_target belongs_to", "from from", "to to"]
+
+[[case]]
+export = "DeriveRelation"
+name = "an unrelated helper is not a relation target"
+input = 'enum Relation { #[sea_orm(joined_to = "user::Entity")] User }'
+excludes = ["RelationTrait"]
+
+[[case]]
+export = "DeriveValueType"
+name = "numeric newtype gets standard database conversion traits"
+input = "struct Key(i32);"
+contains = [
+    "From<Key>for::sea_orm::Value",
+    "TryGetableforKey",
+    "ValueTypeforKey",
+    "NullableforKey",
+    "IntoActiveValue<Key>forKey",
+    "TryFromU64forKey",
+]
+
+[[case]]
+export = "DeriveValueType"
+name = "a string newtype has no numeric conversion"
+input = 'struct Key(String);'
+contains = ["ValueTypeforKey"]
+excludes = ["TryFromU64"]
+
+[[case]]
+export = "raw_sql"
+name = "supported backend returns a Statement"
+input = 'Sqlite, "SELECT id FROM notes"'
+contains = ["statement:::sea_orm::Statement"]
+notes = ['raw_sql "SELECT id FROM notes"']
+
+[[case]]
+export = "raw_sql"
+name = "unsupported backend has no statement shape"
+input = 'Oracle, "SELECT id FROM notes"'
+miss = true
+
+[[case]]
+export = "DeriveEntity"
+name = "explicit related types coexist with default type names"
+input = '''
+#[sea_orm(table_name = "notes", schema_name = "tenant", model = Row, column = Field)]
+pub struct Entity;
+'''
+contains = [
+    "EntityTraitforEntity",
+    "typeModel=Row;",
+    "typeModelEx=Model;",
+    "typeColumn=Field;",
+    "typePrimaryKey=PrimaryKey;",
+    "EntityNameforEntity",
+    'Option::Some("tenant")',
+]
+notes = ["table_name table_name", "schema_name schema_name", "entity_association model", "entity_association column"]
+
+[[case]]
+export = "DeriveActiveModel"
+name = "active fields and conversion follow the named model"
+input = '''
+pub struct Record {
+    id: i32,
+    #[sea_orm(ignore)]
+    local: Vec<String>,
+}
+'''
+contains = [
+    "pubstructActiveModel",
+    "pubid:::sea_orm::ActiveValue<i32>",
+    "ActiveModelTraitforActiveModel",
+    "typeEntity=Entity;",
+    "TryFrom<ActiveModel>forRecord",
+]
+excludes = ["local:"]
+notes = ["ignore ignore"]
+
+[[case]]
+export = "DeriveIntoActiveModel"
+name = "a local active model remains the conversion target"
+input = 'struct Draft { #[sea_orm(default)] title: Option<String>, #[sea_orm(skip)] scratch: Vec<i32> }'
+contains = ["IntoActiveModel<ActiveModel>forDraft", "fninto_active_model(self)->ActiveModel"]
+notes = ["default default", "conversion_skip skip"]
+
+[[case]]
+export = "DeriveIntoActiveModel"
+name = "explicit target remains navigable"
+input = '''
+#[sea_orm(active_model = "other::ActiveModel", exhaustive)]
+struct Draft { id: i32 }
+'''
+excludes = ["IntoActiveModel"]
+reads = ['type_path "other::ActiveModel"']
+notes = ["active_model active_model", "exhaustive exhaustive"]
+
+[[case]]
+export = "DeriveIden"
+name = "unit struct has a SQL identifier"
+input = '#[sea_orm(iden = "owner-id")] struct Owner;'
+contains = ["IdenforOwner", "fnunquoted(&self)->&str"]
+notes = ["iden iden"]
+
+[[case]]
+export = "DeriveColumn"
+name = "column names are identifiers and parse from strings"
+input = 'enum Column { #[sea_orm(column_name = "display_title")] Title }'
+contains = [
+    "IdenStaticforColumn",
+    "IdenforColumn",
+    "FromStrforColumn",
+    "typeErr=::sea_orm::ColumnFromStrErr;",
+]
+notes = ["column_name column_name"]
+
+[[case]]
+export = "FromJsonQueryResult"
+features = ["derive", "with-json"]
+name = "JSON values participate in query retrieval and active-model conversion"
+input = "pub struct Preferences { enabled: bool }"
+contains = ["implsea_orm::TryGetableFromJsonforPreferences", "implstd::convert::From<Preferences>forsea_orm::Value", "implsea_orm::sea_query::ValueTypeforPreferences", "ColumnType::Json", "implsea_orm::sea_query::NullableforPreferences", "implsea_orm::IntoActiveValue<Preferences>forPreferences"]
+
+[[case]]
+export = "DerivePrimaryKey"
+features = ["derive"]
+name = "column conversion maps matching variants in both directions"
+input = 'pub enum Key { Id, #[sea_orm(column_name = "record_sequence")] Sequence }'
+contains = ["implsea_orm::PrimaryKeyToColumnforKey", "typeColumn=Column;", "Self::Id=>Self::Column::Id", "Self::Column::Sequence=>Some(Self::Sequence)", "implsea_orm::IdenStaticforKey", "implsea_orm::IdenforKey"]
+notes = ["column_name column_name"]
+
+[[case]]
+export = "DeriveMigrationName"
+features = ["derive"]
+name = "implements MigrationName from the source filename"
+input = "pub struct Migration;"
+contains = ["implsea_orm_migration::MigrationNameforMigration", "fnname(&self)->&str", "sea_orm_migration::util::get_file_stem(file!())"]

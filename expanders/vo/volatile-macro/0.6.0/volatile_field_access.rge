@@ -1,0 +1,49 @@
+macro_rules! VolatileFieldAccess {
+    derive() ($item:named_struct) => {
+        ${when any {
+              for attribute in item.attrs(#[repr($($options:tt)*)])
+              for repr in attribute.options.entries((C), (transparent))
+          }
+          let implementation = match item.impl_generics {
+              () => {
+                  ${for attribute in item.attrs(#[doc = $text:literal]) { #[doc = ${attribute.text}] }}
+                  #[allow(non_camel_case_types)]
+                  ${item.vis} trait ${concat(${item.name}, VolatileFieldAccess)}<'a, A> {
+                      ${for field in item.fields {
+                          ${for attribute in field.attrs(#[doc = $text:literal]) { #[doc = ${attribute.text}] }}
+                          fn ${field.name}(self) -> ::volatile::VolatilePtr<'a, ${field.ty}, A::Restricted>
+                          where
+                              A: ::volatile::access::RestrictAccess<
+                                  ${when none { for attr in field.attrs(access) } { ::volatile::access::ReadWrite }}
+                                  ${for attr in field.attrs(#[access($access:path)]) { ${attr.access} }},
+                              >;
+                      }}
+                  }
+
+                  #[automatically_derived]
+                  impl<'a, A> ${concat(${item.name}, VolatileFieldAccess)}<'a, A>
+                      for ::volatile::VolatilePtr<'a, ${item.name}, A>
+                  {
+                      ${for field in item.fields {
+                          fn ${field.name}(self) -> ::volatile::VolatilePtr<'a, ${field.ty}, A::Restricted>
+                          where
+                              A: ::volatile::access::RestrictAccess<
+                                  ${when none { for attr in field.attrs(access) } { ::volatile::access::ReadWrite }}
+                                  ${for attr in field.attrs(#[access($access:path)]) { ${attr.access} }},
+                              >,
+                          {
+                              ::volatile::map_field!(self.${field.name}).restrict()
+                          }
+                      }}
+                  }
+              };
+              _ => {};
+          } { ${implementation} }}
+    } reads {
+        ${for field in item.fields for attr in field.attrs(#[$($contents:tt)*])
+          for option in attr.contents.entries((access($access:path))) {
+              note(${option.head}, access);
+              ty(${option.access});
+          }}
+    };
+}

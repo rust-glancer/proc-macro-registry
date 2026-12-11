@@ -1,0 +1,73 @@
+macro_rules! Model {
+    derive() ($d:named_struct) => {
+        ${let names = match d.name {
+            ($name:ident) => { ${concat($name, Builder)} };
+            _ => {};
+        }
+        let [builder] = names.entries(($name:ident)) {
+            ${d.vis} struct ${builder.name}<'a> {
+                ${for f in d.fields when none { for skip in f.options(ormlite, (skip)) } {
+                    pub ${f.name}: Option<${f.ty}>,
+                }}
+                updating: Option<&'a ${d.name}>,
+            }
+
+            impl<'a> ::core::default::Default for ${builder.name}<'a> {
+                fn default() -> Self {
+                    Self {
+                        ${for f in d.fields when none { for skip in f.options(ormlite, (skip)) } { ${f.name}: None, }}
+                        updating: None,
+                    }
+                }
+            }
+
+            impl<'a> ${builder.name}<'a> {
+                ${for f in d.fields when none { for skip in f.options(ormlite, (skip)) }
+                  let ty = match f.ty.last_segment { (String) => { string }; _ => {}; }
+                  {
+                      ${when any { let [_] = ty.entries((string)) } {
+                          pub fn ${f.name}<T: Into<String>>(mut self, value: T) -> Self {
+                              self.${f.name} = Some(value.into());
+                              self
+                          }
+                      }}
+                      ${when none { let [_] = ty.entries((string)) } {
+                          pub fn ${f.name}(mut self, value: ${f.ty}) -> Self {
+                              self.${f.name} = Some(value);
+                              self
+                          }
+                      }}
+                  }}
+            }
+
+            ${for attr in d.options(ormlite, (database = $name:literal))
+              let selected = match attr.name {
+                  ("sqlite") => { ::ormlite::sqlite::Sqlite };
+                  ("postgres") => { ::ormlite::postgres::Postgres };
+                  ("mysql") => { ::ormlite::mysql::Mysql };
+                  _ => {};
+              }
+              let [db] = selected.entries(($type:ty))
+              {
+                  impl ::ormlite::model::Model<${db.type}> for ${d.name} {
+                      type ModelBuilder<'a> = ${builder.name}<'a> where Self: 'a;
+
+                      fn builder() -> ${builder.name}<'static> { ${builder.name}::default() }
+
+                      fn update_partial(&self) -> ${builder.name}<'_> {
+                          ${builder.name} { updating: Some(self), ..Default::default() }
+                      }
+
+                      fn select() -> ::ormlite::query_builder::SelectQueryBuilder<${db.type}, Self> {
+                          unimplemented!()
+                      }
+                  }
+              }}
+        }}
+    } reads {
+        ${for attr in d.attrs(#[ormlite($($options:tt)*)])
+          for option in attr.options.entries((insert = $name:literal))
+          { note(${option.head}, insert); }
+        }
+    };
+}

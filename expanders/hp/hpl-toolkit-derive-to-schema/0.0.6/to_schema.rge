@@ -1,0 +1,84 @@
+macro_rules! ToSchema {
+    derive() ($item:named_struct) => {
+        ${let cfg = match item.impl_generics {
+            () => { (plain) };
+            _ => {};
+        }
+        let [_] = cfg.entries(((plain))) {
+            impl ToSchema for ${item.name} {
+                fn schema() -> Schema {
+                    let mut fields = VecMap::new();
+                    ${for field in item.fields {
+                        if !stringify!(${field.name}).starts_with("placeholder_") {
+                            fields.insert(String::from(stringify!(${field.name})), <${field.ty}>::schema());
+                        }
+                    }}
+                    Schema::Object(fields)
+                }
+
+                fn schema_value(&self) -> SchemaValue {
+                    let mut fields = VecMap::new();
+                    ${for field in item.fields {
+                        if !stringify!(${field.name}).starts_with("placeholder_") {
+                            fields.insert(String::from(stringify!(${field.name})), self.${field.name}.schema_value());
+                        }
+                    }}
+                    SchemaValue::Object(fields)
+                }
+            }
+        }}
+    };
+
+    derive() ($item:tuple_struct) => {
+        ${let cfg = match item.impl_generics {
+            () => { (plain) };
+            _ => {};
+        }
+        let [_] = cfg.entries(((plain)))
+          let [field] = item.fields {
+            impl ToSchema for ${item.name} {
+                fn schema() -> Schema {
+                    let mut fields = VecMap::new();
+                    fields.insert(String::from("0"), <${field.ty}>::schema());
+                    Schema::Object(fields)
+                }
+
+                fn schema_value(&self) -> SchemaValue {
+                    let mut fields = VecMap::new();
+                    fields.insert(String::from("0"), self.0.schema_value());
+                    SchemaValue::Object(fields)
+                }
+            }
+        }}
+    };
+
+    derive() ($item:enum_item) => {
+        ${let cfg = match item.impl_generics {
+            () => { (plain) };
+            _ => {};
+        }
+        let [_] = cfg.entries(((plain)))
+          when none { for variant in item.variants when none { let [] = variant.fields } } {
+            impl ToSchema for ${item.name} {
+                fn schema() -> Schema {
+                    let mut variants = VecMap::<String, Schema>::new();
+                    ${for variant in item.variants {
+                        variants.insert(String::from(stringify!(${variant.name})), Schema::Null);
+                    }}
+                    Schema::Enum(variants)
+                }
+
+                fn schema_value(&self) -> SchemaValue {
+                    match self {
+                        ${for variant in item.variants {
+                            Self::${variant.name} => SchemaValue::Enum(
+                                String::from(stringify!(${variant.name})),
+                                Box::new(SchemaValue::Null),
+                            ),
+                        }}
+                    }
+                }
+            }
+        }}
+    };
+}

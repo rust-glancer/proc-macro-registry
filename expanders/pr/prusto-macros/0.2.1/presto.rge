@@ -1,0 +1,83 @@
+macro_rules! Presto {
+    derive() ($d:named_struct) => {
+        ${let supported = match d.impl_generics { () => { (plain) }; _ => {}; }
+          let [plain] = supported.entries(((plain)))
+          let count = match d.name {
+              _ => { ${for field in d.fields { f }} };
+          }
+          let tuple = match count {
+              (f) => { (Tuple1) };
+              (f f) => { (Tuple2) };
+              (f f f) => { (Tuple3) };
+              (f f f f) => { (Tuple4) };
+              (f f f f f) => { (Tuple5) };
+              (f f f f f f) => { (Tuple6) };
+              (f f f f f f f) => { (Tuple7) };
+              (f f f f f f f f) => { (Tuple8) };
+              _ => {};
+          }
+          let [variant] = tuple.entries((($tuple:ident)))
+          {
+              impl ::prusto::types::Presto for ${d.name} {
+                  type ValueType<'a> =
+                      ::prusto::tuples::${variant.tuple}<
+                          ${for field in d.fields { <${field.ty} as ::prusto::types::Presto>::ValueType<'a>, }}
+                      >
+                  where
+                      ${for field in d.fields { ${field.ty}: 'a, }};
+
+                  type Seed<'a, 'de> = ${concat(__, ${d.name}, Seed)}<'a>;
+
+                  fn value(&self) -> Self::ValueType<'_> {
+                      ::prusto::tuples::${variant.tuple}(
+                          ${for field in d.fields { <${field.ty} as ::prusto::types::Presto>::value(&self.${field.name}), }}
+                      )
+                  }
+
+                  fn ty() -> ::prusto::types::PrestoTy {
+                      ::prusto::types::PrestoTy::Row(vec![
+                          ${for field in d.fields { (stringify!(${field.name}).into(), <${field.ty} as ::prusto::types::Presto>::ty()), }}
+                      ])
+                  }
+
+                  fn seed<'a, 'de>(ctx: &'a ::prusto::types::Context<'a>) -> Self::Seed<'a, 'de> {
+                      ::core::unimplemented!()
+                  }
+
+                  fn empty() -> Self {
+                      Self {
+                          ${for field in d.fields { ${field.name}: <${field.ty} as ::prusto::types::Presto>::empty(), }}
+                      }
+                  }
+              }
+
+              ${d.vis} struct ${concat(__, ${d.name}, Seed)}<'a> {
+                  ctx: &'a ::prusto::types::Context<'a>,
+                  types: &'a [(String, ::prusto::types::PrestoTy)],
+                  row_map: &'a [usize],
+                  _marker: ::std::marker::PhantomData<${d.name}>,
+              }
+
+              impl<'a, 'de> ::serde::de::DeserializeSeed<'de> for ${concat(__, ${d.name}, Seed)}<'a> {
+                  type Value = ${d.name};
+
+                  fn deserialize<D>(self, deserializer: D) -> Result<Self::Value, D::Error>
+                  where D: ::serde::de::Deserializer<'de> {
+                      deserializer.deserialize_seq(self)
+                  }
+              }
+
+              impl<'a, 'de> ::serde::de::Visitor<'de> for ${concat(__, ${d.name}, Seed)}<'a> {
+                  type Value = ${d.name};
+
+                  fn expecting(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+                      f.write_str("sequence of same or different presto type")
+                  }
+
+                  fn visit_seq<A: ::serde::de::SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
+                      ::core::unimplemented!()
+                  }
+              }
+          }}
+    };
+}

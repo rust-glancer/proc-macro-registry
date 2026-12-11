@@ -1,0 +1,33 @@
+macro_rules! TypeHash {
+    derive() ($owner:struct_or_enum) => {
+        impl ${owner.impl_generics} crate::TypeHash for ${owner.name}${owner.type_generics} ${owner.where_clause} {
+            fn write_hash(hasher: &mut impl core::hash::Hasher) {
+                hasher.write(stringify!(${owner.name}).as_bytes());
+                ${for field in owner.all_fields {
+                    ${for helper in field.attrs(#[type_hash($($opts:tt)*)])
+                      let write = match helper.opts {
+                          (as = $ty:path $(,)?) => { <$ty as crate::TypeHash>::write_hash(hasher); };
+                          _ => {};
+                      } { $write }}
+                    ${let [] = field.attrs(type_hash) {
+                        <${field.ty} as crate::TypeHash>::write_hash(hasher);
+                    }}
+                }}
+            }
+        }
+    } reads {
+        ${for field in owner.all_fields
+          for helper in field.attrs(#[type_hash($($opts:tt)*)]) {
+              ${for opt in helper.opts.entries((as = $ty:path)) {
+                  note(${opt.head}, type_hash_as);
+                  ty(${opt.ty});
+              }}
+              ${for opt in helper.opts.entries((as = $ty:literal)) {
+                  note(${opt.head}, type_hash_as);
+                  path_in_string(${opt.ty}, type);
+              }}
+              ${for opt in helper.opts.entries((skip)) { note(${opt.head}, type_hash_skip); }}
+              ${for opt in helper.opts.entries((foreign_type)) { note(${opt.head}, type_hash_foreign); }}
+          }}
+    };
+}

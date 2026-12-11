@@ -1,0 +1,56 @@
+macro_rules! api_operation {
+    attr($($args:tt)*) ($item:fn_item) => {
+        ${let handler = match item {
+            ($(#[$attr:meta])* $vis:vis async fn $handler:ident $params:tt -> $response:ty $body:block) => {
+                ${let output = match response {
+                    (impl Responder) => { apistos::actix::ResponderWrapper<impl Responder> };
+                    (impl $($rest:tt)*) => {};
+                    _ => { $response };
+                }
+                  let future = match response {
+                      (impl Responder) => {
+                          {
+                              use apistos::FutureExt;
+                              (move || async move $body)().map(apistos::actix::ResponderWrapper)
+                          }
+                      };
+                      _ => { (move || async move $body)() };
+                  } {
+                      ${when none { let [_] = output.entries(($output:ty)) } { $item }}
+                      ${let [_] = output.entries(($output:ty)) {
+                          #[allow(non_camel_case_types)]
+                          #[doc(hidden)]
+                          struct ${concat(__openapi_, ${item.name})};
+
+                          impl apistos::PathItemDefinition for ${concat(__openapi_, ${item.name})} {
+                              fn is_visible() -> bool {
+                                  ${when any { for option in args.entries((skip), (skip = true)) } { false }}
+                                  ${when none { for option in args.entries((skip), (skip = true)) } { true }}
+                              }
+
+                              ${when none { for option in args.entries((skip), (skip = true)) } {
+                                  fn operation() -> apistos::paths::Operation { ::core::unimplemented!() }
+                                  fn components() -> Vec<apistos::components::Components> { ::core::unimplemented!() }
+                              }}
+                          }
+
+                          ${item.outer_attrs}
+                          ${item.vis} fn ${item.name} $params -> impl ::std::future::Future<Output = $output> + apistos::PathItemDefinition {
+                              apistos::actix::ResponseWrapper {
+                                  inner: $future,
+                                  path_item: ${concat(__openapi_, ${item.name})},
+                              }
+                          }
+                      }}
+                  }}
+            };
+            _ => { $item };
+        } { $handler }}
+    } reads {
+        ${for opt in args.entries((skip), (skip = true)) { note(${opt.head}, skip); }}
+        ${for opt in args.entries((skip_args = $name:literal)) { note(${opt.head}, skip_args); }}
+        ${for opt in args.entries((summary = $value:literal)) { note(${opt.head}, summary); }}
+        ${for opt in args.entries((tag = $value:literal)) { note(${opt.head}, tag); }}
+        ${for opt in args.entries((operation_id = $value:literal)) { note(${opt.head}, operation_id); }}
+    };
+}

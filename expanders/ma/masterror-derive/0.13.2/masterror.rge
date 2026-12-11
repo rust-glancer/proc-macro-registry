@@ -1,0 +1,140 @@
+macro_rules! Masterror {
+    derive() ($item:struct_or_enum) => {
+        impl ${item.impl_generics} ::core::fmt::Display for ${item.name}${item.type_generics} ${item.where_clause} {
+            fn fmt(&self, formatter: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+                unimplemented!()
+            }
+        }
+
+        impl ${item.impl_generics} ::core::error::Error for ${item.name}${item.type_generics} ${item.where_clause} {
+            fn source(&self) -> Option<&(dyn ::core::error::Error + 'static)> {
+                unimplemented!()
+            }
+        }
+
+        ${for f in item.all_fields let [_] = f.parent.fields let [_] = f.attrs(#[from])
+          let source = match f.ty.last_segment {
+              (Option $(::)? < $inner:ty $(,)? >) => { $inner };
+              _ => { ${f.ty} };
+          } {
+            impl ${item.impl_generics} ::core::convert::From<$source>
+                for ${item.name}${item.type_generics} ${item.where_clause}
+            {
+                fn from(_: $source) -> Self { unimplemented!() }
+            }
+        }}
+
+        ${let shape = match item { ($(#[$attr:meta])* $vis:vis struct $name:ident $($body:tt)*) => { structure }; _ => {}; }
+          let [_] = shape.entries((structure))
+          for a in item.attrs(#[masterror($($opts:tt)*)])
+          let options = match a.opts {
+              _ => {
+                  ${for opt in a.opts.entries((code = $expr:expr), (category = $path:path), (map.$key:ident = $target:expr))
+                    let mapped = match opt.head {
+                        (code) => { code(${opt.expr}), };
+                        (category) => { category(${opt.path}), };
+                        (map) => { ${opt.key}(${opt.target}), };
+                        _ => {};
+                    } { $mapped }}
+              };
+          }
+          let [code] = options.entries((code($expr:expr)))
+          let [category] = options.entries((category($path:path))) {
+            impl ${item.impl_generics} ::core::convert::From<${item.name}${item.type_generics}>
+                for masterror::Error ${item.where_clause}
+            {
+                fn from(_: ${item.name}${item.type_generics}) -> Self { unimplemented!() }
+            }
+
+            impl ${item.impl_generics} ${item.name}${item.type_generics} ${item.where_clause} {
+                pub const HTTP_MAPPING: masterror::mapping::HttpMapping =
+                    masterror::mapping::HttpMapping::new(${code.expr}, ${category.path});
+
+                pub const GRPC_MAPPING: Option<masterror::mapping::GrpcMapping> =
+                    ${let [] = options.entries((grpc($expr:expr))) { None }}
+                    ${let [value] = options.entries((grpc($expr:expr))) {
+                        Some(masterror::mapping::GrpcMapping::new(${code.expr}, ${category.path}, ${value.expr}))
+                    }};
+
+                pub const PROBLEM_MAPPING: Option<masterror::mapping::ProblemMapping> =
+                    ${let [] = options.entries((problem($expr:expr))) { None }}
+                    ${let [value] = options.entries((problem($expr:expr))) {
+                        Some(masterror::mapping::ProblemMapping::new(${code.expr}, ${category.path}, ${value.expr}))
+                    }};
+            }
+        }}
+
+        ${let shape = match item { ($(#[$attr:meta])* $vis:vis enum $name:ident $($body:tt)*) => { enumeration }; _ => {}; }
+          let [_] = shape.entries((enumeration))
+          when none {
+              for v in item.variants
+              when none { for _ in v.attrs(masterror) }
+          }
+          let mappings = match item {
+              _ => {
+                  ${for v in item.variants
+                    let [a] = v.attrs(#[masterror($($opts:tt)*)])
+                    let options = match a.opts {
+                        _ => {
+                            ${for opt in a.opts.entries((code = $expr:expr), (category = $path:path), (map.$key:ident = $target:expr))
+                              let mapped = match opt.head {
+                                  (code) => { code(${opt.expr}), };
+                                  (category) => { category(${opt.path}), };
+                                  (map) => { ${opt.key}(${opt.target}), };
+                                  _ => {};
+                              } { $mapped }}
+                        };
+                    }
+                    let [code] = options.entries((code($expr:expr)))
+                    let [category] = options.entries((category($path:path))) {
+                      mapping(${code.expr}, ${category.path}, (${options})),
+                  }}
+              };
+          } {
+            impl ${item.impl_generics} ::core::convert::From<${item.name}${item.type_generics}>
+                for masterror::Error ${item.where_clause}
+            {
+                fn from(_: ${item.name}${item.type_generics}) -> Self { unimplemented!() }
+            }
+
+            impl ${item.impl_generics} ${item.name}${item.type_generics} ${item.where_clause} {
+                pub const HTTP_MAPPINGS: [
+                    masterror::mapping::HttpMapping;
+                    (&[${for _ in item.variants sep(,) { () }}] as &[()]).len()
+                ] = [
+                    ${for mapping in mappings.entries((mapping($code:expr, $category:path, ($($options:tt)*)))) {
+                        masterror::mapping::HttpMapping::new(${mapping.code}, ${mapping.category}),
+                    }}
+                ];
+
+                pub const GRPC_MAPPINGS: &'static [masterror::mapping::GrpcMapping] = &[
+                    ${for mapping in mappings.entries((mapping($code:expr, $category:path, ($($options:tt)*))))
+                      for value in mapping.options.entries((grpc($expr:expr))) {
+                        masterror::mapping::GrpcMapping::new(${mapping.code}, ${mapping.category}, ${value.expr}),
+                    }}
+                ];
+
+                pub const PROBLEM_MAPPINGS: &'static [masterror::mapping::ProblemMapping] = &[
+                    ${for mapping in mappings.entries((mapping($code:expr, $category:path, ($($options:tt)*))))
+                      for value in mapping.options.entries((problem($expr:expr))) {
+                        masterror::mapping::ProblemMapping::new(${mapping.code}, ${mapping.category}, ${value.expr}),
+                    }}
+                ];
+            }
+        }}
+    } reads {
+        ${for a in item.attrs(#[masterror($($opts:tt)*)])
+          for opt in a.opts.entries((code = $expr:expr), (category = $path:path), (map.$key:ident = $target:expr))
+          let help = match opt.head {
+              (code) => { note(${opt.head}, code); expr(${opt.expr}); };
+              (category) => { note(${opt.head}, category); expr(${opt.path}); };
+              _ => {
+                  ${let role = match opt.key {
+                      (grpc) => { note(${opt.key}, grpc); };
+                      (problem) => { note(${opt.key}, problem); };
+                      _ => {};
+                  } { $role expr(${opt.target}); }}
+              };
+          } { $help }}
+    };
+}

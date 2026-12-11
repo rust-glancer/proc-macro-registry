@@ -1,0 +1,25 @@
+macro_rules! main {
+    attr() (
+        $(#[$attr:meta])* $vis:vis async fn main($runtime_arg:ident: $runtime_ty:ty $(,)?) $(-> $result:ty)? $body:block
+    ) => {
+        #[tokio::main]
+        $(#[$attr])*
+        $vis async fn main() $(-> $result)? {
+            use datex::core::runtime::{RuntimeRunner, RuntimeConfig, Runtime, CustomRuntimeInfo};
+
+            let mut runner = RuntimeRunner::new_uninitialized(CustomRuntimeInfo::default());
+            unsafe {
+                runner.runtime.set_config(RuntimeConfig::default()).await;
+            }
+            let runtime = runner.runtime.clone();
+            {
+                datex::flexi_logger::Logger::try_with_env_or_str("warn")
+                    .unwrap_or_else(|_| datex::flexi_logger::Logger::with(datex::flexi_logger::LogSpecification::warn()))
+                    .log_to_stderr().start().ok();
+                datex::com_interfaces::register_native_interface_factories(&runtime.com_hub());
+            }
+            runner.runtime.reset_running_since();
+            runner.run(async move |$runtime_arg: $runtime_ty| $body).await
+        }
+    };
+}

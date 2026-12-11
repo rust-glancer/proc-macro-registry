@@ -1,0 +1,75 @@
+macro_rules! async_sync_trait {
+    attr()
+    ($(#[$attrs:meta])* $vis:vis trait $name:ident {
+        $(async fn $method:ident (&self $(, $arg:ident : $ty:ty)* $(,)?) $(-> $ret:ty)?;)+
+        $(#[no_sync] async fn $skipped:ident (&self $(, $skipped_arg:ident : $skipped_ty:ty)* $(,)?) $(-> $skipped_ret:ty)?;)*
+    }) => {
+        $(#[$attrs])*
+        #[async_trait::async_trait]
+        $vis trait $name {
+            $(async fn $method(&self $(, $arg: $ty)*) $(-> $ret)?;)+
+            $(async fn $skipped(&self $(, $skipped_arg: $skipped_ty)*) $(-> $skipped_ret)?;)*
+
+            fn get_runtime(&self) -> Box<dyn DerefMut<Target = Runtime> + '_>;
+
+            $(fn ${concat($method, _sync)}(&self $(, $arg: $ty)*) $(-> $ret)?;)+
+        }
+    };
+
+    attr()
+    ($(#[$attrs:meta])* impl $tr:ident for $implementer:ident {
+        $(async fn $method:ident (&self $(, $arg:ident : $ty:ty)* $(,)?) $(-> $ret:ty)? $body:block)+
+        $(#[no_sync] async fn $skipped:ident (&self $(, $skipped_arg:ident : $skipped_ty:ty)* $(,)?) $(-> $skipped_ret:ty)? $skipped_body:block)*
+        fn get_runtime(&self) -> $runtime:ty $runtime_body:block
+    }) => {
+        $(#[$attrs])*
+        #[async_trait::async_trait]
+        impl $tr for $implementer {
+            $(async fn $method(&self $(, $arg: $ty)*) $(-> $ret)? $body)+
+            $(async fn $skipped(&self $(, $skipped_arg: $skipped_ty)*) $(-> $skipped_ret)? $skipped_body)*
+            fn get_runtime(&self) -> $runtime $runtime_body
+            $(
+                fn ${concat($method, _sync)}(&self $(, $arg: $ty)*) $(-> $ret)? {
+                    self.get_runtime().block_on(self.$method($($arg),*))
+                }
+            )+
+        }
+    };
+
+    attr(?Send)
+    ($(#[$attrs:meta])* $vis:vis trait $name:ident {
+        $(async fn $method:ident (&self $(, $arg:ident : $ty:ty)* $(,)?) $(-> $ret:ty)?;)+
+        $(#[no_sync] async fn $skipped:ident (&self $(, $skipped_arg:ident : $skipped_ty:ty)* $(,)?) $(-> $skipped_ret:ty)?;)*
+    }) => {
+        $(#[$attrs])*
+        #[async_trait::async_trait(?Send)]
+        $vis trait $name {
+            $(async fn $method(&self $(, $arg: $ty)*) $(-> $ret)?;)+
+            $(async fn $skipped(&self $(, $skipped_arg: $skipped_ty)*) $(-> $skipped_ret)?;)*
+
+            fn get_runtime(&self) -> Box<dyn DerefMut<Target = Runtime> + '_>;
+
+            $(fn ${concat($method, _sync)}(&self $(, $arg: $ty)*) $(-> $ret)?;)+
+        }
+    };
+
+    attr(?Send)
+    ($(#[$attrs:meta])* impl $tr:ident for $implementer:ident {
+        $(async fn $method:ident (&self $(, $arg:ident : $ty:ty)* $(,)?) $(-> $ret:ty)? $body:block)+
+        $(#[no_sync] async fn $skipped:ident (&self $(, $skipped_arg:ident : $skipped_ty:ty)* $(,)?) $(-> $skipped_ret:ty)? $skipped_body:block)*
+        fn get_runtime(&self) -> $runtime:ty $runtime_body:block
+    }) => {
+        $(#[$attrs])*
+        #[async_trait::async_trait(?Send)]
+        impl $tr for $implementer {
+            $(async fn $method(&self $(, $arg: $ty)*) $(-> $ret)? $body)+
+            $(async fn $skipped(&self $(, $skipped_arg: $skipped_ty)*) $(-> $skipped_ret)? $skipped_body)*
+            fn get_runtime(&self) -> $runtime $runtime_body
+            $(
+                fn ${concat($method, _sync)}(&self $(, $arg: $ty)*) $(-> $ret)? {
+                    self.get_runtime().block_on(self.$method($($arg),*))
+                }
+            )+
+        }
+    };
+}

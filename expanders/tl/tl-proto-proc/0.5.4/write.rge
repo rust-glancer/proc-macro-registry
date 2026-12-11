@@ -1,0 +1,84 @@
+macro_rules! TlWrite {
+    derive() ($d:struct_or_enum) => {
+        ${let params = match d.impl_generics {
+              () => { yes };
+              (<'tl>) => { yes };
+              _ => {};
+          }
+          let [_] = params.entries((yes))
+          let kind = match d {
+              ($(#[$a:meta])* $vis:vis enum $name:ident $($rest:tt)*) => { sum };
+              _ => { record };
+          }
+          let repr = match d.name {
+              _ => {
+                  ${when any { for opt in d.options(tl, (boxed)) } { Boxed }}
+                  ${when none { for opt in d.options(tl, (boxed)) } { Bare }}
+              };
+          }
+          let boxed_structure = match kind {
+              (record) => {
+                  ${let [_] = repr.entries((Boxed))
+                    let [_] = d.options(tl, (id = $id:literal)) { record_id }}
+              };
+              _ => {};
+          }
+          let valid = match kind {
+              (record) => {
+                  ${let [_] = repr.entries((Bare))
+                    when none { for opt in d.options(tl, (id = $id:literal)) } { yes }}
+                  ${let [_] = boxed_structure.entries((record_id)) { yes }}
+              };
+              _ => {
+                  ${let [_] = repr.entries((Boxed))
+                    when any { for v in d.variants }
+                    when none {
+                        for v in d.variants
+                        let [] = v.options(tl, (id = $id:literal))
+                    } { yes }}
+                  ${let [_] = repr.entries((Bare))
+                    when none { for v in d.variants for opt in v.options(tl, (id = $id:literal)) } { yes }}
+              };
+          }
+          let [_] = valid.entries((yes))
+          {
+              impl ${d.impl_generics} ::tl_proto::TlWrite for ${d.name}${d.type_generics} ${d.where_clause} {
+                  type Repr = ::tl_proto::${repr};
+                  fn max_size_hint(&self) -> usize { unimplemented!() }
+                  fn write_to<P: ::tl_proto::TlPacket>(&self, packet: &mut P) { unimplemented!() }
+              }
+          }}
+    } reads {
+        ${for a in d.attrs(#[tl($($args:tt)*)]) {
+            ${for opt in a.args.entries((boxed)) { note(${opt.head}, boxed); }}
+            ${for opt in a.args.entries((id = $value:literal)) { note(${opt.head}, id); }}
+            ${for opt in a.args.entries((scheme = $value:literal)) { note(${opt.head}, scheme); }}
+            ${for opt in a.args.entries((scheme_inline = $value:literal)) { note(${opt.head}, scheme_inline); }}
+            ${for opt in a.args.entries((size_hint = $value:literal)) { note(${opt.head}, size_hint); }}
+        }}
+        ${let shape = match d {
+              ($(#[$a:meta])* $vis:vis enum $name:ident $($rest:tt)*) => { sum };
+              _ => {};
+          }
+          let [_] = shape.entries((sum))
+          for v in d.variants for a in v.attrs(#[tl($($args:tt)*)]) {
+            ${for opt in a.args.entries((id = $value:literal)) { note(${opt.head}, id); }}
+        }}
+        ${for f in d.all_fields for a in f.attrs(#[tl($($args:tt)*)]) {
+            ${for opt in a.args.entries((flags)) { note(${opt.head}, flags); }}
+            ${for opt in a.args.entries((flags_bit = $value:literal)) { note(${opt.head}, flags_bit); }}
+            ${for opt in a.args.entries((flags_field = $value:literal)) { note(${opt.head}, flags_field); }}
+            ${for opt in a.args.entries((with = $module:literal)) {
+                note(${opt.head}, with);
+                path_in_string(${opt.module}, module);
+            }}
+            ${for opt in a.args.entries((skip), (skip_write)) { note(${opt.head}, skip); }}
+            ${for opt in a.args.entries((write_with = $function:literal)) {
+                note(${opt.head}, write_with);
+                path_in_string(${opt.function}, value);
+            }}
+            ${for opt in a.args.entries((size_hint = $value:literal)) { note(${opt.head}, size_hint); }}
+            ${for opt in a.args.entries((signature)) { note(${opt.head}, signature); }}
+        }}
+    };
+}

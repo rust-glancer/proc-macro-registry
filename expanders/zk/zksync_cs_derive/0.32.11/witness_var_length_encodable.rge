@@ -1,0 +1,39 @@
+macro_rules! WitVarLengthEncodable {
+    derive() ($d:named_struct) => {
+        ${let params = match d.impl_generics {
+            (<F: SmallField $(,)?>) => { (supported) };
+            (<F: SmallField, const $n:ident : usize $(,)?>) => { (supported) };
+            _ => {};
+        }
+        let [_] = params.entries(((supported)))
+        let [] = d.attrs(WitnessVarLengthEncodableBound)
+        when none {
+            for f in d.fields
+            let unsupported = match f.ty {
+                ($path:path) => {};
+                ([$item:ty; $len:expr]) => {};
+                _ => { (unsupported) };
+            }
+            let [_] = unsupported.entries(((unsupported)))
+        }
+        {
+            impl ${d.impl_generics} WitnessVarLengthEncodable<F> for ${d.name}${d.type_generics} ${d.where_clause} {
+                fn witness_encoding_length(witness: &Self::Witness) -> usize {
+                    0 ${for field in d.fields {
+                        + <${field.ty} as WitnessVarLengthEncodable<F>>::witness_encoding_length(&witness.${field.name})
+                    }}
+                }
+
+                fn encode_witness_to_buffer(witness: &Self::Witness, dst: &mut Vec<F>) {
+                    ${for field in d.fields {
+                        <${field.ty} as WitnessVarLengthEncodable<F>>::encode_witness_to_buffer(&witness.${field.name}, dst);
+                    }}
+                }
+            }
+        }}
+    } reads {
+        ${for attr in d.attrs(#[WitnessVarLengthEncodableBound($value:literal $(, $($tail:tt)*)?)]) {
+            note(${attr.value}, custom_bound);
+        }}
+    };
+}

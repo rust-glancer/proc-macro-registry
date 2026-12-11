@@ -1,0 +1,66 @@
+macro_rules! Trace {
+    derive() ($item:named_struct) => {
+        ${let shape = match item.impl_generics { () => { supported }; _ => {}; }
+          let [_] = shape.entries((supported)) {
+            unsafe impl sandpit::Trace for ${item.name} {
+                const IS_LEAF: bool = false;
+
+                fn trace(&self, tracer: &mut sandpit::Tracer) {
+                    ${for field in item.fields {
+                        sandpit::Trace::trace(&self.${field.name}, tracer);
+                    }}
+                }
+            }
+
+            impl sandpit::__MustNotDrop for ${item.name} {}
+        }}
+    };
+
+    derive() ($item:enum_item) => {
+        ${let [] = item.impl_generics.entries(($($params:tt)+))
+          when none {
+              for variant in item.variants
+              let shape = match variant {
+                  ($(#[$attr:meta])* $name:ident $(= $disc:expr)?) => {};
+                  ($(#[$attr:meta])* $name:ident($ty:ty $(,)?)) => {};
+                  ($(#[$attr:meta])* $name:ident { $($fields:tt)* }) => {};
+                  _ => { unsupported };
+              }
+              let [_] = shape.entries((unsupported))
+          }
+          {
+              unsafe impl sandpit::Trace for ${item.name} {
+                  const IS_LEAF: bool = false;
+
+                  fn trace(&self, tracer: &mut sandpit::Tracer) {
+                      ${when any { for variant in item.variants } {
+                          match self {
+                              ${for variant in item.variants
+                                let arm = match variant {
+                                    ($(#[$attr:meta])* $name:ident $(= $disc:expr)?) => { Self::$name => {}, };
+                                    ($(#[$attr:meta])* $name:ident($ty:ty $(,)?)) => {
+                                        Self::$name(inner) => { sandpit::Trace::trace(inner, tracer); },
+                                    };
+                                    ($(#[$attr:meta])* $name:ident { $($fields:tt)* }) => {
+                                        Self::$name {
+                                            ${for field in variant.fields {
+                                                ${field.name}: ${concat(__trace_, ${field.name})},
+                                            }}
+                                        } => {
+                                            ${for field in variant.fields {
+                                                sandpit::Trace::trace(${concat(__trace_, ${field.name})}, tracer);
+                                            }}
+                                        },
+                                    };
+                                    _ => {};
+                                }
+                                { $arm }}
+                          }
+                      }}
+                  }
+              }
+
+              impl sandpit::__MustNotDrop for ${item.name} {}
+          }}
+    };
+}

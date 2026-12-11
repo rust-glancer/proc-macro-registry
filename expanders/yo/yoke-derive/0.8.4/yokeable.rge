@@ -1,0 +1,74 @@
+macro_rules! Yokeable {
+    derive() ($d:struct_or_enum) => {
+        ${let [] = d.options(yoke, (prove_covariance_manually))
+          let predicates = match d.where_clause {
+              (where $($rest:tt)*) => { $rest };
+              _ => {};
+          }
+          let parameters = match d.type_generics {
+              () => {
+                  (< '__rg_yoke >) (${d.name}) (Self) (where Self: Sized, $predicates)
+              };
+              (<$param:ident>) => {
+                  ${let declarations = match d.impl_generics {
+                      (< $($tail:tt)*) => { < '__rg_yoke, $tail };
+                      _ => {};
+                  } {
+                      ($declarations) (${d.name}<$param>) (Self)
+                      (where $param: 'static, Self: Sized, $predicates)
+                  }}
+              };
+              (<$first:ident, $second:ident>) => {
+                  ${let declarations = match d.impl_generics {
+                      (< $($tail:tt)*) => { < '__rg_yoke, $tail };
+                      _ => {};
+                  } {
+                      ($declarations) (${d.name}<$first, $second>) (Self)
+                      (where $first: 'static, $second: 'static, Self: Sized, $predicates)
+                  }}
+              };
+              (<$lifetime:lifetime>) => {
+                  ${let [] = predicates.entries(($($bound:tt)+)) {
+                      (< '__rg_yoke >) (${d.name}<'static>) (${d.name}<'__rg_yoke>) ()
+                  }}
+              };
+              (<$lifetime:lifetime, $param:ident>) => {
+                  ${let declarations = match d.impl_generics {
+                      (< $source:lifetime, $($tail:tt)*) => { (< '__rg_yoke, $tail) };
+                      _ => {};
+                  }
+                    let [decl] = declarations.entries((($($tokens:tt)*)))
+                    let supported = match predicates {
+                        () => { () };
+                        ($name:ident : $bound:path $(,)?) => { ($name: $bound,) };
+                        _ => {};
+                    }
+                    let [where_bound] = supported.entries((($($bound:tt)*)))
+                    {
+                        (${decl.tokens}) (${d.name}<'static, $param>) (${d.name}<'__rg_yoke, $param>)
+                        (where $param: 'static, ${where_bound.bound})
+                    }}
+              };
+              _ => {};
+          }
+          let [types] = parameters.entries((($($generics:tt)*) ($target:ty) ($output:ty) ($($bounds:tt)*)))
+          {
+              unsafe impl ${types.generics} yoke::Yokeable<'__rg_yoke> for ${types.target} ${types.bounds} {
+                  type Output = ${types.output};
+
+                  fn transform(&'__rg_yoke self) -> &'__rg_yoke Self::Output { unimplemented!() }
+                  fn transform_owned(self) -> Self::Output { unimplemented!() }
+                  unsafe fn make(from: Self::Output) -> Self { unimplemented!() }
+                  fn transform_mut<F>(&'__rg_yoke mut self, f: F)
+                  where
+                      F: 'static + for<'b> FnOnce(&'b mut Self::Output),
+                  {
+                      unimplemented!()
+                  }
+              }
+          }}
+    } reads {
+        ${for option in d.options(yoke, ($key:ident))
+          for key in option.key.entries((prove_covariance_manually)) { note(${key.head}, manual_covariance); }}
+    };
+}

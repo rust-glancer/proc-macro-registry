@@ -1,0 +1,65 @@
+macro_rules! SecureSanitize {
+    derive() ($d:struct_or_enum) => {
+        ${let structure = match d {
+              ($(#[$attrs:meta])* $vis:vis struct $name:ident $($rest:tt)*) => { yes };
+              _ => {};
+          }
+          let [_] = structure.entries((yes))
+          when none {
+              for attr in d.attrs(#[sanitization($($options:tt)*)])
+              for opt in attr.options.entries((crate = $value:literal))
+          }
+          let [] = d.options(sanitization, (bound = $value:literal))
+          when none {
+              for field in d.all_fields
+              for opt in field.options(sanitization, (bound = $value:literal))
+          }
+          let where_predicates = match d.where_clause {
+              (where $($predicates:tt)*) => { $predicates };
+              _ => {};
+          }
+          let bounds = match d.name {
+              _ => {
+                  ${when any {
+                        for field in d.all_fields
+                        let [] = field.options(sanitization, (skip))
+                    } {
+                        where
+                            ${for field in d.all_fields
+                              let [] = field.options(sanitization, (skip))
+                              { ${field.ty}: ::sanitization::SecureSanitize, }}
+                            $where_predicates
+                    }}
+                  ${when none {
+                        for field in d.all_fields
+                        let [] = field.options(sanitization, (skip))
+                    } { ${d.where_clause} }}
+              };
+          }
+          {
+              impl ${d.impl_generics} ::sanitization::SecureSanitize for ${d.name}${d.type_generics} $bounds {
+                  fn secure_sanitize(&mut self) { ::core::unimplemented!() }
+              }
+
+              impl ${d.impl_generics} ::sanitization::DropSafeSanitize for ${d.name}${d.type_generics} $bounds {}
+          }}
+    } reads {
+        ${for attr in d.attrs(#[sanitization($($options:tt)*)])
+          for option in attr.options.entries(($key:ident = $value:literal))
+          let help = match option.key {
+              (crate) => { note(${option.key}, crate_path); path_in_string(${option.value}, ty); };
+              (bound) => { note(${option.key}, bound); };
+              _ => {};
+          } { $help }}
+        ${for field in d.all_fields
+          for option in field.options(sanitization, ($key:ident))
+          for key in option.key.entries((skip)) { note(${key.head}, skip); }}
+        ${for field in d.all_fields
+          for option in field.options(sanitization, ($key:ident = $value:literal))
+          let help = match option.key {
+              (reason) => { note(${option.key}, reason); };
+              (bound) => { note(${option.key}, bound); };
+              _ => {};
+          } { $help }}
+    };
+}

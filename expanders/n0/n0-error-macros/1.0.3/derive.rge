@@ -1,0 +1,168 @@
+macro_rules! StackError {
+    derive() ($s:struct_or_enum) => {
+        ${let shape = match s {
+              ($(#[$a:meta])* $vis:vis struct $name:ident;) => { unit };
+              ($(#[$a:meta])* $vis:vis struct $name:ident {}) => { named };
+              ($(#[$a:meta])* $vis:vis struct $name:ident $($rest:tt)*) => {
+                  ${when any { for f in s.fields } {
+                      ${when any {
+                          for f in s.fields
+                          let field = match f {
+                              ($(#[$a:meta])* $field_vis:vis $field:ident : $ty:ty) => { named };
+                              _ => {};
+                          }
+                          let [_] = field.entries((named))
+                      } { named }}
+                      ${when none {
+                          for f in s.fields
+                          let field = match f {
+                              ($(#[$a:meta])* $field_vis:vis $field:ident : $ty:ty) => { named };
+                              _ => {};
+                          }
+                          let [_] = field.entries((named))
+                      } { tuple }}
+                  }}
+              };
+              _ => {};
+          }
+          let constructor = match shape {
+              (unit) => { pub fn new() -> Self { Self } };
+              (tuple) => {
+                  ${let fields = match s.name {
+                      _ => {
+                          ${let [a] = s.fields { (
+                              ${let [] = a.options(error, (meta)) { _0: ${a.ty}, }}
+                          )
+                          }}
+                          ${let [a, b] = s.fields { (
+                              ${let [] = a.options(error, (meta)) { _0: ${a.ty}, }}
+                              ${let [] = b.options(error, (meta)) { _1: ${b.ty}, }}
+                          )
+                          }}
+                          ${let [a, b, c] = s.fields { (
+                              ${let [] = a.options(error, (meta)) { _0: ${a.ty}, }}
+                              ${let [] = b.options(error, (meta)) { _1: ${b.ty}, }}
+                              ${let [] = c.options(error, (meta)) { _2: ${c.ty}, }}
+                          )
+                          }}
+                      };
+                  }
+                  let output = match fields {
+                      (($($params:tt)*)) => { pub fn new($params) -> Self { unimplemented!() } };
+                      _ => {};
+                  }
+                  { $output }}
+              };
+              (named) => {
+                  pub fn new(
+                      ${for f in s.fields
+                        let field = match f.name { (meta) => {}; _ => { yes }; }
+                        let [_] = field.entries((yes))
+                        let [] = f.options(error, (meta)) { ${f.name}: ${f.ty}, }}
+                  ) -> Self {
+                      Self {
+                          ${for f in s.fields
+                            let meta = match f.name {
+                                (meta) => { yes };
+                                _ => { ${when any { for _ in f.options(error, (meta)) } { yes }} };
+                            }
+                            let init = match meta { (yes) => { ::n0_error::Meta::new() }; _ => { ${f.name} }; }
+                            { ${f.name}: $init, }}
+                      }
+                  }
+              };
+              _ => {};
+          }
+          let new = match constructor {
+              () => {};
+              _ => {
+                  impl ${s.impl_generics} ${s.name}${s.type_generics} ${s.where_clause} {
+                      $constructor
+                  }
+              };
+          } { $new }}
+
+        impl ${s.impl_generics} ::n0_error::StackError for ${s.name}${s.type_generics} ${s.where_clause} {
+            fn as_std(&self) -> &(dyn ::std::error::Error + Send + Sync + 'static) { self }
+            fn into_std(self: ::std::boxed::Box<Self>) -> ::std::boxed::Box<dyn ::std::error::Error + Send + Sync> { self }
+            fn as_dyn(&self) -> &dyn ::n0_error::StackError { self }
+            fn meta(&self) -> Option<&::n0_error::Meta> { unimplemented!() }
+            fn source(&self) -> Option<::n0_error::ErrorRef<'_>> { unimplemented!() }
+            fn fmt_message(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { unimplemented!() }
+            fn is_transparent(&self) -> bool { unimplemented!() }
+        }
+
+        impl ${s.impl_generics} ::core::convert::From<${s.name}${s.type_generics}> for ::n0_error::AnyError ${s.where_clause} {
+            fn from(value: ${s.name}${s.type_generics}) -> Self { ::n0_error::AnyError::from_stack(value) }
+        }
+
+        impl ${s.impl_generics} ::std::fmt::Display for ${s.name}${s.type_generics} ${s.where_clause} {
+            fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { unimplemented!() }
+        }
+
+        impl ${s.impl_generics} ::std::fmt::Debug for ${s.name}${s.type_generics} ${s.where_clause} {
+            fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { unimplemented!() }
+        }
+
+        impl ${s.impl_generics} ::std::error::Error for ${s.name}${s.type_generics} ${s.where_clause} {
+            fn source(&self) -> Option<&(dyn ::std::error::Error + 'static)> { unimplemented!() }
+        }
+
+        ${let from_sources = match s {
+            ($(#[$a:meta])* $vis:vis enum $($rest:tt)*) => {
+                ${when any { for _ in s.options(error, (from_sources)) } { yes }}
+            };
+            _ => {};
+          }
+          for f in s.all_fields
+          let explicit = match f.parent {
+              _ => {
+                  ${for sibling in f.parent.fields
+                    let [_] = sibling.options(error, (from)) { field, }}
+              };
+          }
+          let nominated = match f.parent {
+              _ => {
+                  ${for sibling in f.parent.fields
+                    let [_] = sibling.options(error, (source)) { field, }}
+              };
+          }
+          let selected = match f {
+              _ => {
+                  ${let [_] = explicit.entries((field))
+                    let [_] = f.options(error, (from)) { yes }}
+                  ${let [_] = from_sources.entries((yes))
+                    let [] = explicit.entries((field)) {
+                      ${let [_] = nominated.entries((field))
+                        let [_] = f.options(error, (source)) { yes }}
+                      ${let [] = nominated.entries((field))
+                        let named = match f {
+                            ($(#[$a:meta])* $vis:vis source: $ty:ty) => { yes };
+                            _ => {};
+                        }
+                        let [_] = named.entries((yes)) { yes }}
+                  }}
+              };
+          }
+          let [_] = selected.entries((yes)) {
+            impl ${s.impl_generics} ::core::convert::From<${f.ty}> for ${s.name}${s.type_generics} ${s.where_clause} {
+                fn from(source: ${f.ty}) -> Self { unimplemented!() }
+            }
+        }}
+    } reads {
+        ${for f in s.all_fields for a in f.attrs(#[error($($args:tt)*)])
+          for opt in a.args.entries(($key:ident))
+          let note = match opt.key {
+              (from) => { note(${opt.key}, from); };
+              (meta) => { note(${opt.key}, meta); };
+              _ => {};
+          } { $note }}
+        ${for a in s.attrs(#[error($($args:tt)*)])
+          for opt in a.args.entries((from_sources), (std_sources))
+          let note = match opt.head {
+              (from_sources) => { note(${opt.head}, from_sources); };
+              (std_sources) => { note(${opt.head}, std_sources); };
+              _ => {};
+          } { $note }}
+    };
+}

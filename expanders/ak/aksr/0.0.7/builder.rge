@@ -1,0 +1,201 @@
+macro_rules! Builder {
+    // A simple literal alias can be used directly in the method name.
+    derive() ($vis:vis struct $name:ident { #[args(alias = $alias:literal $(,)?)] $field_vis:vis $field:ident : String $(,)? }) => {
+        impl $name {
+            pub fn ${concat($alias, "")}(&self) -> &str {
+                &self.$field
+            }
+
+            pub fn ${concat(with_, $alias)}(mut self, x: &str) -> Self {
+                self.$field = x.to_string();
+                self
+            }
+
+            pub fn ${concat(into_, $alias)}(self) -> String {
+                self.$field
+            }
+
+            pub fn ${concat(take_, $alias)}(&mut self) -> String {
+                ::core::mem::take(&mut self.$field)
+            }
+        }
+    };
+
+    derive() ($s:named_struct) => {
+        impl ${s.impl_generics} ${s.name}${s.type_generics} ${s.where_clause} {
+            ${for f in s.fields
+              let options = match f.outer_attrs {
+                  (#[args($($options:tt)*)] $($other_attrs:tt)*) => { $options };
+                  _ => {};
+              }
+              let [] = options.entries((alias = $value:literal), (aka = $value:literal),
+                    (setter_prefix = $value:literal), (getter_prefix = $value:literal), (into_prefix = $value:literal),
+                    (setter_visibility = $value:literal), (getter_visibility = $value:literal),
+                    (allow($($features:tt)*)))
+              let [] = options.entries((skip), (skip = true), (skip = "true"))
+              let visibility = match options {
+                  () => { pub };
+                  _ => {
+                      ${let vis = match options.entry(value, (visibility = $value:literal)) {
+                          ("private") => {};
+                          ("crate") => { pub(crate) };
+                          ("pub(crate)") => { pub(crate) };
+                          ("super") => { pub(super) };
+                          ("pub(super)") => { pub(super) };
+                          ("self") => { pub(self) };
+                          ("pub(self)") => { pub(self) };
+                          () => { pub };
+                          _ => { pub };
+                      } { $vis }}
+                  };
+              }
+              let primitive = match f.ty.last_segment {
+                  (i8) => { yes };
+                  (i16) => { yes };
+                  (i32) => { yes };
+                  (i64) => { yes };
+                  (i128) => { yes };
+                  (isize) => { yes };
+                  (u8) => { yes };
+                  (u16) => { yes };
+                  (u32) => { yes };
+                  (u64) => { yes };
+                  (u128) => { yes };
+                  (usize) => { yes };
+                  (bool) => { yes };
+                  (char) => { yes };
+                  (unit) => { yes };
+                  (f32) => { yes };
+                  (f64) => { yes };
+                  (f16) => { yes };
+                  (bf16) => { yes };
+                  _ => {};
+              }
+              let copy = match f.ty {
+                  (&$ty:ty) => { yes };
+                  (&$lt:lifetime $ty:ty) => { yes };
+                  _ => { $primitive };
+              }
+              let view = match f.ty.last_segment {
+                  (String) => { ((&str) (&self.${f.name}) (&str) (self.${f.name} = x.to_string();)) };
+                  (Vec<String>) => { ((&[String]) (&self.${f.name}) (&[&str])
+                      (if !x.is_empty() { self.${f.name} = x.iter().map(|s| s.to_string()).collect(); })) };
+                  (Vec<$inner:ty>) => { ((&[$inner]) (&self.${f.name}) (&[$inner])
+                      (if !x.is_empty() { self.${f.name} = x.to_vec(); })) };
+                  (Option<String>) => { ((Option<&str>) (self.${f.name}.as_deref()) (&str)
+                      (self.${f.name} = Some(x.to_string());)) };
+                  (Option<$inner:ty>) => {};
+                  _ => {
+                      ${let getter = match copy {
+                          (yes) => { ((${f.ty}) (self.${f.name})) };
+                          _ => { ((&${f.ty}) (&self.${f.name})) };
+                      }
+                      for r in getter.entries(((($($ret:tt)*) ($($get:tt)*)))) {
+                          ((${r.ret}) (${r.get}) (${f.ty}) (self.${f.name} = x;))
+                      }}
+                  };
+              }
+              let getter_off = match options {
+                  _ => {
+                      ${for flag in options.entries((getter = false), (getter = "false")) { off, }}
+                      ${for opt in options.entries((except($($flags:tt)*)))
+                        for flag in opt.flags.entries((getter)) { off, }}
+                  };
+              }
+              let setter_off = match options {
+                  _ => {
+                      ${for flag in options.entries((setter = false), (setter = "false")) { off, }}
+                      ${for opt in options.entries((except($($flags:tt)*)))
+                        for flag in opt.flags.entries((setter)) { off, }}
+                  };
+              } {
+                ${let [] = getter_off.entries((off))
+                  for r in view.entries(((($($ret:tt)*) ($($get:tt)*) ($($arg:tt)*) ($($set:tt)*)))) {
+                    $visibility fn ${f.name}(&self) -> ${r.ret} {
+                        ${r.get}
+                    }
+                }}
+
+                ${let [] = setter_off.entries((off))
+                  for r in view.entries(((($($ret:tt)*) ($($get:tt)*) ($($arg:tt)*) ($($set:tt)*)))) {
+                    $visibility fn ${concat(with_, ${f.name})}(mut self, x: ${r.arg}) -> Self {
+                        ${r.set}
+                        self
+                    }
+                }}
+
+                ${let [] = setter_off.entries((off))
+                  let vector = match f.ty.last_segment {
+                      (Vec<String>) => { strings };
+                      (Vec<$inner:ty>) => { slice($inner) };
+                      _ => {};
+                  }
+                  let extra = match vector {
+                      (strings) => {
+                          $visibility fn ${concat(with_, ${f.name}, _owned)}(mut self, x: &[String]) -> Self {
+                              if !x.is_empty() { self.${f.name} = x.to_vec(); }
+                              self
+                          }
+                      };
+                      _ => {};
+                  } { $extra }}
+
+                ${let [] = setter_off.entries((off))
+                  let extend = match options.entry(value, (extend = $value:literal), (inc = $value:literal)) {
+                      (true) => { yes };
+                      ("true") => { yes };
+                      ("yes") => { yes };
+                      () => { ${when any { for option in options.entries((extend), (inc)) } { yes }} };
+                      _ => {};
+                  }
+                  let [_] = extend.entries((yes))
+                  when none {
+                      for opt in options.entries((except($($flags:tt)*)))
+                      for flag in opt.flags.entries((extend), (inc))
+                  }
+                  let method = match f.ty.last_segment {
+                      (Vec<String>) => {
+                          $visibility fn ${concat(with_, ${f.name}, _extend)}(mut self, x: &[&str]) -> Self {
+                              self.${f.name}.extend(x.iter().map(|s| s.to_string()));
+                              self
+                          }
+                          $visibility fn ${concat(with_, ${f.name}, _extend_owned)}(mut self, x: &[String]) -> Self {
+                              self.${f.name}.extend_from_slice(x);
+                              self
+                          }
+                      };
+                      (Vec<$inner:ty>) => {
+                          $visibility fn ${concat(with_, ${f.name}, _extend)}(mut self, x: &[$inner]) -> Self {
+                              self.${f.name}.extend_from_slice(x);
+                              self
+                          }
+                      };
+                      _ => {};
+                  } { $method }}
+
+                ${let [] = getter_off.entries((off))
+                  let [] = primitive.entries((yes))
+                  when none {
+                      for opt in options.entries((except($($flags:tt)*)))
+                      for flag in opt.flags.entries((into))
+                  } {
+                    $visibility fn ${concat(into_, ${f.name})}(self) -> ${f.ty} {
+                        self.${f.name}
+                    }
+
+                    ${let take = match f.ty.last_segment {
+                        (Option<$inner:ty>) => { self.${f.name}.take() };
+                        (String) => { ::core::mem::take(&mut self.${f.name}) };
+                        (Vec<$inner:ty>) => { ::core::mem::take(&mut self.${f.name}) };
+                        _ => {};
+                    }
+                    when any { for expression in take.entries(($expr:expr)) } {
+                        $visibility fn ${concat(take_, ${f.name})}(&mut self) -> ${f.ty} {
+                            $take
+                        }
+                    }}
+                }}
+            }}
+        }
+    };
+}

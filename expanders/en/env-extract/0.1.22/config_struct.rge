@@ -1,0 +1,63 @@
+macro_rules! ConfigStruct {
+    derive() ($s:named_struct) => {
+        ${let available = match s.impl_generics { () => { yes }; _ => {}; }
+          let [_] = available.entries((yes)) {
+            impl ${s.name} {
+                pub fn get() -> Self {
+                    Self {
+                        ${for f in s.fields
+                          let configured = match f {
+                              _ => {
+                                  ${for a in f.attrs(#[var_name = $name:literal]) { ${a.name} }}
+                              };
+                          }
+                          let name = match configured {
+                              () => { stringify!(${f.name}).to_uppercase() };
+                              ($name:literal) => { $name };
+                              _ => {};
+                          }
+                          let default = match f {
+                              _ => { ${for a in f.attrs(#[default($value:literal)]) { ${a.value} }} };
+                          }
+                          let missing = match default {
+                              () => {
+                                  panic!("No environment variable or default value found for '{}'", stringify!(${f.name}))
+                              };
+                              _ => { $default };
+                          }
+                          let value = match f.ty {
+                              (String) => {
+                                  ${let missing_string = match default {
+                                      () => { $missing };
+                                      _ => { $default.to_string() };
+                                  } {
+                                      std::env::var($name).unwrap_or_else(|_| $missing_string)
+                                  }}
+                              };
+                              (bool) => {
+                                  std::env::var($name).ok().and_then(|v| v.parse().ok()).unwrap_or(false)
+                              };
+                              _ => {
+                                  ${when any { for a in f.attrs(#[enumerated]) } {
+                                      <${f.ty}>::get_result().unwrap_or_else(|_| <${f.ty}>::default())
+                                  }}
+                                  ${let [] = f.attrs(#[enumerated]) {
+                                      std::env::var($name).ok().and_then(|v| v.trim().parse().ok())
+                                          .unwrap_or_else(|| {
+                                              ${let fallback = match default {
+                                                  () => { $missing };
+                                                  _ => { $default.parse().unwrap() };
+                                              } { $fallback }}
+                                          })
+                                  }}
+                              };
+                          } { ${f.name}: $value, }}
+                    }
+                }
+            }
+        }}
+    } reads {
+        ${for f in s.fields for a in f.attrs(#[var_name = $name:literal]) { note(${a.name}, name); }}
+        ${for f in s.fields for a in f.attrs(#[default($value:literal)]) { note(${a.value}, default); }}
+    };
+}

@@ -1,0 +1,61 @@
+macro_rules! ConfigDisplay {
+    derive() ($s:named_struct) => {
+        ${when none { for f in s.fields let [_] = f.options(setting, (envs = [$($env:literal),* $(,)?])) } {
+            impl ${s.impl_generics} ::conflaguration::ConfigDisplay for ${s.name} ${s.type_generics} ${s.where_clause} {
+                fn fmt_config(&self, f: &mut ::std::fmt::Formatter<'_>, depth: usize) -> ::std::fmt::Result {
+                    <Self as ::conflaguration::ConfigDisplay>::fmt_config_with_prefix(self, f, depth, ${let [prefix] = s.options(settings, (prefix = $prefix:literal)) { ${prefix.prefix} }}
+                        ${let [] = s.options(settings, (prefix = $prefix:literal)) { "" }})
+                }
+
+                fn fmt_config_with_prefix(&self, f: &mut ::std::fmt::Formatter<'_>, depth: usize, prefix: &str) -> ::std::fmt::Result {
+                    let indent = "  ".repeat(depth);
+                    ${for field in s.fields {
+                        ${let [_] = field.options(setting, (skip)) {
+                            ::std::writeln!(f, "{}{} = {:?} (skipped)", indent, stringify!(${field.name}), self.${field.name})?;
+                        }}
+                        ${let [_] = field.options(setting, (flatten)) {
+                            ::std::writeln!(f, "{}{}:", indent, stringify!(${field.name}))?;
+                            ::conflaguration::ConfigDisplay::fmt_config_with_prefix(&self.${field.name}, f, depth + 1, prefix)?;
+                        }}
+                        ${let [_] = field.options(setting, (nested)) {
+                            {
+                                let child = ${let [option] = field.options(setting, (override_prefix = $prefix:literal)) { ${option.prefix}.to_owned() }}
+                                    ${let [] = field.options(setting, (override_prefix = $prefix:literal)) {
+                                        ${let [option] = field.options(setting, (prefix = $prefix:literal)) { ::conflaguration::join_key(prefix, ${option.prefix}) }}
+                                        ${let [] = field.options(setting, (prefix = $prefix:literal)) { ::conflaguration::join_key(prefix, &stringify!(${field.name}).to_uppercase()) }}
+                                    }};
+                                ::std::writeln!(f, "{}{}:", indent, stringify!(${field.name}))?;
+                                ::conflaguration::ConfigDisplay::fmt_config_with_prefix(&self.${field.name}, f, depth + 1, &child)?;
+                            }
+                        }}
+                        ${let [] = field.options(setting, (skip))
+                          let [] = field.options(setting, (nested))
+                          let [] = field.options(setting, (flatten)) {
+                            {
+                                let segment = ${let [env] = field.options(setting, (envs = $env:literal)) { ${env.env}.to_owned() }}
+                                    ${let [] = field.options(setting, (envs = $env:literal)) { stringify!(${field.name}).to_uppercase() }};
+                                let key = ${when any { let [_] = field.options(setting, (r#override)) } { segment }}
+                                    ${when none { let [_] = field.options(setting, (r#override)) } { ::conflaguration::join_key(prefix, &segment) }};
+                                ${let [_] = field.options(setting, (sensitive)) {
+                                    ::std::writeln!(f, "{}{} = *** ({})", indent, stringify!(${field.name}), key)?;
+                                }}
+                                ${let [] = field.options(setting, (sensitive)) {
+                                    ::std::writeln!(f, "{}{} = {:?} ({})", indent, stringify!(${field.name}), self.${field.name}, key)?;
+                                }}
+                            }
+                        }}
+                    }}
+                    Ok(())
+                }
+            }
+
+            impl ${s.impl_generics} ::std::fmt::Display for ${s.name} ${s.type_generics} ${s.where_clause} {
+                fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+                    ::conflaguration::ConfigDisplay::fmt_config(self, f, 0)
+                }
+            }
+        }}
+    };
+
+    derive() ($item:item) => {};
+}

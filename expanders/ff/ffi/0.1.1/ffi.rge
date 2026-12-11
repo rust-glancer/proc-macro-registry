@@ -1,0 +1,35 @@
+macro_rules! ffi {
+    // Handle the explicit opaque-pointer configuration. The default module name
+    // requires case conversion, and other pointer types are encoded in strings.
+    attr(mod_name = $module:literal, self_ty = "*mut std::ffi::c_void", from_ptr $(,)?)
+        (impl $owner:ident {
+            $(#[ffi(arg(self), arg(rest))]
+              $vis:vis fn $method:ident(&mut self $(, $arg:ident : $ty:ty)* $(,)?) $(-> $ret:ty)? $body:block)+
+        }) => {
+        impl $owner {
+            $($vis fn $method(&mut self $(, $arg: $ty)*) $(-> $ret)? $body)+
+        }
+
+        impl From<*mut std::ffi::c_void> for &'static mut $owner {
+            fn from(value: *mut std::ffi::c_void) -> Self {
+                unsafe { &mut *value.cast::<$owner>() }
+            }
+        }
+
+        impl From<*mut std::ffi::c_void> for &'static $owner {
+            fn from(value: *mut std::ffi::c_void) -> Self {
+                unsafe { &*value.cast::<$owner>() }
+            }
+        }
+
+        pub mod ${concat($module, "")} {
+            use super::*;
+            $(
+                #[no_mangle]
+                pub extern "C" fn $method(slf: *mut std::ffi::c_void $(, $arg: $ty)*) $(-> $ret)? {
+                    Into::<&mut $owner>::into(slf).$method($($arg),*)
+                }
+            )+
+        }
+    };
+}

@@ -1,0 +1,90 @@
+macro_rules! MetaParser {
+    derive() ($d:enum_item) => {
+        impl ${d.impl_generics} MetaParser for ${d.name}${d.type_generics} ${d.where_clause} {
+            fn parse(meta: &Meta) -> syn::Result<Self> {
+                ${for variant in d.variants
+                  let [tag] = variant.attrs(#[name($name:literal)])
+                  let handler = match variant {
+                      ($(#[$attrs:meta])* $name:ident) => {
+                          if meta.path().is_ident(${tag.name}) && meta.require_path_only().is_ok() {
+                              return Ok(Self::$name);
+                          }
+                      };
+                      ($(#[$attrs:meta])* $name:ident ($($members:tt)*)) => {
+                          ${let [field] = variant.fields
+                            let read = match field {
+                                _ => {
+                                    ${let [converter] = field.attrs(#[converter($ty:ty)]) {
+                                        <${converter.ty} as Converter<${field.ty}>>::convert(&stream)?
+                                    }}
+                                    ${let [] = field.attrs(#[converter($ty:ty)]) { stream.parse()? }}
+                                };
+                            } {
+                                if meta.path().is_ident(${tag.name}) {
+                                    if let Ok(list) = meta.require_list() {
+                                        let parsed = list.parse_args_with(|stream: syn::parse::ParseStream| {
+                                            let value: ${field.ty} = $read;
+                                            if !stream.is_empty() {
+                                                let _: syn::Token![,] = stream.parse()?;
+                                            }
+                                            Ok(Self::$name(value))
+                                        });
+                                        if let Ok(value) = parsed {
+                                            return Ok(value);
+                                        }
+                                    }
+                                }
+                            }}
+                      };
+                      _ => {};
+                  } { $handler }}
+                unimplemented!()
+            }
+        }
+
+        impl ${d.impl_generics} syn::parse::Parse for ${d.name}${d.type_generics} ${d.where_clause} {
+            fn parse(stream: syn::parse::ParseStream) -> syn::Result<Self> {
+                let meta: Meta = stream.parse()?;
+                <Self as MetaParser>::parse(&meta)
+            }
+        }
+
+        impl ${d.impl_generics} ::core::convert::TryFrom<&Attribute> for ${d.name}${d.type_generics} ${d.where_clause} {
+            type Error = syn::Error;
+
+            fn try_from(attr: &Attribute) -> syn::Result<Self> {
+                <Self as MetaParser>::parse(&attr.meta)
+            }
+        }
+    } reads {
+        ${for variant in d.variants
+          for tag in variant.attrs(#[name($name:literal)]) { note(${tag.name}, name); }}
+        ${for field in d.all_fields
+          for converter in field.attrs(#[converter($ty:ty)]) { ty(${converter.ty}); }}
+        ${for field in d.all_fields
+          for attr in field.attrs(#[$key:ident($($args:tt)*)])
+          let read = match attr.key {
+              (converter) => { note(${attr.key}, converter); };
+              _ => {};
+          } { $read }}
+    };
+
+    derive() ($d:named_struct) => {
+        impl ${d.impl_generics} MetaParser for ${d.name}${d.type_generics} ${d.where_clause} {
+            fn parse(meta: &Meta) -> syn::Result<Self> { unimplemented!() }
+        }
+
+        impl syn::parse::Parse for ${d.name} {
+            fn parse(stream: ParseStream) -> Result<Self> { unimplemented!() }
+        }
+    } reads {
+        ${for field in d.fields
+          for converter in field.attrs(#[converter($ty:ty)]) { ty(${converter.ty}); }}
+        ${for field in d.fields
+          for attr in field.attrs(#[$key:ident($($args:tt)*)])
+          let read = match attr.key {
+              (converter) => { note(${attr.key}, converter); };
+              _ => {};
+          } { $read }}
+    };
+}

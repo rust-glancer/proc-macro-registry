@@ -1,0 +1,59 @@
+macro_rules! RlpDecodable {
+    derive() ($d:named_struct) => {
+        ${let supported = match d.type_generics { () => { plain }; _ => {}; }
+          let [allowed] = supported.entries((plain))
+          let defaults = match d.name {
+              _ => {
+                  ${for f in d.fields
+                    when any { for attr in f.attrs(#[tetsy_rlp(default)]) } { default, }}
+              };
+          }
+          let count = match defaults {
+              ($(default,)?) => { valid };
+              _ => {};
+          }
+          let [valid] = count.entries((valid))
+          when none {
+              for field in d.fields
+              for attr in field.attrs(tetsy_rlp)
+              let [] = field.attrs(#[tetsy_rlp(default)])
+          } {
+            impl ::tetsy_rlp::Decodable for ${d.name} {
+                fn decode(rlp: &::tetsy_rlp::Rlp) -> Result<Self, ::tetsy_rlp::DecoderError> {
+                    let mut position = 0usize;
+                    Ok(Self {
+                        ${for f in d.fields
+                          let read = match f.ty {
+                              (Vec<$element:ty $(,)? >) => { list_at };
+                              _ => { val_at };
+                          } {
+                              ${f.name}: {
+                                  ${when any { for attr in f.attrs(#[tetsy_rlp(default)]) } {
+                                      rlp.${read}(position).unwrap_or_default()
+                                  }}
+                                  ${when none { for attr in f.attrs(#[tetsy_rlp(default)]) } {
+                                      let value = rlp.${read}(position)?;
+                                      position += 1;
+                                      value
+                                  }}
+                              },
+                        }}
+                    })
+                }
+            }
+        }}
+    } reads {
+        ${for f in d.fields
+          for attr in f.attrs(#[tetsy_rlp($($args:tt)*)])
+          for opt in attr.args.entries((default)) { note(${opt.head}, default); }}
+    };
+
+    derive() ($d:tuple_struct) => {
+        ${let supported = match d.type_generics { () => { plain }; _ => {}; }
+          let [allowed] = supported.entries((plain)) {
+            impl ::tetsy_rlp::Decodable for ${d.name} {
+                fn decode(rlp: &::tetsy_rlp::Rlp) -> Result<Self, ::tetsy_rlp::DecoderError> { unimplemented!() }
+            }
+        }}
+    };
+}

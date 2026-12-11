@@ -1,0 +1,207 @@
+macro_rules! Rich {
+    derive() ($d:named_struct) => {
+        impl ${d.impl_generics} ${d.name}${d.type_generics} ${d.where_clause} {
+            ${for field in d.fields
+              let kind = match field.ty.last_segment {
+                  (Option<$elem:ty>) => { (optional, $elem) };
+                  _ => { (required, ${field.ty}) };
+              }
+              let [value] = kind.entries((($mode:ident, $ty:ty)))
+              for attr in field.attrs(#[rich($($args:tt)*)])
+              {
+                  ${for spec in attr.args.entries((read $(($($options:tt)*))?))
+                    let options = match field.name {
+                        _ => {
+                            ${for option in spec.options.entries(
+                                  (vis = $written:vis), (vis = $written:ident),
+                                  (rename = $name:ident), (style = $style:ident),
+                                  (copy), (ref_mut), (take), (option)
+                              )
+                              let rendered = match option.head {
+                                  (vis) => { visibility(${option.written}) };
+                                  (rename) => { rename = ${option.name} };
+                                  (style) => { style = ${option.style} };
+                                  _ => { ${option.head} };
+                              }
+                              { ${rendered}, }}
+                        };
+                    }
+                    let output_name = match value.mode {
+                        (optional) => { ${concat(get_, ${field.name})} };
+                        _ => {
+                            ${let [] = options.entries((rename = $name:ident)) { ${field.name} }}
+                            ${let [rename] = options.entries((rename = $name:ident)) { ${rename.name} }}
+                        };
+                    }
+                    let vis = match field.name {
+                        _ => {
+                            ${let [] = options.entries((visibility($written:vis)), (visibility(priv))) { pub }}
+                            ${let [custom] = options.entries((visibility($written:vis))) { ${custom.written} }}
+                        };
+                    }
+                    {
+                        ${let [] = options.entries((copy)) {
+                            ${let unwrapped = match value.mode { (optional) => {}; _ => { yes }; }
+                              let [_] = unwrapped.entries((yes))
+                              { ${vis} fn ${output_name}(&self) -> &${value.ty} { &self.${field.name} } }}
+                            ${let wrapped = match value.mode { (optional) => { yes }; _ => {}; }
+                              let [_] = wrapped.entries((yes))
+                              { ${vis} fn ${output_name}(&self) -> Option<&${value.ty}> { self.${field.name}.as_ref() } }}
+                        }}
+                        ${let [_] = options.entries((copy)) {
+                            ${let unwrapped = match value.mode { (optional) => {}; _ => { yes }; }
+                              let [_] = unwrapped.entries((yes))
+                              { ${vis} fn ${output_name}(&self) -> ${value.ty} { self.${field.name} } }}
+                            ${let wrapped = match value.mode { (optional) => { yes }; _ => {}; }
+                              let [_] = wrapped.entries((yes))
+                              { ${vis} fn ${output_name}(&self) -> Option<${value.ty}> { self.${field.name}.clone() } }}
+                        }}
+                    }}
+                  ${for spec in attr.args.entries((write $(($($options:tt)*))?))
+                    let options = match field.name {
+                        _ => {
+                            ${for option in spec.options.entries(
+                                  (vis = $written:vis), (vis = $written:ident),
+                                  (rename = $name:ident), (style = $style:ident),
+                                  (copy), (ref_mut), (take), (option)
+                              )
+                              let rendered = match option.head {
+                                  (vis) => { visibility(${option.written}) };
+                                  (rename) => { rename = ${option.name} };
+                                  (style) => { style = ${option.style} };
+                                  _ => { ${option.head} };
+                              }
+                              { ${rendered}, }}
+                        };
+                    }
+                    let receiver = match field.name {
+                        _ => {
+                            ${let [] = options.entries((ref_mut)) { mut self }}
+                            ${let [_] = options.entries((ref_mut)) { &mut self }}
+                        };
+                    }
+                    let result = match field.name {
+                        _ => {
+                            ${let [] = options.entries((ref_mut)) { Self }}
+                            ${let [_] = options.entries((ref_mut)) { &mut Self }}
+                        };
+                    }
+                    let vis = match field.name {
+                        _ => {
+                            ${let [] = options.entries((visibility($written:vis)), (visibility(priv))) { pub }}
+                            ${let [custom] = options.entries((visibility($written:vis))) { ${custom.written} }}
+                        };
+                    }
+                    let style = match options {
+                        _ => {
+                            ${let [] = options.entries((style = compose)) { builder }}
+                            ${let [_] = options.entries((style = compose)) { compose }}
+                        };
+                    }
+                    let builder_name = match value.mode {
+                        (optional) => {
+                            ${let [] = options.entries((option)) { ${field.name} }}
+                            ${let [_] = options.entries((option)) { ${concat(try_, ${field.name})} }}
+                        };
+                        _ => { ${field.name} };
+                    }
+                    let fallback_name = match style {
+                        (compose) => {
+                            ${let [] = options.entries((option)) { ${concat(and_, ${field.name})} }}
+                            ${let [_] = options.entries((option)) { ${concat(and_try_, ${field.name})} }}
+                        };
+                        _ => { $builder_name };
+                    }
+                    let name = match field.name {
+                        _ => {
+                            ${let [] = options.entries((rename = $name:ident)) { ${fallback_name} }}
+                            ${let [rename] = options.entries((rename = $name:ident)) { ${rename.name} }}
+                        };
+                    }
+                    let argument = match value.mode {
+                        (optional) => {
+                            ${let [] = options.entries((option)) { impl Into<${value.ty}> }}
+                            ${let [_] = options.entries((option)) { Option<impl Into<${value.ty}>> }}
+                        };
+                        _ => { impl Into<${value.ty}> };
+                    }
+                    let assignment = match value.mode {
+                        (optional) => {
+                            ${let [] = options.entries((option)) { Some(value.into()) }}
+                            ${let [_] = options.entries((option)) { value.map(|item| item.into()) }}
+                        };
+                        _ => { value.into() };
+                    }
+                    {
+                        ${let [_] = style.entries((builder)) {
+                            ${vis} fn ${name}(${receiver}, value: ${argument}) -> ${result} {
+                                self.${field.name} = ${assignment};
+                                self
+                            }
+                        }}
+                        ${let [_] = style.entries((compose))
+                          let [] = options.entries((ref_mut))
+                          let input = match value.mode {
+                              (optional) => {
+                                  ${let [] = options.entries((option)) { ${value.ty} }}
+                                  ${let [_] = options.entries((option)) { Option<${value.ty}> }}
+                              };
+                              _ => { ${value.ty} };
+                          }
+                          let default_bound = match value.mode {
+                              (optional) => {
+                                  ${let [] = options.entries((option)) { where ${value.ty}: Default }}
+                              };
+                              _ => {};
+                          }
+                          let update = match value.mode {
+                              (optional) => {
+                                  ${let [] = options.entries((option)) {
+                                      Some(set_value(self.${field.name}.unwrap_or(Default::default())))
+                                  }}
+                                  ${let [_] = options.entries((option)) { set_value(self.${field.name}) }}
+                              };
+                              _ => { set_value(self.${field.name}) };
+                          } {
+                              ${vis} fn ${name}(mut self, set_value: impl FnOnce($input) -> $input) -> Self $default_bound {
+                                  self.${field.name} = $update;
+                                  self
+                              }
+                          }}
+                        ${let [_] = style.entries((compose))
+                          let [_] = options.entries((ref_mut))
+                          let body = match value.mode {
+                              (optional) => {
+                                  ${let [] = options.entries((option)) {
+                                      ${vis} fn ${name}(&mut self, set_value: impl FnOnce(&mut ${value.ty}) -> &mut ${value.ty}) -> &mut Self
+                                      where ${value.ty}: Default
+                                      {
+                                          set_value(self.${field.name}.get_or_insert(Default::default()));
+                                          self
+                                      }
+                                  }}
+                              };
+                              _ => {
+                                  ${vis} fn ${name}(&mut self, set_value: impl FnOnce(&mut ${value.ty}) -> &mut ${value.ty}) -> &mut Self {
+                                      set_value(&mut self.${field.name});
+                                      self
+                                  }
+                              };
+                          } { $body }}
+                    }}
+                  ${for spec in attr.args.entries((value_fns = {$($entries:tt)*}))
+                    for method in spec.entries.entries(($name:ident = $expression:expr))
+                    let assignment = match value.mode {
+                        (optional) => { Some((${method.expression}).into()) };
+                        _ => { (${method.expression}).into() };
+                    }
+                    {
+                        pub fn ${method.name}(mut self) -> Self {
+                            self.${field.name} = ${assignment};
+                            self
+                        }
+                    }}
+              }}
+        }
+    };
+}

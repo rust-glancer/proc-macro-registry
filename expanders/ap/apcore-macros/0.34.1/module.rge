@@ -1,0 +1,98 @@
+macro_rules! module {
+    attr($($args:tt)*) ($f:fn_item) => {
+        $f
+        ${let [id] = args.entries((id = $value:literal))
+          let signature = match f {
+              ($(#[$attrs:meta])* $vis:vis async fn $name:ident ($($params:tt)*) -> $ret:ty $body:block) => {
+                  ($params) ($ret)
+              };
+              _ => {};
+          }
+          let [signature] = signature.entries((($($params:tt)*) ($ret:ty)))
+          let input = match signature.params {
+              ($binding:pat : $input:ty $(,)?) => { ($input) () };
+              ($binding:pat : $input:ty, $context:pat : $context_type:ty $(,)?) => {
+                  ($input) (, context)
+              };
+              _ => {};
+          }
+          let [input] = input.entries((($ty:ty) ($($context:tt)*)))
+          let output = match signature.ret {
+              (Result<$value:ty, $error:ty $(,)?>) => { ($value) };
+              ($a:ident :: Result<$value:ty, $error:ty $(,)?>) => { ($value) };
+              ($(::)? $a:ident :: $b:ident :: Result<$value:ty, $error:ty $(,)?>) => { ($value) };
+              _ => {};
+          }
+          let [output] = output.entries((($ty:ty)))
+          let sdk = match args {
+              _ => {
+                  ${let [opt] = args.entries((crate = $path:path)) { ${opt.path} }}
+                  ${let [] = args.entries((crate = $path:path)) { ::apcore }}
+              };
+          }
+          let visibility = match f.vis { () => { pub(super) }; _ => { pub }; }
+          let description = match args {
+              _ => {
+                  ${let [opt] = args.entries((description = $value:literal)) { ${opt.value} }}
+              };
+          }
+          {
+              ${for attr in f.attrs(#[cfg($($condition:tt)*)]) { #[cfg(${attr.condition})] }}
+              ${f.vis} mod ${f.name} {
+                  use super::*;
+
+                  $visibility const DECLARATION: $sdk::ModuleDeclaration =
+                      $sdk::ModuleDeclaration::new(${id.value}, build_module);
+
+                  $visibility const HANDLE: $sdk::TypedHandle<${input.ty}, ${output.ty}> =
+                      $sdk::TypedHandle::new(${id.value});
+
+                  fn build_module() -> Result<::std::boxed::Box<dyn $sdk::Module>, $sdk::ModuleError> {
+                      ${let [_] = description.entries(($description:literal))
+                        let [] = f.attrs(#[doc = $doc:literal])
+                        {
+                            $sdk::__declare_module::<${input.ty}, ${output.ty}>(
+                                $description,
+                                None,
+                                $sdk::ModuleAnnotations {
+                                    ${for opt in args.entries(($key:ident = $value:literal))
+                                      let annotation = match opt.key {
+                                          (readonly) => { yes };
+                                          (destructive) => { yes };
+                                          (idempotent) => { yes };
+                                          (open_world) => { yes };
+                                          (requires_approval) => { yes };
+                                          (discoverable) => { yes };
+                                          _ => {};
+                                      }
+                                      let [_] = annotation.entries((yes))
+                                      { ${opt.key}: ${opt.value}, }}
+                                    ..::core::default::Default::default()
+                                },
+                                |input, context| ::std::boxed::Box::pin(super::${f.name}(input ${input.context})),
+                            )
+                        }}
+                      ${when any { for doc in f.attrs(#[doc = $text:literal]) }
+                        { ::core::unimplemented!() }}
+                      ${let [] = f.attrs(#[doc = $text:literal])
+                        let [] = description.entries(($description:literal))
+                        { ::core::unimplemented!() }}
+                  }
+              }
+          }}
+    } reads {
+        ${for opt in args.entries(($key:ident = $value:literal), (crate = $path:path))
+          let help = match opt.head {
+              (id) => { note(${opt.head}, id); };
+              (description) => { note(${opt.head}, description); };
+              (crate) => { note(${opt.head}, crate_path); ty(${opt.path}::ModuleDeclaration); };
+              (readonly) => { note(${opt.head}, readonly); };
+              (destructive) => { note(${opt.head}, destructive); };
+              (idempotent) => { note(${opt.head}, idempotent); };
+              (open_world) => { note(${opt.head}, open_world); };
+              (requires_approval) => { note(${opt.head}, requires_approval); };
+              (discoverable) => { note(${opt.head}, discoverable); };
+              _ => {};
+          } { $help }}
+    };
+}

@@ -1,0 +1,97 @@
+macro_rules! IterMut {
+    derive() ($d:named_struct) => {
+        ${
+          let concrete = match d.impl_generics { () => { yes }; _ => {}; }
+          let [_] = concrete.entries((yes))
+          when any { for f in d.fields }
+          when none {
+              for f in d.fields
+              let field = match f.ty {
+                  ([Vec<$item:ty>; $count:expr]) => { supported };
+                  _ => { ${let vector = match f.ty.last_segment {
+                                  (Vec<$item:ty>) => { supported };
+                                  _ => {};
+                              }
+                              { ${vector} }} };
+              }
+              let [] = field.entries((supported))
+          }
+          let iterator = match d.name { _ => { ${concat(${d.name}, IterMut)} }; }
+          let chunk = match d.name { _ => { ${concat(${d.name}, MutChunk)} }; }
+          {
+              impl ${d.name} {
+                  pub fn iter_mut(&mut self) -> ${iterator}<'_> {
+                      ${iterator}::new(
+                          ${for f in d.fields {
+                              ${let arg = match f.ty {
+                                    ([Vec<$item:ty>; $count:expr]) => {
+                                        self.${f.name}.each_mut().map(|v| v.as_mut_slice())
+                                    };
+                                    _ => { self.${f.name}.as_mut_slice() };
+                                }
+                                { ${arg}, }}
+                          }}
+                      )
+                  }
+              }
+
+              pub struct ${chunk}<'a> {
+                  ${for f in d.fields {
+                      ${let element = match f.ty.last_segment {
+                            (Vec<$item:ty>) => { &'a mut $item };
+                            ([Vec<$item:ty>; $count:expr]) => { [&'a mut $item; $count] };
+                            _ => { ${let array = match f.ty {
+                                          ([Vec<$item:ty>; $count:expr]) => { [&'a mut $item; $count] };
+                                          _ => {};
+                                      }
+                                      { ${array} }} };
+                        }
+                        { ${f.vis} ${f.name}: ${element}, }}
+                  }}
+              }
+
+              pub struct ${iterator}<'a> {
+                  ${for f in d.fields {
+                      ${let pointer = match f.ty {
+                            ([Vec<$item:ty>; $count:expr]) => { Box<[*mut [$item]; $count]> };
+                            _ => { ${let vector = match f.ty.last_segment {
+                                          (Vec<$item:ty>) => { Box<*mut [$item]> };
+                                          _ => {};
+                                      }
+                                      { ${vector} }} };
+                        }
+                        { ${f.name}: ${pointer}, }}
+                  }}
+                  phantom: std::marker::PhantomData<&'a ()>,
+              }
+
+              impl<'a> ${iterator}<'a> {
+                  pub fn new(
+                      ${for f in d.fields {
+                          ${let slice = match f.ty {
+                                ([Vec<$item:ty>; $count:expr]) => { [&'a mut [$item]; $count] };
+                                _ => { ${let vector = match f.ty.last_segment {
+                                              (Vec<$item:ty>) => { &'a mut [$item] };
+                                              _ => {};
+                                          }
+                                          { ${vector} }} };
+                            }
+                            { ${f.name}: ${slice}, }}
+                      }}
+                  ) -> Self { unimplemented!() }
+              }
+
+              impl<'a> Iterator for ${iterator}<'a> {
+                  type Item = ${chunk}<'a>;
+                  fn next(&mut self) -> Option<Self::Item> { unimplemented!() }
+                  fn size_hint(&self) -> (usize, Option<usize>) { unimplemented!() }
+              }
+
+              impl ExactSizeIterator for ${iterator}<'_> {}
+
+              impl DoubleEndedIterator for ${iterator}<'_> {
+                  fn next_back(&mut self) -> Option<Self::Item> { unimplemented!() }
+              }
+          }}
+    };
+}

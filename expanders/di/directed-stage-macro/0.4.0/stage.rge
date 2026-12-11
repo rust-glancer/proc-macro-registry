@@ -1,0 +1,159 @@
+macro_rules! stage {
+    attr($($args:tt)*) ($f:fn_item) => {
+        ${let checked = match f {
+              ($(#[$attr:meta])* $vis:vis fn $name:ident ($($param:ident: $ty:ty),* $(,)?) -> $output:ty $body:block) => { valid };
+              _ => {};
+          }
+          let [_] = checked.entries((valid))
+          let signature = match f {
+              ($(#[$attr:meta])* $vis:vis fn $name:ident ($($param:tt)*) -> $output:ty $body:block) => {
+                  ($param) ($output) ($body)
+              };
+              _ => {};
+          }
+          let [signature] = signature.entries((($($param:tt)*) ($output:ty) ($body:block)))
+          let [] = args.entries((out($($output:tt)*)))
+          let eval = match f.name {
+              _ => {
+                  ${let [_] = args.entries((lazy)) { Lazy }}
+                  ${let [] = args.entries((lazy)) { Urgent }}
+              };
+          }
+          let state = match f.name {
+              _ => {
+                  ${let [opt] = args.entries((state($ty:ty))) { ${opt.ty} }}
+                  ${let [] = args.entries((state($ty:ty))) { () }}
+              };
+          }
+          let cache = match f.name {
+              _ => {
+                  ${let [_] = args.entries((cache_all)) { All }}
+                  ${let [] = args.entries((cache_all)) let [_] = args.entries((cache_last)) { Last }}
+                  ${let [] = args.entries((cache_all), (cache_last)) { None }}
+              };
+          }
+          let value_ops = match cache {
+              (All) => { eq_hash };
+              (Last) => { eq };
+              _ => { opaque };
+          }
+          let handle = match f.name { _ => { ${concat(${f.name}, Handle)} }; }
+          {
+              ${for attr in f.attrs(#[$meta:meta]) { #[${attr.meta}] }}
+              #[allow(non_camel_case_types)]
+              #[derive(Clone, Copy)]
+              ${f.vis} struct ${f.name};
+
+              #[allow(non_camel_case_types)]
+              #[derive(Clone, Copy)]
+              ${f.vis} struct $handle {
+                  id: ::directed::NodeId,
+              }
+
+              impl $handle {
+                  ${for param in signature.param.entries(($name:ident: $ty:ty))
+                    let port_type = match param.ty {
+                        (&mut $ty:ty) => { $ty };
+                        (&$ty:ty) => { $ty };
+                        _ => { ${param.ty} };
+                    }
+                    {
+                        pub fn ${param.name}(&self) -> ::directed::PortIn<$port_type> {
+                            let signature = <${f.name} as ::directed::Stage>::signature();
+                            let index = signature.inputs.iter().position(|port| port.name == ::core::stringify!(${param.name}))
+                                .expect("input has a registered port");
+                            ::directed::PortIn::new(self.id, index as u16, &signature.inputs[index])
+                        }
+                    }}
+
+                  pub fn out(&self) -> ::directed::PortOut<${signature.output}> {
+                      ::directed::PortOut::new(self.id, 0, &<${f.name} as ::directed::Stage>::signature().outputs[0])
+                  }
+              }
+
+              impl ::directed::StageHandle for $handle {
+                  fn id(&self) -> ::directed::NodeId {
+                      self.id
+                  }
+              }
+
+              impl ::directed::Stage for ${f.name} {
+                  type State = $state;
+                  type Handle = $handle;
+                  const EVAL: ::directed::EvalStrategy = ::directed::EvalStrategy::$eval;
+                  const CACHE: ::directed::CachePolicy = ::directed::CachePolicy::$cache;
+
+                  fn signature() -> &'static ::directed::Signature {
+                      static SIGNATURE: ::std::sync::OnceLock<::directed::Signature> = ::std::sync::OnceLock::new();
+                      SIGNATURE.get_or_init(|| ::directed::Signature {
+                          stage: ::core::stringify!(${f.name}),
+                          inputs: vec![
+                              ${for param in signature.param.entries(($name:ident: $ty:ty))
+                                let input = match param.ty {
+                                    (&mut $ty:ty) => { (BorrowedMut, $ty) };
+                                    (&$ty:ty) => { (Borrowed, $ty) };
+                                    _ => { (Owned, ${param.ty}) };
+                                }
+                                let [input] = input.entries((($kind:ident, $ty:ty)))
+                                {
+                                    ::directed::InputPort {
+                                        name: ::core::stringify!(${param.name}),
+                                        ref_kind: ::directed::RefKind::${input.kind},
+                                        ops: ::directed::ValueOps::$value_ops::<${input.ty}>(),
+                                    },
+                                }}
+                          ],
+                          outputs: vec![::directed::OutputPort {
+                              name: "out",
+                              ops: ::directed::ValueOps::opaque::<${signature.output}>(),
+                          }],
+                      })
+                  }
+
+                  fn handle(id: ::directed::NodeId) -> Self::Handle {
+                      $handle { id }
+                  }
+
+                  fn call<'a>(state: &'a mut Self::State, io: &'a mut ::directed::Io)
+                      -> impl ::std::future::Future<Output = Result<(), ::directed::CallError>> + Send + 'a
+                  {
+                      fn body(state: &mut $state, ${signature.param}) -> ${signature.output} ${signature.body}
+
+                      async move {
+                          let __signature = <Self as ::directed::Stage>::signature();
+                          ${for param in signature.param.entries(($name:ident: $ty:ty))
+                            let extraction = match param.ty {
+                                (&mut $ty:ty) => {
+                                    let mut ${concat(__owned_, ${param.name})} = io.take_cloned::<$ty>(index)?;
+                                    let ${param.name} = &mut ${concat(__owned_, ${param.name})};
+                                };
+                                (&$ty:ty) => { let ${param.name} = io.get::<$ty>(index)?; };
+                                _ => { let ${param.name} = io.take_cloned::<${param.ty}>(index)?; };
+                            }
+                            {
+                                let index = __signature.inputs.iter().position(|port| port.name == ::core::stringify!(${param.name}))
+                                    .expect("input has a registered port");
+                                $extraction
+                            }}
+                          let result = body(state, ${for param in signature.param.entries(($name:ident: $ty:ty)) { ${param.name}, }});
+                          io.set(0usize, result);
+                          Ok(())
+                      }
+                  }
+              }
+          }}
+    } reads {
+        ${for flag in args.entries(($name:ident))
+          let help = match flag.name {
+              (lazy) => { note(${flag.name}, lazy); };
+              (cache_last) => { note(${flag.name}, cache_last); };
+              (cache_all) => { note(${flag.name}, cache_all); };
+              _ => {};
+          } { $help }}
+        ${for option in args.entries(($name:ident($ty:ty)))
+          let help = match option.name {
+              (state) => { note(${option.name}, state); ty(${option.ty}); };
+              _ => {};
+          } { $help }}
+    };
+}

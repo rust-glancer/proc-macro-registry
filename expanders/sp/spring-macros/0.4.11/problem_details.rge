@@ -1,0 +1,54 @@
+macro_rules! ProblemDetails {
+    derive() ($e:enum_item) => {
+        ${let plain = match e.impl_generics { () => { supported }; _ => {}; }
+          let [_] = plain.entries((supported))
+          when none {
+              for variant in e.variants
+              when none { let [_] = variant.attrs(#[status_code($code:literal)]) }
+          }
+          {
+              impl ::spring_web::aide::OperationOutput for ${e.name} {
+                  type Inner = Self;
+
+                  fn operation_response(
+                      ctx: &mut ::spring_web::aide::generate::GenContext,
+                      operation: &mut ::spring_web::aide::openapi::Operation,
+                  ) -> Option<::spring_web::aide::openapi::Response> { None }
+              }
+
+              impl ::spring_web::openapi::ProblemDetailsVariantInfo for ${e.name} {
+                  fn get_variant_info(name: &str) -> Option<(u16, String, Option<::schemars::Schema>)> {
+                      Self::__get_variant_info(name)
+                  }
+              }
+
+              impl ${e.name} {
+                  pub fn __get_variant_info(name: &str) -> Option<(u16, String, Option<::schemars::Schema>)> {
+                      match name {
+                          ${for variant in e.variants
+                            let [code] = variant.attrs(#[status_code($value:literal)])
+                            {
+                                stringify!(${variant.name}) =>
+                                    Some((${code.value}, concat!(stringify!(${variant.name}), " error").to_owned(), None)),
+                            }}
+                          _ => None,
+                      }
+                  }
+              }
+
+              impl From<${e.name}> for ::spring_web::problem_details::ProblemDetails {
+                  fn from(error: ${e.name}) -> Self { unimplemented!() }
+              }
+
+              impl ::spring_web::axum::response::IntoResponse for ${e.name} {
+                  fn into_response(self) -> ::spring_web::axum::response::Response {
+                      let problem: ::spring_web::problem_details::ProblemDetails = self.into();
+                      problem.into_response()
+                  }
+              }
+          }}
+    } reads {
+        ${for variant in e.variants for attr in variant.attrs(#[$key:ident($code:literal)])
+          for opt in attr.key.entries((status_code)) { note(${opt.head}, status); }}
+    };
+}

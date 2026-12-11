@@ -1,0 +1,157 @@
+macro_rules! Validate {
+    derive() ($owner:named_struct) => {
+        ${let generated = match owner.impl_generics {
+            () => {
+                impl ::premortem::Validate for ${owner.name} {
+                    fn validate(&self) -> ::premortem::ConfigValidation<()> {
+                        ${when any {
+                            for option in owner.options(validate, (custom = $path:literal))
+                        } { unimplemented!() }}
+
+                        ${when none {
+                            for option in owner.options(validate, (custom = $path:literal))
+                        } {
+                            let results: ::std::vec::Vec<::premortem::ConfigValidation<()>> = ::std::vec![
+                                ${for field in owner.fields
+                                  when none { for opt in field.options(validate, (skip)) } {
+                                      ${when any { for opt in field.options(validate, (nested)) } {
+                                          ${let validator = match field.ty.last_segment {
+                                              (Option<$inner:ty>) => { ::premortem::validate_optional_nested };
+                                              _ => { ::premortem::validate_nested };
+                                          } {
+                                              $validator(&self.${field.name}, stringify!(${field.name})),
+                                          }}
+                                      }}
+                                      ${when none { for opt in field.options(validate, (nested)) } {
+                                          ${for attr in field.attrs(#[validate($($args:tt)*)])
+                                            for option in attr.args.entries(
+                                                (non_empty), (min_length($value:literal)), (max_length($value:literal)),
+                                                (length($value:expr)), (pattern($value:literal)), (email), (url), (ip), (uuid),
+                                                (range($value:expr)), (positive), (negative), (non_zero),
+                                                (file_exists), (dir_exists), (parent_exists), (extension($value:literal)),
+                                                (custom = $callback:literal), (each($($inner:tt)*))
+                                            )
+                                            let validator = match option.head {
+                                                (non_empty) => { NonEmpty };
+                                                (min_length) => { MinLength(${option.value}) };
+                                                (max_length) => { MaxLength(${option.value}) };
+                                                (length) => { Length(${option.value}) };
+                                                (range) => { Range(${option.value}) };
+                                                (email) => { Email };
+                                                (url) => { Url };
+                                                (positive) => { Positive };
+                                                (negative) => { Negative };
+                                                (non_zero) => { NonZero };
+                                                (file_exists) => { FileExists };
+                                                (dir_exists) => { DirExists };
+                                                (parent_exists) => { ParentExists };
+                                                (extension) => { Extension::new(${option.value}) };
+                                                (pattern) => { Pattern::new(${option.value}) };
+                                                _ => {};
+                                            } {
+                                                ${let fallback = match validator {
+                                                    () => { fallback };
+                                                    _ => { standard };
+                                                }
+                                                let result = match fallback {
+                                                    (standard) => {
+                                                        ${when none {
+                                                            for option in field.attrs(#[validate($($args:tt)*)])
+                                                            for special in option.args.entries((when = $condition:literal), (message = $text:literal))
+                                                        } {
+                                                            ${let [] = field.attrs(sensitive) { valid }}
+                                                        }}
+                                                    };
+                                                    _ => {};
+                                                } {
+                                                    ${let check = match result {
+                                                        (valid) => {
+                                                            ::premortem::Validator::validate(
+                                                                &::premortem::validators::$validator, &self.${field.name},
+                                                                stringify!(${field.name}),
+                                                            )
+                                                        };
+                                                        _ => { unimplemented!() };
+                                                    } { $check, }}
+                                                }}
+                                            }}
+                                      }}
+                                  }}
+                            ];
+                            ::stillwater::Validation::all_vec(results).map(|_| ())
+                        }}
+                    }
+                }
+            };
+            _ => {};
+        } { $generated }}
+    } reads {
+        ${for attr in owner.attrs(#[validate($($args:tt)*)])
+          for option in attr.args.entries((custom = $path:literal)) {
+              note(${option.head}, custom);
+              path_in_string(${option.path}, value);
+          }}
+        ${for field in owner.fields {
+            ${for attr in field.attrs(#[$name:ident])
+              let read = match attr.name {
+                  (sensitive) => { note(${attr.name}, sensitive); };
+                  _ => {};
+              } { $read }}
+            ${for attr in field.attrs(#[validate($($args:tt)*)])
+              for option in attr.args.entries(
+                  (non_empty), (email), (url), (ip), (uuid), (positive), (negative), (non_zero), (file_exists), (dir_exists), (parent_exists), (nested), (skip),
+                  (min_length($($value:tt)*)), (max_length($($value:tt)*)), (length($($value:tt)*)), (pattern($($value:tt)*)), (range($($value:tt)*)), (extension($($value:tt)*)), (each($($value:tt)*)), (custom = $path:literal), (when = $condition:literal), (message = $message:literal)
+              )
+              let read = match option.head {
+                  (custom) => { note(${option.head}, custom); path_in_string(${option.path}, value); };
+                  (non_empty) => { note(${option.head}, non_empty); };
+                  (email) => { note(${option.head}, email); };
+                  (url) => { note(${option.head}, url); };
+                  (ip) => { note(${option.head}, ip); };
+                  (uuid) => { note(${option.head}, uuid); };
+                  (positive) => { note(${option.head}, positive); };
+                  (negative) => { note(${option.head}, negative); };
+                  (non_zero) => { note(${option.head}, non_zero); };
+                  (file_exists) => { note(${option.head}, file_exists); };
+                  (dir_exists) => { note(${option.head}, dir_exists); };
+                  (parent_exists) => { note(${option.head}, parent_exists); };
+                  (nested) => { note(${option.head}, nested); };
+                  (skip) => { note(${option.head}, skip); };
+                  (min_length) => { note(${option.head}, min_length); };
+                  (max_length) => { note(${option.head}, max_length); };
+                  (length) => { note(${option.head}, length); };
+                  (pattern) => { note(${option.head}, pattern); };
+                  (range) => { note(${option.head}, range); };
+                  (extension) => { note(${option.head}, extension); };
+                  (each) => { note(${option.head}, each); };
+                  (when) => { note(${option.head}, when); };
+                  (message) => { note(${option.head}, message); };
+                  _ => {};
+              } { $read }}
+        }}
+    };
+
+    derive() ($owner:unit_struct) => {
+        ${let generated = match owner.impl_generics {
+            () => {
+                impl ::premortem::Validate for ${owner.name} {
+                    fn validate(&self) -> ::premortem::ConfigValidation<()> {
+                        ${when any { for opt in owner.options(validate, (custom = $path:literal)) } {
+                            unimplemented!()
+                        }}
+                        ${when none { for opt in owner.options(validate, (custom = $path:literal)) } {
+                            ::stillwater::Validation::Success(())
+                        }}
+                    }
+                }
+            };
+            _ => {};
+        } { $generated }}
+    } reads {
+        ${for attr in owner.attrs(#[validate($($args:tt)*)])
+          for option in attr.args.entries((custom = $path:literal)) {
+              note(${option.head}, custom);
+              path_in_string(${option.path}, value);
+          }}
+    };
+}

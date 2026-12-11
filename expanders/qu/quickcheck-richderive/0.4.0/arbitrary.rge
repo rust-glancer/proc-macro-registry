@@ -1,0 +1,55 @@
+macro_rules! Arbitrary {
+    derive() ($d:struct_or_enum) => {
+        ${let written = match d.where_clause { (where $($predicates:tt)+) => { $predicates }; _ => {}; }
+        let body = match d {
+            ($(#[$attrs:meta])* $vis:vis struct $name:ident { $($fields:tt)* }) => {
+                Self {
+                    ${for f in d.fields {
+                        ${f.name}: {
+                            ${when any { for default in f.options(quickcheck, (default)) } {
+                                ::core::default::Default::default()
+                            }}
+                            ${when none { for default in f.options(quickcheck, (default)) }
+                              when none { for custom in f.options(quickcheck, (arbitrary = $p:literal)) }
+                              when none { for custom in f.options(quickcheck, (with = $p:literal)) }
+                              { ::quickcheck::Arbitrary::arbitrary(g) }}
+                            ${when any { for custom in f.options(quickcheck, (arbitrary = $p:literal)) }
+                              { unimplemented!() }}
+                            ${when any { for custom in f.options(quickcheck, (with = $p:literal)) }
+                              { unimplemented!() }}
+                        },
+                    }}
+                }
+            };
+            _ => { unimplemented!() };
+        } {
+            impl ${d.impl_generics} ::quickcheck::Arbitrary for ${d.name}${d.type_generics}
+            where Self: ::core::clone::Clone + 'static, $written
+            {
+                fn arbitrary(g: &mut ::quickcheck::Gen) -> Self { $body }
+
+                fn shrink(&self) -> ::std::boxed::Box<dyn ::core::iter::Iterator<Item = Self>> {
+                    ::quickcheck::empty_shrinker()
+                }
+            }
+        }}
+    } reads {
+        ${for f in d.all_fields
+          for helper in f.attrs(#[quickcheck($($options:tt)*)])
+          {
+              ${for opt in helper.options.entries((arbitrary = $path:literal)) {
+                  note(${opt.head}, arbitrary);
+                  path_in_string(${opt.path}, value);
+              }}
+              ${for opt in helper.options.entries((shrink = $path:literal)) {
+                  note(${opt.head}, shrink);
+                  path_in_string(${opt.path}, value);
+              }}
+              ${for opt in helper.options.entries((with = $path:literal)) {
+                  note(${opt.head}, with);
+                  path_in_string(${opt.path}, module);
+              }}
+              ${for opt in helper.options.entries((default)) { note(${opt.head}, default); }}
+          }}
+    };
+}

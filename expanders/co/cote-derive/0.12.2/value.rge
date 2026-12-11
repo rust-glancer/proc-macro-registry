@@ -1,0 +1,64 @@
+macro_rules! CoteVal {
+    derive() ($d:struct_or_enum) => {
+        impl cote::prelude::RawValParser for ${d.name} {
+            type Error = cote::Error;
+
+            fn parse(raw: Option<&std::ffi::OsStr>, ctx: &cote::prelude::Ctx) -> Result<Self, Self::Error> {
+                ${for map in d.options(coteval, (mapraw = $value:expr)) { (${map.value})(raw, ctx) }}
+                ${for map in d.options(coteval, (mapstr = $value:expr)) {
+                    ${when any { for ignore in d.options(coteval, (igcase)) } {
+                        (${map.value})(cote::prelude::raw2str(raw)?.to_lowercase())
+                    }}
+                    ${when none { for ignore in d.options(coteval, (igcase)) } {
+                        (${map.value})(cote::prelude::raw2str(raw)?)
+                    }}
+                }}
+                ${for forward in d.options(coteval, (forward = $ty:ty))
+                  for map in d.options(coteval, (map = $value:expr))
+                  { <${forward.ty} as cote::prelude::RawValParser>::parse(raw, ctx).map(${map.value}) }}
+                ${when none { for map in d.options(coteval, (mapraw = $value:expr)) }
+                  when none { for map in d.options(coteval, (mapstr = $value:expr)) }
+                  when none { for map in d.options(coteval, (map = $value:expr)) }
+                  {
+                      ${let ordinary = match d {
+                          ($(#[$attribute:meta])* $vis:vis enum $name:ident { $($variants:tt)* }) => {
+                              ${when none { for v in d.variants for f in v.fields } {
+                                  let input = cote::prelude::raw2str(raw)?;
+                                  ${when any { for ignore in d.options(coteval, (igcase)) } {
+                                      let input = input.to_lowercase();
+                                  }}
+                                  let input: &str = input.as_ref();
+                                  let uid = ctx.uid()?;
+                                  ${for v in d.variants {
+                                      ${when none { for rename in v.options(coteval, (name = $name:literal)) } {
+                                          ${when any { for ignore in d.options(coteval, (igcase)) } {
+                                              if input == stringify!(${v.name}).to_lowercase() {
+                                                  return Ok(Self::${v.name});
+                                              }
+                                          }}
+                                          ${when none { for ignore in d.options(coteval, (igcase)) } {
+                                              if input == stringify!(${v.name}) { return Ok(Self::${v.name}); }
+                                          }}
+                                      }}
+                                      ${for rename in v.options(coteval, (name = $value:literal)) {
+                                          if input == ${rename.value} { return Ok(Self::${v.name}); }
+                                      }}
+                                      ${for alias in v.options(coteval, (alias = $value:literal)) {
+                                          if input == ${alias.value} { return Ok(Self::${v.name}); }
+                                      }}
+                                  }}
+                                  Err(cote::prelude::failure!("Unknown value for enum type `{}`: {}", stringify!(${d.name}), input).with_uid(uid))
+                              }}
+                              ${when any { for v in d.variants for f in v.fields } { unimplemented!() }}
+                          };
+                          _ => { unimplemented!() };
+                      } { $ordinary }}
+                  }}
+            }
+        }
+    } reads {
+        ${for option in d.options(coteval, (mapraw = $value:expr)) { expr(${option.value}); }}
+        ${for option in d.options(coteval, (mapstr = $value:expr)) { expr(${option.value}); }}
+        ${for option in d.options(coteval, (map = $value:expr)) { expr(${option.value}); }}
+    };
+}

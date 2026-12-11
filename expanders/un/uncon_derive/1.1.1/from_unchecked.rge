@@ -1,0 +1,122 @@
+macro_rules! FromUnchecked {
+    derive() ($d:named_struct) => {
+        ${let [field] = d.fields
+        let [] = d.options(uncon, (impl_from))
+        {
+            impl ${d.impl_generics} ::uncon::FromUnchecked<${field.ty}>
+                for ${d.name}${d.type_generics} ${d.where_clause}
+            {
+                unsafe fn from_unchecked(inner: ${field.ty}) -> Self {
+                    Self { ${field.name}: inner }
+                }
+            }
+
+            ${for alt in d.options(uncon, other, ($ty:ident)) {
+                impl ${d.impl_generics} ::uncon::FromUnchecked<${alt.ty}>
+                    for ${d.name}${d.type_generics} ${d.where_clause}
+                {
+                    unsafe fn from_unchecked(inner: ${alt.ty}) -> Self {
+                        unsafe { Self::from_unchecked(inner as ${field.ty}) }
+                    }
+                }
+            }}
+        }}
+    };
+
+    derive() ($d:tuple_struct) => {
+        ${let [field] = d.fields
+        let [] = d.options(uncon, (impl_from))
+        {
+            impl ${d.impl_generics} ::uncon::FromUnchecked<${field.ty}>
+                for ${d.name}${d.type_generics} ${d.where_clause}
+            {
+                unsafe fn from_unchecked(inner: ${field.ty}) -> Self {
+                    Self(inner)
+                }
+            }
+
+            ${for alt in d.options(uncon, other, ($ty:ident)) {
+                impl ${d.impl_generics} ::uncon::FromUnchecked<${alt.ty}>
+                    for ${d.name}${d.type_generics} ${d.where_clause}
+                {
+                    unsafe fn from_unchecked(inner: ${alt.ty}) -> Self {
+                        unsafe { Self::from_unchecked(inner as ${field.ty}) }
+                    }
+                }
+            }}
+        }}
+    };
+
+    derive() ($d:enum_item) => {
+        ${when none {
+            for variant in d.variants
+            for field in variant.fields
+        }
+        let selected = match d.name {
+            _ => {
+                ${for opt in d.options(repr, ($ty:ident))
+                  let primitive = match opt.ty {
+                      (u8) => { (u8) };
+                      (u16) => { (u16) };
+                      (u32) => { (u32) };
+                      (u64) => { (u64) };
+                      (u128) => { (u128) };
+                      (usize) => { (usize) };
+                      (i8) => { (i8) };
+                      (i16) => { (i16) };
+                      (i32) => { (i32) };
+                      (i64) => { (i64) };
+                      (i128) => { (i128) };
+                      (isize) => { (isize) };
+                      _ => {};
+                  }
+                  sep(,) { $primitive }}
+            };
+        }
+        let [repr] = selected.entries((($primitive:ty)))
+        let safe = match d.name {
+            _ => {
+                ${when any { for opt in d.options(uncon, (impl_from)) }
+                  when none {
+                      for variant in d.variants
+                      let explicit = match variant.discriminant { () => {}; _ => { (explicit) }; }
+                      let [_] = explicit.entries(((explicit)))
+                  }
+                  { (safe) }}
+            };
+        }
+        {
+            impl ${d.impl_generics} ::uncon::FromUnchecked<${repr.primitive}>
+                for ${d.name}${d.type_generics} ${d.where_clause}
+            {
+                unsafe fn from_unchecked(inner: ${repr.primitive}) -> Self {
+                    unimplemented!()
+                }
+            }
+            ${let [_] = safe.entries(((safe))) {
+                impl ${d.impl_generics} From<${repr.primitive}>
+                    for ${d.name}${d.type_generics} ${d.where_clause}
+                {
+                    fn from(inner: ${repr.primitive}) -> Self { unimplemented!() }
+                }
+            }}
+
+            ${for alt in d.options(uncon, other, ($ty:ident)) {
+                impl ${d.impl_generics} ::uncon::FromUnchecked<${alt.ty}>
+                    for ${d.name}${d.type_generics} ${d.where_clause}
+                {
+                    unsafe fn from_unchecked(inner: ${alt.ty}) -> Self {
+                        unsafe { Self::from_unchecked(inner as ${repr.primitive}) }
+                    }
+                }
+                ${let [_] = safe.entries(((safe))) {
+                impl ${d.impl_generics} From<${alt.ty}>
+                    for ${d.name}${d.type_generics} ${d.where_clause}
+                {
+                    fn from(inner: ${alt.ty}) -> Self { unimplemented!() }
+                }
+                }}
+            }}
+        }}
+    };
+}

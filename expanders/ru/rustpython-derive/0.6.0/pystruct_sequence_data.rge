@@ -1,0 +1,69 @@
+macro_rules! pystruct_sequence_data {
+    attr($($args:tt)*) ($d:named_struct) => {
+        ${let declaration = match d.impl_generics {
+            () => {
+                ${d.outer_attrs}
+                ${d.vis} struct ${d.name} ${d.where_clause} {
+                    ${for field in d.fields {
+                        ${for attr in field.attrs(#[$meta:meta])
+                          let retained = match attr.meta {
+                              (pystruct_sequence($($options:tt)*)) => {};
+                              _ => { #[${attr.meta}] };
+                          } { $retained }}
+                        ${field.vis} ${field.name}: ${field.ty},
+                    }}
+                }
+
+                impl ::rustpython_vm::types::PyStructSequenceData for ${d.name} {
+                    const REQUIRED_FIELD_NAMES: &'static [&'static str] = &[
+                        ${for field in d.fields
+                          let [] = field.options(pystruct_sequence, (skip))
+                          let [] = field.options(pystruct_sequence, (unnamed))
+                          { stringify!(${field.name}), }}
+                    ];
+                    const OPTIONAL_FIELD_NAMES: &'static [&'static str] = &[
+                        ${for field in d.fields
+                          when any { for option in field.options(pystruct_sequence, (skip)) }
+                          { stringify!(${field.name}), }}
+                    ];
+                    const UNNAMED_FIELDS_LEN: usize = 0
+                        ${for field in d.fields
+                          let [] = field.options(pystruct_sequence, (skip))
+                          when any { for option in field.options(pystruct_sequence, (unnamed)) }
+                          { + { let _ = stringify!(${field.name}); 1 } }};
+
+                    fn into_tuple(self, vm: &::rustpython_vm::VirtualMachine)
+                        -> ::rustpython_vm::builtins::PyTuple { unimplemented!() }
+
+                    ${when any { for option in args.entries((try_from_object)) } {
+                        fn try_from_elements(
+                            elements: ::std::vec::Vec<::rustpython_vm::PyObjectRef>,
+                            vm: &::rustpython_vm::VirtualMachine,
+                        ) -> ::rustpython_vm::PyResult<Self> { unimplemented!() }
+                    }}
+                }
+
+                ${when any { for option in args.entries((try_from_object)) } {
+                    impl ::rustpython_vm::TryFromObject for ${d.name} {
+                        fn try_from_object(
+                            vm: &::rustpython_vm::VirtualMachine,
+                            obj: ::rustpython_vm::PyObjectRef,
+                        ) -> ::rustpython_vm::PyResult<Self> { unimplemented!() }
+                    }
+                }}
+            };
+            _ => { $d };
+        } { $declaration }}
+    } reads {
+        ${for option in args.entries((try_from_object)) {
+            note(${option.head}, sequence_from_object);
+        }}
+        ${for field in d.fields
+          for option in field.options(pystruct_sequence, ($key:ident))
+          let help = match option.key {
+              (skip) => { note(${option.key}, sequence_hidden); };
+              (unnamed) => { note(${option.key}, sequence_unnamed); };
+              _ => {};
+          } { $help }}
+    };
+}

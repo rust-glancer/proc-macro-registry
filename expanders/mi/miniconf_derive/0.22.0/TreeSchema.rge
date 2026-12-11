@@ -1,0 +1,63 @@
+macro_rules! TreeSchema {
+    derive() ($record:named_struct) => {
+        ${let shape = match record.impl_generics { () => { (supported) }; _ => {}; }
+          let [supported] = shape.entries(((supported)))
+          when none { for opt in record.options(tree, (flatten)) } {
+            #[automatically_derived]
+            impl ::miniconf::TreeSchema for ${record.name} {
+                const SCHEMA: &'static ::miniconf::Schema = &::miniconf::Schema::named(&[
+                    ${for field in record.fields
+                      when none { for opt in field.options(tree, (skip)) }
+                      let name = match field {
+                          _ => {
+                              ${let [] = field.options(tree, (rename = $value:expr)) {
+                                  stringify!(${field.name})
+                              }}
+                              ${let [option] = field.options(tree, (rename = $value:expr))
+                                let label = match option.value {
+                                    ($value:literal) => { $value };
+                                    (($value:literal)) => { $value };
+                                    ($value:ident) => { stringify!($value) };
+                                    (($value:ident)) => { stringify!($value) };
+                                    _ => { stringify!(${field.name}) };
+                                } { $label }}
+                          };
+                      }
+                      let selected = match field {
+                          _ => {
+                              ${when none { for opt in field.options(tree, (with = $value:expr)) }
+                                when none { for opt in field.options(tree, (typ = $value:expr)) } { <${field.ty} as ::miniconf::TreeSchema>::SCHEMA }}
+                              ${when any { for opt in field.options(tree, (with = $value:expr)) } {
+                                  &::miniconf::Schema::LEAF
+                              }}
+                              ${when none { for opt in field.options(tree, (with = $value:expr)) }
+                                when any { for opt in field.options(tree, (typ = $value:expr)) } {
+                                  &::miniconf::Schema::LEAF
+                              }}
+                          };
+                      }
+                      {
+                          ::miniconf::Named::new($name, $selected, ::miniconf::Meta::EMPTY),
+                      }}
+                ]);
+            }
+        }}
+    } reads {
+        ${for field in record.fields
+          for attr in field.attrs(#[tree($($args:tt)*)])
+          for opt in attr.args.entries((skip), (rename = $value:expr), (with = $value:literal), (with = $value:path))
+          let help = match opt.head {
+              (skip) => { note(${opt.head}, skip); };
+              (rename) => { note(${opt.head}, rename); };
+              (with) => {
+                  note(${opt.head}, with);
+                  ${let reference = match opt.value {
+                      ($path:literal) => { path_in_string($path, module); };
+                      ($path:path) => { module($path); };
+                      _ => {};
+                  } { $reference }}
+              };
+              _ => {};
+          } { $help }}
+    };
+}

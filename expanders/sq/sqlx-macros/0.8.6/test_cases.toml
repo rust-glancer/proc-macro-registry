@@ -1,0 +1,171 @@
+version = "0.8.6"
+
+[[case]]
+export = "expand_query"
+features = ["macros"]
+name = "typed row and bind arguments from query_as"
+input = 'record = Row, source = "SELECT ?", args = [request.value, 5]'
+unknown = true
+reads = ["ty Row", "expr request.value", "expr 5"]
+
+[[case]]
+export = "expand_query"
+features = ["macros"]
+name = "a filename carries no Rust path role"
+input = 'source_file = "queries/list.sql", args = [value], checked = false'
+unknown = true
+reads = ["expr value"]
+
+[[case]]
+export = "FromRow"
+name = "named row"
+features = ["derive"]
+input = 'struct Row { value: i64 }'
+contains = ["impl<'a,R:::sqlx::Row>::sqlx::FromRow<'a,R>forRow", "&'a::std::primitive::str:::sqlx::ColumnIndex<R>", "i64:::sqlx::decode::Decode<'a,R::Database>", "i64:::sqlx::types::Type<R::Database>", "fnfrom_row(row:&'aR)->::sqlx::Result<Self>"]
+
+[[case]]
+export = "FromRow"
+name = "tuple fields read by index even with a helper"
+features = ["derive"]
+input = "struct Borrowed<'row>(#[sqlx(skip)] &'row str);"
+contains = [
+    "impl<'row,R:::sqlx::Row>::sqlx::FromRow<'row,R>forBorrowed<'row>",
+    "::std::primitive::usize:::sqlx::ColumnIndex<R>",
+    "&'rowstr:::sqlx::decode::Decode<'row,R::Database>",
+    "fnfrom_row(row:&'rowR)->::sqlx::Result<Self>",
+]
+excludes = ["::std::primitive::str:::sqlx::ColumnIndex<R>"]
+
+[[case]]
+export = "FromRow"
+name = "simple type parameter with a written where clause"
+features = ["derive"]
+input = "struct Tuple<T>(T) where T: Clone;"
+contains = [
+    "impl<'a,R:::sqlx::Row,T>::sqlx::FromRow<'a,R>forTuple<T>",
+    "T:::sqlx::types::Type<R::Database>,T:Clone",
+]
+
+[[case]]
+export = "FromRow"
+name = "conditional skip only changes the active field"
+features = ["derive"]
+input = '''
+struct Record {
+    #[cfg_attr(all(), sqlx(skip))]
+    local: Local,
+    #[sqlx(skipped)]
+    column: Column,
+    #[cfg(any())]
+    hidden: Hidden,
+}
+'''
+contains = ["Column:::sqlx::decode::Decode<'a,R::Database>"]
+excludes = ["Local:", "Hidden:"]
+notes = ["skip skip"]
+
+[[case]]
+export = "FromRow"
+name = "conversion source remains navigable without invented bounds"
+features = ["derive"]
+input = 'struct Record { #[sqlx(try_from = "crate::SourceId")] id: u64 }'
+excludes = ["FromRow"]
+reads = ['type_path "crate::SourceId"']
+notes = ["try_from try_from"]
+
+[[case]]
+export = "FromRow"
+name = "complex type parameter keeps its option help"
+features = ["derive"]
+input = "struct Record<T: Clone + Send> { #[sqlx(default)] field: T }"
+excludes = ["FromRow"]
+notes = ["field_default default"]
+
+[[case]]
+export = "FromRow"
+name = "flatten and JSON cannot be combined"
+features = ["derive"]
+input = "struct Record { #[sqlx(flatten, json)] data: Data }"
+excludes = ["FromRow"]
+notes = ["flatten flatten", "json json"]
+
+[[case]]
+export = "FromRow"
+name = "unit struct is unsupported"
+features = ["derive"]
+input = "struct Unit;"
+miss = true
+
+[[case]]
+export = "FromRow"
+name = "enum is unsupported"
+features = ["derive"]
+input = "enum Record { One(i64) }"
+miss = true
+
+[[case]]
+export = "Type"
+name = "transparent tuple forwards all three traits"
+features = ["derive"]
+input = '''
+#[sqlx(transparent, no_pg_array)]
+struct Key<T>(T) where T: Clone;
+'''
+contains = [
+    "Encode<'q,DB>forKey<T>whereT:::sqlx::Encode<'q,DB>,T:Clone",
+    "Decode<'r,DB>forKey<T>whereT:::sqlx::Decode<'r,DB>,T:Clone",
+    "Type<DB>forKey<T>whereT:::sqlx::Type<DB>,T:Clone",
+    "DB::ArgumentBuffer<'q>",
+]
+notes = ["transparent transparent", "no_pg_array no_pg_array"]
+
+[[case]]
+export = "Type"
+name = "ordinary tuple derives codecs without claiming a database type"
+features = ["derive", "sqlite"]
+input = "struct Key(i64);"
+contains = ["Encode<'q,DB>forKey", "Decode<'r,DB>forKey"]
+excludes = ["Type<DB>forKey"]
+
+[[case]]
+export = "Encode"
+name = "single-field tuple wrapper"
+features = ["derive"]
+input = "struct Key(i64);"
+contains = ["Encode<'q,DB>forKeywherei64:::sqlx::Encode<'q,DB>", "DB::ArgumentBuffer<'q>"]
+
+[[case]]
+export = "Decode"
+name = "integer enum takes the representation bounds"
+features = ["derive"]
+input = "#[repr(i16)] enum State { #[allow(dead_code)] Waiting = 1, Ready = 2 }"
+contains = ["Decode<'r,DB>forStatewherei16:::sqlx::Decode<'r,DB>", "DB::ValueRef<'r>"]
+
+[[case]]
+export = "Decode"
+name = "integer repr does not make a data-carrying enum decodable"
+features = ["derive"]
+input = "#[repr(i16)] enum State { Waiting { id: u32 }, Ready }"
+excludes = ["Decode"]
+
+[[case]]
+export = "test"
+name = "a database-managed test needs a different wrapper"
+features = ["macros", "migrate"]
+args = 'fixtures("users")'
+input = "async fn lookup(db: SqlitePool) -> sqlx::Result<()> { Ok(()) }"
+miss = true
+
+[[case]]
+export = "migrate"
+name = "default directory yields a migrator value"
+features = ["migrate"]
+input = ""
+contains = ["::sqlx::migrate::Migrator::DEFAULT"]
+
+[[case]]
+export = "migrate"
+name = "nonliteral directory is unsupported"
+features = ["migrate"]
+input = "migration_dir()"
+miss = true

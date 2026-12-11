@@ -1,0 +1,41 @@
+macro_rules! EdifactSerialize {
+    derive() ($item:named_struct) => {
+        ${let shape = match item.impl_generics { () => { (supported) }; _ => {}; }
+          let [_] = shape.entries(((supported)))
+          let [tag] = item.attrs(#[edifact(segment = $name:literal)])
+          when none { for field in item.fields let [] = field.attrs(#[edifact(element = $index:literal)]) }
+          when none {
+              for field in item.fields
+              let shape = match field.ty {
+                  (String) => { (supported) };
+                  (Option<String>) => { (supported) };
+                  _ => {};
+              }
+              let [] = shape.entries(((supported)))
+          } {
+            impl ::edifact::EdifactSerialize for ${item.name} {
+                fn edifact_serialize<E: ::edifact::EventEmitter>(
+                    &self, emitter: &mut E,
+                ) -> Result<(), ::edifact::EdifactError> {
+                    let mut parts = ::std::vec::Vec::new();
+                    ${for field in item.fields
+                      let [position] = field.attrs(#[edifact(element = $index:literal)])
+                      let option = match field.ty {
+                          (Option<String>) => { (optional) };
+                          _ => {};
+                      } {
+                        ${let [] = option.entries(((optional))) {
+                            parts.push((${position.index}, 0, ::std::borrow::Cow::Borrowed(self.${field.name}.as_str())));
+                        }}
+                        ${let [_] = option.entries(((optional))) {
+                            if let Some(value) = &self.${field.name} {
+                                parts.push((${position.index}, 0, ::std::borrow::Cow::Borrowed(value.as_str())));
+                            }
+                        }}
+                    }}
+                    ::edifact::emit_sparse_segment(emitter, ${tag.name}, &mut parts)
+                }
+            }
+        }}
+    };
+}

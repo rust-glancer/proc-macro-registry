@@ -1,0 +1,75 @@
+macro_rules! ast_node {
+    attr($($args:tt)*) ($d:named_struct) => {
+        ${let plain = match d.impl_generics { () => { plain }; _ => {}; }
+          let [_] = plain.entries((plain))
+          {
+            ${d.outer_attrs}
+            ${d.vis} struct ${d.name} {
+                ${for field in d.fields {
+                    ${field.outer_attrs} ${field.vis} ${field.name}: ${field.ty},
+                }}
+                ${when none {
+                    for field in d.fields
+                    let span = match field.name { (span) => { span }; _ => {}; }
+                    let [_] = span.entries((span))
+                } {
+                    pub span: core::ops::Range<usize>,
+                }}
+            }
+
+            impl iok::Span for ${d.name} {
+                fn span(&self) -> core::ops::Range<usize> { self.span.clone() }
+            }
+        }}
+    };
+
+    attr($($args:tt)*) ($d:enum_item) => {
+        ${let [] = d.impl_generics.entries(($($params:tt)+))
+          when none {
+              for variant in d.variants
+              let shape = match variant {
+                  ($(#[$attrs:meta])* $name:ident) => {};
+                  ($(#[$attrs:meta])* $name:ident($inner:ty $(,)?)) => {};
+                  _ => { unsupported };
+              }
+              let [_] = shape.entries((unsupported))
+          }
+          {
+              ${d.outer_attrs}
+              ${d.vis} enum ${d.name} {
+                  ${for variant in d.variants
+                    let payload = match variant {
+                        ($(#[$attrs:meta])* $name:ident($inner:ty $(,)?)) => { $inner };
+                        _ => { ${concat(${d.name}, ${variant.name})} };
+                    }
+                    { ${variant.outer_attrs} ${variant.name}($payload), }}
+              }
+
+              ${for variant in d.variants
+                let [] = variant.fields
+                let wrapper = match variant.name { _ => { ${concat(${d.name}, ${variant.name})} }; }
+                {
+                    ${d.outer_attrs}
+                    pub struct $wrapper {
+                        pub span: core::ops::Range<usize>
+                    }
+
+                    impl iok::Span for $wrapper {
+                        fn span(&self) -> core::ops::Range<usize> { self.span.clone() }
+                    }
+
+                    impl From<core::ops::Range<usize>> for $wrapper {
+                        fn from(span: core::ops::Range<usize>) -> Self { Self { span } }
+                    }
+                }}
+
+              impl iok::Span for ${d.name} {
+                  fn span(&self) -> core::ops::Range<usize> {
+                      match self {
+                          ${for variant in d.variants { Self::${variant.name}(inner) => inner.span(), }}
+                      }
+                  }
+              }
+          }}
+    };
+}

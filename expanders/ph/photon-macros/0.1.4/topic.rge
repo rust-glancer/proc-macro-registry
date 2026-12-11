@@ -1,0 +1,71 @@
+macro_rules! topic {
+    attr(name = $topic:literal $(, keyed_by = $key:literal)? $(,)?)
+    ($(#[$attrs:meta])* $vis:vis struct $name:ident { $($fields:tt)* }) => {
+        #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+        $(#[$attrs])*
+        $vis struct $name { $($fields)* }
+
+        impl $name {
+            pub async fn publish_on(self, photon: &photon::Photon) -> photon::Result<String> {
+                let payload_json = serde_json::to_value(&self)?;
+                let actor_json = serde_json::json!({"System": {"operation": "photon_publish"}});
+                let topic_key: Option<String> = None;
+                $(
+                    let topic_key = match payload_json.get($key) {
+                        Some(value) => {
+                            Some(value.as_str().map(str::to_owned).unwrap_or_else(|| value.to_string()))
+                        }
+                        None => {
+                            return Err(photon::PhotonError::Internal(format!(
+                                "keyed_by field {} missing from payload for topic {}",
+                                $key, $topic
+                            )));
+                        }
+                    };
+                )?
+                photon.publish($topic, topic_key.as_deref(), actor_json, payload_json).await
+            }
+
+            pub async fn publish(self) -> photon::Result<String> {
+                let photon = photon::default().ok_or_else(|| {
+                    photon::PhotonError::Internal("Photon not configured".to_owned())
+                })?;
+                self.publish_on(&photon).await
+            }
+
+            pub async fn subscribe_on(
+                photon: &photon::Photon,
+                opts: photon::SubscribeOpts,
+            ) -> photon::Result<std::pin::Pin<std::boxed::Box<dyn futures::Stream<Item = photon::Result<photon::Envelope<$name>>> + Send>>> {
+                let after_seq = if opts.mode == photon::SubscriptionMode::Durable
+                    && opts.subscription_name.is_some()
+                {
+                    let name = opts.subscription_name.as_deref().ok_or(
+                        photon::PhotonError::SubscriptionNameRequired,
+                    )?;
+                    photon.get_checkpoint_seq(name, $topic, opts.topic_key_filter.as_deref()).await?
+                } else {
+                    None
+                };
+                let stream = photon.subscribe($topic, opts.topic_key_filter.as_deref(), after_seq);
+                let mapped = futures::StreamExt::map(stream, |result: photon::Result<photon::Event>| {
+                    result.and_then(|event| {
+                        let payload = serde_json::from_value(event.payload_json.clone())
+                            .map_err(|error| photon::PhotonError::PayloadError(error.to_string()))?;
+                        Ok(photon::Envelope { event, payload })
+                    })
+                });
+                Ok(std::boxed::Box::pin(mapped))
+            }
+
+            pub async fn subscribe(
+                opts: photon::SubscribeOpts,
+            ) -> photon::Result<std::pin::Pin<std::boxed::Box<dyn futures::Stream<Item = photon::Result<photon::Envelope<$name>>> + Send>>> {
+                let photon = photon::default().ok_or_else(|| {
+                    photon::PhotonError::Internal("Photon not configured".to_owned())
+                })?;
+                Self::subscribe_on(&photon, opts).await
+            }
+        }
+    };
+}

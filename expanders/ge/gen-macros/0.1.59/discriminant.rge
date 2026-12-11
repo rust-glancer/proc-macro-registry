@@ -1,0 +1,43 @@
+macro_rules! Discriminant {
+    derive() ($d:enum_item) => {
+        ${when none {
+              for attr in d.attrs(#[discriminant($($args:tt)*)])
+              for opt in attr.args.entries(($written:meta))
+              let [] = opt.written.entries((also_display), (method = "kind"), (method = "discriminant"), (case = $case:literal))
+          }
+          let method = match d.name {
+              _ => {
+                  ${when any { for opt in d.options(discriminant, (method = "kind")) } { kind }}
+                  ${when none { for opt in d.options(discriminant, (method = "kind")) } { discriminant }}
+              };
+          }
+          {
+              impl ${d.impl_generics} ${d.name}${d.type_generics} ${d.where_clause} {
+                  pub const fn ${method}(&self) -> &'static str {
+                      match self {
+                          ${for v in d.variants
+                            let [name] = v.options(discriminant, (name = $value:literal))
+                            let pattern = match v {
+                                ($(#[$attr:meta])* $name:ident($($fields:tt)*)) => { Self::${v.name}(..) };
+                                ($(#[$attr:meta])* $name:ident { $($fields:tt)* }) => { Self::${v.name} { .. } };
+                                _ => { Self::${v.name} };
+                            }
+                            { ${pattern} => ${name.value}, }}
+                          _ => unimplemented!(),
+                      }
+                  }
+              }
+
+              ${when any { for attr in d.options(discriminant, (also_display)) } {
+                  impl ${d.impl_generics} ::core::fmt::Display for ${d.name}${d.type_generics} ${d.where_clause} {
+                      fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+                          f.write_str(self.${method}())
+                      }
+                  }
+              }}
+          }}
+    } reads {
+        ${for v in d.variants for attr in v.attrs(#[discriminant($($args:tt)*)])
+          for opt in attr.args.entries((name = $value:literal)) { note(${opt.head}, name); }}
+    };
+}

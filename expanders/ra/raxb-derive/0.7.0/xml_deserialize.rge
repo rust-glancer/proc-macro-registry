@@ -1,0 +1,57 @@
+macro_rules! XmlDeserialize {
+    derive() ($s:named_struct) => {
+        ${let [root] = s.attrs(#[raxb(root = $tag:literal)])
+          when any { for field in s.fields }
+          when none {
+              for field in s.fields
+              let [] = field.attrs(#[raxb(name = $name:literal, ty = "attr")])
+          }
+          when none {
+              for field in s.fields
+              let string = match field.ty { (String) => { yes }; _ => {}; }
+              let [] = string.entries((yes))
+          }
+          {
+              impl ${s.impl_generics} ::raxb::de::XmlDeserialize for ${s.name}${s.type_generics} ${s.where_clause} {
+                  fn root() -> Option<::raxb::ty::XmlTag> {
+                      Some(${root.tag})
+                  }
+
+                  fn xml_deserialize<R: ::std::io::BufRead>(
+                      _: &mut ::raxb::quick_xml::NsReader<R>,
+                      _: ::raxb::ty::XmlTag,
+                      _: ::raxb::ty::XmlTargetNs,
+                      attributes: ::raxb::quick_xml::events::attributes::Attributes,
+                      _: bool,
+                  ) -> ::raxb::de::XmlDeserializeResult<Self> {
+                      ${for field in s.fields { let mut ${field.name} = Option::<String>::None; }}
+                      for attribute in attributes.flatten() {
+                          match attribute.key.local_name().as_ref().as_bytes() {
+                              ${for field in s.fields
+                                let [metadata] = field.attrs(#[raxb(name = $name:literal, ty = "attr")])
+                                {
+                                    ${metadata.name} => {
+                                        let value = ::raxb::quick_xml::escape::unescape(attribute.value.as_ref())?;
+                                        ${field.name} = Some(value.to_string());
+                                    },
+                                }}
+                              _ => {},
+                          }
+                      }
+                      Ok(Self {
+                          ${for field in s.fields {
+                              ${field.name}: ${field.name}.ok_or(::raxb::de::XmlDeserializeError::MissingAttribute(
+                                  ::raxb::ty::S(::core::stringify!(${field.name}).as_bytes()),
+                              ))?,
+                          }}
+                      })
+                  }
+              }
+          }}
+    } reads {
+        ${for root in s.attrs(#[raxb(root = $tag:literal)]) { note(${root.tag}, root); }}
+        ${for field in s.fields
+          for metadata in field.attrs(#[raxb(name = $name:literal, ty = "attr")])
+          { note(${metadata.name}, attribute_name); }}
+    };
+}

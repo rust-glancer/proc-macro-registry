@@ -1,0 +1,127 @@
+macro_rules! Plural {
+    derive() ($item:struct_or_enum) => {
+        ${let shape = match item {
+              ($(#[$attrs:meta])* $vis:vis struct $name:ident $($tail:tt)*) => { valid };
+              _ => {};
+          }
+          let [_] = shape.entries((valid))
+          let [field] = item.fields
+          let member = match field {
+              ($(#[$attrs:meta])* $vis:vis $name:ident : $ty:ty) => { $name };
+              _ => { 0 };
+          }
+          let supported = match field.ty.last_segment {
+              (Vec<$inner:ty $(,)?>) => { vec };
+              _ => {};
+          }
+          for vector in supported.entries((vec))
+          let element = match field.ty.last_segment {
+              (Vec<$inner:ty $(,)?>) => { $inner };
+              _ => {};
+          }
+          let requested = match item.name {
+              _ => {
+                  ${for attribute in item.attrs(#[plural($($options:tt)*)])
+                    for option in attribute.options.entries(($method:ident))
+                    { ${option.method}, }}
+              };
+          }
+          let enabled = match requested {
+              () => { all_methods };
+              _ => { $requested };
+          }
+        {
+            impl ${item.impl_generics} ${item.name}${item.type_generics} ${item.where_clause} {
+                ${when any { for option in enabled.entries((all_methods), (len)) } {
+                    pub fn len(&self) -> usize { self.$member.len() }
+                }}
+                ${when any { for option in enabled.entries((all_methods), (is_empty)) } {
+                    pub fn is_empty(&self) -> bool { self.$member.is_empty() }
+                }}
+                ${when any { for option in enabled.entries((all_methods), (iter)) } {
+                    pub fn iter(&self) -> impl Iterator<Item = &$element> {
+                          self.$member.iter()
+                      }
+                }}
+                ${when any { for option in enabled.entries((all_methods), (capacity)) } {
+                    pub fn capacity(&self) -> usize { self.$member.capacity() }
+                }}
+                ${when any { for option in enabled.entries((all_methods), (reserve)) } {
+                    pub fn reserve(&mut self, additional: usize) { self.$member.reserve(additional) }
+                }}
+                ${when any { for option in enabled.entries((all_methods), (with_capacity)) } {
+                    pub fn with_capacity(capacity: usize) -> Self {
+                          Self { $member: <${field.ty}>::with_capacity(capacity) }
+                      }
+                }}
+                ${when any { for option in enabled.entries((all_methods), (new)) } {
+                    pub fn new() -> Self { Self { $member: <${field.ty}>::new() } }
+                }}
+                ${when any { for option in enabled.entries((all_methods), (clear)) } {
+                    pub fn clear(&mut self) { self.$member.clear() }
+                }}
+            }
+            ${when any { for option in enabled.entries((all_methods), (from_plural)) } {
+                impl ${item.impl_generics} From<${item.name}${item.type_generics}>
+                      for ${field.ty} ${item.where_clause}
+                  {
+                      fn from(value: ${item.name}${item.type_generics}) -> Self { value.$member }
+                  }
+            }}
+            ${when any { for option in enabled.entries((all_methods), (from_inner)) } {
+                impl ${item.impl_generics} From<${field.ty}>
+                      for ${item.name}${item.type_generics} ${item.where_clause}
+                  {
+                      fn from(value: ${field.ty}) -> Self { Self { $member: value } }
+                  }
+            }}
+            ${when any { for option in enabled.entries((all_methods), (extend)) } {
+                impl ${item.impl_generics} core::iter::Extend<$element>
+                      for ${item.name}${item.type_generics} ${item.where_clause}
+                  {
+                      fn extend<I: IntoIterator<Item = $element>>(&mut self, iter: I) {
+                          self.$member.extend(iter);
+                      }
+                  }
+            }}
+            ${when any { for option in enabled.entries((all_methods), (from_iter)) } {
+                impl ${item.impl_generics} core::iter::FromIterator<$element>
+                      for ${item.name}${item.type_generics} ${item.where_clause}
+                  {
+                      fn from_iter<I: IntoIterator<Item = $element>>(iter: I) -> Self {
+                          Self { $member: iter.into_iter().collect() }
+                      }
+                  }
+            }}
+            ${when any { for option in enabled.entries((all_methods), (into_iter)) } {
+                impl ${item.impl_generics} IntoIterator
+                      for ${item.name}${item.type_generics} ${item.where_clause}
+                  {
+                      type Item = $element;
+                      type IntoIter = <${field.ty} as IntoIterator>::IntoIter;
+
+                      fn into_iter(self) -> Self::IntoIter { self.$member.into_iter() }
+                  }
+            }}
+            ${when any { for option in enabled.entries((all_methods), (into_iter_ref)) } {
+                ${let params = match item.impl_generics {
+                      () => { <'plural> };
+                      (<$type_param:ident>) => { <'plural, $type_param> };
+                      _ => {};
+                  }
+                  let reference = match params {
+                    () => {};
+                    _ => { supported };
+                }
+                for owner in reference.entries((supported)) {
+                      impl $params IntoIterator for &'plural ${item.name}${item.type_generics} ${item.where_clause} {
+                          type Item = &'plural $element;
+                          type IntoIter = <&'plural ${field.ty} as IntoIterator>::IntoIter;
+
+                          fn into_iter(self) -> Self::IntoIter { self.$member.iter() }
+                      }
+                  }}
+            }}
+        }}
+    };
+}

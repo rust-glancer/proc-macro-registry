@@ -1,0 +1,65 @@
+macro_rules! ZeroCopy {
+    derive() ($s:named_struct) => {
+        ${let [_] = s.attrs(repr)
+          let [] = s.attrs(zero_copy)
+          let [] = s.type_generics.entries(($($generics:tt)+))
+          when any { for field in s.fields }
+          when none { for field in s.fields for helper in field.attrs(zero_copy) }
+          let layout = match s.name {
+              _ => {
+                  ${let [_] = s.attrs(#[repr(C)]) { c }}
+                  ${let [_] = s.attrs(#[repr(transparent)]) let [_] = s.fields { transparent }}
+              };
+          }
+          let [_] = layout.entries(($kind:ident))
+          {
+              #[automatically_derived]
+              unsafe impl musli_zerocopy::__private::ZeroCopy for ${s.name} {
+                  const ANY_BITS: bool = true ${for field in s.fields {
+                      && <${field.ty} as musli_zerocopy::__private::ZeroCopy>::ANY_BITS
+                  }};
+                  const PADDED: bool = ::core::mem::size_of::<Self>() > (0 ${for field in s.fields {
+                      + ::core::mem::size_of::<${field.ty}>()
+                  }}) ${for field in s.fields {
+                      || <${field.ty} as musli_zerocopy::__private::ZeroCopy>::PADDED
+                  }};
+                  const CAN_SWAP_BYTES: bool = true ${for field in s.fields {
+                      && <${field.ty} as musli_zerocopy::__private::ZeroCopy>::CAN_SWAP_BYTES
+                  }};
+
+                  unsafe fn pad(padder: &mut musli_zerocopy::buf::Padder<'_, Self>) {
+                      ${let [_] = layout.entries((c)) for field in s.fields {
+                          unsafe { musli_zerocopy::buf::Padder::pad::<${field.ty}>(padder); }
+                      }}
+                      ${let [_] = layout.entries((transparent)) let [field] = s.fields {
+                          unsafe { <${field.ty} as musli_zerocopy::__private::ZeroCopy>::pad(
+                              musli_zerocopy::buf::Padder::transparent::<${field.ty}>(padder)
+                          ); }
+                      }}
+                  }
+
+                  unsafe fn validate(
+                      validator: &mut musli_zerocopy::buf::Validator<'_, Self>,
+                  ) -> musli_zerocopy::__private::result::Result<(), musli_zerocopy::Error> {
+                      ${let [_] = layout.entries((c)) for field in s.fields {
+                          unsafe { musli_zerocopy::buf::Validator::validate::<${field.ty}>(validator)?; }
+                      }}
+                      ${let [_] = layout.entries((transparent)) let [field] = s.fields {
+                          unsafe { <${field.ty} as musli_zerocopy::__private::ZeroCopy>::validate(
+                              musli_zerocopy::buf::Validator::transparent::<${field.ty}>(validator)
+                          )?; }
+                      }}
+                      Ok(())
+                  }
+
+                  fn swap_bytes<__E: musli_zerocopy::__private::ByteOrder>(self) -> Self {
+                      <__E as musli_zerocopy::__private::ByteOrder>::try_map(self, |this| Self {
+                          ${for field in s.fields {
+                              ${field.name}: <${field.ty} as musli_zerocopy::__private::ZeroCopy>::swap_bytes::<__E>(this.${field.name}),
+                          }}
+                      })
+                  }
+              }
+          }}
+    };
+}

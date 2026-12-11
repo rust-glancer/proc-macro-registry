@@ -1,0 +1,69 @@
+macro_rules! Deserialize {
+    derive() ($d:struct_or_enum) => {
+        ${let shape = match d {
+              ($(#[$attr:meta])* $vis:vis enum $name:ident $($rest:tt)*) => { yes };
+              ($(#[$attr:meta])* $vis:vis struct $name:ident ($($fields:tt)*) ;) => { yes };
+              ($(#[$attr:meta])* $vis:vis struct $name:ident <$lifetime:lifetime> ($($fields:tt)*) ;) => { yes };
+              ($(#[$attr:meta])* $vis:vis struct $name:ident { $($fields:tt)* }) => { yes };
+              ($(#[$attr:meta])* $vis:vis struct $name:ident <$lifetime:lifetime> { $($fields:tt)* }) => { yes };
+              _ => {};
+          }
+          let [_] = shape.entries((yes))
+          let generic = match d.impl_generics {
+              () => { yes };
+              (<$lifetime:lifetime>) => { yes };
+              _ => {};
+          }
+          let [_] = generic.entries((yes))
+          let binder = match d.type_generics {
+              () => { (<'input>) ('input) };
+              (<$lifetime:lifetime>) => { (<$lifetime>) ($lifetime) };
+              _ => {};
+          }
+          let [params] = binder.entries((($($generics:tt)*) ($lifetime:lifetime)))
+          {
+              impl ${params.generics} ::simd_json_derive::Deserialize<${params.lifetime}>
+                  for ${d.name}${d.type_generics}
+              {
+                  fn from_tape(tape: &mut ::simd_json_derive::Tape<${params.lifetime}>) -> ::simd_json_derive::de::Result<Self>
+                  where Self: std::marker::Sized + ${params.lifetime}
+                  {
+                      ::core::unimplemented!()
+                  }
+              }
+          }}
+    } reads {
+        ${for option in d.options(simd_json, ($key:ident = $value:literal))
+          for matched in option.key.entries((rename_all))
+          { note(${matched.head}, rename_all); }}
+        ${for option in d.options(serde, ($key:ident = $value:literal))
+          for matched in option.key.entries((rename_all))
+          { note(${matched.head}, rename_all); }}
+        ${for field in d.all_fields
+          for option in field.options(simd_json, ($key:ident = $value:literal))
+          let help = match option.key {
+              (rename) => { note(${option.key}, rename); };
+              _ => {};
+          } { $help }}
+        ${for option in d.options(simd_json, ($key:ident))
+          for matched in option.key.entries((deny_unknown_fields))
+          { note(${matched.head}, deny_unknown_fields); }}
+        ${for field in d.all_fields
+          for option in field.options(simd_json, ($key:ident))
+          for matched in option.key.entries((borrow))
+          { note(${matched.head}, borrow); }}
+        ${for field in d.all_fields
+          for option in field.options(serde, ($key:ident = $value:literal))
+          let help = match option.key {
+              (rename) => { note(${option.key}, rename); };
+              _ => {};
+          } { $help }}
+        ${for option in d.options(serde, ($key:ident))
+          for matched in option.key.entries((deny_unknown_fields))
+          { note(${matched.head}, deny_unknown_fields); }}
+        ${for field in d.all_fields
+          for option in field.options(serde, ($key:ident))
+          for matched in option.key.entries((borrow))
+          { note(${matched.head}, borrow); }}
+    };
+}

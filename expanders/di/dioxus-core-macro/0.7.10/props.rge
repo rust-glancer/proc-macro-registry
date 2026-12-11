@@ -1,0 +1,138 @@
+macro_rules! Props {
+    derive() ($s:named_struct) => {
+        // For a one-field builder, the state is ((),) before setting the field and ((T,),) after.
+        ${let [field] = s.fields
+          let [] = s.attrs(props)
+          let support = match s.type_generics {
+              () => { plain };
+              _ => {};
+          }
+          let initial = match field.name {
+              (key) => {};
+              _ => {
+                  ${let [] = field.options(props, (skip)) { ((),) }}
+                  ${let [_] = field.options(props, (skip))
+                    let [_] = field.options(props, (default $(= $value:expr)?))
+                    { () }}
+              };
+          }
+          let spec = match support { (plain) => { (${initial}) }; _ => {}; }
+          let generated = match spec {
+              (($state:ty)) => {
+                  ${s.vis} struct ${concat(${s.name}, Builder)}<Fields> {
+                      fields: Fields,
+                  }
+                  impl ${s.name} ${s.where_clause} {
+                      ${s.vis} fn builder() -> ${concat(${s.name}, Builder)}<$state> {
+                          unimplemented!()
+                      }
+                  }
+                  impl dioxus_core::Properties for ${s.name} where Self: Clone {
+                      type Builder = ${concat(${s.name}, Builder)}<$state>;
+                      fn builder() -> Self::Builder { unimplemented!() }
+                      fn memoize(&mut self, new: &Self) -> bool { unimplemented!() }
+                  }
+
+                  // Known simple setter conversions. Leave type-specific signal or attribute setters unknown.
+                  ${let category = match field.ty.last_segment {
+                      (String) => { display };
+                      (Option<$inner:ty>) => {
+                          ${let [] = field.options(props, (!optional)) { converted }}
+                      };
+                      ($name:ident) => {
+                          ${let simple = match field.ty {
+                              (bool) => { plain };
+                              (u32) => { plain };
+                              (u64) => { plain };
+                              (usize) => { plain };
+                              (i32) => { plain };
+                              _ => {};
+                          }
+                          let setter = match simple {
+                              (plain) => {
+                                  ${let [] = field.options(props, (into))
+                                    let [] = field.options(props, (displayable)) { plain }}
+                                  ${let [_] = field.options(props, (into)) { converted }}
+                                  ${let [] = field.options(props, (into))
+                                    let [_] = field.options(props, (displayable)) { display }}
+                              };
+                              _ => {};
+                          }
+                          { $setter }}
+                      };
+                      _ => {};
+                  }
+                  let arg = match category {
+                      (plain) => { () (${field.ty}) };
+                      (display) => { () (impl ::core::fmt::Display) };
+                      (converted) => { (<Marker>) (impl dioxus_core::SuperInto<${field.ty}, Marker>) };
+                      _ => {};
+                  }
+                  let setter = match arg {
+                      (($($generics:tt)*) ($ty:ty)) => {
+                          ${let [] = field.options(props, (skip))
+                            let [] = field.options(props, (extends = $value:expr))
+                            let [] = field.options(props, (strip_option))
+                            let [] = field.options(props, (optional)) {
+                              impl ${concat(${s.name}, Builder)}<((),)> {
+                                  pub fn ${field.name} $generics (self, value: $ty)
+                                      -> ${concat(${s.name}, Builder)}<((${field.ty},),)> {
+                                      unimplemented!()
+                                  }
+                              }
+                          }}
+                      };
+                      _ => {};
+                  }
+                  { $setter }}
+
+                  ${let [] = field.options(props, (skip)) {
+                      impl ${concat(${s.name}, Builder)}<((${field.ty},),)> {
+                          pub fn build(self) -> ${s.name} { unimplemented!() }
+                      }
+                  }}
+                  ${let default = match field.ty.last_segment {
+                      (Option<$inner:ty>) => {
+                          ${let [] = field.options(props, (!optional)) { optional }}
+                      };
+                      _ => {};
+                  }
+                  let ready = match default {
+                      (optional) => { ready };
+                      _ => {
+                          ${let [_] = field.options(props, (default $(= $value:expr)?)) { ready }}
+                      };
+                  }
+                  let build = match ready {
+                      (ready) => {
+                          impl ${concat(${s.name}, Builder)}<$state> {
+                              pub fn build(self) -> ${s.name} { unimplemented!() }
+                          }
+                      };
+                      _ => {};
+                  }
+                  { $build }}
+              };
+              _ => {};
+          }
+          { $generated }}
+    } reads {
+        ${for field in s.fields
+          for attr in field.attrs(#[props($($args:tt)*)])
+          for opt in attr.args.entries(($key:ident $(= $value:expr)?))
+          let source = match opt.value {
+              () => {};
+              _ => { expr(${opt.value}); };
+          }
+          let help = match opt.key {
+              (default) => { note(${opt.head}, default); $source };
+              (skip) => { note(${opt.head}, skip); };
+              (into) => { note(${opt.head}, into); };
+              (optional) => { note(${opt.head}, optional); };
+              (displayable) => { note(${opt.head}, displayable); };
+              (extends) => { note(${opt.head}, extends); $source };
+              _ => {};
+          }
+          { $help }}
+    };
+}

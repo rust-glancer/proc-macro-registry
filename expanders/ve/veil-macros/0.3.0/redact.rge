@@ -1,0 +1,114 @@
+macro_rules! Redact {
+    derive() ($item:named_struct) => {
+        ${let redacted = match item.name {
+            _ => {
+                ${when any { for option in item.options(redact, (all)) } { mask, }}
+                ${for field in item.fields when any { for attr in field.attrs(redact) }
+                  when none { for option in field.options(redact, (skip)) } { mask, }}
+            };
+        }
+          let replacement = match item.name {
+              _ => {
+                  ${for option in item.options(redact, (with = $value:literal)) { custom, }}
+                  ${for field in item.fields for option in field.options(redact, (with = $value:literal)) { custom, }}
+              };
+          }
+          when any { for option in redacted.entries((mask)) } {
+              impl ${item.impl_generics} ::std::fmt::Debug for ${item.name}${item.type_generics} ${item.where_clause} {
+                  fn fmt(&self, fmt: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+                      ${when any { for option in replacement.entries((custom)) } { ::core::unimplemented!() }}
+                      ${when none { for option in replacement.entries((custom)) } {
+                          let alternate = fmt.alternate();
+                          let mut out = fmt.debug_struct(::core::stringify!(${item.name}));
+                          ${for field in item.fields
+                            let marker = match field.name {
+                                _ => {
+                                    ${when any { for attr in field.attrs(redact) } { field, }}
+                                    ${when any { for option in item.options(redact, (all)) } { all, }}
+                                };
+                            }
+                            let settings = match field.name {
+                                _ => {
+                                    ${for attr in field.attrs(#[redact($($options:tt)*)]) { ${attr.options} }}
+                                    ${when none { for attr in field.attrs(redact) } {
+                                        ${for attr in item.attrs(#[redact($($options:tt)*)]) { ${attr.options} }}
+                                    }}
+                                };
+                            }
+                            let flags = match settings.entry(len, (fixed = $len:literal)) {
+                                ($len:literal) => { veil::private::RedactionLength::Fixed(::core::num::NonZeroU8::new($len).unwrap()) };
+                                _ => {
+                                    ${when any { for option in settings.entries((partial)) } { veil::private::RedactionLength::Partial }}
+                                    ${when none { for option in settings.entries((partial)) } { veil::private::RedactionLength::Full }}
+                                };
+                            }
+                            let target = match field.name {
+                                _ => {
+                                    ${when any { for option in settings.entries((display)) } {
+                                        veil::private::RedactionTarget::Display(&self.${field.name})
+                                    }}
+                                    ${when none { for option in settings.entries((display)) } {
+                                        veil::private::RedactionTarget::Debug { this: &self.${field.name}, alternate }
+                                    }}
+                                };
+                            }
+                            let specialization = match field.ty.last_segment {
+                                (Option<$value:ty $(,)?>) => { Some(veil::private::RedactSpecialization::Option) };
+                                _ => { None };
+                            }
+                            let value = match field.name {
+                                _ => {
+                                    ${when any { for option in field.options(redact, (skip)) } { &self.${field.name} }}
+                                    ${when none { for option in field.options(redact, (skip)) } {
+                                        ${when none { for option in marker.entries(($flag:ident)) } { &self.${field.name} }}
+                                        ${when any { for option in marker.entries(($flag:ident)) } {
+                                            &veil::private::RedactionFormatter {
+                                                this: $target,
+                                                flags: veil::private::RedactFlags {
+                                                    redact_length: $flags,
+                                                    redact_content: veil::private::RedactionContent::Asterisks,
+                                                },
+                                                specialization: $specialization,
+                                            }
+                                        }}
+                                    }}
+                                };
+                            } {
+                                out.field(::core::stringify!(${field.name}), $value);
+                            }}
+                          out.finish()
+                      }}
+                  }
+              }
+          }}
+    };
+
+    derive() ($item:tuple_struct) => {
+        ${let redacted = match item.name {
+            _ => {
+                ${when any { for option in item.options(redact, (all)) } { mask, }}
+                ${for field in item.fields when any { for attr in field.attrs(redact) } { mask, }}
+            };
+        }
+          when any { for option in redacted.entries((mask)) } {
+              impl ${item.impl_generics} ::std::fmt::Debug for ${item.name}${item.type_generics} ${item.where_clause} {
+                  fn fmt(&self, _fmt: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { ::core::unimplemented!() }
+              }
+          }}
+    };
+
+    derive() ($item:enum_item) => {
+        ${let redacted = match item.name {
+            _ => {
+                ${when any { for attr in item.attrs(redact) } { mask, }}
+                ${for variant in item.variants when any { for attr in variant.attrs(redact) } { mask, }}
+                ${for field in item.all_fields when any { for attr in field.attrs(redact) } { mask, }}
+            };
+        }
+          when any { for option in redacted.entries((mask)) } {
+              impl ${item.impl_generics} ::std::fmt::Debug for ${item.name}${item.type_generics} ${item.where_clause} {
+                  fn fmt(&self, _fmt: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { ::core::unimplemented!() }
+              }
+          }}
+    };
+}

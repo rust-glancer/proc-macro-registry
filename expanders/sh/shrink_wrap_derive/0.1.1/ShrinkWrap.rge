@@ -1,0 +1,81 @@
+macro_rules! ShrinkWrap {
+    derive() ($d:named_struct) => {
+        ${let scope = match d.impl_generics {
+              () => { ('i) };
+              (<$written:lifetime>) => { ($written) };
+              _ => {};
+          }
+          let [s] = scope.entries((($reader:lifetime)))
+          when none { for _ in d.attrs(final_structure) }
+          when none { for _ in d.attrs(self_describing) }
+          when none { for _ in d.attrs(sized) }
+          when none {
+              for f in d.fields
+              let supported = match f.ty {
+                  (bool) => { yes };
+                  (u8) => { yes };
+                  (u16) => { yes };
+                  (u32) => { yes };
+                  (u64) => { yes };
+                  (i8) => { yes };
+                  (i16) => { yes };
+                  (i32) => { yes };
+                  (i64) => { yes };
+                  (&$life:lifetime str) => { yes };
+                  _ => {};
+              }
+              let [] = supported.entries((yes))
+          }
+          when none { for f in d.fields for _ in f.attrs(flag) }
+          when none { for f in d.fields for _ in f.attrs(default) }
+          when none { for f in d.fields for _ in f.attrs(since) }
+          {
+              impl ${d.impl_generics} SerializeShrinkWrap for ${d.name}${d.type_generics} ${d.where_clause} {
+                  const ELEMENT_SIZE: ElementSize = ElementSize::Unsized;
+
+                  fn ser_shrink_wrap(&self, wr: &mut BufWriter) -> Result<(), ShrinkWrapError> {
+                      ${for f in d.fields {
+                          wr.write(&self.${f.name})?;
+                      }}
+                      Ok(())
+                  }
+              }
+
+              impl<${s.reader}> DeserializeShrinkWrap<${s.reader}> for ${d.name}${d.type_generics} ${d.where_clause} {
+                  const ELEMENT_SIZE: ElementSize = ElementSize::Unsized;
+
+                  fn des_shrink_wrap<'di>(rd: &'di mut BufReader<${s.reader}>) -> Result<Self, ShrinkWrapError> {
+                      Ok(Self {
+                          ${for f in d.fields {
+                              ${f.name}: rd.read()?,
+                          }}
+                      })
+                  }
+              }
+          }}
+    };
+    derive() ($d:enum_item) => {
+        ${let [] = d.impl_generics.entries(($($generic:tt)+))
+          let [_] = d.attrs(#[ww_repr($repr:ident)])
+          when none { for _ in d.attrs(final_structure) }
+          when none { for _ in d.attrs(self_describing) }
+          when none { for _ in d.attrs(sized) }
+          {
+              impl ${d.impl_generics} SerializeShrinkWrap for ${d.name}${d.type_generics} ${d.where_clause} {
+                  const ELEMENT_SIZE: ElementSize = ElementSize::Unsized;
+
+                  fn ser_shrink_wrap(&self, wr: &mut BufWriter) -> Result<(), ShrinkWrapError> {
+                      unimplemented!()
+                  }
+              }
+
+              impl<'i> DeserializeShrinkWrap<'i> for ${d.name} {
+                  const ELEMENT_SIZE: ElementSize = ElementSize::Unsized;
+
+                  fn des_shrink_wrap<'di>(rd: &'di mut BufReader<'i>) -> Result<Self, ShrinkWrapError> {
+                      unimplemented!()
+                  }
+              }
+          }}
+    };
+}

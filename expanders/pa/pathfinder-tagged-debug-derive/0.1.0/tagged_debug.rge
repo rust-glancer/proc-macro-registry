@@ -1,0 +1,97 @@
+macro_rules! TaggedDebug {
+    derive() ($s:named_struct) => {
+        ${let nongeneric = match s.type_generics { () => { yes }; _ => {}; }
+          let [_] = nongeneric.entries((yes))
+          {
+              impl ::std::fmt::Debug for ${s.name} {
+                  fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+                      let mut item = formatter.debug_struct(::core::stringify!(${s.name}));
+                      if let Ok(tag) = Tagged::<Self>::tag(self) {
+                          item.field("TAG", &tag);
+                      }
+                      ${for field in s.fields {
+                          item.field(::core::stringify!(${field.name}), &self.${field.name});
+                      }}
+                      item.finish()
+                  }
+              }
+          }}
+    };
+
+    derive() ($s:unit_struct) => {
+        impl ::std::fmt::Debug for ${s.name} {
+            fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+                let mut item = formatter.debug_struct(::core::stringify!(${s.name}));
+                if let Ok(tag) = Tagged::<Self>::tag(self) {
+                    item.field("TAG", &tag);
+                }
+                item.finish()
+            }
+        }
+    };
+
+    derive() ($s:tuple_struct) => {
+        ${let [] = s.type_generics.entries(($($params:tt)+))
+          let indices = match s {
+              _ => {
+                  ${let [] = s.fields { () }}
+                  ${let [_] = s.fields { (0) }}
+                  ${let [_, _] = s.fields { (0, 1) }}
+              };
+          }
+          let [positions] = indices.entries((($($index:tt)*))) {
+              impl ::std::fmt::Debug for ${s.name} {
+                  fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+                      let mut item = formatter.debug_tuple(::core::stringify!(${s.name}));
+                      if let Ok(tag) = Tagged::<Self>::tag(self) {
+                          item.field(&format!("TAG: {}", &tag));
+                      }
+                      ${for position in positions.index.entries(($index:tt)) {
+                          item.field(&self.${position.index});
+                      }}
+                      item.finish()
+                  }
+              }
+          }}
+    };
+
+    derive() ($e:enum_item) => {
+        ${let nongeneric = match e.type_generics { () => { yes }; _ => {}; }
+          let [_] = nongeneric.entries((yes))
+          when none {
+              for variant in e.variants
+              let tuple_variant = match variant {
+                  ($(#[$attr:meta])* $name:ident($($fields:tt)*)) => { yes };
+                  _ => {};
+              }
+              let [_] = tuple_variant.entries((yes))
+          }
+          {
+              impl ::std::fmt::Debug for ${e.name} {
+                  fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+                      match self {
+                          ${for variant in e.variants
+                            let pattern = match variant {
+                                ($(#[$attr:meta])* $name:ident { $($fields:tt)* }) => {
+                                    { ${for field in variant.fields { ${field.name}: ${concat(__field_, ${field.name})}, }} }
+                                };
+                                _ => {};
+                            }
+                            {
+                                Self::${variant.name}$pattern => {
+                                    let mut item = formatter.debug_struct(::core::stringify!(${variant.name}));
+                                    if let Ok(tag) = Tagged::<Self>::tag(self) {
+                                        item.field("TAG", &tag);
+                                    }
+                                    ${for field in variant.fields {
+                                        item.field(::core::stringify!(${field.name}), &${concat(__field_, ${field.name})});
+                                    }}
+                                    item.finish()
+                                },
+                            }}
+                      }
+                  }
+              }
+          }}
+    };
+}

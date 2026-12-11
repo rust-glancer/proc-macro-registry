@@ -1,0 +1,97 @@
+macro_rules! Tlv {
+    derive() ($s:struct_or_enum) => {
+        ${let generics = match s.impl_generics {
+              () => { supported };
+              (<$name:ident $(,)?>) => { supported };
+              _ => {};
+          }
+          let [_] = generics.entries((supported))
+          let parameters = match s.impl_generics { (<$name:ident $(,)?>) => { $name }; _ => {}; }
+          let written_bounds = match s.where_clause { () => {}; _ => { yes }; }
+          let [] = written_bounds.entries((yes))
+          let shape = match s {
+              ($(#[$($attrs:tt)*])* $vis:vis struct $name:ident $($rest:tt)*) => { record };
+              ($(#[$($attrs:tt)*])* $vis:vis enum $name:ident $($rest:tt)*) => { choice };
+              _ => {};
+          }
+          let [_] = shape.entries((record), (choice))
+          let internal = match s.name {
+              _ => {
+                  ${for attr in s.attrs(#[tlv($value:literal, internal = true $(,)?)]) { yes }}
+                  ${for attr in s.attrs(#[tlv(internal = true $(,)?)]) { yes }}
+              };
+          }
+          let runtime = match internal {
+              (yes) => { (crate) };
+              _ => { (::ndn_tlv) };
+          }
+          let [runtime] = runtime.entries((($($path:tt)+)))
+          when none {
+              let [_] = shape.entries((choice))
+              for v in s.variants
+              let variant = match v {
+                  ($(#[$($attrs:tt)*])* $name:ident ($ty:ty $(,)?)) => { wrapped };
+                  _ => {};
+              }
+              let [] = variant.entries((wrapped))
+          }
+          {
+              impl ${s.impl_generics} ${runtime.path}::TlvDecode for ${s.name}${s.type_generics}
+              ${when any { for param in parameters.entries(($name:ident)) } {
+                  where ${for param in parameters.entries(($name:ident)) {
+                      ${param.name}: ${runtime.path}::TlvEncode + ${runtime.path}::TlvDecode,
+                  }}
+              }}
+              {
+                  fn decode(bytes: &mut ${runtime.path}::bytes::Bytes) -> ${runtime.path}::Result<Self> { unimplemented!() }
+              }
+
+              impl ${s.impl_generics} ${runtime.path}::TlvEncode for ${s.name}${s.type_generics}
+              ${when any { for param in parameters.entries(($name:ident)) } {
+                  where ${for param in parameters.entries(($name:ident)) {
+                      ${param.name}: ${runtime.path}::TlvEncode,
+                  }}
+              }}
+              {
+                  fn encode(&self) -> ${runtime.path}::bytes::Bytes { unimplemented!() }
+                  fn size(&self) -> usize { unimplemented!() }
+              }
+
+              ${let [_] = shape.entries((record))
+                let [tag] = s.attrs(#[tlv($value:literal $(, $($extra:tt)*)?)])
+                let nonzero = match tag.value {
+                    (0) => {};
+                    (0usize) => {};
+                    (0x0) => {};
+                    (0o0) => {};
+                    (0b0) => {};
+                    _ => { tagged };
+                }
+                let [_] = nonzero.entries((tagged))
+                {
+                    impl ${s.impl_generics} ${runtime.path}::Tlv for ${s.name}${s.type_generics}
+                    ${when any { for param in parameters.entries(($name:ident)) } {
+                        where ${for param in parameters.entries(($name:ident)) {
+                            ${param.name}: ${runtime.path}::TlvEncode,
+                        }}
+                    }}
+                    {
+                        const TYP: usize = ${tag.value};
+                        fn inner_size(&self) -> usize { unimplemented!() }
+                    }
+                }}
+          }}
+    } reads {
+        ${for attr in s.attrs(#[tlv($value:literal $(, $($extra:tt)*)?)]) {
+            note(${attr.value}, type_number);
+        }}
+        ${let choice = match s {
+              ($(#[$($attrs:tt)*])* $vis:vis enum $name:ident $($rest:tt)*) => { yes };
+              _ => {};
+          }
+          let [_] = choice.entries((yes))
+          for v in s.variants
+          for attr in v.attrs(#[tlv($($args:tt)*)])
+          for opt in attr.args.entries((default)) { note(${opt.head}, default); }}
+    };
+}

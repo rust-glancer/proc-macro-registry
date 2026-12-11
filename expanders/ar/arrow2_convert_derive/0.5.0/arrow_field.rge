@@ -1,0 +1,89 @@
+macro_rules! ArrowField {
+    derive() ($s:tuple_struct) => {
+        ${let [_] = s.options(arrow_field, (transparent))
+          let [f] = s.fields
+          let [] = f.options(arrow_field, (type = $target:literal)) {
+            impl ::arrow2_convert::field::ArrowField for ${s.name} {
+                type Type = Self;
+
+                fn data_type() -> ::arrow2::datatypes::DataType {
+                    <${f.ty} as ::arrow2_convert::field::ArrowField>::data_type()
+                }
+            }
+
+            ::arrow2_convert::arrow_enable_vec_for_type!(${s.name});
+        }}
+    };
+
+    derive() ($s:named_struct) => {
+        ${let [_] = s.options(arrow_field, (transparent))
+          let [f] = s.fields
+          let [] = f.options(arrow_field, (type = $target:literal)) {
+            impl ::arrow2_convert::field::ArrowField for ${s.name} {
+                type Type = Self;
+
+                fn data_type() -> ::arrow2::datatypes::DataType {
+                    <${f.ty} as ::arrow2_convert::field::ArrowField>::data_type()
+                }
+            }
+
+            ::arrow2_convert::arrow_enable_vec_for_type!(${s.name});
+        }}
+
+        ${let [] = s.options(arrow_field, (transparent))
+          when any { for f in s.fields let [] = f.options(arrow_field, (skip)) }
+          when none { for f in s.fields for _ in f.options(arrow_field, (type = $target:literal)) } {
+            impl ::arrow2_convert::field::ArrowField for ${s.name} {
+                type Type = Self;
+
+                fn data_type() -> ::arrow2::datatypes::DataType {
+                    ::arrow2::datatypes::DataType::Struct(vec![
+                        ${for f in s.fields let [] = f.options(arrow_field, (skip)) {
+                            <${f.ty} as ::arrow2_convert::field::ArrowField>::field(stringify!(${f.name})),
+                        }}
+                    ])
+                }
+            }
+
+            ::arrow2_convert::arrow_enable_vec_for_type!(${s.name});
+        }}
+    };
+
+    derive() ($e:enum_item) => {
+        ${let [option] = e.attrs(#[arrow_field(type = $mode:literal)])
+          let mode = match option.mode { ("dense") => { Dense }; ("sparse") => { Sparse }; _ => {}; }
+          let [union] = mode.entries(($kind:ident))
+          when none {
+              for v in e.variants
+              let valid = match v {
+                  ($(#[$attr:meta])* $name:ident ($field:ty $(,)?)) => { ok };
+                  ($(#[$attr:meta])* $name:ident) => { ok };
+                  _ => {};
+              }
+              let [] = valid.entries((ok))
+          }
+          when none { for v in e.variants for a in v.options(arrow_field, (type = $target:literal)) } {
+            impl ::arrow2_convert::field::ArrowField for ${e.name} {
+                type Type = Self;
+
+                fn data_type() -> ::arrow2::datatypes::DataType {
+                    ::arrow2::datatypes::DataType::Union(
+                        vec![
+                            ${for v in e.variants
+                              let payload = match v {
+                                  ($(#[$attr:meta])* $name:ident ($field:ty $(,)?)) => { $field };
+                                  _ => { bool };
+                              } {
+                                <$payload as ::arrow2_convert::field::ArrowField>::field(stringify!(${v.name})),
+                            }}
+                        ],
+                        None,
+                        ::arrow2::datatypes::UnionMode::${union.kind},
+                    )
+                }
+            }
+
+            ::arrow2_convert::arrow_enable_vec_for_type!(${e.name});
+        }}
+    };
+}

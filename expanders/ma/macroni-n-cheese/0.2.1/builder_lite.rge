@@ -1,0 +1,44 @@
+macro_rules! BuilderLite {
+    derive() ($(#[$attr:meta])* $vis:vis struct $s:ident {
+        #[builder(rename = $name:literal $(,)?)]
+        $renamed_vis:vis $renamed:ident : $renamed_ty:ty
+        $(, $field_vis:vis $field:ident : $ty:ty)* $(,)?
+    }) => {
+        impl $s {
+            $renamed_vis fn ${concat($name, "")}(mut self, value: $renamed_ty) -> Self {
+                self.$renamed = value;
+                self
+            }
+            $(
+                $field_vis fn ${concat(with_, $field)}(mut self, value: $ty) -> Self {
+                    self.$field = value;
+                    self
+                }
+            )*
+        }
+    } reads { note($name, rename); };
+
+    derive() ($s:named_struct) => {
+        ${let [] = s.type_generics.entries(($($params:tt)+))
+          {
+              impl ${s.name} {
+                  ${for f in s.fields
+                    let [] = f.options(builder, (skip))
+                    let [] = f.options(builder, (rename = $name:literal))
+                    {
+                        ${f.vis} fn ${concat(with_, ${f.name})}(mut self, value: ${f.ty}) -> Self {
+                            self.${f.name} = value;
+                            self
+                        }
+                    }}
+              }
+          }}
+    } reads {
+        ${for f in s.fields for a in f.options(builder, ($key:ident))
+          let help = match a.key { (skip) => { note(${a.key}, skip); }; _ => {}; }
+          { $help }}
+        ${for f in s.fields for a in f.options(builder, ($key:ident = $name:literal))
+          let help = match a.key { (rename) => { note(${a.key}, rename); }; _ => {}; }
+          { $help }}
+    };
+}

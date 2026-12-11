@@ -1,0 +1,90 @@
+version = "0.2.0"
+
+[[case]]
+export = "ComImpl"
+name = "generic constructor takes payload in declaration order"
+input = '''
+#[repr(C)]
+struct Stream<T> where T: Copy {
+    table: com_impl::VTable<ISequentialStreamVtbl>,
+    count: com_impl::Refcount,
+    value: T,
+    bytes: &'static [u8],
+}
+'''
+contains = [
+    "impl<T>Stream<T>whereT:Copy",
+    "fncreate_raw(value:T,bytes:&'static[u8])->*mutSelf",
+    "unsafeimpl<T>::com_impl::BuildVTable<::winapi::um::unknwnbase::IUnknownVtbl>",
+]
+excludes = ["fncreate_raw(table:", "count:com_impl::Refcount"]
+
+[[case]]
+export = "ComImpl"
+name = "explicit interfaces are type references"
+input = '''
+#[repr(C)]
+#[interfaces(ISequentialStream, "winapi::um::objidl::IStream")]
+struct File {
+    vtbl: VTable<IStreamVtbl>,
+    count: Refcount,
+}
+'''
+contains = ["fncreate_raw()->*mutSelf"]
+reads = ["ty ISequentialStream", 'type_path "winapi::um::objidl::IStream"']
+notes = ["interface ISequentialStream", 'interface "winapi::um::objidl::IStream"']
+
+[[case]]
+export = "ComImpl"
+name = "missing C layout yields no constructor"
+input = '''
+struct Stream {
+    table: VTable<ISequentialStreamVtbl>,
+    count: Refcount,
+}
+'''
+excludes = ["create_raw", "BuildVTable"]
+
+[[case]]
+export = "com_impl"
+name = "explicit method name keeps the body in the COM implementation"
+input = '''
+unsafe impl<T> ISequentialStream for Stream<T> where T: Copy {
+    #[com_name = "Read"]
+    #[panic(result = "E_FAIL")]
+    unsafe fn read_bytes(&mut self, buffer: *mut c_void) -> i32 {
+        self.read_buffer(buffer)
+    }
+}
+'''
+contains = [
+    "unsafeimpl<T>::com_impl::BuildVTable<ISequentialStreamVtbl>forStream<T>whereT:Copy",
+    "unsafeextern\"system\"fn__com_impl_body__ISequentialStream__Read(&mutself,buffer:*mutc_void)->i32",
+    "self.read_buffer(buffer)",
+]
+notes = ['name "Read"', 'panic_result "E_FAIL"']
+reads = ["ty ISequentialStream", 'value "E_FAIL"']
+
+[[case]]
+export = "com_impl"
+name = "a parentless table keeps the implementation type"
+args = "no_parent"
+input = '''
+unsafe impl IUnknown for Value {
+    #[com_name = "AddRef"]
+    unsafe fn add_ref(&self) -> u32 { 1 }
+}
+'''
+contains = ["BuildVTable<IUnknownVtbl>forValue", "__com_impl_body__IUnknown__AddRef"]
+notes = ["parent no_parent", 'name "AddRef"']
+reads = ["ty IUnknown"]
+
+[[case]]
+export = "com_impl"
+name = "a method requiring automatic PascalCase conversion is left to the upstream macro"
+input = '''
+unsafe impl ISequentialStream for Stream {
+    unsafe fn read_bytes(&mut self) -> i32 { self.read() }
+}
+'''
+miss = true

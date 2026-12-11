@@ -1,0 +1,81 @@
+macro_rules! ExpoRecord {
+    derive() ($d:named_struct) => {
+        impl FromJsValue for ${d.name} {
+            fn from_js_value(value: &JsValue) -> Result<Self, String> {
+                let owned_map;
+                let map = match value {
+                    JsValue::Map(map) => map,
+                    JsValue::Object(object) => {
+                        owned_map = JsValue::object_to_map(object, &[${for field in d.fields let key = match field {
+                    _ => {
+                        ${let [key] = field.options(field, (key = $key:literal)) { ${key.key} }}
+                        ${when none { for opt in field.options(field, (key = $key:literal)) } {
+                            stringify!(${field.name})
+                        }}
+                    };
+                } { $key, }}]);
+                        &owned_map
+                    }
+                    _ => return Err(format!("expected object for {}", stringify!(${d.name}))),
+                };
+                Ok(Self {
+                    ${for field in d.fields let key = match field {
+                    _ => {
+                        ${let [key] = field.options(field, (key = $key:literal)) { ${key.key} }}
+                        ${when none { for opt in field.options(field, (key = $key:literal)) } {
+                            stringify!(${field.name})
+                        }}
+                    };
+                }
+                      let field_value = match field.ty {
+                        (Option<$inner:ty>) => {
+                            match map.get($key) {
+                                Some(value) if !value.is_null() && !value.is_undefined() =>
+                                    Some(<$inner as FromJsValue>::from_js_value(value).map_err(|error| format!("field '{}': {}", $key, error))?),
+                                _ => None,
+                            }
+                        };
+                        _ => {
+                            match map.get($key) {
+                                Some(value) => <${field.ty} as FromJsValue>::from_js_value(value).map_err(|error| format!("field '{}': {}", $key, error))?,
+                                None => {
+                                    ${when any { for flag in field.options(field, (required)) } {
+                                        return Err(format!("missing required field '{}'", $key))
+                                    }}
+                                    ${when none { for flag in field.options(field, (required)) } {
+                                        Default::default()
+                                    }}
+                                },
+                            }
+                        };
+                    } { ${field.name}: $field_value, }}
+                })
+            }
+        }
+
+        impl IntoJsValue for ${d.name} {
+            fn into_js_value(self) -> JsValue {
+                let mut map = ::std::collections::HashMap::new();
+                ${for field in d.fields let key = match field {
+                    _ => {
+                        ${let [key] = field.options(field, (key = $key:literal)) { ${key.key} }}
+                        ${when none { for opt in field.options(field, (key = $key:literal)) } {
+                            stringify!(${field.name})
+                        }}
+                    };
+                }
+                  let field_value = match field.ty {
+                    (Option<$inner:ty>) => {
+                        if let Some(inner) = &self.${field.name} {
+                            map.insert($key.to_owned(), inner.clone().into_js_value());
+                        }
+                    };
+                    _ => {
+                        map.insert($key.to_owned(), self.${field.name}.clone().into_js_value());
+                    };
+                } { $field_value }}
+                JsValue::Map(map)
+            }
+        }
+    };
+}

@@ -1,0 +1,38 @@
+macro_rules! settings {
+    attr(key = $key:literal $(,)?) (
+        $(#[$attribute:meta])* $vis:vis struct $name:ident { $($body:tt)* }
+    ) => {
+        #[derive(Debug, Clone, ::lazy_settings::serde::Deserialize, ::lazy_settings::getset_scoped::Getters)]
+        #[get]
+        $(#[$attribute])*
+        $vis struct $name { $($body)* }
+
+        impl $name {
+            pub fn get(instance_name: &str) -> Result<Self, ::lazy_settings::eyre::Report> {
+                static SINGLETON: ::lazy_settings::once_cell::sync::Lazy<
+                    ::lazy_settings::parking_lot::RwLock<::std::collections::HashMap<String, $name>>
+                > = ::once_cell::sync::Lazy::new(|| {
+                    ::lazy_settings::parking_lot::RwLock::new(::std::collections::HashMap::default())
+                });
+
+                {
+                    let existing = SINGLETON.read();
+                    if let Some(settings) = existing.get(instance_name) {
+                        return Ok(settings.clone());
+                    }
+                }
+
+                let prefix = format!("APP_{}_{}", $key.to_uppercase(), instance_name.to_uppercase());
+                let config = ::lazy_settings::config::Config::builder()
+                    .add_source(::lazy_settings::config::Environment::with_prefix(prefix.as_str()))
+                    .build()?;
+                eprintln!("Initializing {} settings, instance name: {}", $key, instance_name);
+                let settings: $name = ::lazy_settings::eyre::WrapErr::wrap_err(
+                    config.try_deserialize(), "Cannot read settings."
+                )?;
+                SINGLETON.write().insert(instance_name.to_string(), settings.clone());
+                Ok(settings)
+            }
+        }
+    };
+}

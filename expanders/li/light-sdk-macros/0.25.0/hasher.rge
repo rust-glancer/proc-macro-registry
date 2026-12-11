@@ -1,0 +1,49 @@
+macro_rules! LightHasher {
+    derive() ($record:named_struct) => {
+        impl ${record.impl_generics} ::light_hasher::to_byte_array::ToByteArray for ${record.name}${record.type_generics} ${record.where_clause} {
+            const NUM_FIELDS: usize = [${for field in record.fields sep(,) { stringify!(${field.name}) }}].len();
+
+            fn to_byte_array(&self) -> ::std::result::Result<[u8; 32], ::light_hasher::HasherError> {
+                use ::light_hasher::to_byte_array::ToByteArray;
+                use ::light_hasher::Hasher;
+                ${let [field] = record.fields
+                  when none { for opt in field.attrs(hash) }
+                  when none { for opt in field.attrs(skip) } {
+                    return self.${field.name}.to_byte_array();
+                }}
+
+                ${when none { for field in record.fields for opt in field.attrs(hash) } {
+                    return ::light_hasher::Poseidon::hashv(&[
+                        ${for field in record.fields when none { for skip in field.attrs(skip) } {
+                        self.${field.name}.to_byte_array()?.as_slice(),
+                    }}
+                    ]);
+                }}
+
+                unimplemented!()
+            }
+        }
+
+        impl ${record.impl_generics} ::light_hasher::DataHasher for ${record.name}${record.type_generics} ${record.where_clause} {
+            fn hash<H>(&self) -> ::std::result::Result<[u8; 32], ::light_hasher::HasherError>
+            where
+                H: ::light_hasher::Hasher,
+            {
+                use ::light_hasher::to_byte_array::ToByteArray;
+                ${when none { for field in record.fields for opt in field.attrs(hash) } {
+                    let mut result = H::hashv(&[
+                        ${for field in record.fields when none { for skip in field.attrs(skip) } {
+                        self.${field.name}.to_byte_array()?.as_slice(),
+                    }}
+                    ])?;
+                    if H::ID != ::light_hasher::Poseidon::ID {
+                        result[0] = 0;
+                    }
+                    return Ok(result);
+                }}
+
+                unimplemented!()
+            }
+        }
+    };
+}

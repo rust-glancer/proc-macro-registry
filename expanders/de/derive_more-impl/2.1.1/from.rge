@@ -1,0 +1,106 @@
+macro_rules! From {
+    derive() ($e:enum_item) => {
+        ${let implicit = match e.name {
+              _ => {
+                  ${when none {
+                      for sibling in e.variants
+                      for marker in sibling.attrs(from)
+                      let [] = sibling.attrs(#[from(skip)])
+                      let [] = sibling.attrs(#[from(ignore)])
+                  } { yes }}
+              };
+          }
+          for variant in e.variants
+          let include = match variant.name {
+              _ => {
+                  ${let [_] = variant.attrs(#[from]) { yes }}
+                  ${let [] = variant.attrs(from)
+                    let [_] = implicit.entries((yes))
+                    when any { for field in variant.fields } { yes }}
+              };
+          }
+          let [_] = include.entries((yes))
+          let source = match variant.name {
+              _ => {
+                  ${let [field] = variant.fields { ${field.ty} }}
+                  ${when none { let [_] = variant.fields }
+                    { (${for field in variant.fields sep(,) { ${field.ty} }}) }}
+              };
+          } {
+              impl ${e.impl_generics} ::core::convert::From<${source}>
+                  for ${e.name}${e.type_generics} ${e.where_clause} {
+                  fn from(_: ${source}) -> Self { unimplemented!() }
+              }
+          }}
+
+        ${for variant in e.variants
+          let [_] = variant.fields
+          let [attr] = variant.attrs(#[from($($args:tt)+)])
+          let [] = variant.attrs(#[from(forward)])
+          let [] = variant.attrs(#[from(skip)])
+          let [] = variant.attrs(#[from(ignore)])
+          for source in attr.args.entries(($ty:ty))
+          {
+              impl ${e.impl_generics} ::core::convert::From<${source.ty}>
+                  for ${e.name}${e.type_generics} ${e.where_clause} {
+                  fn from(_: ${source.ty}) -> Self { unimplemented!() }
+              }
+          }}
+
+        ${let [] = e.impl_generics.entries(($($params:tt)+))
+          for variant in e.variants
+          let [field] = variant.fields
+          let [_] = variant.attrs(#[from(forward)])
+          {
+              impl<Source> ::core::convert::From<Source> for ${e.name}
+              where ${field.ty}: ::core::convert::From<Source> {
+                  fn from(_: Source) -> Self { unimplemented!() }
+              }
+          }}
+    } reads {
+        ${for variant in e.variants for attr in variant.attrs(#[from($($args:tt)+)]) {
+            ${for opt in attr.args.entries((skip), (ignore)) { note(${opt.head}, from_skip); }}
+            ${for opt in attr.args.entries((forward)) { note(${opt.head}, from_forward); }}
+        }}
+    };
+    derive() ($s:struct_or_enum) => {
+        ${let [] = s.attrs(from)
+          let source = match s.name {
+              _ => {
+                  ${let [field] = s.fields { ${field.ty} }}
+                  ${when none { let [_] = s.fields }
+                    { (${for field in s.fields sep(,) { ${field.ty} }}) }}
+              };
+          }
+          {
+              impl ${s.impl_generics} ::core::convert::From<${source}>
+                  for ${s.name}${s.type_generics} ${s.where_clause} {
+                  fn from(_: ${source}) -> Self { unimplemented!() }
+              }
+          }}
+
+        ${let [field] = s.fields
+          let [attr] = s.attrs(#[from($($args:tt)+)])
+          let [] = s.attrs(#[from(forward)])
+          for source in attr.args.entries(($ty:ty))
+          {
+              impl ${s.impl_generics} ::core::convert::From<${source.ty}>
+                  for ${s.name}${s.type_generics} ${s.where_clause} {
+                  fn from(_: ${source.ty}) -> Self { unimplemented!() }
+              }
+          }}
+
+        ${let [] = s.impl_generics.entries(($($params:tt)+))
+          let [field] = s.fields
+          let [_] = s.attrs(#[from(forward)])
+          {
+              impl<Source> ::core::convert::From<Source> for ${s.name}
+              where ${field.ty}: ::core::convert::From<Source> {
+                  fn from(_: Source) -> Self { unimplemented!() }
+              }
+          }}
+    } reads {
+        ${for attr in s.attrs(#[from($($args:tt)+)])
+          for opt in attr.args.entries((forward)) { note(${opt.head}, from_forward); }}
+    };
+}

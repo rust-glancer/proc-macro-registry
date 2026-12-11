@@ -1,0 +1,22 @@
+macro_rules! stream_inner {
+    // Literal-only yields have no nested ? or for await to rewrite.
+    (($($runtime:tt)+) $(yield $value:literal);+ $(;)?) => {{
+        let (mut __yield_tx, __yield_rx) = unsafe { $($runtime)+::__private::yielder::pair() };
+        $($runtime)+::__private::AsyncStream::new(__yield_rx, async move {
+            $(__yield_tx.send($value).await;)+
+        })
+    }};
+
+    // These arguments cannot contain propagation or control-flow syntax.
+    (($($runtime:tt)+) $(yield $function:ident($($arg:literal),* $(,)?));+ $(;)?) => {{
+        let (mut __yield_tx, __yield_rx) = unsafe { $($runtime)+::__private::yielder::pair() };
+        $($runtime)+::__private::AsyncStream::new(__yield_rx, async move {
+            $(__yield_tx.send($function($($arg),*)).await;)+
+        })
+    }};
+
+    // Keep related statements in one scope so reads can see preceding bindings.
+    (($($runtime:tt)+) $($statement:stmt)+) => unknown reads {
+        expr(async move { $($statement)* });
+    };
+}

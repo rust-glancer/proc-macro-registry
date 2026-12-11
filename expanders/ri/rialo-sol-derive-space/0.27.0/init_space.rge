@@ -1,0 +1,107 @@
+macro_rules! InitSpace {
+    derive() ($d:struct_or_enum) => {
+        ${let flavor = match d {
+              ($(#[$attr:meta])* $vis:vis struct $name:ident $($tail:tt)*) => { structure };
+              ($(#[$attr:meta])* $vis:vis enum $name:ident $($tail:tt)*) => { enumeration };
+              _ => {};
+          }
+          {
+              ${let [_] = flavor.entries((structure))
+                let widths = match d.name {
+                    _ => {
+                        ${for field in d.fields {
+                            ${let packing = match field.ty {
+                                  (Vec<Vec<$ty:ty>>) => { (nested_vec, $ty, 0) };
+                                  (Vec<String>) => { (vec_string, u8, 0) };
+                                  (Vec<$ty:ty>) => { (vector, $ty, 0) };
+                                  (Option<String>) => { (option_string, u8, 0) };
+                                  (Option<$ty:ty>) => { (optional, $ty, 0) };
+                                  (String) => { (string, u8, 0) };
+                                  ([$ty:ty; $len:expr]) => { (array, $ty, $len) };
+                                  _ => { (scalar, ${field.ty}, 0) };
+                              }
+                              let [packing] = packing.entries((($kind:ident, $ty:ty, $len:expr)))
+                              let element = match packing.ty {
+                                  (u8) => { 1 }; (i8) => { 1 }; (bool) => { 1 };
+                                  (u16) => { 2 }; (i16) => { 2 };
+                                  (u32) => { 4 }; (i32) => { 4 }; (f32) => { 4 };
+                                  (u64) => { 8 }; (i64) => { 8 }; (f64) => { 8 };
+                                  (u128) => { 16 }; (i128) => { 16 };
+                                  (Pubkey) => { 32 };
+                                  (Option<$ty:ty>) => {};
+                                  (Vec<$ty:ty>) => {};
+                                  (String) => {};
+                                  ($ty:path) => { <$ty as rialo_sol_lang::Space>::INIT_SPACE };
+                                  _ => {};
+                              }
+                              let usable = match element { () => {}; _ => { yes }; }
+                              let width = match packing.kind {
+                                  (scalar) => { ${element} };
+                                  (array) => { (${packing.len} * ${element}) };
+                                  (optional) => { (1 + ${element}) };
+                                  (string) => {
+                                      ${let [max] = field.attrs(#[max_len($limit:expr $(,)?)]) {
+                                          (4 + (${max.limit} as usize))
+                                      }}
+                                  };
+                                  (option_string) => {
+                                      ${let [max] = field.attrs(#[max_len($limit:expr $(,)?)]) {
+                                          (1 + (4 + (${max.limit} as usize)))
+                                      }}
+                                  };
+                                  (vector) => {
+                                      ${let [max] = field.attrs(#[max_len($limit:expr $(,)?)]) {
+                                          (4 + ${element} * (${max.limit} as usize))
+                                      }}
+                                  };
+                                  (nested_vec) => {
+                                      ${let [max] = field.attrs(#[max_len($outer:expr, $inner:expr $(,)?)]) {
+                                          (4 + (4 + ${element} * (${max.inner} as usize)) * (${max.outer} as usize))
+                                      }}
+                                  };
+                                  (vec_string) => {
+                                      ${let [max] = field.attrs(#[max_len($outer:expr, $inner:expr $(,)?)]) {
+                                          (4 + (4 + (${max.inner} as usize)) * (${max.outer} as usize))
+                                      }}
+                                  };
+                                  _ => {};
+                              }
+                              let valid = match width { () => {}; _ => { yes }; }
+                              {
+                                  ${let [_] = usable.entries((yes)) let [_] = valid.entries((yes)) { (${width}), }}
+                                  ${let [] = usable.entries((yes)) { (unsupported), }}
+                                  ${let [_] = usable.entries((yes)) let [] = valid.entries((yes)) { (unsupported), }}
+                              }}
+                        }}
+                    };
+                }
+                when none {
+                    for width in widths.entries((($value:expr)))
+                    let invalid = match width.value { (unsupported) => { yes }; _ => {}; }
+                    let [_] = invalid.entries((yes))
+                }
+                {
+                    #[automatically_derived]
+                    impl ${d.impl_generics} rialo_sol_lang::Space for ${d.name}${d.type_generics} ${d.where_clause} {
+                        const INIT_SPACE: usize = 0 ${for width in widths.entries((($value:expr))) { + ${width.value} }};
+                    }
+                }}
+
+              ${let [_] = flavor.entries((enumeration))
+                let plain = match d.impl_generics { () => { supported }; _ => {}; }
+                let [_] = plain.entries((supported))
+                when none { for variant in d.variants for field in variant.fields }
+                {
+                    #[automatically_derived]
+                    impl rialo_sol_lang::Space for ${d.name} {
+                        const INIT_SPACE: usize = 1;
+                    }
+                }}
+          }}
+    } reads {
+        ${for field in d.all_fields for attr in field.attrs(#[ $key:ident ($($lengths:tt)*) ])
+          let selected = match attr.key { (max_len) => { yes }; _ => {}; }
+          let [_] = selected.entries((yes))
+          { note(${attr.key}, max_len); }}
+    };
+}

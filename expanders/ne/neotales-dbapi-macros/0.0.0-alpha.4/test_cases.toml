@@ -1,0 +1,58 @@
+version = "0.0.0-alpha.4"
+
+[[case]]
+export = "Table"
+name = "an explicitly named table exposes schema, key and typed columns"
+input = '''
+#[db(table = "users", schema = "public")]
+pub struct User {
+    #[db(primary_key, rename = "user_id")]
+    id: u32,
+    #[db(skip)]
+    cache: String,
+}
+'''
+contains = ["pubconstTABLE:&'staticstr=\"users\";", "pubconstSCHEMA:Option<&'staticstr>=Some(\"public\");", "pubconstid:::neotales_dbapi::query::TypedCol<u32>", 'TypedCol::new(Self::TABLE,"user_id")']
+excludes = ["constcache:"]
+notes = ["table table", "schema schema", "rename rename", "primary_key primary_key", "skip skip"]
+
+[[case]]
+export = "FromRow"
+name = "named decoding uses the crate path and converted wire type with missing-column fallback"
+input = '''
+#[db(crate = "neotales_dbapi")]
+struct Record {
+    #[db(rename = "score", try_from = "i64", default)]
+    score: u32,
+}
+'''
+contains = ["implneotales_dbapi::FromRowforRecord", 'row.read::<i64>("score")', "<u32as::core::convert::TryFrom<i64>>::try_from(raw)", "err.kind()==neotales_dbapi::ErrorKind::Missing"]
+notes = ["crate_path crate", "rename rename", "try_from try_from", "default default"]
+reads = ['module "neotales_dbapi"', 'type_path "i64"']
+
+[[case]]
+export = "ToRow"
+name = "optional fields can be omitted and retain their SQL rename"
+input = '''struct Record { #[db(rename = "payload", skip_if_none)] value: Option<u64>, #[db(skip)] local: String }'''
+contains = ["impl::neotales_dbapi::query::ToRowforRecord", "fnto_named_row(&self)->::neotales_dbapi::query::NamedRow", 'row.set("payload",::core::clone::Clone::clone(value))']
+excludes = ["self.local"]
+notes = ["rename rename", "skip_if_none skip_if_none", "skip skip"]
+
+[[case]]
+export = "sql"
+name = "interpolated SQL exposes a bound-query result type"
+input = '"SELECT * FROM items WHERE id = {value}"'
+contains = ["letvalue:::neotales_dbapi::query::SqlQuery"]
+
+[[case]]
+export = "sql"
+name = "an explicit crate path changes the query type"
+input = 'crate = crate::facade, "SELECT 1"'
+contains = ["letvalue:crate::facade::query::SqlQuery"]
+reads = ["ty crate::facade"]
+
+[[case]]
+export = "FromRow"
+name = "a simple newtype reads its value from the first column"
+input = "struct Count(u32);"
+contains = ["impl::neotales_dbapi::FromRowforCount", "Ok(Self(row.read_at::<u32>(0)?))"]

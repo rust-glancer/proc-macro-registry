@@ -1,0 +1,86 @@
+macro_rules! Encode {
+    derive() ($s:named_struct) => {
+        ${let plain = match s.type_generics { () => { non_generic }; _ => {}; }
+          let [_] = plain.entries((non_generic))
+          when none { for f in s.fields let [_] = f.options(insim, (duration($($args:tt)*))) } {
+            impl ::insim_core::Encode for ${s.name} {
+                fn encode(&self, buf: &mut ::bytes::BytesMut) -> Result<(), ::insim_core::EncodeError> {
+                    ${for f in s.fields let [] = f.options(insim, (skip)) let [] = f.options(insim, (skip = true)) {
+                        ${let [pad] = f.options(insim, (pad_before = $size:literal)) {
+                            <::bytes::BytesMut as ::bytes::buf::BufMut>::put_bytes(buf, 0, ${pad.size});
+                        }}
+                        ${let [codepage] = f.options(insim, codepage, (length = $len:literal)) {
+                            ${let flag = match f.name {
+                                  _ => {
+                                      ${let [_] = f.options(insim, codepage, (trailing_nul)) { true }}
+                                      ${let [] = f.options(insim, codepage, (trailing_nul)) {
+                                          ${let [option] = f.options(insim, codepage, (trailing_nul = $value:literal)) { ${option.value} }}
+                                          ${let [] = f.options(insim, codepage, (trailing_nul = $value:literal)) { false }}
+                                      }}
+                                  };
+                              } {
+                                ${let [align] = f.options(insim, codepage, (align_to = $align:literal)) {
+                                    <${f.ty} as ::insim_core::EncodeString>::encode_codepage_with_alignment(
+                                        &self.${f.name}, buf, ${codepage.len}, ${align.align}, $flag,
+                                    )?;
+                                }}
+                                ${let [] = f.options(insim, codepage, (align_to = $align:literal)) {
+                                    <${f.ty} as ::insim_core::EncodeString>::encode_codepage(
+                                        &self.${f.name}, buf, ${codepage.len}, $flag,
+                                    )?;
+                                }}
+                            }}
+                        }}
+                        ${let [ascii] = f.options(insim, ascii, (length = $len:literal))
+                          let [] = f.options(insim, codepage, (length = $len:literal)) {
+                            <${f.ty} as ::insim_core::EncodeString>::encode_ascii(
+                                &self.${f.name}, buf, ${ascii.len},
+                                ${let [_] = f.options(insim, ascii, (trailing_nul)) { true }}
+                                ${let [] = f.options(insim, ascii, (trailing_nul)) {
+                                    ${let [option] = f.options(insim, ascii, (trailing_nul = $value:literal)) { ${option.value} }}
+                                    ${let [] = f.options(insim, ascii, (trailing_nul = $value:literal)) { false }}
+                                }},
+                            )?;
+                        }}
+                        ${let [] = f.options(insim, ascii, (length = $len:literal))
+                          let [] = f.options(insim, codepage, (length = $len:literal)) {
+                            self.${f.name}.encode(buf)?;
+                        }}
+                        ${let [pad] = f.options(insim, (pad_after = $size:literal)) {
+                            <::bytes::BytesMut as ::bytes::buf::BufMut>::put_bytes(buf, 0, ${pad.size});
+                        }}
+                    }}
+                    Ok(())
+                }
+            }
+        }}
+    };
+
+    derive() ($e:enum_item) => {
+        ${let [attr] = e.attrs(#[repr($repr:ident)])
+          let allowed = match attr.repr {
+              (u8) => { yes };
+              (u16) => { yes };
+              (u32) => { yes };
+              (u64) => { yes };
+              _ => {};
+          }
+          let [_] = allowed.entries((yes))
+          when none { for v in e.variants for f in v.fields } {
+            impl ::insim_core::Encode for ${e.name} {
+                fn encode(&self, buf: &mut ::bytes::BytesMut) -> Result<(), ::insim_core::EncodeError> {
+                    let value: ${attr.repr} = match self {
+                        ${for v in e.variants let [] = v.options(insim, (skip)) let [] = v.options(insim, (skip = true))
+                          let [discr] = v.discriminant.entries((= $tag:expr)) {
+                            Self::${v.name} => ${discr.tag},
+                        }}
+
+                    };
+                    value.encode(buf)
+                }
+            }
+        }}
+    };
+
+    derive() ($item:item) => {};
+}

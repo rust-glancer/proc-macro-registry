@@ -1,0 +1,48 @@
+macro_rules! ExtractComponent {
+    derive() ($item:struct_or_enum) => {
+        ${let bounds = match item.where_clause {
+              (where $($rest:tt)*) => { $rest };
+              _ => {};
+          }
+          let filter = match item {
+              _ => {
+                  ${let [] = item.attrs(extract_component_filter) { () }}
+                  ${let [opt] = item.attrs(#[extract_component_filter($ty:ty)]) { ${opt.ty} }}
+              };
+          }
+          let target = match item {
+              _ => {
+                  ${let [] = item.attrs(extract_component_sync_target) { Self }}
+                  ${let [opt] = item.attrs(#[extract_component_sync_target($ty:ty)]) { ${opt.ty} }}
+              };
+          }
+          let [filter_ty] = filter.entries(($ty:ty))
+          let [target_ty] = target.entries(($ty:ty))
+          {
+            impl ${item.impl_generics} bevy_render::sync_component::SyncComponent for ${item.name}${item.type_generics}
+            where Self: ::core::clone::Clone, $bounds {
+                type Target = ${target_ty.ty};
+            }
+
+            impl ${item.impl_generics} bevy_render::extract_component::ExtractComponent for ${item.name}${item.type_generics}
+            where Self: ::core::clone::Clone, $bounds {
+                type QueryData = &'static Self;
+                type QueryFilter = ${filter_ty.ty};
+                type Out = Self;
+
+                fn extract_component(
+                    item: bevy_ecs::query::QueryItem<'_, '_, Self::QueryData>,
+                ) -> ::core::option::Option<Self::Out> {
+                    ::core::option::Option::Some(item.clone())
+                }
+            }
+        }}
+    } reads {
+        ${for opt in item.attrs(#[$key:ident($ty:ty)])
+          let help = match opt.key {
+              (extract_component_filter) => { note(${opt.key}, query_filter); };
+              (extract_component_sync_target) => { note(${opt.key}, sync_target); };
+              _ => {};
+          } { $help }}
+    };
+}

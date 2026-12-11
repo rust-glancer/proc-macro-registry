@@ -1,0 +1,55 @@
+macro_rules! command {
+    attr($(name = $command:literal $(,)?)? $(help = $help:literal $(,)?)?)
+    ($vis:vis fn $name:ident($($flag:ident: bool),* $(,)?) $(-> $result:ty)? $body:block) => {
+        $vis fn $name($($flag: bool),*) $(-> $result)? $body
+
+        const _: () = {
+            const COMMAND: &str = {
+                let name = stringify!($name);
+                $(let name = $command;)?
+                name
+            };
+
+            const HELP: &str = {
+                let help = "";
+                $(let help = $help;)?
+                help
+            };
+
+            static PARAMS: &[::clish::parse::ParamEntry] = &[
+                $(
+                    ::clish::parse::ParamEntry::new(
+                        stringify!($flag), '\0', "", "", "flag", "",
+                        false, "", "", &[], &[], &[], "",
+                    ),
+                )*
+            ];
+
+            ::clish::inventory::submit!(::clish::parse::CommandEntry::new(
+                COMMAND,
+                &[],
+                false,
+                false,
+                "",
+                HELP,
+                "",
+                PARAMS,
+                |args| {
+                    let schema = ::clish::parse::ArgSchema {
+                        named: &[],
+                        flags: &[$(stringify!($flag)),*],
+                        short_named_chars: &[],
+                        short_named_targets: &[],
+                        short_flag_chars: &[],
+                        short_flag_targets: &[],
+                    };
+                    let parsed = ::clish::parse::ParsedArgs::parse(args, &schema)?;
+                    ::clish::parse::validate_params(&parsed, PARAMS)?;
+                    $(let $flag = ::clish::parse::parse_flag(&parsed, stringify!($flag));)*
+                    $name($($flag),*);
+                    Ok(())
+                },
+            ));
+        };
+    };
+}

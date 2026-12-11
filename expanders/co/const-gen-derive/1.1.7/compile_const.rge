@@ -1,0 +1,108 @@
+macro_rules! CompileConst {
+    derive() ($d:named_struct) => {
+        ${let plain = match d.impl_generics { () => { supported }; _ => {}; }
+          let [_] = plain.entries((supported))
+          let [] = d.attrs(inherit_doc)
+          let [] = d.attrs(inherit_docs)
+          {
+              impl const_gen::CompileConst for ${d.name} {
+                  fn const_type() -> String {
+                      String::from(stringify!(${d.name}))
+                  }
+
+                  fn const_val(&self) -> String {
+                      let mut fields = String::new();
+                      ${for f in d.fields {
+                          fields.push_str(&format!(
+                              "{}: {}, ",
+                              stringify!(${f.name}),
+                              const_gen::CompileConst::const_val(&self.${f.name}),
+                          ));
+                      }}
+                      format!("{} {{ {}}}", stringify!(${d.name}), fields)
+                  }
+
+                  fn const_definition(attrs: &str, vis: &str) -> String {
+                      let mut fields = String::new();
+                      ${for f in d.fields {
+                          fields.push_str(&format!(
+                              " {} {}: {}, ",
+                              stringify!(${f.vis}),
+                              stringify!(${f.name}),
+                              <${f.ty} as const_gen::CompileConst>::const_type(),
+                          ));
+                      }}
+                      format!("{} {} struct {}{{ {}}}", attrs, vis, stringify!(${d.name}), fields)
+                  }
+              }
+          }}
+    };
+
+    derive() ($d:tuple_struct) => {
+        ${let plain = match d.impl_generics { () => { supported }; _ => {}; }
+          let [_] = plain.entries((supported))
+          let [] = d.attrs(inherit_doc)
+          let [] = d.attrs(inherit_docs)
+          let [field] = d.fields
+          {
+              impl const_gen::CompileConst for ${d.name} {
+                  fn const_type() -> String {
+                      String::from(stringify!(${d.name}))
+                  }
+
+                  fn const_val(&self) -> String {
+                      format!("{}({},)", stringify!(${d.name}), const_gen::CompileConst::const_val(&self.0))
+                  }
+
+                  fn const_definition(attrs: &str, vis: &str) -> String {
+                      format!(
+                          "{} {} struct {}({},);",
+                          attrs,
+                          vis,
+                          stringify!(${d.name}),
+                          <${field.ty} as const_gen::CompileConst>::const_type(),
+                      )
+                  }
+              }
+          }}
+    };
+
+    derive() ($d:enum_item) => {
+        ${let plain = match d.impl_generics { () => { supported }; _ => {}; }
+          let [_] = plain.entries((supported))
+          let [] = d.attrs(inherit_doc)
+          let [] = d.attrs(inherit_docs)
+          when any { for v in d.variants }
+          when none {
+              for v in d.variants
+              let unit = match v {
+                  ($(#[$attr:meta])* $name:ident $(= $value:expr)?) => { supported };
+                  _ => {};
+              }
+              let [] = unit.entries((supported))
+          }
+          {
+              impl const_gen::CompileConst for ${d.name} {
+                  fn const_type() -> String {
+                      String::from(stringify!(${d.name}))
+                  }
+
+                  fn const_val(&self) -> String {
+                      match self {
+                          ${for v in d.variants {
+                              Self::${v.name} => format!("{}::{}", stringify!(${d.name}), stringify!(${v.name})),
+                          }}
+                      }
+                  }
+
+                  fn const_definition(attrs: &str, vis: &str) -> String {
+                      let mut variants = String::new();
+                      ${for v in d.variants {
+                          variants.push_str(&format!(" {},", stringify!(${v.name})));
+                      }}
+                      format!("{} {} enum {}{{ {} }}", attrs, vis, stringify!(${d.name}), variants)
+                  }
+              }
+          }}
+    };
+}

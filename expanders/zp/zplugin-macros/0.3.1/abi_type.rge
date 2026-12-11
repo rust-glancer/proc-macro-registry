@@ -1,0 +1,84 @@
+macro_rules! abi_type {
+    attr($($args:tt)*) ($d:named_struct) => {
+        ${
+            let [id] = args.entries((id = $name:literal))
+            let [version] = args.entries((version = $number:literal))
+            let concrete = match d.type_generics { () => { yes }; _ => {}; }
+            let [_] = concrete.entries((yes))
+            when any { for field in d.fields }
+            {
+                $d
+
+                #[doc(hidden)]
+                mod ${concat(__zplugin_value_, ${d.name})} {
+                    use super::*;
+
+                    #[repr(C)]
+                    #[derive(Clone, Copy)]
+                    pub struct Wire {
+                        ${for f in d.fields {
+                            ${f.name}: <${f.ty} as ::zplugin::AbiValue>::Wire,
+                        }}
+                    }
+
+                    unsafe impl ::zplugin::AbiValue for super::${d.name} {
+                        type Wire = Wire;
+                        const SCHEMA: &'static str = "";
+                        const C_TYPE: &'static str = "";
+
+                        fn into_wire(self) -> Self::Wire {
+                            Wire {
+                                ${for f in d.fields {
+                                    ${f.name}: <${f.ty} as ::zplugin::AbiValue>::into_wire(self.${f.name}),
+                                }}
+                            }
+                        }
+
+                        fn from_wire(wire: Self::Wire) -> ::zplugin::Result<Self> {
+                            Ok(Self {
+                                ${for f in d.fields {
+                                    ${f.name}: <${f.ty} as ::zplugin::AbiValue>::from_wire(wire.${f.name})?,
+                                }}
+                            })
+                        }
+
+                        fn write_c(writer: &mut impl ::core::fmt::Write) -> ::core::fmt::Result {
+                            unimplemented!()
+                        }
+                    }
+                }
+            }
+        }
+    } reads {
+        ${for opt in args.entries((id = $name:literal)) { note(${opt.head}, id); }}
+        ${for opt in args.entries((version = $number:literal)) { note(${opt.head}, version); }}
+    };
+    attr($($args:tt)*) ($d:enum_item) => {
+        ${
+            let [id] = args.entries((id = $name:literal))
+            let [version] = args.entries((version = $number:literal))
+            let concrete = match d.type_generics { () => { yes }; _ => {}; }
+            let [_] = concrete.entries((yes))
+            when any { for variant in d.variants }
+            when none { for field in d.all_fields }
+            {
+                $d
+
+                unsafe impl ::zplugin::AbiValue for ${d.name} {
+                    type Wire = ::core::primitive::u32;
+                    const SCHEMA: &'static str = "";
+                    const C_TYPE: &'static str = "";
+
+                    fn into_wire(self) -> Self::Wire { unimplemented!() }
+                    fn from_wire(wire: Self::Wire) -> ::zplugin::Result<Self> { unimplemented!() }
+                    fn write_c(writer: &mut impl ::core::fmt::Write) -> ::core::fmt::Result {
+                        unimplemented!()
+                    }
+                }
+            }
+        }
+    } reads {
+        ${for opt in args.entries((id = $name:literal)) { note(${opt.head}, id); }}
+        ${for opt in args.entries((version = $number:literal)) { note(${opt.head}, version); }}
+    };
+}

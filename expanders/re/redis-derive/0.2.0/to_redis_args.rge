@@ -1,0 +1,41 @@
+macro_rules! ToRedisArgs {
+    derive() ($s:struct_or_enum) => {
+        ${let plain = match s.impl_generics { () => { yes }; _ => {}; }
+          let [_] = plain.entries((yes))
+          let shape = match s {
+              ($(#[$($attrs:tt)*])* $vis:vis enum $name:ident $($rest:tt)*) => { choice };
+              ($(#[$($attrs:tt)*])* $vis:vis struct $name:ident $($rest:tt)*) => { record };
+              _ => {};
+          }
+          let [_] = shape.entries((record), (choice))
+          when none {
+              let [_] = shape.entries((choice))
+              for variant in s.variants
+              let supported = match variant {
+                  ($(#[$($attrs:tt)*])* $name:ident $(= $disc:expr)?) => { unit };
+                  _ => {};
+              }
+              let [] = supported.entries((unit))
+          }
+          {
+              impl redis::ToRedisArgs for ${s.name} {
+                  fn write_redis_args<W: ?Sized + redis::RedisWrite>(&self, out: &mut W) { unimplemented!() }
+
+                  fn num_of_args(&self) -> usize {
+                      ${let [_] = shape.entries((choice)) { 1 }}
+                      ${let [] = shape.entries((choice)) { unimplemented!() }}
+                  }
+              }
+          }}
+    } reads {
+        ${for attr in s.attrs(#[redis($($args:tt)*)])
+          for opt in attr.args.entries((rename_all = $style:literal)) { note(${opt.head}, rename_all); }}
+        ${for field in s.fields for attr in field.attrs(#[redis($($args:tt)*)])
+          for opt in attr.args.entries((skip), (rename = $name:literal))
+          let help = match opt.head {
+              (skip) => { note(${opt.head}, skip); };
+              (rename) => { note(${opt.head}, rename); };
+              _ => {};
+          } { $help }}
+    };
+}

@@ -1,0 +1,158 @@
+macro_rules! ParseOption {
+    derive() ($s:named_struct) => {
+        ${let source = match s {
+              _ => {
+                  ${for a in s.attrs(#[attr_opts($($opts:tt)*)])
+                    for flag in a.opts.entries((from_parse), (from_parse = true), (from_parse(true))) { enabled, }}
+              };
+          } {
+            ${when any { for _ in source.entries((enabled)) } {
+                impl ${s.impl_generics} ::macroific::attr_parse::ParseOption for ${s.name}${s.type_generics} ${s.where_clause} {
+                    fn from_stream(stream: ::syn::parse::ParseStream) -> ::syn::Result<Self> {
+                        ::macroific::attr_parse::__private::decode_parse_option_from_parse(stream)
+                    }
+                }
+            }}
+
+            ${let [] = source.entries((enabled)) {
+                impl ${s.impl_generics} ::macroific::attr_parse::ParseOption for ${s.name}${s.type_generics} ${s.where_clause} {
+                    fn from_stream(parse: ::syn::parse::ParseStream) -> ::syn::Result<Self> {
+                        ${for f in s.fields {
+                            let mut ${concat(__option_, ${f.name})}: Option<${f.ty}> = None;
+                        }}
+                        if !parse.peek(::syn::Token![,]) {
+                            for result in ::macroific::attr_parse::__private::iterate_option_meta(parse)? {
+                                let (ident, value_source) = result?;
+                                match ident.to_string().as_str() {
+                                    ${for f in s.fields
+                                      let label = match f {
+                                          _ => {
+                                              ${let [rename] = f.options(attr_opts, (rename = $text:literal)) { ${rename.text} }}
+                                              ${let [rename] = f.options(attr_opts, (rename($text:literal))) { ${rename.text} }}
+                                              ${let [] = f.options(attr_opts, (rename = $text:literal))
+                                                let [] = f.options(attr_opts, (rename($text:literal))) { stringify!(${f.name}) }}
+                                          };
+                                      } {
+                                        candidate if candidate == $label => ::macroific::attr_parse::__private::decode_parse_option_field(&mut ${concat(__option_, ${f.name})}, ident, value_source),
+                                    }}
+                                    other => Err(::syn::Error::new(
+                                        ::syn::spanned::Spanned::span(&ident), format!("Unrecognised attribute: `{}`", other)
+                                    )),
+                                }?;
+                            }
+                        }
+
+                        Ok(Self {
+                            ${for f in s.fields
+                              let label = match f {
+                                  _ => {
+                                      ${let [rename] = f.options(attr_opts, (rename = $text:literal)) { ${rename.text} }}
+                                      ${let [rename] = f.options(attr_opts, (rename($text:literal))) { ${rename.text} }}
+                                      ${let [] = f.options(attr_opts, (rename = $text:literal))
+                                        let [] = f.options(attr_opts, (rename($text:literal))) { stringify!(${f.name}) }}
+                                  };
+                              }
+                              let default = match f {
+                                  _ => {
+                                      ${let [value] = f.options(attr_opts, (default = $arg:literal)) { ${value.arg} }}
+                                      ${let [value] = f.options(attr_opts, (default = $arg:path)) { ${value.arg} }}
+                                      ${let [value] = f.options(attr_opts, (default($arg:literal))) { ${value.arg} }}
+                                      ${let [value] = f.options(attr_opts, (default($arg:path))) { ${value.arg} }}
+                                  };
+                              }
+                              let value = match default {
+                                  (false) => {
+                                      ${concat(__option_, ${f.name})}.ok_or_else(|| ::syn::Error::new(
+                                          ::proc_macro2::Span::call_site(), format!("Missing required attribute: `{}`", $label)
+                                      ))?
+                                  };
+                                  (true) => { ${concat(__option_, ${f.name})}.unwrap_or_default() };
+                                  ($path:path) => { ${concat(__option_, ${f.name})}.unwrap_or_else($path) };
+                                  _ => { ${concat(__option_, ${f.name})}.unwrap_or_default() };
+                              } { ${f.name}: $value, }}
+                        })
+                    }
+                }
+            }}
+            ${let [] = source.entries((enabled)) when any { for _ in s.fields } {
+                impl ${s.impl_generics} ::syn::parse::Parse for ${s.name}${s.type_generics} ${s.where_clause} {
+                    fn parse(stream: ::syn::parse::ParseStream) -> ::syn::Result<Self> {
+                        ::macroific::attr_parse::ParseOption::from_stream(stream)
+                    }
+                }
+            }}
+        }}
+    } reads {
+        ${for f in s.fields for a in f.attrs(#[attr_opts($($opts:tt)*)])
+          for opt in a.opts.entries((rename = $text:literal), (rename($text:literal)), (default = $value:path), (default($value:path)), (default = $flag:literal), (default($flag:literal)), (default))
+          let help = match opt.head {
+              (rename) => { note(${opt.head}, rename); };
+              (default) => { note(${opt.head}, default); };
+              _ => {};
+          } { $help }}
+        ${for a in s.attrs(#[attr_opts($($opts:tt)*)])
+          for opt in a.opts.entries((from_parse), (from_parse = $flag:literal), (from_parse($flag:literal))) {
+            note(${opt.head}, from_parse);
+        }}
+    };
+
+    derive() ($s:unit_struct) => {
+        ${let source = match s {
+              _ => {
+                  ${for a in s.attrs(#[attr_opts($($opts:tt)*)])
+                    for flag in a.opts.entries((from_parse), (from_parse = true), (from_parse(true))) { enabled, }}
+              };
+          } {
+            ${when any { for _ in source.entries((enabled)) } {
+                impl ${s.impl_generics} ::macroific::attr_parse::ParseOption for ${s.name}${s.type_generics} ${s.where_clause} {
+                    fn from_stream(stream: ::syn::parse::ParseStream) -> ::syn::Result<Self> {
+                        ::macroific::attr_parse::__private::decode_parse_option_from_parse(stream)
+                    }
+                }
+            }}
+
+            ${let [] = source.entries((enabled)) {
+                impl ${s.impl_generics} ::macroific::attr_parse::ParseOption for ${s.name}${s.type_generics} ${s.where_clause} {
+                    fn from_stream(_: ::syn::parse::ParseStream) -> ::syn::Result<Self> { Ok(Self) }
+                }
+            }}
+        }}
+    } reads {
+        ${for a in s.attrs(#[attr_opts($($opts:tt)*)])
+          for opt in a.opts.entries((from_parse), (from_parse = $flag:literal), (from_parse($flag:literal))) {
+            note(${opt.head}, from_parse);
+        }}
+    };
+
+    derive() ($s:struct_or_enum) => {
+        ${let source = match s {
+              _ => {
+                  ${for a in s.attrs(#[attr_opts($($opts:tt)*)])
+                    for flag in a.opts.entries((from_parse), (from_parse = true), (from_parse(true))) { enabled, }}
+              };
+          } {
+            ${when any { for _ in source.entries((enabled)) } {
+                impl ${s.impl_generics} ::macroific::attr_parse::ParseOption for ${s.name}${s.type_generics} ${s.where_clause} {
+                    fn from_stream(stream: ::syn::parse::ParseStream) -> ::syn::Result<Self> {
+                        ::macroific::attr_parse::__private::decode_parse_option_from_parse(stream)
+                    }
+                }
+            }}
+            ${let [] = source.entries((enabled))
+              let tuple = match s {
+                  ($(#[$attr:meta])* $vis:vis struct $name:ident();) => { empty };
+                  _ => {};
+              }
+              let [_] = tuple.entries((empty)) {
+                  impl ${s.impl_generics} ::macroific::attr_parse::ParseOption for ${s.name}${s.type_generics} ${s.where_clause} {
+                      fn from_stream(_: ::syn::parse::ParseStream) -> ::syn::Result<Self> { Ok(Self()) }
+                  }
+              }}
+        }}
+    } reads {
+        ${for a in s.attrs(#[attr_opts($($opts:tt)*)])
+          for opt in a.opts.entries((from_parse), (from_parse = $flag:literal), (from_parse($flag:literal))) {
+            note(${opt.head}, from_parse);
+        }}
+    };
+}

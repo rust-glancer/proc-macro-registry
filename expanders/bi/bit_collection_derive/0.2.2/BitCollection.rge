@@ -1,0 +1,223 @@
+macro_rules! BitCollection {
+    derive() (#[bit($item:ident)] $vis:vis struct $name:ident($field_vis:vis $backing:ident);) => {
+        impl From<$item> for $name {
+            #[inline(always)]
+            fn from(x: $item) -> $name {
+                const ONE: $backing = 1;
+                let x = ONE << x as $backing;
+                $name(x)
+            }
+        }
+
+        impl From<BitIter<$name>> for $name {
+            #[inline(always)]
+            fn from(iter: BitIter<$name>) -> $name {
+                iter.0
+            }
+        }
+
+        impl From<$backing> for $name {
+            #[inline(always)]
+            fn from(x: $backing) -> $name {
+                $name(x & !0)
+            }
+        }
+
+        impl<'a, T: Clone + Into<$name>> From<&'a T> for $name {
+            #[inline]
+            fn from(r: &'a T) -> $name {
+                r.clone().into()
+            }
+        }
+
+        impl<'a, T: Clone + Into<$name>> From<&'a mut T> for $name {
+            #[inline]
+            fn from(r: &'a mut T) -> $name {
+                r.clone().into()
+            }
+        }
+
+        impl<T: Into<$name>> ::core::ops::BitAnd<T> for $name {
+            type Output = Self;
+
+            #[inline]
+            fn bitand(self, rhs: T) -> Self {
+                let x = self.0.bitand(rhs.into().0);
+                $name(x)
+            }
+        }
+
+        impl<T: Into<$name>> ::core::ops::BitAndAssign<T> for $name {
+            #[inline]
+            fn bitand_assign(&mut self, rhs: T) {
+                self.0.bitand_assign(rhs.into().0);
+            }
+        }
+
+        impl<T: Into<$name>> ::core::ops::BitOr<T> for $name {
+            type Output = Self;
+
+            #[inline]
+            fn bitor(self, rhs: T) -> Self {
+                let x = self.0.bitor(rhs.into().0);
+                $name(x)
+            }
+        }
+
+        impl<T: Into<$name>> ::core::ops::BitOrAssign<T> for $name {
+            #[inline]
+            fn bitor_assign(&mut self, rhs: T) {
+                self.0.bitor_assign(rhs.into().0);
+            }
+        }
+
+        impl<T: Into<$name>> ::core::ops::BitXor<T> for $name {
+            type Output = Self;
+
+            #[inline]
+            fn bitxor(self, rhs: T) -> Self {
+                let x = self.0.bitxor(rhs.into().0);
+                $name(x)
+            }
+        }
+
+        impl<T: Into<$name>> ::core::ops::BitXorAssign<T> for $name {
+            #[inline]
+            fn bitxor_assign(&mut self, rhs: T) {
+                self.0.bitxor_assign(rhs.into().0);
+            }
+        }
+
+        impl<T: Into<$name>> ::core::ops::Sub<T> for $name {
+            type Output = Self;
+
+            #[inline]
+            fn sub(self, rhs: T) -> Self {
+                let x = self.0 & !rhs.into().0;
+                $name(x)
+            }
+        }
+
+        impl<T: Into<$name>> ::core::ops::SubAssign<T> for $name {
+            #[inline]
+            fn sub_assign(&mut self, rhs: T) {
+                self.0 &= !rhs.into().0;
+            }
+        }
+
+        impl ::core::ops::Not for $name {
+            type Output = Self;
+
+            #[inline]
+            fn not(self) -> Self {
+                (!self.0).into()
+            }
+        }
+
+        impl<T: Into<$name>> ::core::iter::FromIterator<T> for $name {
+            #[inline]
+            fn from_iter<I: IntoIterator<Item=T>>(iter: I) -> Self {
+                iter.into_iter().fold(Self::EMPTY, BitCollection::inserting)
+            }
+        }
+
+        impl<T: Into<$name>> Extend<T> for $name {
+            #[inline]
+            fn extend<I: IntoIterator<Item=T>>(&mut self, iter: I) {
+                use core::iter::FromIterator;
+                self.insert(Self::from_iter(iter));
+            }
+        }
+
+        impl IntoIterator for $name {
+            type IntoIter = BitIter<Self>;
+            type Item = $item;
+
+            #[inline]
+            fn into_iter(self) -> Self::IntoIter {
+                self.into()
+            }
+        }
+
+        impl BitCollection for $name {
+            const FULL: Self = $name(!0);
+
+            const EMPTY: Self = $name(0);
+
+            #[inline]
+            fn len(&self) -> usize {
+                self.0.count_ones() as _
+            }
+
+            #[inline]
+            fn is_empty(&self) -> bool {
+                self.0 == 0
+            }
+
+            #[inline]
+            fn has_multiple(&self) -> bool {
+                self.0 & self.0.wrapping_sub(1) != 0
+            }
+
+            #[inline]
+            unsafe fn lsb_unchecked(&self) -> $item {
+                let raw = self.0.trailing_zeros();
+                use core::mem::transmute_copy;
+                match core::mem::size_of::<$item>() {
+                    1 => transmute_copy(&(raw as u8)),
+                    2 => transmute_copy(&(raw as u16)),
+                    4 => transmute_copy(&(raw as u32)),
+                    8 => transmute_copy(&(raw as u64)),
+                    _ => unreachable!(),
+                }
+            }
+
+            #[inline]
+            unsafe fn msb_unchecked(&self) -> $item {
+                use core::mem::size_of;
+                let val = size_of::<$name>() * 8 - 1;
+                let raw = val ^ self.0.leading_zeros() as usize;
+                use core::mem::transmute_copy;
+                match core::mem::size_of::<$item>() {
+                    1 => transmute_copy(&(raw as u8)),
+                    2 => transmute_copy(&(raw as u16)),
+                    4 => transmute_copy(&(raw as u32)),
+                    8 => transmute_copy(&(raw as u64)),
+                    _ => unreachable!(),
+                }
+            }
+
+            #[inline]
+            fn remove_lsb(&mut self) {
+                self.0 &= self.0.wrapping_sub(1);
+            }
+
+            #[inline]
+            fn remove_msb(&mut self) {
+                self.pop_msb();
+            }
+
+            #[inline]
+            fn pop_lsb(&mut self) -> Option<Self::Item> {
+                self.lsb().map(|x| {
+                    self.remove_lsb();
+                    x
+                })
+            }
+
+            #[inline]
+            fn pop_msb(&mut self) -> Option<$item> {
+                self.msb().map(|x| {
+                    self.0 ^= $name::from(x).0;
+                    x
+                })
+            }
+
+            #[inline]
+            fn contains<T: Into<Self>>(&self, x: T) -> bool {
+                let other = x.into().0;
+                self.0 & other == other
+            }
+        }
+    };
+}

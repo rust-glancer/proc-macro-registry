@@ -1,0 +1,68 @@
+macro_rules! MulticastArgs {
+    derive() ($s:named_struct) => {
+        ${let shape = match s.impl_generics { () => { simple }; _ => {}; }
+          let [_] = shape.entries((simple)) {
+            impl ::multicast::schema::MulticastSchema for ${s.name} {
+                fn fields() -> Vec<::multicast::schema::FieldMeta> {
+                    use ::multicast::schema::FieldType as F;
+                    vec![
+                        ${for field in s.fields
+                          let effective = match field.ty.last_segment { (Option<$inner:ty>) => { $inner }; _ => { ${field.ty} }; }
+                          let [ty] = effective.entries(($ty:ty))
+                          let scalar = match ty.ty { (Vec<$element:ty>) => { $element }; _ => { ${ty.ty} }; }
+                          let [scalar] = scalar.entries(($ty:ty))
+                          let kind = match scalar.ty {
+                              (String) => { F::String };
+                              (str) => { F::String };
+                              (PathBuf) => { F::String };
+                              (std::path::PathBuf) => { F::String };
+                              (::std::path::PathBuf) => { F::String };
+                              (bool) => { F::Boolean };
+                              (i8) => { F::Number };
+                              (i16) => { F::Number };
+                              (i32) => { F::Number };
+                              (i64) => { F::Number };
+                              (i128) => { F::Number };
+                              (isize) => { F::Number };
+                              (u8) => { F::Number };
+                              (u16) => { F::Number };
+                              (u32) => { F::Number };
+                              (u64) => { F::Number };
+                              (u128) => { F::Number };
+                              (usize) => { F::Number };
+                              (f32) => { F::Number };
+                              (f64) => { F::Number };
+                              _ => { F::Value };
+                          }
+                          let mapped = match ty.ty { (Vec<$element:ty>) => { F::Array(Box::new($kind)) }; _ => { $kind }; } {
+                            ::multicast::schema::FieldMeta {
+                                name: stringify!(${field.name}),
+                                cli_name: stringify!(${field.name}).replace('_', "-"),
+                                description: None ${let [doc] = field.attrs(#[doc = $text:literal]) { .or(Some(${doc.text}.trim())) }},
+                                field_type: $mapped,
+                                required: ${let optional = match field.ty.last_segment { (Option<$inner:ty>) => { false }; _ => { true }; } { $optional }},
+                                default: None,
+                                alias: None,
+                                deprecated: false,
+                                env_name: None,
+                            },
+                        }}
+                    ]
+                }
+
+                fn from_raw(
+                    raw: &std::collections::BTreeMap<String, serde_json::Value>,
+                ) -> std::result::Result<Self, ::multicast::errors::ValidationError> {
+                    let obj = serde_json::Value::Object(raw.iter().map(|(key, value)| (key.clone(), value.clone())).collect());
+                    serde_json::from_value::<Self>(obj).map_err(|error| {
+                        ::multicast::errors::ValidationError {
+                            message: format!("Failed to parse args: {}", error),
+                            field_errors: Vec::new(),
+                            cause: Some(Box::new(error)),
+                        }
+                    })
+                }
+            }
+        }}
+    };
+}

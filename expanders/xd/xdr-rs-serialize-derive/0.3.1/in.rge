@@ -1,0 +1,84 @@
+macro_rules! XDRIn {
+    derive() ($d:named_struct) => {
+        ${
+          let generics = match d.impl_generics { () => { plain }; _ => {}; }
+          let [_] = generics.entries((plain))
+          when none {
+              for f in d.fields
+              for fixed in f.options(array, (fixed = $n:literal))
+              for variable in f.options(array, (var = $n:literal))
+          }
+          {
+              impl XDRIn for ${d.name} {
+                  fn read_xdr(buffer: &[u8]) -> Result<(Self, u64), Error> {
+                      let mut read = 0;
+                      ${for f in d.fields {
+                          let ${f.name}: ${f.ty} = {
+                              let (value, count) =
+                                  ${let [] = f.options(array, (fixed = $n:literal))
+                                    let [] = f.options(array, (var = $n:literal)) {
+                                      <${f.ty}>::read_xdr(&buffer[read as usize..])?
+                                  }}
+                                  ${let [opt] = f.options(array, (fixed = $n:literal)) {
+                                      ${let helper = match f.ty {
+                                            (Vec<u8>) => { read_fixed_opaque };
+                                            _ => { read_fixed_array };
+                                          }
+                                          { ${helper}(${opt.n}, &buffer[read as usize..])? }}
+                                  }}
+                                  ${let [opt] = f.options(array, (var = $n:literal)) {
+                                      ${let helper = match f.ty {
+                                            (Vec<u8>) => { read_var_opaque };
+                                            (String) => { read_var_string };
+                                            _ => { read_var_array };
+                                          }
+                                          { ${helper}(${opt.n}, &buffer[read as usize..])? }}
+                                  }};
+                              read += count;
+                              value
+                          };
+                      }}
+                      Ok((Self { ${for f in d.fields { ${f.name}, }} }, read))
+                  }
+
+                  fn read_json(value: json::JsonValue) -> Result<Self, Error> { unimplemented!() }
+              }
+          }}
+    } reads {
+        ${for f in d.fields
+          for attr in f.attrs(#[array($($args:tt)*)])
+          for opt in attr.args.entries((fixed = $n:literal), (var = $n:literal)) {
+              ${let note = match opt.head {
+                    (fixed) => { note(${opt.head}, fixed); };
+                    (var) => { note(${opt.head}, variable); };
+                    _ => {};
+                  }
+                  { ${note} }}
+          }}
+    };
+
+    derive() ($d:enum_item) => {
+        ${
+          let generics = match d.impl_generics { () => { plain }; _ => {}; }
+          let [_] = generics.entries((plain))
+          when none {
+              for variant in d.variants
+              let shape = match variant {
+                    ($(#[$attr:meta])* $name:ident = $n:literal) => { valid };
+                    ($(#[$attr:meta])* $name:ident ($item:ident $(,)?)) => { valid };
+                    _ => {};
+              }
+              let [] = shape.entries((valid))
+          }
+          {
+              impl XDRIn for ${d.name} {
+                  fn read_xdr(buffer: &[u8]) -> Result<(Self, u64), Error> { unimplemented!() }
+                  fn read_json(value: json::JsonValue) -> Result<Self, Error> { unimplemented!() }
+              }
+          }}
+    } reads {
+        ${for variant in d.variants
+          for attr in variant.attrs(#[discriminant($($args:tt)*)])
+          for opt in attr.args.entries((value = $n:literal)) { note(${opt.head}, discriminant); }}
+    };
+}

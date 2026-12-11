@@ -1,0 +1,86 @@
+macro_rules! Endpoint {
+    derive() ($d:struct_or_enum) => {
+        ${let [path] = d.options(endpoint, (path = $url:literal))
+          let [] = d.options(endpoint, (builder = $setting:literal))
+          when none {
+              for field in d.all_fields
+              let [] = field.attrs(#[endpoint(raw)])
+          }
+          when none {
+              let [_, _] = d.all_fields
+          }
+          let method = match d.name {
+              _ => {
+                  ${let [method] = d.options(endpoint, (method = $name:literal))
+                    let value = match method.name {
+                          ("CONNECT") => { CONNECT };
+                          ("DELETE") => { DELETE };
+                          ("GET") => { GET };
+                          ("HEAD") => { HEAD };
+                          ("LIST") => { LIST };
+                          ("OPTIONS") => { OPTIONS };
+                          ("PATCH") => { PATCH };
+                          ("POST") => { POST };
+                          ("PUT") => { PUT };
+                          ("TRACE") => { TRACE };
+                          _ => {};
+                    }
+                    { $value }}
+                  ${let [] = d.options(endpoint, (method = $name:literal)) { GET }}
+              };
+          }
+          let [_] = method.entries(($method:ident))
+          let response = match d.name {
+              _ => {
+                  ${let [response] = d.options(endpoint, (response = $ty:literal))
+                    let value = match response.ty {
+                        ("()") => { () };
+                        ("String") => { String };
+                        ("Vec<u8>") => { Vec<u8> };
+                        ("bool") => { bool };
+                        ("u64") => { u64 };
+                        _ => {};
+                    }
+                    { $value }}
+                  ${let [] = d.options(endpoint, (response = $ty:literal)) { () }}
+              };
+          }
+          let [_] = response.entries(($ty:ty))
+          {
+              impl ${d.impl_generics} ::rustified::endpoint::Endpoint for ${d.name}${d.type_generics}${d.where_clause} {
+                  type Response = $response;
+                  const REQUEST_BODY_TYPE: ::rustified::enums::RequestType = ::rustified::enums::RequestType::JSON;
+                  const RESPONSE_BODY_TYPE: ::rustified::enums::ResponseType = ::rustified::enums::ResponseType::JSON;
+
+                  fn path(&self) -> String {
+                      String::from(${path.url})
+                  }
+
+                  fn method(&self) -> ::rustified::enums::RequestMethod {
+                      ::rustified::enums::RequestMethod::$method
+                  }
+
+                  ${let [field] = d.all_fields
+                    let [_] = field.attrs(#[endpoint(raw)])
+                    {
+                        fn body(&self) -> Result<Option<Vec<u8>>, ::rustified::errors::ClientError> {
+                            Ok(Some(self.${field.name}.clone()))
+                        }
+                    }}
+              }
+          }}
+    } reads {
+        ${for option in d.options(endpoint, ($key:ident = $value:literal))
+          let help = match option.key {
+              (path) => { note(${option.key}, path); };
+              (method) => { note(${option.key}, method); };
+              (response) => { note(${option.key}, response); path_in_string(${option.value}, type); };
+              _ => {};
+          }
+          { $help }}
+        ${for field in d.all_fields
+          for option in field.attrs(#[endpoint($key:ident)])
+          for marker in option.key.entries((raw))
+          { note(${marker.head}, raw); }}
+    };
+}

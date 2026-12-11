@@ -1,0 +1,59 @@
+macro_rules! FromAccess {
+    derive() ($d:named_struct) => {
+        ${let access = match d.impl_generics {
+              (<$a:ident: $bound:path>) => { $a };
+              (<$a:ident>) => { $a };
+              _ => {};
+          }
+          let [_] = access.entries(($ty:ident))
+          let [] = d.options(from_access, (transparent))
+          {
+              impl ${d.impl_generics} ::exonum_merkledb::access::FromAccess<$access>
+                  for ${d.name}${d.type_generics} ${d.where_clause}
+              {
+                  fn from_access(access: $access, addr: ::exonum_merkledb::IndexAddress)
+                      -> Result<Self, ::exonum_merkledb::access::AccessError>
+                  {
+                      Ok(Self {
+                          ${for f in d.fields
+                            let member = match f.name {
+                                _ => {
+                                    ${let [opt] = f.options(from_access, (rename = $name:literal)) { ${opt.name} }}
+                                    ${let [] = f.options(from_access, (rename = $name:literal)) { ::core::stringify!(${f.name}) }}
+                                };
+                            }
+                            {
+                                ${f.name}:
+                                    ${let [_] = f.options(from_access, (flatten)) { ::exonum_merkledb::access::FromAccess::from_access(access.clone(), addr.clone())? }}
+                                    ${let [] = f.options(from_access, (flatten)) { ::exonum_merkledb::access::FromAccess::from_access(access.clone(), addr.clone().append_name($member))? }},
+                            }}
+                      })
+                  }
+
+                  fn from_root(access: $access) -> Result<Self, ::exonum_merkledb::access::AccessError> {
+                      Ok(Self {
+                          ${for f in d.fields
+                            let member = match f.name {
+                                _ => {
+                                    ${let [opt] = f.options(from_access, (rename = $name:literal)) { ${opt.name} }}
+                                    ${let [] = f.options(from_access, (rename = $name:literal)) { ::core::stringify!(${f.name}) }}
+                                };
+                            }
+                            {
+                                ${f.name}:
+                                    ${let [_] = f.options(from_access, (flatten)) { ::exonum_merkledb::access::FromAccess::from_root(access.clone())? }}
+                                    ${let [] = f.options(from_access, (flatten)) { ::exonum_merkledb::access::FromAccess::from_access(access.clone(), $member.into())? }},
+                            }}
+                      })
+                  }
+              }
+          }}
+    } reads {
+        ${for f in d.fields for opt in f.options(from_access, ($key:ident = $name:literal))
+          let help = match opt.key { (rename) => { note(${opt.key}, rename); }; _ => {}; }
+          { $help }}
+        ${for f in d.fields for opt in f.options(from_access, ($key:ident))
+          let help = match opt.key { (flatten) => { note(${opt.key}, flatten); }; _ => {}; }
+          { $help }}
+    };
+}

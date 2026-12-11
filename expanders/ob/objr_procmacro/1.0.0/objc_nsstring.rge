@@ -1,0 +1,49 @@
+macro_rules! objc_nsstring {
+    ($literal:literal) => {
+        {
+            #[inline(never)]
+            fn static_string() -> &'static ::objr::foundation::NSString {
+                const TEXT: &str = $literal;
+                const LENGTH: usize = TEXT.len() + 1;
+                #[link_section = "__TEXT,__cstring,cstring_literals"]
+                static STRING: [u8; LENGTH] = {
+                    let source = TEXT.as_bytes();
+                    let mut value = [0u8; LENGTH];
+                    let mut index = 0;
+                    while index < source.len() {
+                        assert!(source[index].is_ascii(), "NSString literal must be ASCII");
+                        value[index] = source[index];
+                        index += 1;
+                    }
+                    value
+                };
+
+                #[link(name = "CoreFoundation", kind = "framework")]
+                extern "C" {
+                    #[link_name = "\x01___CFConstantStringClassReference"]
+                    static CLASS: &'static ::core::ffi::c_void;
+                }
+
+                #[repr(C, packed(8))]
+                struct CFStringStatic {
+                    class: &'static &'static ::core::ffi::c_void,
+                    flags: u32,
+                    padding: [u8; 4],
+                    bytes: &'static [u8; LENGTH],
+                    len: usize,
+                }
+
+                #[link_section = "__DATA,__cfstring"]
+                static CFSTRING: CFStringStatic = CFStringStatic {
+                    class: unsafe { &CLASS },
+                    flags: 1992,
+                    padding: [0; 4],
+                    bytes: &STRING,
+                    len: TEXT.len(),
+                };
+                unsafe { &*(&CFSTRING as *const CFStringStatic as *const ::objr::foundation::NSString) }
+            }
+            static_string()
+        }
+    };
+}

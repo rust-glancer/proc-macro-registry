@@ -1,0 +1,42 @@
+macro_rules! Asset {
+    derive() ($s:struct_or_enum) => {
+        ${let [attr] = s.attrs(#[asset_format = $value:literal])
+          let format = match attr.value {
+              ("json") => { (load_json; "json") };
+              ("ron") => { (load_ron; "ron") };
+              ("toml") => { (load_toml; "toml") };
+              ("txt") => { (load_text; "txt") };
+              ("yaml") => { (load_yaml; "yaml", "yml") };
+              ("yml") => { (load_yaml; "yaml", "yml") };
+              _ => {};
+          }
+          let [config] = format.entries((($loader:ident; $($extensions:tt)+)))
+          let bound = match config.loader {
+              (load_text) => { Self: ::std::str::FromStr };
+              _ => { Self: for<'de> ::serde::Deserialize<'de> };
+          }
+          let written = match s.where_clause {
+              (where $($predicates:tt)+) => { $predicates };
+              _ => {};
+          }
+          {
+              impl ${s.impl_generics} ::assets_manager::FileAsset for ${s.name}${s.type_generics}
+              where
+                  Self: ::std::marker::Send + ::std::marker::Sync + 'static,
+                  $bound,
+                  $written
+              {
+                  const EXTENSIONS: &'static [&'static str] = &[${config.extensions}];
+
+                  fn from_bytes(bytes: ::std::borrow::Cow<[u8]>)
+                      -> Result<Self, ::assets_manager::BoxedError>
+                  {
+                      ::assets_manager::asset::${config.loader}(&bytes)
+                  }
+              }
+          }}
+    } reads {
+        ${for attr in s.attrs(#[$key:ident = $value:literal])
+          for opt in attr.key.entries((asset_format)) { note(${opt.head}, format); }}
+    };
+}

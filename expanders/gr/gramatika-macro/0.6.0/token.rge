@@ -1,0 +1,140 @@
+macro_rules! Token {
+    derive() ($e:enum_item) => {
+        ${let [] = e.type_generics.entries(($($generics:tt)+))
+          when none {
+              for variant in e.variants
+              for subset in variant.attrs(subset_of)
+          }
+          when none {
+              for variant in e.variants
+              let shape = match variant {
+                  ($(#[$attr:meta])* $name:ident(Substr, Span $(,)?)) => { yes };
+                  _ => {};
+              }
+              let [] = shape.entries((yes))
+          }
+          let kind = match e.name { _ => { ${concat(${e.name}, Kind)} }; }
+          {
+              #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+              ${e.vis} enum $kind {
+                  ${for variant in e.variants { ${variant.name}, }}
+              }
+
+              impl ${e.name} {
+                  pub fn as_inner(&self) -> (::gramatika::Substr, ::gramatika::Span) {
+                      match self {
+                          ${for variant in e.variants {
+                              Self::${variant.name}(lexeme, span) => (lexeme.clone(), *span),
+                          }}
+                      }
+                  }
+              }
+
+              impl ::gramatika::Token for ${e.name} {
+                  type Kind = $kind;
+
+                  fn find<S: AsRef<str>>(input: S) -> Option<(usize, usize, Self::Kind)> {
+                      let input = input.as_ref();
+                      ${for variant in e.variants
+                        let [pattern] = variant.attrs(#[pattern = $value:literal])
+                        let multiline = match variant.name {
+                            _ => {
+                                ${let [_] = variant.attrs(#[multiline]) { true }}
+                                ${let [] = variant.attrs(multiline) { false }}
+                            };
+                        }
+                        {
+                            {
+                                use ::gramatika::regex_automata::{DenseDFA, Regex, RegexBuilder};
+                                static REGEX: ::gramatika::once_cell::sync::OnceCell<Regex<DenseDFA<Vec<u32>, u32>>> =
+                                    ::gramatika::once_cell::sync::OnceCell::new();
+                                let regex = REGEX.get_or_init(|| {
+                                    let regex = RegexBuilder::new()
+                                        .anchored(true)
+                                        .dot_matches_new_line($multiline)
+                                        .build(${pattern.value})
+                                        .expect("valid token pattern");
+                                    Regex::from_dfas(
+                                        regex.forward().to_u32().expect("forward automaton uses u32"),
+                                        regex.reverse().to_u32().expect("reverse automaton uses u32"),
+                                    )
+                                });
+                                if let Some((start, end)) = regex.find(input.as_bytes()) {
+                                    return Some((start, end, $kind::${variant.name}));
+                                }
+                            }
+                        }}
+                      None
+                  }
+
+                  fn from_parts(kind: Self::Kind, lexeme: ::gramatika::Substr, span: ::gramatika::Span) -> Self {
+                      match kind {
+                          ${for variant in e.variants { $kind::${variant.name} => Self::${variant.name}(lexeme, span), }}
+                      }
+                  }
+
+                  fn multilines() -> &'static ::std::collections::HashSet<Self::Kind> {
+                      static KINDS: ::gramatika::once_cell::sync::OnceCell<::std::collections::HashSet<$kind>> =
+                          ::gramatika::once_cell::sync::OnceCell::new();
+                      KINDS.get_or_init(|| {
+                          let mut kinds = ::std::collections::HashSet::new();
+                          ${for variant in e.variants let [_] = variant.attrs(#[multiline]) {
+                              kinds.insert($kind::${variant.name});
+                          }}
+                          kinds
+                      })
+                  }
+
+                  fn discards() -> &'static ::std::collections::HashSet<Self::Kind> {
+                      static KINDS: ::gramatika::once_cell::sync::OnceCell<::std::collections::HashSet<$kind>> =
+                          ::gramatika::once_cell::sync::OnceCell::new();
+                      KINDS.get_or_init(|| {
+                          let mut kinds = ::std::collections::HashSet::new();
+                          ${for variant in e.variants let [_] = variant.attrs(#[discard]) {
+                              kinds.insert($kind::${variant.name});
+                          }}
+                          kinds
+                      })
+                  }
+
+                  fn lexeme(&self) -> ::gramatika::Substr {
+                      self.as_inner().0
+                  }
+
+                  fn kind(&self) -> $kind {
+                      match self {
+                          ${for variant in e.variants { Self::${variant.name}(..) => $kind::${variant.name}, }}
+                      }
+                  }
+
+                  fn as_matchable(&self) -> ($kind, &str, ::gramatika::Span) {
+                      match self {
+                          ${for variant in e.variants {
+                              Self::${variant.name}(lexeme, span) => ($kind::${variant.name}, lexeme.as_str(), *span),
+                          }}
+                      }
+                  }
+              }
+
+              impl ::gramatika::Spanned for ${e.name} {
+                  fn span(&self) -> ::gramatika::Span {
+                      self.as_inner().1
+                  }
+              }
+
+              impl Clone for ${e.name} {
+                  fn clone(&self) -> Self {
+                      match self {
+                          ${for variant in e.variants {
+                              Self::${variant.name}(lexeme, span) => Self::${variant.name}(lexeme.clone(), *span),
+                          }}
+                      }
+                  }
+              }
+          }}
+    } reads {
+        ${for variant in e.variants for option in variant.attrs(#[pattern = $value:literal]) {
+            note(${option.value}, pattern);
+        }}
+    };
+}

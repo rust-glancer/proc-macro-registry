@@ -1,0 +1,62 @@
+macro_rules! Construct {
+    derive() ($d:named_struct) => {
+        ${let signature = match d.impl_generics {
+            () => { () };
+            (<$param:ident $(,)?>) => { (<$param>) };
+            _ => {};
+        }
+        let [sig] = signature.entries((($($params:tt)*)))
+        let [] = d.where_clause.entries(($($tokens:tt)+))
+        let kinds = match d.name {
+            _ => {
+                ${for field in d.fields
+                  let kind = match field.ty {
+                      (u64) => { number };
+                      ($name:ident) => { nested };
+                      _ => { unsupported };
+                  } { ${kind}, }}
+            };
+        }
+        let [] = kinds.entries((unsupported))
+        let allowed = match d.name {
+            _ => {
+                ${let [] = kinds.entries((nested)) { yes }}
+                ${let [_] = kinds.entries((nested)) { yes }}
+            };
+        }
+        let [_] = allowed.entries((yes))
+        {
+            impl ${sig.params} Construct for ${d.name}${d.type_generics}
+                ${let [_] = kinds.entries((nested)) {
+                    where ${for field in d.fields
+                            let kind = match field.ty {
+                                (u64) => {};
+                                _ => { nested };
+                            }
+                            for marker in kind.entries((nested)) { ${field.ty}: Construct, }}
+                }}
+            {
+                fn construct(vs: &[u64]) -> Self {
+                    let mut offset = 0usize;
+                    Self {
+                        ${for field in d.fields
+                          let value = match field.ty {
+                              (u64) => {
+                                  let value = vs[offset];
+                                  offset += 1;
+                                  value
+                              };
+                              _ => {
+                                  offset += <${field.ty} as Construct>::n();
+                                  Construct::construct(vs)
+                              };
+                          } {
+                            ${field.name}: { ${value} },
+                        }}
+                    }
+                }
+            }
+        }}
+    };
+    derive() ($d:struct_or_enum) => {};
+}

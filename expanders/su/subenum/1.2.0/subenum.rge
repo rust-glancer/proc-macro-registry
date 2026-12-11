@@ -1,0 +1,148 @@
+macro_rules! subenum {
+    attr($($args:tt)*) ($e:enum_item) => {
+        ${let config = match args {
+              ($name:ident $(,)?) => { child($name, ()) };
+              ($name:ident ($($attrs:tt)*) $(,)?) => { child($name, ($attrs)) };
+              _ => {};
+          }
+          let params = match e.impl_generics { () => { plain }; _ => {}; }
+          let output = match e {
+              _ => {
+                  ${let [child] = config.entries((child($name:ident, ($($attrs:tt)*))))
+                    let [_] = params.entries((plain))
+                    when any { for v in e.variants for _ in v.attrs(subenum) }
+                    when none {
+                        for v in e.variants
+                        when any { for _ in v.attrs(subenum) }
+                        let invalid = match v {
+                            ($(#[$a:meta])* $name:ident($first:ty, $second:ty $($rest:tt)*)) => { invalid };
+                            _ => {};
+                        }
+                        let [_] = invalid.entries((invalid))
+                    }
+                    let error = match child.name { _ => { ${concat(${child.name}, ConvertError)} }; }
+                    let members = match e {
+                        _ => {
+                            ${for v in e.variants when any { for _ in v.attrs(subenum) }
+                              let declaration = match v {
+                                  ($(#[$a:meta])* $name:ident $($body:tt)*) => { $name $body };
+                                  _ => {};
+                              }
+                              let variant_attrs = match v {
+                                  _ => {
+                                      ${for a in v.attrs(#[$name:ident $($body:tt)*])
+                                        let attribute = match a.name {
+                                            (subenum) => {};
+                                            _ => { #[${a.name} ${a.body}] };
+                                        } { $attribute }}
+                                      ${for a in v.attrs(#[subenum($name:ident($($meta:tt)*))])
+                                        for opt in a.meta.entries(($extra:meta)) { #[${opt.extra}] }}
+                                  };
+                              }
+                              let pattern = match v {
+                                  ($(#[$a:meta])* $name:ident() $(= $value:expr)?) => { $name() };
+                                  ($(#[$a:meta])* $name:ident($($fields:tt)*) $(= $value:expr)?) => { $name(value) };
+                                  ($(#[$a:meta])* $name:ident { $($fields:tt)* } $(= $value:expr)?) => {
+                                      $name { ${for f in v.fields sep(,) { ${f.name} }} }
+                                  };
+                                  _ => { ${v.name} };
+                              } {
+                                  member(($variant_attrs $declaration), ($pattern)),
+                            }}
+                        };
+                    } {
+                      ${e.outer_attrs}
+                      ${e.vis} enum ${e.name} {
+                          ${for v in e.variants
+                            let declaration = match v {
+                                ($(#[$a:meta])* $name:ident $($body:tt)*) => { $name $body };
+                                _ => {};
+                            } {
+                                ${for a in v.attrs(#[$name:ident $($body:tt)*])
+                                  let attribute = match a.name {
+                                      (subenum) => {};
+                                      _ => { #[${a.name} ${a.body}] };
+                                  } { $attribute }}
+                                $declaration,
+                          }}
+                      }
+
+                      ${for opt in child.attrs.entries(($meta:meta)) { #[${opt.meta}] }}
+                      ${e.outer_attrs}
+                      ${e.vis} enum ${child.name} {
+                          ${for member in members.entries((member(($($def:tt)*), ($($pattern:tt)*)))) {
+                              ${member.def},
+                          }}
+                      }
+
+                      #[derive(Copy, Clone, Debug)]
+                      ${e.vis} struct $error;
+
+                      impl ::core::fmt::Display for $error {
+                          fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+                              ::core::fmt::Debug::fmt(self, f)
+                          }
+                      }
+
+                      impl ::core::error::Error for $error {}
+
+                      impl ::core::convert::From<${child.name}> for ${e.name} {
+                          fn from(child: ${child.name}) -> Self {
+                              match child {
+                                  ${for member in members.entries((member(($($def:tt)*), ($($pattern:tt)*)))) {
+                                      ${child.name}::${member.pattern} => Self::${member.pattern},
+                                  }}
+                              }
+                          }
+                      }
+
+                      impl ::core::convert::TryFrom<${e.name}> for ${child.name} {
+                          type Error = $error;
+
+                          fn try_from(parent: ${e.name}) -> Result<Self, Self::Error> {
+                              match parent {
+                                  ${for member in members.entries((member(($($def:tt)*), ($($pattern:tt)*)))) {
+                                      ${e.name}::${member.pattern} => Ok(Self::${member.pattern}),
+                                  }}
+                                  _ => Err($error),
+                              }
+                          }
+                      }
+
+                      ${when any { for _ in e.options(derive, (PartialEq)) } {
+                          impl ::core::cmp::PartialEq<${e.name}> for ${child.name} {
+                              fn eq(&self, other: &${e.name}) -> bool {
+                                  match (self, other) {
+                                      ${for v in e.variants when any { for _ in v.attrs(subenum) }
+                                        let compare = match v {
+                                            ($(#[$a:meta])* $name:ident() $(= $value:expr)?) => {
+                                                (Self::$name(), ${e.name}::$name()) => true,
+                                            };
+                                            ($(#[$a:meta])* $name:ident($($fields:tt)*) $(= $value:expr)?) => {
+                                                (Self::$name(child), ${e.name}::$name(parent)) => child == parent,
+                                            };
+                                            ($(#[$a:meta])* $name:ident { $($fields:tt)* } $(= $value:expr)?) => {
+                                                (
+                                                    Self::$name { ${for f in v.fields sep(,) { ${f.name}: ${concat(child_, ${f.name})} }} },
+                                                    ${e.name}::$name { ${for f in v.fields sep(,) { ${f.name}: ${concat(parent_, ${f.name})} }} },
+                                                ) => true ${for f in v.fields { && ${concat(child_, ${f.name})} == ${concat(parent_, ${f.name})} }},
+                                            };
+                                            _ => { (Self::${v.name}, ${e.name}::${v.name}) => true, };
+                                        } { $compare }}
+                                      _ => false,
+                                  }
+                              }
+                          }
+
+                          impl ::core::cmp::PartialEq<${child.name}> for ${e.name} {
+                              fn eq(&self, other: &${child.name}) -> bool {
+                                  other == self
+                              }
+                          }
+                      }}
+                  }}
+              };
+          }
+          let result = match output { () => { $e }; _ => { $output }; } { $result }}
+    };
+}

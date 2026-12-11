@@ -1,0 +1,39 @@
+macro_rules! http {
+    (from_crate => $runtime:ident
+        $(, hostname => $hostname:expr)?
+        $(, root_directory => $root:expr)?
+        , protos => $protos:expr
+        $(, port => $port:expr)?
+        $(, interface => $interface:expr)?
+        $(, security_config => $security:expr)?
+        , handler => $handler:expr $(,)?
+    ) => {
+        async move {
+            use vetis::{
+                errors::VetisError,
+                listener::ListenerConfig,
+                server::ServerConfig,
+                host::{Host, HostConfig},
+            };
+            use $runtime::{host::{path::HandlerPath, HostImpl}, rt::Vetis};
+
+            let listener = ListenerConfig::builder()
+                .port({ let port = 80; $(let port = $port;)? port })
+                .protos($protos)
+                .interface({ let interface: std::net::IpAddr = std::net::Ipv4Addr::UNSPECIFIED.into(); $(let interface: std::net::IpAddr = $interface;)? interface })
+                .build()?;
+            let config = ServerConfig::builder().add_listener(listener).build()?;
+            let host_config = HostConfig::builder()
+                .hostname({ let hostname = "localhost"; $(let hostname = $hostname;)? hostname })
+                $(.root_directory($root))?
+                $(.security($security))?
+                .build()?;
+            let mut host = HostImpl::new(host_config);
+            let root_path = HandlerPath::builder().uri("/").handler(Box::new($handler)).build()?;
+            host.add_path(root_path);
+            let mut server = Vetis::new(config);
+            server.add_host(host).await;
+            Ok::<Vetis, VetisError>(server)
+        }
+    };
+}

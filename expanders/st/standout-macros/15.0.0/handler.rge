@@ -1,0 +1,53 @@
+macro_rules! handler {
+    attr($($args:tt)*) ($f:fn_item) => {
+        ${let signature = match f {
+              ($(#[$attrs:meta])* $vis:vis fn $name:ident($($params:tt)*) -> Result<$ok:ty, $error:ty> $body:block) => {
+                  ([$params] [$ok] [$error] [$body])
+              };
+              _ => {};
+          }
+          let [sig] = signature.entries((( [$($params:tt)*] [$ok:ty] [$error:ty] [$body:block] )))
+          let handler_name = match f.name { _ => { ${concat(${f.name}, _Handler)} }; }
+          let wrapper = match f.name { _ => { ${concat(${f.name}, __handler)} }; }
+          let expected = match f.name { _ => { ${concat(${f.name}, __expected_args)} }; }
+          let output = match sig.ok { (Output<$out:ty>) => { $out }; _ => { ${sig.ok} }; }
+          let wrapper_output = match sig.ok {
+              (()) => { ::standout::dispatch::HandlerResult<()> };
+              _ => { Result<${sig.ok}, ${sig.error}> };
+          }
+          {
+              ${f.outer_attrs}
+              ${f.vis} fn ${f.name}(
+                  ${for param in sig.params.entries(($(#[$attrs:meta])* $name:ident: $ty:ty)) sep(,) {
+                      ${param.name}: ${param.ty}
+                  }}
+              ) -> Result<${sig.ok}, ${sig.error}> ${sig.body}
+
+              ${f.vis} fn $wrapper(matches: &::clap::ArgMatches, ctx: &::standout::dispatch::CommandContext)
+                  -> $wrapper_output
+              { unimplemented!() }
+
+              ${f.vis} fn $expected() -> Vec<::standout::dispatch::verify::ExpectedArg> { unimplemented!() }
+
+              #[derive(Clone, Copy)]
+              ${f.vis} struct $handler_name;
+
+              impl ::standout::dispatch::Handler for $handler_name {
+                  type Event = ::standout::dispatch::NoEvents;
+                  type Output = $output;
+                  type Outcome = ::standout::dispatch::Output<Self::Output>;
+
+                  fn handle(
+                      &mut self,
+                      matches: &::clap::ArgMatches,
+                      ctx: &::standout::dispatch::CommandContext,
+                      results: &mut ::standout::dispatch::Results<Self::Event>,
+                  ) -> ::standout::dispatch::HandlerResult<Self::Output> {
+                      ::standout::dispatch::IntoHandlerResult::into_handler_result($wrapper(matches, ctx))
+                  }
+
+                  fn expected_args(&self) -> Vec<::standout::dispatch::verify::ExpectedArg> { $expected() }
+              }
+          }}
+    };
+}

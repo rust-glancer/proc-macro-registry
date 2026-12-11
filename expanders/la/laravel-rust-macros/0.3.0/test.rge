@@ -1,0 +1,40 @@
+macro_rules! test {
+    attr() ($(#[$attr:meta])* $vis:vis fn $name:ident() $(-> $ret:ty)? $body:block) => {
+        #[::core::prelude::v1::test]
+        $(#[$attr])*
+        $vis fn $name() $(-> $ret)? $body
+    };
+
+    attr() ($(#[$attr:meta])* $vis:vis async fn $name:ident() $(-> $ret:ty)? $body:block) => {
+        $(#[$attr])*
+        #[::core::prelude::v1::test]
+        $vis fn $name() $(-> $ret)? {
+            async fn $name() $(-> $ret)? $body
+            ::laravel::testing::__run(async { $name().await })
+        }
+    };
+
+    attr($key:ident = $factory:path $(,)?) ($f:fn_item) => {
+        ${let [_] = key.entries((app))
+          let wrapped = match f {
+              ($(#[$attrs:meta])* $vis:vis async fn $name:ident() $(-> $ret:ty)? $body:block) => {
+                  ${f.outer_attrs}
+                  #[::core::prelude::v1::test]
+                  $vis fn $name() ${let result = match ret { ($ty:ty) => { -> $ty }; _ => {}; } { $result }} {
+                      async fn $name() ${let result = match ret { ($ty:ty) => { -> $ty }; _ => {}; } { $result }} $body
+                      ::laravel::testing::__run(async {
+                          let application: ::laravel::Application = $factory();
+                          ::laravel::testing::__seed_test(&application, concat!(module_path!(), "::", stringify!($name)));
+                          application.scope(async || $name().await).await
+                      })
+                  }
+              };
+              _ => {};
+          } { $wrapped }}
+    } reads {
+        ${for _ in key.entries((app)) {
+            note($key, application);
+            expr($factory);
+        }}
+    };
+}

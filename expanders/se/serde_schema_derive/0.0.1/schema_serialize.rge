@@ -1,0 +1,151 @@
+macro_rules! SchemaSerialize {
+    derive() ($d:named_struct) => {
+        ${let name = match d.name {
+            _ => {
+                ${let [] = d.options(serde, (rename = $name:literal)) { stringify!(${d.name}) }}
+                ${let [rename] = d.options(serde, (rename = $name:literal)) { ${rename.name} }}
+            };
+        }
+        {
+            impl ${d.impl_generics} ::serde_schema::SchemaSerialize for ${d.name}${d.type_generics} ${d.where_clause} {
+                fn schema_register<S: ::serde_schema::Schema>(schema: &mut S) -> Result<S::TypeId, S::Error> {
+                    let shape = ::serde_schema::types::Type::build()
+                        .struct_type(${name}, 0usize ${for field in d.fields { + 1usize }})
+                        ${for field in d.fields
+                          let label = match field.name {
+                              _ => {
+                                  ${let [] = field.options(serde, (rename = $name:literal)) { stringify!(${field.name}) }}
+                                  ${let [rename] = field.options(serde, (rename = $name:literal)) { ${rename.name} }}
+                              };
+                          } {
+                            .field(${label}, <${field.ty} as ::serde_schema::SchemaSerialize>::schema_register(schema)?)
+                        }}
+                        .end();
+                    ::serde_schema::Schema::register_type(schema, shape)
+                }
+            }
+        }}
+    } reads {
+        ${for field in d.all_fields for attr in field.attrs(#[serde($($args:tt)*)])
+          for option in attr.args.entries((rename = $name:literal)) { note(${option.head}, rename); }}
+        ${for attr in d.attrs(#[serde($($args:tt)*)])
+          for option in attr.args.entries((rename = $name:literal)) { note(${option.head}, rename); }}
+    };
+    derive() ($d:tuple_struct) => {
+        ${let name = match d.name {
+            _ => {
+                ${let [] = d.options(serde, (rename = $name:literal)) { stringify!(${d.name}) }}
+                ${let [rename] = d.options(serde, (rename = $name:literal)) { ${rename.name} }}
+            };
+        }
+        {
+            impl ${d.impl_generics} ::serde_schema::SchemaSerialize for ${d.name}${d.type_generics} ${d.where_clause} {
+                fn schema_register<S: ::serde_schema::Schema>(schema: &mut S) -> Result<S::TypeId, S::Error> {
+                    ${let [field] = d.fields {
+                        let inner = <${field.ty} as ::serde_schema::SchemaSerialize>::schema_register(schema)?;
+                        let shape = ::serde_schema::types::Type::build().newtype_struct_type(${name}, inner);
+                        ::serde_schema::Schema::register_type(schema, shape)
+                    }}
+                    ${when none { let [_] = d.fields } {
+                        let shape = ::serde_schema::types::Type::build()
+                            .tuple_struct_type(${name}, 0usize ${for field in d.fields { + 1usize }})
+                            ${for field in d.fields {
+                                .element(<${field.ty} as ::serde_schema::SchemaSerialize>::schema_register(schema)?)
+                            }}
+                            .end();
+                        ::serde_schema::Schema::register_type(schema, shape)
+                    }}
+                }
+            }
+        }}
+    } reads {
+        ${for attr in d.attrs(#[serde($($args:tt)*)])
+          for option in attr.args.entries((rename = $name:literal)) { note(${option.head}, rename); }}
+    };
+    derive() ($d:unit_struct) => {
+        ${let name = match d.name {
+            _ => {
+                ${let [] = d.options(serde, (rename = $name:literal)) { stringify!(${d.name}) }}
+                ${let [rename] = d.options(serde, (rename = $name:literal)) { ${rename.name} }}
+            };
+        }
+        {
+            impl ${d.impl_generics} ::serde_schema::SchemaSerialize for ${d.name}${d.type_generics} ${d.where_clause} {
+                fn schema_register<S: ::serde_schema::Schema>(schema: &mut S) -> Result<S::TypeId, S::Error> {
+                    let shape = ::serde_schema::types::Type::build().unit_struct_type(${name});
+                    ::serde_schema::Schema::register_type(schema, shape)
+                }
+            }
+        }}
+    } reads {
+        ${for attr in d.attrs(#[serde($($args:tt)*)])
+          for option in attr.args.entries((rename = $name:literal)) { note(${option.head}, rename); }}
+    };
+    derive() ($d:enum_item) => {
+        ${let name = match d.name {
+            _ => {
+                ${let [] = d.options(serde, (rename = $name:literal)) { stringify!(${d.name}) }}
+                ${let [rename] = d.options(serde, (rename = $name:literal)) { ${rename.name} }}
+            };
+        }
+        {
+            impl ${d.impl_generics} ::serde_schema::SchemaSerialize for ${d.name}${d.type_generics} ${d.where_clause} {
+                fn schema_register<S: ::serde_schema::Schema>(schema: &mut S) -> Result<S::TypeId, S::Error> {
+                    let builder = ::serde_schema::types::Type::build()
+                        .enum_type(${name}, 0usize ${for variant in d.variants { + 1usize }});
+                    ${for variant in d.variants
+                      let variant_name = match variant.name {
+                          _ => {
+                              ${let [] = variant.options(serde, (rename = $name:literal)) { stringify!(${variant.name}) }}
+                              ${let [rename] = variant.options(serde, (rename = $name:literal)) { ${rename.name} }}
+                          };
+                      }
+                      let kind = match variant {
+                          ($(#[$attrs:meta])* $name:ident { $($fields:tt)* } $(= $disc:expr)?) => { named };
+                          ($(#[$attrs:meta])* $name:ident ($one:ty $(,)?) $(= $disc:expr)?) => { newtype };
+                          ($(#[$attrs:meta])* $name:ident ($($fields:tt)*) $(= $disc:expr)?) => { tuple };
+                          _ => { unit };
+                      }
+                      let build = match kind {
+                          (named) => {
+                              builder.struct_variant(${variant_name}, 0usize ${for field in variant.fields { + 1usize }})
+                                  ${for field in variant.fields
+                                    let label = match field.name {
+                                        _ => {
+                                            ${let [] = field.options(serde, (rename = $name:literal)) { stringify!(${field.name}) }}
+                                            ${let [rename] = field.options(serde, (rename = $name:literal)) { ${rename.name} }}
+                                        };
+                                    } {
+                                      .field(${label}, <${field.ty} as ::serde_schema::SchemaSerialize>::schema_register(schema)?)
+                                  }}
+                                  .end()
+                          };
+                          (newtype) => {
+                              ${let [field] = variant.fields {
+                                  builder.newtype_variant(${variant_name}, <${field.ty} as ::serde_schema::SchemaSerialize>::schema_register(schema)?)
+                              }}
+                          };
+                          (tuple) => {
+                              builder.tuple_variant(${variant_name}, 0usize ${for field in variant.fields { + 1usize }})
+                                  ${for field in variant.fields {
+                                      .element(<${field.ty} as ::serde_schema::SchemaSerialize>::schema_register(schema)?)
+                                  }}
+                                  .end()
+                          };
+                          _ => { builder.unit_variant(${variant_name}) };
+                      } {
+                        let builder = ${build};
+                    }}
+                    ::serde_schema::Schema::register_type(schema, builder.end())
+                }
+            }
+        }}
+    } reads {
+        ${for field in d.all_fields for attr in field.attrs(#[serde($($args:tt)*)])
+          for option in attr.args.entries((rename = $name:literal)) { note(${option.head}, rename); }}
+        ${for variant in d.variants for attr in variant.attrs(#[serde($($args:tt)*)])
+          for option in attr.args.entries((rename = $name:literal)) { note(${option.head}, rename); }}
+        ${for attr in d.attrs(#[serde($($args:tt)*)])
+          for option in attr.args.entries((rename = $name:literal)) { note(${option.head}, rename); }}
+    };
+}

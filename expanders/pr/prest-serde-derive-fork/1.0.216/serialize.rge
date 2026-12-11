@@ -1,0 +1,85 @@
+macro_rules! Serialize {
+    derive() ($d:struct_or_enum) => {
+        ${
+          // Field and variant uses determine Serde's inferred bounds.
+          let generics = match d.impl_generics {
+              () => { ordinary };
+              (<$($l:lifetime),+ $(,)?>) => { ordinary };
+              (<$(const $n:ident : $ty:ty),+ $(,)?>) => { ordinary };
+              _ => {};
+          }
+          let [_] = generics.entries((ordinary))
+          when none {
+              for attr in d.attrs(#[serde($($args:tt)*)])
+              for opt in attr.args.entries(
+                  (remote = $name:literal), (crate = $path:literal),
+                  (bound = $value:literal), (bound($($bounds:tt)*))
+              )
+          }
+          when none {
+              for field in d.all_fields
+              for attr in field.attrs(#[serde($($args:tt)*)])
+              for opt in attr.args.entries((bound = $value:literal), (bound($($bounds:tt)*)))
+          }
+          {
+              impl ${d.impl_generics} ::prest::serde::Serialize for ${d.name}${d.type_generics} ${d.where_clause} {
+                  fn serialize<S>(&self, serializer: S) -> ::core::result::Result<S::Ok, S::Error>
+                  where S: ::prest::serde::Serializer
+                  {
+                      unimplemented!()
+                  }
+              }
+          }}
+    } reads {
+        ${for attr in d.attrs(#[serde($($args:tt)*)]) {
+            ${for opt in attr.args.entries((crate = $path:literal)) {
+                path_in_string(${opt.path}, module);
+                note(${opt.head}, runtime_crate);
+            }}
+            ${for opt in attr.args.entries((remote = $path:literal)) {
+                path_in_string(${opt.path}, type);
+                note(${opt.head}, remote);
+            }}
+            ${for opt in attr.args.entries((into = $path:literal)) {
+                path_in_string(${opt.path}, type);
+                note(${opt.head}, convert_type);
+            }}
+        }}
+        ${for f in d.all_fields
+          for attr in f.attrs(#[serde($($args:tt)*)]) {
+              ${for opt in attr.args.entries((with = $path:literal)) {
+                  path_in_string(${opt.path}, module);
+                  note(${opt.head}, with);
+              }}
+              ${for opt in attr.args.entries((serialize_with = $path:literal)) {
+                  path_in_string(${opt.path}, value);
+                  note(${opt.head}, serialize_with);
+              }}
+              ${for opt in attr.args.entries((skip_serializing_if = $path:literal)) {
+                  path_in_string(${opt.path}, value);
+                  note(${opt.head}, skip_serializing_if);
+              }}
+              ${for opt in attr.args.entries((getter = $path:literal)) {
+                  path_in_string(${opt.path}, value);
+                  note(${opt.head}, getter);
+              }}
+          }}
+        ${
+          let kind = match d {
+              ($(#[$($attr:tt)*])* $vis:vis enum $name:ident $($rest:tt)*) => { enum_item };
+              _ => {};
+          }
+          let [_] = kind.entries((enum_item))
+          for variant in d.variants
+          for attr in variant.attrs(#[serde($($args:tt)*)]) {
+              ${for opt in attr.args.entries((with = $path:literal)) {
+                  path_in_string(${opt.path}, module);
+                  note(${opt.head}, with);
+              }}
+              ${for opt in attr.args.entries((serialize_with = $path:literal)) {
+                  path_in_string(${opt.path}, value);
+                  note(${opt.head}, serialize_with);
+              }}
+          }}
+    };
+}

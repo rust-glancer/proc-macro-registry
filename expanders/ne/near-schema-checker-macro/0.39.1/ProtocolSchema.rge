@@ -1,0 +1,89 @@
+macro_rules! ProtocolSchema {
+    derive() ($d:named_struct) => {
+        ${let [] = d.impl_generics.entries(($($generic:tt)+))
+          when none {
+              for f in d.fields
+              let simple = match f.ty.last_segment { ($leaf:ident) => { yes }; _ => {}; }
+              let [] = simple.entries((yes))
+          }
+          {
+              #[allow(non_upper_case_globals)]
+              pub static ${concat(${d.name}, _INFO)}: near_schema_checker_lib::ProtocolSchemaInfo =
+                  near_schema_checker_lib::ProtocolSchemaInfo::Struct {
+                      name: stringify!(${d.name}),
+                      type_id: ::std::any::TypeId::of::<${d.name}>(),
+                      fields: &[
+                          ${for f in d.fields {
+                              (stringify!(${f.name}), (stringify!(${f.ty.last_segment}), &[
+                                  ::std::any::TypeId::of::<${f.ty}>(),
+                              ])),
+                          }}
+                      ],
+                  };
+
+              near_schema_checker_lib::inventory::submit! { ${concat(${d.name}, _INFO)} }
+
+              impl near_schema_checker_lib::ProtocolSchema for ${d.name} {
+                  fn ensure_registration() {}
+              }
+          }}
+    };
+    derive() ($d:unit_struct) => {
+        ${let [] = d.impl_generics.entries(($($generic:tt)+))
+
+          {
+              #[allow(non_upper_case_globals)]
+              pub static ${concat(${d.name}, _INFO)}: near_schema_checker_lib::ProtocolSchemaInfo =
+                  near_schema_checker_lib::ProtocolSchemaInfo::Struct {
+                      name: stringify!(${d.name}),
+                      type_id: ::std::any::TypeId::of::<${d.name}>(),
+                      fields: &[],
+                  };
+
+              near_schema_checker_lib::inventory::submit! { ${concat(${d.name}, _INFO)} }
+
+              impl near_schema_checker_lib::ProtocolSchema for ${d.name} {
+                  fn ensure_registration() {}
+              }
+          }}
+    };
+    derive() ($d:enum_item) => {
+        ${let [] = d.impl_generics.entries(($($generic:tt)+))
+          when none {
+              for variant in d.variants
+              let unit = match variant {
+                  ($(#[$attribute:meta])* $name:ident $(= $explicit:expr)?) => { yes };
+                  _ => {};
+              }
+              let [] = unit.entries((yes))
+          }
+          when any { for _ in d.variants }
+          {
+              #[allow(non_upper_case_globals)]
+              pub static ${concat(${d.name}, _INFO)}: near_schema_checker_lib::ProtocolSchemaInfo =
+                  near_schema_checker_lib::ProtocolSchemaInfo::Enum {
+                      name: stringify!(${d.name}),
+                      type_id: ::std::any::TypeId::of::<${d.name}>(),
+                      variants: {
+                          enum __NearSchemaOrdinal {
+                              ${for v in d.variants { ${v.name}, }}
+                          }
+                          &[
+                              ${for v in d.variants
+                                let value = match v.discriminant {
+                                    (= $explicit:expr) => { $explicit };
+                                    _ => { __NearSchemaOrdinal::${v.name} };
+                                }
+                                { ((${value}) as u64, stringify!(${v.name}), None), }}
+                          ]
+                      },
+                  };
+
+              near_schema_checker_lib::inventory::submit! { ${concat(${d.name}, _INFO)} }
+
+              impl near_schema_checker_lib::ProtocolSchema for ${d.name} {
+                  fn ensure_registration() {}
+              }
+          }}
+    };
+}

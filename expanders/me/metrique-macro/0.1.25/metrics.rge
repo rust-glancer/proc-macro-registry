@@ -1,0 +1,102 @@
+macro_rules! metrics {
+    attr($($args:tt)*) ($record:named_struct) => {
+        ${let shape = match record.impl_generics { () => { (supported) }; _ => {}; }
+          let [_] = shape.entries(((supported)))
+          when none { for opt in args.entries((subfield), (subfield_owned), (value), (value($($rest:tt)*))) } {
+            ${record.outer_attrs}
+            ${record.vis} struct ${record.name} {
+                ${for field in record.fields {
+                    ${for attr in field.attrs(#[$($contents:tt)*])
+              let retained = match attr.contents {
+                  (metrics) => {};
+                  (metrics($($options:tt)*)) => {};
+                  _ => { #[${attr.contents}] };
+              } { $retained }}
+                    ${field.vis} ${field.name}: ${field.ty},
+                }}
+            }
+
+            #[doc(hidden)]
+            pub struct ${concat(${record.name}, Entry)} {
+                ${for field in record.fields
+                  when none { for opt in field.options(metrics, (ignore)) }
+                  let closed = match field {
+                      _ => {
+                          ${when any { for opt in field.options(metrics, (no_close)) } { ${field.ty} }}
+                          ${when none { for opt in field.options(metrics, (no_close)) } {
+                              <${field.ty} as ::metrique::CloseValue>::Closed
+                          }}
+                      };
+                  } {
+                      ${field.name}: $closed,
+                  }}
+            }
+
+            impl<NS: ::metrique::NameStyle> ::metrique::InflectableEntry<NS> for ${concat(${record.name}, Entry)} {
+                fn write<'write>(&'write self, writer: &mut impl ::metrique::writer::EntryWriter<'write>) {}
+
+                fn sample_group(&self) -> impl Iterator<Item = (std::borrow::Cow<'static, str>, std::borrow::Cow<'static, str>)> {
+                    std::iter::empty()
+                }
+
+                fn descriptors(&self) -> ::metrique::writer::core::Descriptors<'_> { loop {} }
+            }
+
+            impl ::metrique::CloseValue for ${record.name} {
+                type Closed = ${concat(${record.name}, Entry)};
+
+                fn close(self) -> Self::Closed {
+                    ${concat(${record.name}, Entry)} {
+                        ${for field in record.fields
+                          when none { for opt in field.options(metrics, (ignore)) }
+                          let value = match field {
+                              _ => {
+                                  ${when any { for opt in field.options(metrics, (no_close)) } { self.${field.name} }}
+                                  ${when none { for opt in field.options(metrics, (no_close)) } {
+                                      ::metrique::CloseValue::close(self.${field.name})
+                                  }}
+                              };
+                          } {
+                              ${field.name}: $value,
+                          }}
+                    }
+                }
+            }
+
+            ${when any { for opt in args.entries((closeable_entry)) } {
+                impl ::metrique::CloseValue for ${concat(${record.name}, Entry)} {
+                    type Closed = Self;
+
+                    fn close(self) -> Self::Closed { self }
+                }
+            }}
+
+            ${record.vis} type ${concat(${record.name}, Guard)}<Q = ::metrique::DefaultSink> =
+                ::metrique::AppendAndCloseOnDrop<${record.name}, Q>;
+
+            ${record.vis} type ${concat(${record.name}, Handle)}<Q = ::metrique::DefaultSink> =
+                ::metrique::AppendAndCloseOnDropHandle<${record.name}, Q>;
+
+            impl ${record.name} {
+                ${record.vis} fn append_on_drop<Q>(self, sink: Q) -> ${concat(${record.name}, Guard)}<Q>
+                where
+                    Q: ::metrique::writer::EntrySink<::metrique::RootEntry<${concat(${record.name}, Entry)}>>
+                        + Send + Sync + 'static,
+                {
+                    ::metrique::append_and_close(self, sink)
+                }
+            }
+        }}
+    } reads {
+        ${for opt in args.entries((closeable_entry)) { note(${opt.head}, closeable_entry); }}
+        ${for field in record.fields
+          for attr in field.attrs(#[metrics($($arg:tt)*)])
+          for opt in attr.arg.entries((ignore), (no_close), (name = $name:literal))
+          let help = match opt.head {
+              (ignore) => { note(${opt.head}, ignore); };
+              (no_close) => { note(${opt.head}, no_close); };
+              (name) => { note(${opt.head}, name); };
+              _ => {};
+          } { $help }}
+    };
+}

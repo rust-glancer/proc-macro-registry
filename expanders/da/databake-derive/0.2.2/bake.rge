@@ -1,0 +1,44 @@
+macro_rules! Bake {
+    derive() ($d:struct_or_enum) => {
+        ${let [_] = d.attrs(#[databake(path = $path:path)])
+          let is_struct = match d {
+              ($(#[$a:meta])* $vis:vis struct $name:ident $($tail:tt)*) => { yes };
+              _ => {};
+          }
+          when none {
+              let [_] = is_struct.entries((yes))
+              for f in d.all_fields
+              let visible = match f.vis { (pub) => { yes }; _ => {}; }
+              let [] = visible.entries((yes))
+          }
+          let where_predicates = match d.where_clause {
+              (where $($predicates:tt)*) => { $predicates };
+              _ => {};
+          }
+          {
+              impl ${d.impl_generics} ::databake::Bake for ${d.name}${d.type_generics}
+              ${when any { for f in d.all_fields }
+                { where ${for f in d.all_fields { ${f.ty}: ::databake::Bake, }} $where_predicates }}
+              ${when none { for f in d.all_fields } { ${d.where_clause} }}
+              {
+                  fn bake(&self, _: &::databake::CrateEnv) -> ::databake::TokenStream {
+                      ::core::unimplemented!()
+                  }
+              }
+
+              impl ${d.impl_generics} ::databake::BakeSize for ${d.name}${d.type_generics}
+              ${when any { for f in d.all_fields }
+                { where ${for f in d.all_fields { ${f.ty}: ::databake::BakeSize, }} $where_predicates }}
+              ${when none { for f in d.all_fields } { ${d.where_clause} }}
+              {
+                  fn borrows_size(&self) -> usize { ::core::unimplemented!() }
+              }
+          }}
+    } reads {
+        ${for attr in d.attrs(#[databake($key:ident = $path:path)])
+          let help = match attr.key {
+              (path) => { note(${attr.key}, path, ${attr.path}::${d.name}); ty(${attr.path}); };
+              _ => {};
+          } { $help }}
+    };
+}

@@ -1,0 +1,95 @@
+macro_rules! FgdType {
+    derive() ($d:enum_item) => {
+        ${let plain = match d.impl_generics { () => { supported }; _ => {}; }
+          let [_] = plain.entries((supported))
+          when none { for variant in d.variants for field in variant.fields }
+          let numbers = match d.name {
+              _ => {
+                  ${let [_] = d.attrs(#[number_key]) { yes }}
+              };
+          }
+          when none {
+              let [_] = numbers.entries((yes))
+              for variant in d.variants
+              let valid = match variant.discriminant {
+                  (= $value:literal) => { yes };
+                  (= - $value:literal) => { yes };
+                  (= ! $value:literal) => { yes };
+                  _ => {};
+              }
+              let [] = valid.entries((yes))
+          }
+          let choices = match d.name {
+              _ => {
+                  ${for variant in d.variants
+                    let number = match variant.discriminant {
+                        (= - $value:literal) => { -($value as i32) };
+                        (= ! $value:literal) => { !($value as i32) };
+                        (= $value:literal) => { ($value as i32) };
+                        _ => {};
+                    }
+                    let key = match variant.name {
+                        _ => {
+                            ${let [] = numbers.entries((yes)) {
+                                ::bevy_trenchbroom::class::ChoicesKey::String(stringify!(${variant.name}))
+                            }}
+                            ${let [_] = numbers.entries((yes)) {
+                                ::bevy_trenchbroom::class::ChoicesKey::Integer(${number})
+                            }}
+                        };
+                    }
+                    {
+                        (${key}, {
+                            let [.., title] = [stringify!(${variant.name}), ${for doc in variant.attrs(#[doc = $text:literal]) { ${doc.text}, }}];
+                            title
+                        }),
+                    }}
+              };
+          }
+          {
+              #[automatically_derived]
+              impl ::bevy_trenchbroom::fgd::FgdType for ${d.name} {
+                  const PROPERTY_TYPE: ::bevy_trenchbroom::class::QuakeClassPropertyType =
+                      ::bevy_trenchbroom::class::QuakeClassPropertyType::Choices(&[${choices}]);
+
+                  fn fgd_parse(input: &str) -> ::bevy_trenchbroom::anyhow::Result<Self> {
+                      match input {
+                          ${for variant in d.variants {
+                              ${let [] = numbers.entries((yes)) { stringify!(${variant.name}) => Ok(Self::${variant.name}), }}
+                              ${let [_] = numbers.entries((yes))
+                                let number = match variant.discriminant {
+                                    (= - $value:literal) => { -($value as i32) };
+                                    (= ! $value:literal) => { !($value as i32) };
+                                    (= $value:literal) => { ($value as i32) };
+                                    _ => {};
+                                }
+                                { value if value == (${number}).to_string() => Ok(Self::${variant.name}), }}
+                          }}
+                          value => Err(::bevy_trenchbroom::anyhow::anyhow!("{} isn't a valid {}", value, stringify!(${d.name}))),
+                      }
+                  }
+
+                  fn fgd_to_string_unquoted(&self) -> String {
+                      match self {
+                          ${for variant in d.variants {
+                              ${let [] = numbers.entries((yes)) { Self::${variant.name} => stringify!(${variant.name}).to_string(), }}
+                              ${let [_] = numbers.entries((yes))
+                                let number = match variant.discriminant {
+                                    (= - $value:literal) => { -($value as i32) };
+                                    (= ! $value:literal) => { !($value as i32) };
+                                    (= $value:literal) => { ($value as i32) };
+                                    _ => {};
+                                }
+                                { Self::${variant.name} => (${number}).to_string(), }}
+                          }}
+                      }
+                  }
+              }
+          }}
+    } reads {
+        ${for attr in d.attrs(#[ $key:ident ])
+          let selected = match attr.key { (number_key) => { yes }; _ => {}; }
+          let [_] = selected.entries((yes))
+          { note(${attr.key}, number_key); }}
+    };
+}

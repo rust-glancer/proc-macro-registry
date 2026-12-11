@@ -1,0 +1,119 @@
+macro_rules! Deserialize {
+    derive() ($d:struct_or_enum) => {
+        ${
+          // Type parameter bounds depend on whether the parameter is used by an eserde field.
+          let generics = match d.impl_generics {
+              () => { ordinary };
+              (<$l:lifetime>) => { borrowed };
+              _ => {};
+          }
+          let [_] = generics.entries((ordinary), (borrowed))
+          when none {
+              for attr in d.attrs(#[serde($($args:tt)*)])
+              for opt in attr.args.entries(
+                  (untagged), (default), (default = $path:literal),
+                  (remote = $path:literal), (try_from = $ty:literal), (from = $ty:literal),
+                  (bound = $bounds:literal), (bound($($bounds:tt)*)),
+                  (variant_identifier), (field_identifier)
+              )
+          }
+          when none {
+              for field in d.all_fields
+              for attr in field.attrs(#[serde($($args:tt)*)])
+              for opt in attr.args.entries(
+                  (skip_deserializing), (bound = $bounds:literal), (bound($($bounds:tt)*))
+              )
+          }
+          when none {
+              let kind = match d {
+                  ($(#[$($attrs:tt)*])* $vis:vis enum $name:ident $($rest:tt)*) => { enum_item };
+                  _ => {};
+              }
+              let [_] = kind.entries((enum_item))
+              for variant in d.variants
+              for attr in variant.attrs(#[serde($($args:tt)*)])
+              for opt in attr.args.entries(
+                  (skip_deserializing), (deserialize_with = $path:literal),
+                  (with = $path:literal), (bound = $bounds:literal),
+                  (bound($($bounds:tt)*)), (untagged)
+              )
+          }
+          let params = match d.impl_generics {
+              () => { <'de> };
+              (<$l:lifetime>) => { <$l, 'de> };
+              _ => {};
+          }
+          let where_clause = match d.impl_generics {
+              () => { ${d.where_clause} };
+              (<$l:lifetime>) => {
+                  ${
+                      let existing = match d.where_clause {
+                          (where $($predicates:tt)+) => { , $predicates };
+                          _ => {};
+                      }
+                      { where 'de: $l $existing }
+                  }
+              };
+              _ => {};
+          }
+          {
+              impl $params ::eserde::EDeserialize<'de>
+                  for ${d.name}${d.type_generics} $where_clause {
+                  fn deserialize_for_errors<__D>(__deserializer: __D) -> Result<(), ()>
+                  where __D: ::eserde::_serde::Deserializer<'de>
+                  {
+                      unimplemented!()
+                  }
+              }
+
+              impl $params ::eserde::_serde::Deserialize<'de>
+                  for ${d.name}${d.type_generics} $where_clause {
+                  fn deserialize<__D>(__deserializer: __D) -> Result<Self, __D::Error>
+                  where __D: ::eserde::_serde::Deserializer<'de>
+                  {
+                      unimplemented!()
+                  }
+              }
+          }}
+    } reads {
+        ${for attr in d.attrs(#[serde($($args:tt)*)]) {
+            ${for opt in attr.args.entries((tag = $name:literal)) { note(${opt.head}, tag); }}
+            ${for opt in attr.args.entries((content = $name:literal)) { note(${opt.head}, content); }}
+        }}
+        ${for f in d.all_fields {
+            ${for attr in f.attrs(#[eserde($($args:tt)*)])
+              for opt in attr.args.entries((compat)) { note(${opt.head}, compat); }}
+            ${for attr in f.attrs(#[serde($($args:tt)*)]) {
+                ${for opt in attr.args.entries((deserialize_with = $path:literal)) {
+                    path_in_string(${opt.path}, value);
+                    note(${opt.head}, deserialize_with);
+                }}
+                ${for opt in attr.args.entries((with = $path:literal)) {
+                    path_in_string(${opt.path}, module);
+                    note(${opt.head}, with);
+                }}
+                ${for opt in attr.args.entries((default = $path:literal)) {
+                    path_in_string(${opt.path}, value);
+                    note(${opt.head}, default);
+                }}
+                ${for opt in attr.args.entries((default)) { note(${opt.head}, default); }}
+                ${for opt in attr.args.entries((borrow), (borrow = $lifetimes:literal)) {
+                    note(${opt.head}, borrow);
+                }}
+                ${for opt in attr.args.entries((rename = $name:literal)) { note(${opt.head}, rename); }}
+            }}
+        }}
+        ${
+            let kind = match d {
+                ($(#[$($attrs:tt)*])* $vis:vis enum $name:ident $($rest:tt)*) => { enum_item };
+                _ => {};
+            }
+            let [_] = kind.entries((enum_item))
+            for variant in d.variants
+            for attr in variant.attrs(#[serde($($args:tt)*)])
+            for opt in attr.args.entries((rename = $name:literal)) {
+                note(${opt.head}, rename);
+            }
+        }
+    };
+}

@@ -1,0 +1,73 @@
+macro_rules! EnumStringify {
+    derive() ($e:enum_item) => {
+        ${when none { for v in e.variants for _ in v.fields }
+          let names = match e {
+              _ => {
+                  ${for v in e.variants {
+                      ${let [rename] = v.options(enum_stringify, (rename = $name:literal)) {
+                          pair(${v.name}, ${rename.name}),
+                      }}
+                      ${let [] = v.options(enum_stringify, (rename = $name:literal))
+                        let [] = e.options(enum_stringify, (case = $case:literal)) {
+                          pair(${v.name}, concat!(
+                              ${let [pre] = e.options(enum_stringify, (prefix = $text:literal)) { ${pre.text}, }}
+                              stringify!(${v.name})
+                              ${let [post] = e.options(enum_stringify, (suffix = $text:literal)) { , ${post.text} }}
+                          )),
+                      }}
+                  }}
+              };
+          } {
+            impl ::std::fmt::Display for ${e.name} {
+                fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+                    match self {
+                        ${for pair in names.entries((pair($variant:ident, $text:expr))) {
+                            Self::${pair.variant} => f.write_str(${pair.text}),
+                        }}
+                        _ => unimplemented!(),
+                    }
+                }
+            }
+
+            impl ::core::convert::TryFrom<&str> for ${e.name} {
+                type Error = String;
+
+                fn try_from(text: &str) -> Result<Self, Self::Error> {
+                    match text {
+                        ${for pair in names.entries((pair($variant:ident, $text:expr))) {
+                            text if text == ${pair.text} => Ok(Self::${pair.variant}),
+                        }}
+                        _ => Err(format!("Failed to parse string '{}' for enum {}", text, stringify!(${e.name}))),
+                    }
+                }
+            }
+
+            impl ::core::convert::TryFrom<String> for ${e.name} {
+                type Error = String;
+
+                fn try_from(text: String) -> Result<Self, Self::Error> {
+                    text.as_str().try_into()
+                }
+            }
+
+            impl ::core::str::FromStr for ${e.name} {
+                type Err = String;
+
+                fn from_str(text: &str) -> Result<Self, Self::Err> {
+                    text.try_into()
+                }
+            }
+        }}
+    } reads {
+        ${for a in e.attrs(#[enum_stringify($($opts:tt)*)])
+          for opt in a.opts.entries((prefix = $text:literal), (suffix = $text:literal), (case = $text:literal))
+          let help = match opt.head {
+              (prefix) => { note(${opt.head}, prefix); };
+              (suffix) => { note(${opt.head}, suffix); };
+              (case) => { note(${opt.head}, case); };
+              _ => {};
+          } { $help }}
+        ${for v in e.variants for a in v.attrs(#[enum_stringify($($opts:tt)*)])
+          for opt in a.opts.entries((rename = $text:literal)) { note(${opt.head}, rename); }}
+    };
+}

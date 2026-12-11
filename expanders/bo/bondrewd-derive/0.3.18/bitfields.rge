@@ -1,0 +1,83 @@
+macro_rules! Bitfields {
+    derive() ($d:named_struct) => {
+        ${when any { for field in d.fields }
+          let plain = match d.impl_generics { () => { supported }; _ => {}; }
+          let [_] = plain.entries((supported))
+          when none {
+              for attr in d.attrs(#[bondrewd($($args:tt)*)])
+              let shape = match attr.args {
+                  (default_endianness = "be" $(,)?) => { supported };
+                  (default_endianness = "le" $(,)?) => { supported };
+                  _ => {};
+              }
+              let [] = shape.entries((supported))
+          }
+          when none {
+              for field in d.fields
+              for attr in field.attrs(#[bondrewd($($args:tt)*)])
+              let shape = match attr.args {
+                  (bit_length = $bits:literal $(,)?) => { supported };
+                  _ => {};
+              }
+              let [] = shape.entries((supported))
+          }
+          let fields = match d.name {
+              _ => {
+                  ${for field in d.fields
+                    let width = match field.ty {
+                        (bool) => { 1 };
+                        (u8) => { 8 };
+                        (i8) => { 8 };
+                        (u16) => { 16 };
+                        (i16) => { 16 };
+                        (u32) => { 32 };
+                        (i32) => { 32 };
+                        (f32) => { 32 };
+                        (u64) => { 64 };
+                        (i64) => { 64 };
+                        (f64) => { 64 };
+                        (u128) => { 128 };
+                        (i128) => { 128 };
+                        _ => { unsupported };
+                    }
+                    let bits = match field.name {
+                        _ => {
+                            ${let [] = field.attrs(#[bondrewd($($args:tt)*)]) { ${width} }}
+                            ${let [attr] = field.attrs(#[bondrewd($($args:tt)*)])
+                              let [opt] = attr.args.entries((bit_length = $bits:literal))
+                              { ${opt.bits} }}
+                        };
+                    }
+                    { (${field.name}, ${field.ty}, ${bits}), }}
+              };
+          }
+          when none {
+              for field in fields.entries((($name:ident, $ty:ty, $width:tt)))
+              let invalid = match field.width { (unsupported) => { invalid }; _ => {}; }
+              let [_] = invalid.entries((invalid))
+          }
+          when any { for field in fields.entries((($name:ident, $ty:ty, $width:tt))) }
+          let bits = match d.name {
+              _ => { (0 ${for field in fields.entries((($name:ident, $ty:ty, $width:tt))) { + ${field.width} }}) };
+          }
+          let bytes = match d.name { _ => { ((${bits} + 7) / 8) }; }
+          {
+              impl ::bondrewd::Bitfields<{${bytes}}> for ${d.name} {
+                  const BIT_SIZE: usize = ${bits};
+                  fn into_bytes(self) -> [u8; ${bytes}] { unimplemented!() }
+                  fn from_bytes(input_byte_buffer: [u8; ${bytes}]) -> Self { unimplemented!() }
+              }
+
+              impl ${d.name} {
+                  ${for field in fields.entries((($name:ident, $ty:ty, $width:tt))) {
+                      pub fn ${concat(read_, ${field.name})}(input_byte_buffer: &[u8; ${bytes}]) -> ${field.ty} {
+                          unimplemented!()
+                      }
+                      pub fn ${concat(write_, ${field.name})}(output_byte_buffer: &mut [u8; ${bytes}], ${field.name}: ${field.ty}) {
+                          unimplemented!()
+                      }
+                  }}
+              }
+          }}
+    };
+}

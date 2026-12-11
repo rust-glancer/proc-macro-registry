@@ -1,0 +1,62 @@
+macro_rules! kinded {
+    attr(name = $alias:literal $(,)?) (
+        $(#[$attr:meta])* $vis:vis enum $owner:ident {
+            $($(#[$props:meta])* $variant:ident $(= $disc:expr)?),+ $(,)?
+        }
+    ) => {
+        $(#[$attr])* $vis enum $owner {
+            $($(#[$props])* $variant $(= $disc)?,)+
+        }
+
+        #[derive(Debug, Clone, Copy, Hash, PartialEq, Eq, PartialOrd, Ord)]
+        #[allow(unused)]
+        $vis enum ${concat($alias, "")} {
+            $($variant,)+
+        }
+
+        impl $owner {
+            $vis fn kind(&self) -> ${concat($alias, "")} {
+                match self {
+                    $(Self::$variant => ${concat($alias, "")}::$variant,)+
+                }
+            }
+        }
+    } reads {
+        note($alias, name);
+    };
+
+    attr($($args:tt)*) ($d:enum_item) => {
+        ${let mode = match args { () => { ordinary }; (no_kind_fn $(,)?) => { enum_only }; _ => {}; }
+          let [mode] = mode.entries(($name:ident))
+          let kind = match d.name { _ => { ${concat(${d.name}, Kind)} }; }
+          let [_] = kind.entries(($name:ident))
+          {
+              $d
+
+              #[derive(Debug, Clone, Copy, Hash, PartialEq, Eq, PartialOrd, Ord)]
+              ${d.vis} enum $kind {
+                  ${for v in d.variants { ${v.name}, }}
+              }
+
+              ${for mode in mode.name.entries((ordinary))
+                let [] = d.impl_generics.entries(($($generic:tt)+)) {
+                  #[automatically_derived]
+                  impl ${d.impl_generics} ${d.name}${d.type_generics} ${d.where_clause} {
+                      ${d.vis} fn kind(&self) -> $kind {
+                          match self {
+                              ${for v in d.variants
+                                let pattern = match v {
+                                    ($(#[$attr:meta])* $name:ident { $($field:tt)* }) => { $name { .. } };
+                                    ($(#[$attr:meta])* $name:ident ( $($field:tt)* )) => { $name(..) };
+                                    _ => { ${v.name} };
+                                }
+                                { Self::$pattern => $kind::${v.name}, }}
+                          }
+                      }
+                  }
+              }}
+          }}
+    } reads {
+        ${for opt in args.entries((no_kind_fn)) { note(${opt.head}, no_kind_fn); }}
+    };
+}

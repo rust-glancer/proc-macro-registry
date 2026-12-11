@@ -1,0 +1,55 @@
+macro_rules! OutcomeLattice {
+    derive() ($d:enum_item) => {
+        ${let [] = d.attrs(outcome_lattice)
+          when none {
+              for v in d.variants
+              when any { for opt in v.options(outcome, (baseline)) }
+              let shape = match v {
+                  ($(#[$attr:meta])* $name:ident $(= $disc:expr)?) => { unit };
+                  _ => {};
+              }
+              let [] = shape.entries((unit))
+          }
+          let baseline = match d.name {
+              _ => {
+                  ${for v in d.variants
+                    when any { for opt in v.options(outcome, (baseline)) }
+                    let valid = match v {
+                        ($(#[$attr:meta])* $name:ident $(= $disc:expr)?) => { supported };
+                        _ => {};
+                    }
+                    let [_] = valid.entries((supported))
+                    sep(,) { ${v.name} }}
+              };
+          }
+          let [base] = baseline.entries(($name:ident))
+          {
+              impl ${d.impl_generics} OutcomeLattice for ${d.name}${d.type_generics} ${d.where_clause} {
+                  fn severity(&self) -> u32 {
+                      match self {
+                          ${for v in d.variants
+                            let pattern = match v {
+                                ($(#[$attr:meta])* $name:ident($($fields:tt)*)) => { Self::${v.name}(..) };
+                                ($(#[$attr:meta])* $name:ident { $($fields:tt)* }) => { Self::${v.name} { .. } };
+                                _ => { Self::${v.name} };
+                            }
+                            let level = match v.name {
+                                _ => {
+                                    ${let [] = v.options(outcome, (severity = $value:literal)) { 0 }}
+                                    ${let [item] = v.options(outcome, (severity = $value:literal)) { ${item.value} }}
+                                };
+                            }
+                            { ${pattern} => ${level}, }}
+                      }
+                  }
+
+                  fn baseline() -> Self { Self::${base.name} }
+              }
+          }}
+    } reads {
+        ${for v in d.variants for attr in v.attrs(#[outcome($($args:tt)*)]) {
+            ${for opt in attr.args.entries((severity = $value:literal)) { note(${opt.head}, severity); }}
+            ${for opt in attr.args.entries((baseline)) { note(${opt.head}, baseline); }}
+        }}
+    };
+}

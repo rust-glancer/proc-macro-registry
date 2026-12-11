@@ -1,0 +1,91 @@
+macro_rules! join_row {
+    attr($($args:tt)*) ($row:named_struct) => {
+        ${let table = match args {
+              () => { (::core::unimplemented!()) };
+              (table = $table:literal $(,)?) => { ($table) };
+              _ => {};
+          }
+          let shape = match row.impl_generics { () => { plain }; _ => {}; }
+          let row_supported = match row.name {
+              _ => {
+                  ${let [_] = shape.entries((plain))
+                    let [table] = table.entries((($value:expr)))
+                    when none {
+                        for f in row.fields
+                        for a in f.attrs(#[$name:ident $($args:tt)*])
+                        let form = match a.name {
+                            (doc) => {};
+                            (serde) => {};
+                            (cfg) => {};
+                            _ => { unsupported };
+                        }
+                        let [_] = form.entries((unsupported))
+                    }
+                    when none {
+                        for f in row.fields
+                        let form = match f.ty.last_segment {
+                            (MorphKey<$value:ty>) => { unsupported };
+                            (Option<MorphKey<$value:ty>>) => { unsupported };
+                            _ => {};
+                        }
+                        let [_] = form.entries((unsupported))
+                    } { (${table.value}) }}
+              };
+          }
+          {
+              ${let [table] = row_supported.entries((($value:expr))) {
+                  #[derive(Clone, Debug, ::laravel::model::__serde::Serialize)]
+                  #[serde(crate = "::laravel::model::__serde")]
+                  $row
+
+                  impl ::laravel::model::JoinRow for ${row.name} {
+                      const TABLE: &'static str = ${table.value};
+                      const __COLUMNS: &'static [::laravel::model::JoinColumn] = ::core::unimplemented!();
+                      const __CREATED_AT: Option<&'static str> = ::core::unimplemented!();
+                      const __UPDATED_AT: Option<&'static str> = ::core::unimplemented!();
+
+                      fn __from_row(row: &::laravel::db::Row) -> ::laravel::Result<Self> {
+                          ::core::unimplemented!()
+                      }
+                  }
+
+                  impl<M: ::laravel::model::Model> ::laravel::model::QueryTable<M> for ${row.name} {}
+
+                  impl ::laravel::model::FillTarget for ${row.name} {
+                      type Values = ::laravel::model::JoinValues<Self>;
+                  }
+
+                  ${row.vis} struct ${concat(${row.name}, Values)}(::laravel::model::JoinValues<${row.name}>);
+
+                  impl ${row.name} {
+                      ${for f in row.fields {
+                          ${row.vis} const ${f.name}: ::laravel::model::Column<Self, ${f.ty}> = ::core::unimplemented!();
+                      }}
+                      ${row.vis} fn values() -> ${concat(${row.name}, Values)} {
+                          ${concat(${row.name}, Values)}(::laravel::model::JoinValues::__new())
+                      }
+                  }
+
+                  impl ${concat(${row.name}, Values)} {
+                      ${for f in row.fields {
+                          ${row.vis} fn ${f.name}(self, value: impl ::laravel::model::IntoJoinValue<${f.ty}>) -> Self {
+                              Self(self.0.__with(stringify!(${f.name}), ::laravel::model::IntoJoinValue::<${f.ty}>::__value(value)))
+                          }
+                      }}
+
+                      ${row.vis} fn fill(mut self, input: impl ::laravel::model::Fill<${row.name}>) -> Self {
+                          ::laravel::model::Fill::__fill(input, &mut self.0);
+                          self
+                      }
+                  }
+
+                  impl ::core::convert::From<${concat(${row.name}, Values)}> for ::laravel::model::JoinValues<${row.name}> {
+                      fn from(values: ${concat(${row.name}, Values)}) -> Self { values.0 }
+                  }
+              }}
+              ${let [] = row_supported.entries((($value:expr))) { $row }}
+          }}
+    } reads {
+        ${for opt in args.entries((table = $table:literal)) { note(${opt.head}, table); }}
+    };
+}

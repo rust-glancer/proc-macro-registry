@@ -1,0 +1,53 @@
+macro_rules! Node {
+    derive() ($item:named_struct) => {
+        ${let nongeneric = match item.impl_generics { () => { (ok) }; _ => {}; }
+          let [_] = nongeneric.entries(((ok)))
+          let [name] = item.options(node, (name = $value:literal))
+          let priority = match item.name {
+              _ => {
+                  ${for opt in item.options(node, (health_priority = $value:literal)) sep(,) { (${opt.value}) }}
+              };
+          }
+          let health = match priority {
+              (("critical")) => { ::mecha10_core::node::HealthReportingConfig::critical() };
+              (("background")) => { ::mecha10_core::node::HealthReportingConfig::background() };
+              (("normal")) => { ::mecha10_core::node::HealthReportingConfig::default() };
+              () => { ::mecha10_core::node::HealthReportingConfig::default() };
+              _ => {};
+          }
+          let params = match health {
+              ($value:expr) => { ($value) };
+              _ => {};
+          }
+          let [config] = params.entries((($value:expr)))
+          {
+              ::mecha10_core::register_node!(${item.name});
+
+              pub async fn run() -> ::mecha10_core::Result<()> {
+                  let ctx = ::mecha10_core::context::Context::new(${name.value}).await?;
+
+                  ${let [instance] = item.options(node, (instance_env = $value:literal))
+                    {
+                        let ctx = if let Ok(instance) = std::env::var(${instance.value}) {
+                            ctx.with_instance(&instance)
+                        } else {
+                            ctx
+                        };
+                    }}
+
+                  let config: <${item.name} as ::mecha10_core::node::NodeImpl>::Config =
+                      ctx.load_and_validate_node_config(${name.value}).await?;
+                  ::mecha10_core::node::run_node::<${item.name}>(config, ctx, ${config.value}).await
+              }
+          }}
+    } reads {
+        ${for attr in item.attrs(#[node($($args:tt)*)])
+          for opt in attr.args.entries((name = $value:literal), (instance_env = $value:literal), (health_priority = $value:literal))
+          let hint = match opt.head {
+              (name) => { note(${opt.head}, name); };
+              (instance_env) => { note(${opt.head}, instance_env); };
+              (health_priority) => { note(${opt.head}, health_priority); };
+              _ => {};
+          } { $hint }}
+    };
+}

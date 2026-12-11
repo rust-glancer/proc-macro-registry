@@ -1,0 +1,46 @@
+macro_rules! Hcaptcha {
+    derive() ($form:named_struct) => {
+        ${for field in form.fields let [_] = field.attrs(#[captcha]) {
+            impl ${form.impl_generics} Hcaptcha for ${form.name}${form.type_generics} ${form.where_clause} {
+                fn valid_response(
+                    &self,
+                    secret: &str,
+                    uri: Option<String>,
+                ) -> std::pin::Pin<Box<dyn std::future::Future<
+                    Output = Result<hcaptcha_no_wasm::Response, hcaptcha_no_wasm::Error>
+                > + Send>> {
+                    let mut client = hcaptcha_no_wasm::Client::new();
+                    if let Some(uri) = uri {
+                        match client.set_url(&uri) {
+                            Ok(configured) => client = configured,
+                            Err(error) => return Box::pin(async { Err(error) }),
+                        }
+                    }
+
+                    let mut captcha = match hcaptcha_no_wasm::Captcha::new(&self.${field.name}) {
+                        Ok(captcha) => captcha,
+                        Err(error) => return Box::pin(async { Err(error) }),
+                    };
+
+                    ${for input in form.fields let [_] = input.attrs(#[remoteip]) {
+                        match captcha.set_remoteip(&self.${input.name}) {
+                            Ok(updated) => captcha = updated,
+                            Err(error) => return Box::pin(async { Err(error) }),
+                        }
+                    }}
+                    ${for input in form.fields let [_] = input.attrs(#[sitekey]) {
+                        match captcha.set_sitekey(&self.${input.name}) {
+                            Ok(updated) => captcha = updated,
+                            Err(error) => return Box::pin(async { Err(error) }),
+                        }
+                    }}
+
+                    match hcaptcha_no_wasm::Request::new(&secret, captcha) {
+                        Ok(request) => Box::pin(client.verify(request)),
+                        Err(error) => Box::pin(async { Err(error) }),
+                    }
+                }
+            }
+        }}
+    };
+}

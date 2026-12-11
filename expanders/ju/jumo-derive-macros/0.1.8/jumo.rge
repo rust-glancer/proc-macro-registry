@@ -1,0 +1,84 @@
+macro_rules! Jumo {
+    derive() ($s:struct_or_enum) => {
+        ${let [kind] = s.options(jumo, (kind = $value:literal))
+          let [domain] = s.options(jumo, (domain = $value:literal))
+          let supported_kind = match kind.value {
+              ("struct") => { yes };
+              ("state") => { yes };
+              ("enum") => { yes };
+              ("variant") => { yes };
+              ("event") => { yes };
+              ("message") => { yes };
+              ("failure") => { yes };
+              ("cap") => { yes };
+              ("actor") => { yes };
+              ("module") => { yes };
+              ("interface") => { yes };
+              ("storage") => { yes };
+              ("command") => { yes };
+              ("dataflow") => { yes };
+              ("lifecycle") => { yes };
+              ("layer") => { yes };
+              ("dependency_rule") => { yes };
+              ("decision") => { yes };
+              ("failure_policy") => { yes };
+              ("flow") => { yes };
+              ("verify") => { yes };
+              ("target") => { yes };
+              _ => {};
+          }
+          let [_] = supported_kind.entries((yes))
+          let nonempty_domain = match domain.value { ("") => {}; _ => { yes }; }
+          let [_] = nonempty_domain.entries((yes))
+          {
+              impl ${s.impl_generics} ::jumo_derive::JumoItem for ${s.name}${s.type_generics} ${s.where_clause} {
+                  fn jumo_kind() -> &'static str { ${kind.value} }
+
+                  fn jumo_domain() -> &'static str { ${domain.value} }
+
+                  ${for attr in s.attrs(#[jumo($($args:tt)*)])
+                    for opt in attr.args.entries(($key:ident = $value:literal))
+                    let method = match opt.key {
+                        (id) => { jumo_id };
+                        (module) => { jumo_module };
+                        (role) => { jumo_role };
+                        (identity) => { jumo_identity };
+                        (tag) => { jumo_tag };
+                        (storage_kind) => { jumo_storage_kind };
+                        (durability) => { jumo_durability };
+                        (parent) => { jumo_parent };
+                        (description) => { jumo_description };
+                        _ => {};
+                    }
+                    let [method] = method.entries(($name:ident))
+                    {
+                        fn ${method.name}() -> ::core::option::Option<&'static str> {
+                            ::core::option::Option::Some(${opt.value})
+                        }
+                    }}
+
+                  fn jumo_unique_fields() -> &'static [&'static str] {
+                      &[
+                          ${for f in s.fields
+                            let named = match f.name { ($name:ident) => { yes }; _ => {}; }
+                            let [_] = named.entries((yes))
+                            for opt in f.options(jumo, (unique))
+                            { stringify!(${f.name}), }}
+                      ]
+                  }
+              }
+          }}
+    } reads {
+        ${for attr in s.attrs(#[jumo($($args:tt)*)])
+          for opt in attr.args.entries((kind = $kind:literal), (domain = $domain:literal), (id = $id:literal))
+          let description = match opt.head {
+              (kind) => { note(${opt.head}, kind); };
+              (domain) => { note(${opt.head}, domain); };
+              (id) => { note(${opt.head}, id); };
+              _ => {};
+          } { $description }}
+        ${for f in s.fields
+          for attr in f.attrs(#[jumo($($args:tt)*)])
+          for opt in attr.args.entries((unique)) { note(${opt.head}, unique); }}
+    };
+}

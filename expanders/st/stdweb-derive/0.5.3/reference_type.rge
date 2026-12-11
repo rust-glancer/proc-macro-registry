@@ -1,0 +1,91 @@
+macro_rules! ReferenceType {
+    derive() ($d:tuple_struct) => {
+        ${let fields = match d {
+              _ => {
+                  ${let [reference] = d.fields { (${reference.ty}; reference) }}
+                  ${let [reference, marker] = d.fields
+                    let phantom = match marker.ty.last_segment {
+                        (PhantomData $(<$inner:ty $(,)?>)?) => { yes };
+                        _ => {};
+                    }
+                    let [_] = phantom.entries((yes))
+                    { (${reference.ty}; reference, ::std::default::Default::default()) }}
+              };
+          }
+          let [constructor] = fields.entries((($ty:ty; $($args:tt)+)))
+          let body = match constructor.ty {
+            ($(::)? $(stdweb::)? Reference) => {
+                impl ${d.impl_generics} AsRef<::stdweb::Reference> for ${d.name}${d.type_generics} ${d.where_clause} {
+                    fn as_ref(&self) -> &::stdweb::Reference { &self.0 }
+                }
+
+                impl ${d.impl_generics} ::stdweb::ReferenceType for ${d.name}${d.type_generics} ${d.where_clause} {
+                    unsafe fn from_reference_unchecked(reference: ::stdweb::Reference) -> Self { Self(${constructor.args}) }
+                }
+
+                impl ${d.impl_generics} From<${d.name}${d.type_generics}> for ::stdweb::Reference ${d.where_clause} {
+                    fn from(value: ${d.name}${d.type_generics}) -> Self { value.0 }
+                }
+
+                impl ${d.impl_generics} ::stdweb::unstable::TryFrom<${d.name}${d.type_generics}> for ::stdweb::Reference ${d.where_clause} {
+                    type Error = ::stdweb::unstable::Void;
+                    fn try_from(value: ${d.name}${d.type_generics}) -> Result<Self, Self::Error> { Ok(value.0) }
+                }
+
+                ${let inputs = match d {
+                    _ => { ::stdweb::Reference, &::stdweb::Reference, ::stdweb::Value, &::stdweb::Value };
+                }
+                  for input in inputs.entries(($ty:ty)) {
+                      impl ${d.impl_generics} ::stdweb::unstable::TryFrom<${input.ty}> for ${d.name}${d.type_generics} ${d.where_clause} {
+                          type Error = ::stdweb::private::ConversionError;
+                          fn try_from(value: ${input.ty}) -> Result<Self, Self::Error> { unimplemented!() }
+                      }
+                  }}
+
+                ${for base in d.options(reference, subclass_of, ($ty:ident)) {
+                    impl ${d.impl_generics} From<${d.name}${d.type_generics}> for ${base.ty} ${d.where_clause} {
+                        fn from(value: ${d.name}${d.type_generics}) -> Self { unimplemented!() }
+                    }
+
+                    impl ${d.impl_generics} ::stdweb::unstable::TryFrom<${base.ty}> for ${d.name}${d.type_generics} ${d.where_clause} {
+                        type Error = ::stdweb::private::ConversionError;
+                        fn try_from(value: ${base.ty}) -> Result<Self, Self::Error> { unimplemented!() }
+                    }
+                }}
+
+                ${for event in d.options(reference, (event = $name:literal)) {
+                    impl ${d.impl_generics} ::stdweb::web::event::ConcreteEvent for ${d.name}${d.type_generics} {
+                        const EVENT_TYPE: &'static str = ${event.name};
+                    }
+                }}
+
+                ${let js_check = match d {
+                      _ => {
+                          ${for attr in d.attrs(#[reference($($args:tt)*)])
+                            for opt in attr.args.entries((instance_of = $name:literal), (event = $name:literal))
+                            { check, }}
+                      };
+                  }
+                  when any { for _ in js_check.entries((check)) }
+                  {
+                      impl ${d.impl_generics} ::stdweb::InstanceOf for ${d.name}${d.type_generics} ${d.where_clause} {
+                          fn instance_of(reference: &::stdweb::Reference) -> bool { unimplemented!() }
+                      }
+                  }}
+            };
+            _ => {};
+          }
+          { $body }}
+    } reads {
+        ${for attr in d.attrs(#[reference($($options:tt)*)]) {
+            ${for opt in attr.options.entries((instance_of = $name:literal), (event = $name:literal), (subclass_of($($types:tt)*)))
+              let read = match opt.head {
+                (instance_of) => { note(${opt.head}, instance_of); };
+                (event) => { note(${opt.head}, event); };
+                (subclass_of) => { note(${opt.head}, subclass_of); };
+                _ => {};
+              } { $read }}
+        }}
+        ${for base in d.options(reference, subclass_of, ($ty:ident)) { ty(${base.ty}); }}
+    };
+}

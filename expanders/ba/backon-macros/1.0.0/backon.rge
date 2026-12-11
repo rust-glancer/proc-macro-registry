@@ -1,0 +1,108 @@
+macro_rules! backon {
+    attr($($args:tt)*) ($f:fn_item) => {
+        ${let simple = match f {
+              ($(#[$attr:meta])* $vis:vis $(async)? fn $name:ident ($($params:ident: $ty:ty),* $(,)?) -> $ret:ty $body:block) => { yes };
+              _ => {};
+          }
+          let [_] = simple.entries((yes))
+          let shape = match f {
+              ($(#[$attr:meta])* $vis:vis async fn $name:ident ($($params:tt)*) -> $ret:ty $body:block) => {
+                  (async) ($params) ($ret) ($body)
+              };
+              ($(#[$attr:meta])* $vis:vis fn $name:ident ($($params:tt)*) -> $ret:ty $body:block) => {
+                  () ($params) ($ret) ($body)
+              };
+              _ => {};
+          }
+          let [shape] = shape.entries((($($mode:tt)*) ($($params:tt)*) ($ret:ty) ($body:block)))
+          when none {
+              let [] = shape.mode.entries((async))
+              let [_] = args.entries((adjust = $path:path))
+          }
+          let backoff = match f.name {
+              _ => {
+                  ${let [option] = args.entries((backoff = $path:path)) { ${option.path} }}
+                  ${let [] = args.entries((backoff = $path:path)) { ::backon::ExponentialBuilder::default }}
+              };
+          }
+          let run_mode = match shape.mode {
+              (async) => {
+                  ${let [] = args.entries((context = true)) { asynchronous }}
+                  ${let [_] = args.entries((context = true)) { async_context }}
+              };
+              _ => {
+                  ${let [] = args.entries((context = true)) { blocking }}
+                  ${let [_] = args.entries((context = true)) { blocking_context }}
+              };
+          }
+          let initialize = match run_mode {
+              (asynchronous) => { use ::backon::Retryable as _; };
+              (blocking) => { use ::backon::BlockingRetryable as _; };
+              (async_context) => { use ::backon::RetryableWithContext as _; };
+              (blocking_context) => { use ::backon::BlockingRetryableWithContext as _; };
+              _ => {};
+          }
+          let context_values = match f.name {
+              _ => { (${for p in shape.params.entries(($name:ident : $ty:ty)) sep(,) { ${p.name} }}) };
+          }
+          let context_types = match f.name {
+              _ => { (${for p in shape.params.entries(($name:ident : $ty:ty)) sep(,) { ${p.ty} }}) };
+          }
+          let closure = match run_mode {
+              (asynchronous) => { (|| async move ${shape.body}) };
+              (blocking) => { (|| ${shape.body}) };
+              (async_context) => {
+                  (|__backon_ctx: $context_types| async move {
+                      let $context_values = __backon_ctx;
+                      let __backon_result = ${shape.body};
+                      ($context_values, __backon_result)
+                  })
+              };
+              (blocking_context) => {
+                  (|__backon_ctx: $context_types| {
+                      let $context_values = __backon_ctx;
+                      let __backon_result = ${shape.body};
+                      ($context_values, __backon_result)
+                  })
+              };
+              _ => {};
+          }
+          let end = match shape.mode {
+              (async) => { .await };
+              _ => { .call() };
+          }
+          {
+              ${for attr in f.attrs(#[$meta:meta]) { #[${attr.meta}] }}
+              ${f.vis} ${shape.mode} fn ${f.name}(${shape.params}) -> ${shape.ret} {
+                  $initialize
+                  let __backon_builder = ($backoff)();
+                  ${let [_] = args.entries((context = true)) { let (__backon_context, __backon_result) = }}
+                  $closure.retry(__backon_builder)
+                      ${let [option] = args.entries((sleep = $path:path)) { .sleep(${option.path}) }}
+                      ${let [option] = args.entries((when = $path:path)) { .when(${option.path}) }}
+                      ${let [option] = args.entries((notify = $path:path)) { .notify(${option.path}) }}
+                      ${let [option] = args.entries((adjust = $path:path)) { .adjust(${option.path}) }}
+                      ${let [_] = args.entries((context = true)) { .context($context_values) }}
+                      $end
+                  ${let [_] = args.entries((context = true)) {
+                      ;
+                      let _ = __backon_context;
+                      __backon_result
+                  }}
+              }
+          }}
+    } reads {
+        ${for option in args.entries(($key:ident = $path:path))
+          let help = match option.key {
+              (backoff) => { note(${option.key}, backoff); expr(${option.path}); };
+              (sleep) => { note(${option.key}, sleep); expr(${option.path}); };
+              (when) => { note(${option.key}, when); expr(${option.path}); };
+              (notify) => { note(${option.key}, notify); expr(${option.path}); };
+              (adjust) => { note(${option.key}, adjust); expr(${option.path}); };
+              _ => {};
+          }
+          { $help }}
+        ${for option in args.entries((context = $flag:literal))
+          { note(${option.head}, context); }}
+    };
+}

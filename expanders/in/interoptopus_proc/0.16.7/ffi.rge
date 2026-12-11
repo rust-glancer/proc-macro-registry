@@ -1,0 +1,131 @@
+macro_rules! ffi {
+    attr($($args:tt)*) ($item:fn_item) => {
+        ${let expansion = match item {
+              ($(#[$attr:meta])* $vis:vis fn $name:ident $parameters:tt $(-> $ret:ty)? $body:block) => {
+                  ${let [opt] = args.entries((export = $symbol:literal)) {
+                      #[unsafe(export_name = ${opt.symbol})]
+                  }}
+                  ${item.outer_attrs}
+                  $vis extern "C-unwind" fn $name $parameters
+                      ${let result = match item {
+                          ($(#[$attr:meta])* $vis:vis fn $name:ident $parameters:tt -> $output:ty $body:block) => { -> $output };
+                          _ => {};
+                      } { $result }}
+                      $body
+
+                  #[allow(non_camel_case_types)]
+                  $vis struct $name {}
+
+                  unsafe impl ::interoptopus::lang::function::FunctionInfo for $name {
+                      fn id() -> ::interoptopus::inventory::FunctionId {
+                          ::interoptopus::inventory::FunctionId::from_id(::interoptopus::id!($name))
+                      }
+
+                      fn signature() -> ::interoptopus::lang::function::Signature {
+                          ::core::unimplemented!()
+                      }
+
+                      fn function() -> ::interoptopus::lang::function::Function {
+                          ::core::unimplemented!()
+                      }
+
+                      fn register(inventory: &mut impl ::interoptopus::inventory::Inventory) {
+                          ::core::unimplemented!()
+                      }
+                  }
+              };
+              _ => { $item };
+          } { $expansion }}
+    } reads {
+        ${for opt in args.entries((export = $symbol:literal), (export = unique)) { note(${opt.head}, export); }}
+        ${for opt in args.entries((module = $module:literal), (module = common)) { note(${opt.head}, module); }}
+    };
+    attr($($args:tt)*) ($item:struct_or_enum) => {
+        ${let declaration = match item {
+              ($(#[$attrs:meta])* $vis:vis struct $name:ident $($tail:tt)*) => { struct };
+              _ => {};
+          }
+          let [_] = declaration.entries((struct))
+          let [] = item.attrs(repr)
+          let [] = args.entries((service))
+          {
+              ${when any { for opt in args.entries((transparent)) } { #[repr(transparent)] }}
+              ${when any { for opt in args.entries((packed)) } { #[repr(C, packed)] }}
+              ${when none { for opt in args.entries((transparent), (packed)) } { #[repr(C)] }}
+          }}
+        $item
+        unsafe impl ${item.impl_generics} ::interoptopus::lang::types::TypeInfo for ${item.name}${item.type_generics} ${item.where_clause} {
+            ${let safety = match item.name {
+                _ => {
+                    ${when any { for opt in args.entries((opaque), (service)) } {
+                        const WIRE_SAFE: bool = true;
+                        const RAW_SAFE: bool = true;
+                        const ASYNC_SAFE: bool = true;
+                    }}
+                    ${when none { for opt in args.entries((opaque), (service)) } {
+                        const WIRE_SAFE: bool = true ${for field in item.all_fields
+                          when none { for attr in field.attrs(#[ffi::skip]) }
+                          { && <${field.ty} as ::interoptopus::lang::types::TypeInfo>::WIRE_SAFE }};
+                        const RAW_SAFE: bool = true ${for field in item.all_fields
+                          when none { for attr in field.attrs(#[ffi::skip]) }
+                          { && <${field.ty} as ::interoptopus::lang::types::TypeInfo>::RAW_SAFE }};
+                        const ASYNC_SAFE: bool = true ${for field in item.all_fields
+                          when none { for attr in field.attrs(#[ffi::skip]) }
+                          { && <${field.ty} as ::interoptopus::lang::types::TypeInfo>::ASYNC_SAFE }};
+                    }}
+                };
+            } { $safety }}
+            const SERVICE_SAFE: bool = ${when any { for opt in args.entries((service)) } { true }}
+                ${when none { for opt in args.entries((service)) } { false }};
+            const SERVICE_CTOR_SAFE: bool = Self::SERVICE_SAFE;
+            const OPTION_PTR_SAFE: bool = false;
+
+            fn id() -> ::interoptopus::inventory::TypeId {
+                ::interoptopus::inventory::TypeId::from_id(::interoptopus::id!(Self))
+            }
+
+            fn kind() -> ::interoptopus::lang::types::TypeKind {
+                ${when any { for opt in args.entries((opaque)) } { ::interoptopus::lang::types::TypeKind::Opaque }}
+                ${when any { for opt in args.entries((service)) } { ::interoptopus::lang::types::TypeKind::Service }}
+                ${when none { for opt in args.entries((opaque), (service)) } { ::core::unimplemented!() }}
+            }
+
+            fn ty() -> ::interoptopus::lang::types::Type {
+                ::core::unimplemented!()
+            }
+
+            fn register(inventory: &mut impl ::interoptopus::inventory::Inventory) {
+                ::core::unimplemented!()
+            }
+        }
+    } reads {
+        ${for opt in args.entries((opaque)) { note(${opt.head}, opaque); }}
+        ${for opt in args.entries((service)) { note(${opt.head}, service); }}
+        ${for opt in args.entries((module = $module:literal), (module = common)) { note(${opt.head}, module); }}
+    };
+    attr($($args:tt)*)
+    ($(#[$attr:meta])* $vis:vis const $name:ident: $ty:ty = $value:expr;) => {
+        $(#[$attr])*
+        $vis const $name: $ty = $value;
+
+        #[allow(non_camel_case_types)]
+        pub struct $name {}
+
+        unsafe impl ::interoptopus::lang::constant::ConstantInfo for $name {
+            fn id() -> ::interoptopus::inventory::ConstantId {
+                ::interoptopus::inventory::ConstantId::from_id(::interoptopus::id!($name))
+            }
+
+            fn constant() -> ::interoptopus::lang::constant::Constant {
+                ::core::unimplemented!()
+            }
+
+            fn register(inventory: &mut impl ::interoptopus::inventory::Inventory) {
+                <$ty as ::interoptopus::lang::types::TypeInfo>::register(inventory);
+                inventory.register_constant(Self::id(), Self::constant());
+            }
+        }
+    };
+
+    attr($($args:tt)*) ($item:item) => { $item };
+}

@@ -1,0 +1,85 @@
+macro_rules! FieldTyped {
+    derive() ($s:named_struct) => {
+        ${let [] = s.attrs(serde)
+          let [] = s.attrs(cbor)
+          let [] = s.type_generics.entries(($($generics:tt)+))
+          let fields = match s.name {
+              _ => {
+                  ${for field in s.fields
+                    let [] = field.options(serde, (skip))
+                    let [] = field.options(serde, (skip_serializing))
+                    let name = match field.name {
+                        _ => {
+                            ${let [option] = field.options(serde, (rename = $value:literal)) { ${option.value} }}
+                            ${let [] = field.options(serde, (rename = $value:literal)) { ::core::stringify!(${field.name}) }}
+                        };
+                    }
+                    let kind = match field.ty.last_segment {
+                        (String) => { Text };
+                        (str) => { Text };
+                        (bool) => { Bool };
+                        (u8) => { U64 };
+                        (u16) => { U64 };
+                        (u32) => { U64 };
+                        (u64) => { U64 };
+                        (usize) => { U64 };
+                        (i8) => { I64 };
+                        (i16) => { I64 };
+                        (i32) => { I64 };
+                        (i64) => { I64 };
+                        (isize) => { I64 };
+                        (f32) => { F32 };
+                        (f64) => { F64 };
+                        _ => {};
+                    }
+                    let unique = match field.name {
+                        _ => {
+                            ${let [_] = field.attrs(#[unique]) { unique }}
+                            ${let [] = field.attrs(unique) { ordinary }}
+                        };
+                    }
+                    { (${field.name} ($name) ($kind) ($unique)), }}
+              };
+          }
+          when none {
+              for field in fields.entries((($name:ident ($($column:tt)*) ($($kind:tt)*) ($unique:ident))))
+              let unknown = match field.kind { () => { yes }; _ => {}; }
+              let [_] = unknown.entries((yes))
+          }
+          when none {
+              for field in s.fields
+              for attribute in field.attrs(cbor)
+          }
+          when none {
+              for field in s.fields
+              for attribute in field.attrs(field_type)
+          }
+          {
+              impl ${s.name} {
+                  pub fn field_type() -> ::anda_db_schema::FieldType {
+                      Self::try_field_type().expect("invalid FieldTyped declaration; use try_field_type() for fallible construction")
+                  }
+
+                  pub fn try_field_type() -> ::core::result::Result<::anda_db_schema::FieldType, ::anda_db_schema::SchemaError> {
+                      ::anda_db_schema::__private::build::<Self>(|| {
+                          Ok(::anda_db_schema::FieldType::Map(::std::collections::BTreeMap::from([
+                              ${for field in fields.entries((($name:ident ($($column:tt)*) ($kind:ident) ($unique:ident)))) {
+                                  (::anda_db_schema::FieldKey::from(${field.column}), ::anda_db_schema::FieldType::${field.kind}),
+                              }}
+                          ])))
+                      })
+                  }
+              }
+
+              impl ::anda_db_schema::__private::FallibleFieldTyped for ${s.name} {
+                  fn try_field_type() -> ::core::result::Result<::anda_db_schema::FieldType, ::anda_db_schema::SchemaError> {
+                      Self::try_field_type()
+                  }
+              }
+          }}
+    } reads {
+        ${for field in s.fields for option in field.options(serde, (rename = $value:literal)) {
+            note(${option.value}, rename);
+        }}
+    };
+}

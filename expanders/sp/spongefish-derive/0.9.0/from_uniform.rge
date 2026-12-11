@@ -1,0 +1,52 @@
+macro_rules! FromUniform {
+    derive() ($s:named_struct) => {
+        ${let written = match s.where_clause {
+              (where $($bounds:tt)+) => { $bounds };
+              _ => {};
+          }
+          when none {
+              for f in s.fields
+              let [_] = f.attrs(spongefish)
+              let [] = f.attrs(#[spongefish(skip)])
+          } {
+            impl ${s.impl_generics} ::spongefish::FromUniform for ${s.name} ${s.type_generics}
+            where
+                ${for f in s.fields let [] = f.attrs(#[spongefish(skip)]) { ${f.ty}: ::spongefish::FromUniform, }}
+                ${for f in s.fields let [_] = f.attrs(#[spongefish(skip)]) { ${f.ty}: ::core::default::Default, }}
+                $written
+            {
+                type Repr = ::spongefish::ByteArray<{
+                    0usize ${for f in s.fields let [] = f.attrs(#[spongefish(skip)]) {
+                        + ::core::mem::size_of::<<${f.ty} as ::spongefish::FromUniform>::Repr>()
+                    }}
+                }>;
+
+                fn from_uniform(buffer: Self::Repr) -> Self {
+                    let bytes = buffer.as_ref();
+                    let mut offset = 0;
+                    let value = Self {
+                        ${for f in s.fields {
+                            ${let [skip] = f.attrs(#[spongefish(skip)]) {
+                                ${f.name}: ::core::default::Default::default(),
+                            }}
+                            ${let [] = f.attrs(#[spongefish(skip)]) {
+                                ${f.name}: {
+                                    let mut field = <${f.ty} as ::spongefish::FromUniform>::Repr::default();
+                                    let target = ::core::convert::AsMut::<[u8]>::as_mut(&mut field);
+                                    let end = offset + target.len();
+                                    target.copy_from_slice(&bytes[offset..end]);
+                                    offset = end;
+                                    <${f.ty} as ::spongefish::FromUniform>::from_uniform(field)
+                                },
+                            }}
+                        }}
+                    };
+                    assert_eq!(offset, bytes.len());
+                    value
+                }
+            }
+        }}
+    };
+
+    derive() ($item:item) => {};
+}

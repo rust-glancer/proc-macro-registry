@@ -1,0 +1,83 @@
+macro_rules! LiaiseCodes {
+    derive() ($s:enum_item) => {
+        ${let supported = match s.impl_generics { () => { plain }; _ => {}; }
+          let [_] = supported.entries((plain))
+          when none { for v in s.variants let [] = v.options(liaise, (code = $code:expr)) }
+          when none {
+              for v in s.variants
+              let [] = v.options(liaise, (msg = $message:literal))
+              let [] = v.options(liaise, (message = $message:literal))
+              let [] = v.options(liaise, (error = $message:literal))
+          }
+          when none {
+              for v in s.variants
+              for opt in v.options(liaise, (source))
+              let shape = match v {
+                  ($(#[$($attrs:tt)*])* $name:ident ($ty:ty $(,)?)) => {};
+                  _ => { invalid };
+              }
+              let [_] = shape.entries((invalid))
+          }
+          {
+              impl ::liaise::ErrorRegistry for ${s.name} {
+                  const PREFIX: &'static str =
+                      ${for opt in s.options(liaise, (prefix = $value:expr)) { ${opt.value} }}
+                      ${let [] = s.options(liaise, (prefix = $value:expr)) {
+                          ${for attr in s.attrs(#[error_prefix($value:literal)]) { ${attr.value} }}
+                          ${for attr in s.attrs(#[error_prefix = $value:expr]) { ${attr.value} }}
+                          ${let [] = s.attrs(error_prefix) { "ERR" }}
+                      }};
+                  const ALL_CODES: &'static [u16] = &[
+                      ${for v in s.variants for opt in v.options(liaise, (code = $code:expr)) { ${opt.code}, }}
+                  ];
+              }
+              const _: () = <${s.name} as ::liaise::ErrorRegistry>::VALIDATE;
+
+              impl ::liaise::Liaise for ${s.name} {
+                  fn domain(&self) -> &'static str {
+                      ${for opt in s.options(liaise, (domain = $value:literal)) { ${opt.value} }}
+                      ${let [] = s.options(liaise, (domain = $value:literal)) { "diagnostic" }}
+                  }
+                  fn code_id(&self) -> u16 {
+                      match self {
+                          ${for v in s.variants
+                            let [opt] = v.options(liaise, (code = $code:expr))
+                            let pattern = match v {
+                                ($(#[$($attrs:tt)*])* $name:ident ($($fields:tt)*)) => { Self::$name(..) };
+                                ($(#[$($attrs:tt)*])* $name:ident { $($fields:tt)* }) => { Self::$name { .. } };
+                                _ => { Self::${v.name} };
+                            }
+                            { $pattern => ${opt.code}, }}
+                      }
+                  }
+                  fn slug(&self) -> &'static str { unimplemented!() }
+                  fn message(&self) -> ::liaise::__private::String { unimplemented!() }
+              }
+              impl ::core::fmt::Display for ${s.name} {
+                  fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result { unimplemented!() }
+              }
+              impl ::liaise::__private::Error for ${s.name} {
+                  fn source(&self) -> ::core::option::Option<&(dyn ::liaise::__private::Error + 'static)> {
+                      match self {
+                          ${for v in s.variants for opt in v.options(liaise, (source)) {
+                              Self::${v.name}(source) => Some(source),
+                          }}
+                          _ => None,
+                      }
+                  }
+              }
+              ${for v in s.variants
+                let [_] = v.options(liaise, (source))
+                let [field] = v.fields {
+                    impl ::core::convert::From<${field.ty}> for ${s.name} {
+                        fn from(source: ${field.ty}) -> Self { Self::${v.name}(source) }
+                    }
+                }}
+          }}
+    } reads {
+        ${for v in s.variants for attr in v.attrs(#[liaise($($options:tt)*)]) {
+            ${for opt in attr.options.entries((code = $value:expr)) { note(${opt.head}, code); }}
+            ${for opt in attr.options.entries((source)) { note(${opt.head}, source); }}
+        }}
+    };
+}

@@ -1,0 +1,39 @@
+macro_rules! rpc_impl {
+    attr($(name = $service_name:literal)?) (
+        $(#[$attrs:meta])*
+        impl $service:ident {
+            $(
+                $(#[rpc_method(name = $rename:literal)])?
+                $vis:vis async fn $name:ident(&self, $input:ident: $input_ty:ty $(,)?) -> $out:ty $body:block
+            )+
+        }
+    ) => {
+        impl ::karyon_jsonrpc::server::RPCService for $service {
+            fn get_method(&self, name: &str) -> Option<::karyon_jsonrpc::server::RPCMethod<'_>> {
+                $(
+                    {
+                        let method = stringify!($name);
+                        $(let method = $rename;)?
+                        if name == method {
+                            return Some(Box::new(move |params: ::serde_json::Value| Box::pin(self.$name(params))));
+                        }
+                    }
+                )+
+                None
+            }
+
+            fn name(&self) -> String {
+                let service = stringify!($service);
+                $(let service = $service_name;)?
+                service.to_string()
+            }
+        }
+
+        $(#[$attrs])*
+        impl $service {
+            $(
+                $vis async fn $name(&self, $input: $input_ty) -> $out $body
+            )+
+        }
+    };
+}

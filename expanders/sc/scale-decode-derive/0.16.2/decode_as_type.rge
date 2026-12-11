@@ -1,0 +1,73 @@
+macro_rules! DecodeAsType {
+    derive() ($item:struct_or_enum) => {
+        ${let plain = match item.impl_generics { () => { yes }; _ => {}; }
+          let [_] = plain.entries((yes))
+          let [] = item.options(decode_as_type, (trait_bounds = $bounds:expr))
+          let path = match item.name {
+              _ => {
+                  ${let [] = item.options(decode_as_type, (crate_path = $root:expr)) { (::scale_decode) }}
+                  ${let [opt] = item.options(decode_as_type, (crate_path = $root:path)) { (${opt.root}) }}
+              };
+          }
+          let [root] = path.entries((($path:path)))
+          let fields = match item {
+              ($(#[$attr:meta])* $vis:vis struct $name:ident $($rest:tt)*) => {
+                  impl ${root.path}::DecodeAsFields for ${item.name} ${item.where_clause} {
+                      fn decode_as_fields<'info, R: ${root.path}::TypeResolver>(
+                          input: &mut &[u8],
+                          fields: &mut dyn ${root.path}::FieldIter<'info, R::TypeId>,
+                          types: &'info R,
+                      ) -> ::core::result::Result<Self, ${root.path}::Error> {
+                          unimplemented!()
+                      }
+                  }
+              };
+              _ => {};
+          }
+          {
+              const _: () = {
+                  ${item.vis} struct Visitor<R: ${root.path}::TypeResolver>(::core::marker::PhantomData<R>);
+
+                  impl<R: ${root.path}::TypeResolver> ${root.path}::Visitor for Visitor<R> {
+                      type Error = ${root.path}::Error;
+                      type Value<'scale, 'info> = ${item.name};
+                      type TypeResolver = R;
+                  }
+
+                  impl ${root.path}::IntoVisitor for ${item.name} ${item.where_clause} {
+                      type AnyVisitor<R: ${root.path}::TypeResolver> = Visitor<R>;
+
+                      fn into_visitor<R: ${root.path}::TypeResolver>() -> Self::AnyVisitor<R> {
+                          unimplemented!()
+                      }
+                  }
+
+                  $fields
+              };
+          }}
+    } reads {
+        ${for opt in item.options(decode_as_type, ($key:ident = $value:literal))
+          let detail = match opt.key {
+            (crate_path) => { note(${opt.key}, crate_path); path_in_string(${opt.value}, module); };
+            (trait_bounds) => { note(${opt.key}, trait_bounds); };
+            _ => {};
+          } { $detail }}
+        ${for opt in item.options(decode_as_type, ($key:ident = $root:path))
+          let detail = match opt.key {
+            (crate_path) => { note(${opt.key}, crate_path); ty(${opt.root}::IntoVisitor); };
+            _ => {};
+          } { $detail }}
+        ${for field in item.all_fields
+          for opt in field.options(decode_as_type, ($key:ident))
+          let detail = match opt.key {
+            (skip) => { note(${opt.key}, skip); };
+            _ => {};
+          } { $detail }}
+        ${for field in item.all_fields
+          for opt in field.options(codec, ($key:ident))
+          let detail = match opt.key {
+            (skip) => { note(${opt.key}, skip); };
+            _ => {};
+          } { $detail }}
+    };
+}

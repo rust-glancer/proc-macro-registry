@@ -1,0 +1,69 @@
+macro_rules! gatt_server {
+    attr($(connections_max = $limit:expr $(,)?)?)
+    ($vis:vis struct $name:ident { $($field_vis:vis $field:ident: $service:ty),* $(,)? }) => {
+        const _ATTRIBUTE_TABLE_SIZE: usize =
+            trouble_host::gap::GAP_SERVICE_ATTRIBUTE_COUNT $(+ <$service>::ATTRIBUTE_COUNT)*;
+        const _CONNECTIONS_MAX: usize = {
+            let connections_max = 1;
+            $(let connections_max = $limit;)?
+            connections_max
+        };
+
+        $vis struct $name<'values> {
+            pub server: trouble_host::prelude::AttributeServer<
+                'values,
+                trouble_host::__export::embassy_sync::blocking_mutex::raw::NoopRawMutex,
+                trouble_host::prelude::DefaultPacketPool,
+                _ATTRIBUTE_TABLE_SIZE,
+                _CONNECTIONS_MAX,
+            >,
+            $($field_vis $field: $service,)*
+        }
+
+        impl<'values> $name<'values> {
+            $vis fn new(mut table: trouble_host::attribute::AttributeTable<
+                'values,
+                trouble_host::__export::embassy_sync::blocking_mutex::raw::NoopRawMutex,
+                _ATTRIBUTE_TABLE_SIZE,
+            >) -> Self {
+                $(let $field = <$service>::new(&mut table);)*
+                Self {
+                    server: trouble_host::prelude::AttributeServer::new(table),
+                    $($field,)*
+                }
+            }
+
+            $vis fn new_default(name: &'values str) -> Result<Self, &'static str> {
+                unimplemented!()
+            }
+
+            $vis fn new_with_config(gap: trouble_host::gap::GapConfig<'values>) -> Result<Self, &'static str> {
+                unimplemented!()
+            }
+
+            $vis fn get<T: trouble_host::attribute::AttributeHandle<Value = V>, V: trouble_host::prelude::FromGatt>(
+                &self, attribute_handle: &T,
+            ) -> Result<T::Value, trouble_host::Error> {
+                self.server.table().get(attribute_handle)
+            }
+
+            $vis fn set<T: trouble_host::attribute::AttributeHandle>(
+                &self, attribute_handle: &T, input: &T::Value,
+            ) -> Result<(), trouble_host::Error> {
+                self.server.table().set(attribute_handle, input)
+            }
+        }
+
+        impl<'values> core::ops::Deref for $name<'values> {
+            type Target = trouble_host::prelude::AttributeServer<
+                'values,
+                trouble_host::__export::embassy_sync::blocking_mutex::raw::NoopRawMutex,
+                trouble_host::prelude::DefaultPacketPool,
+                _ATTRIBUTE_TABLE_SIZE,
+                _CONNECTIONS_MAX,
+            >;
+
+            fn deref(&self) -> &Self::Target { &self.server }
+        }
+    };
+}

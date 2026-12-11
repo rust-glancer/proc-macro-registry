@@ -1,0 +1,104 @@
+macro_rules! ComWrapper {
+    derive() ($d:struct_or_enum) => {
+        ${
+          let shape = match d {
+              ($(#[$attrs:meta])* $vis:vis struct $name:ident { $($fields:tt)* }) => { named };
+              ($(#[$attrs:meta])* $vis:vis struct $name:ident ($($fields:tt)*);) => { tuple };
+              _ => {};
+          }
+          let [_] = shape.entries((named), (tuple))
+          let [f] = d.fields
+          let helpers = match d.name {
+              _ => { ${for a in d.attrs(com) { helper, }} };
+          }
+          let invalid_helpers = match helpers {
+              ($(helper,)?) => {};
+              _ => { invalid };
+          }
+          let [] = invalid_helpers.entries((invalid))
+          let [] = d.attrs(#[com])
+          let flags = match d.name {
+              _ => {
+                  ${for opt in d.options(com, (send)) { send, }}
+                  ${for opt in d.options(com, (sync)) { sync, }}
+                  ${for opt in d.options(com, (debug)) { debug, }}
+              };
+          }
+          let invalid_flags = match flags {
+              ($(send,)? $(sync,)? $(debug,)?) => {};
+              _ => { invalid };
+          }
+          let [] = invalid_flags.entries((invalid))
+          let target = match f.ty.last_segment {
+              (ComPtr<$interface:ty $(,)? >) => { $interface };
+              _ => {};
+          }
+          let [interface] = target.entries(($ty:ty))
+          when none {
+              for a in d.attrs(#[com($($args:tt)*)])
+              for opt in a.args.entries(($name:meta))
+              let invalid = match opt.name {
+                  (send) => {};
+                  (sync) => {};
+                  (debug) => {};
+                  _ => { invalid };
+              }
+              let [_] = invalid.entries((invalid))
+          }
+          let member = match shape {
+              (named) => { ${f.name} };
+              _ => { 0 };
+          }
+          let construct = match shape {
+              (named) => { ${d.name} { ${f.name}: ptr } };
+              _ => { ${d.name}(ptr) };
+          }
+          {
+              impl ::com_wrapper::ComWrapper for ${d.name} {
+                  type Interface = ${interface.ty};
+
+                  unsafe fn get_raw(&self) -> *mut ${interface.ty} {
+                      ComPtr::as_raw(&self.${member})
+                  }
+
+                  unsafe fn from_raw(ptr: *mut ${interface.ty}) -> Self {
+                      <Self as ::com_wrapper::ComWrapper>::from_ptr(ComPtr::from_raw(ptr))
+                  }
+
+                  unsafe fn into_raw(self) -> *mut ${interface.ty} {
+                      ComPtr::into_raw(<Self as ::com_wrapper::ComWrapper>::into_ptr(self))
+                  }
+
+                  unsafe fn from_ptr(ptr: ${f.ty}) -> Self { ${construct} }
+
+                  unsafe fn into_ptr(self) -> ${f.ty} { self.${member} }
+              }
+
+              ${when any { for opt in d.options(com, (send)) } {
+                  unsafe impl Send for ${d.name} {}
+              }}
+              ${when any { for opt in d.options(com, (sync)) } {
+                  unsafe impl Sync for ${d.name} {}
+              }}
+              ${when any { for opt in d.options(com, (debug)) } {
+                  impl ::std::fmt::Debug for ${d.name} {
+                      fn fmt(&self, fmt: &mut ::std::fmt::Formatter) -> ::std::fmt::Result {
+                          fmt.debug_tuple(stringify!(${d.name}))
+                              .field(&unsafe { <Self as ::com_wrapper::ComWrapper>::get_raw(self) })
+                              .finish()
+                      }
+                  }
+              }}
+          }}
+    } reads {
+        ${for a in d.attrs(#[com($($args:tt)*)])
+          for opt in a.args.entries((send), (sync), (debug))
+          let help = match opt.head {
+              (send) => { note(${opt.head}, send); };
+              (sync) => { note(${opt.head}, sync); };
+              (debug) => { note(${opt.head}, debug); };
+              _ => {};
+          }
+          { ${help} }}
+    };
+}

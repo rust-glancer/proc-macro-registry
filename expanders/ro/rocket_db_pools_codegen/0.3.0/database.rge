@@ -1,0 +1,59 @@
+macro_rules! Database {
+    derive() ($d:tuple_struct) => {
+        ${let output = match d.type_generics {
+            () => {
+                ${let [field] = d.fields
+                  let [opt] = d.attrs(#[database($name:literal)])
+                  {
+                      #[rocket::async_trait]
+                      impl ::rocket_db_pools::Database for ${d.name} {
+                          type Pool = ${field.ty};
+
+                          const NAME: &'static str = ${opt.name};
+
+                          fn init() -> ::rocket_db_pools::Initializer<Self> {
+                              ::rocket_db_pools::Initializer::with_name(concat!("'", ${opt.name}, "' Database Pool"))
+                          }
+                      }
+
+                      impl ::core::convert::From<${field.ty}> for ${d.name} {
+                          fn from(pool: ${field.ty}) -> Self { Self(pool) }
+                      }
+
+                      impl ::std::ops::Deref for ${d.name} {
+                          type Target = ${field.ty};
+
+                          fn deref(&self) -> &Self::Target { &self.0 }
+                      }
+
+                      impl ::std::ops::DerefMut for ${d.name} {
+                          fn deref_mut(&mut self) -> &mut Self::Target { &mut self.0 }
+                      }
+
+                      #[rocket::async_trait]
+                      impl<'r> ::rocket::request::FromRequest<'r> for &'r ${d.name} {
+                          type Error = ();
+
+                          async fn from_request(
+                              req: &'r ::rocket::request::Request<'_>,
+                          ) -> ::rocket::request::Outcome<Self, Self::Error> {
+                              match <${d.name} as ::rocket_db_pools::Database>::fetch(req.rocket()) {
+                                  Some(db) => ::rocket::outcome::Outcome::Success(db),
+                                  None => ::rocket::outcome::Outcome::Error((::rocket::http::Status::InternalServerError, ())),
+                              }
+                          }
+                      }
+
+                      impl ::rocket::Sentinel for &${d.name} {
+                          fn abort(rocket: &::rocket::Rocket<::rocket::Ignite>) -> bool {
+                              <${d.name} as ::rocket_db_pools::Database>::fetch(rocket).is_none()
+                          }
+                      }
+                  }}
+            };
+            _ => {};
+        } { $output }}
+    } reads {
+        ${for opt in d.attrs(#[database($name:literal)]) { note(${opt.name}, database); }}
+    };
+}

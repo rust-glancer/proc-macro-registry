@@ -1,0 +1,68 @@
+macro_rules! revisioned {
+    attr($($options:tt)*) ($d:struct_or_enum) => {
+        ${let [current] = options.entries((revision = $version:literal))
+          let [] = options.entries((revision($($history:tt)*)))
+          let [] = d.attrs(revision)
+          when none { for f in d.all_fields for revision in f.attrs(revision) }
+          let supported = match d {
+              ($(#[$attrs:meta])* $vis:vis struct $name:ident { $($field:tt)* }) => { valid };
+              ($(#[$attrs:meta])* $vis:vis enum $name:ident { $($variant:tt)* }) => {
+                  ${when none { for v in d.variants for revision in v.attrs(revision) } { valid }}
+              };
+              _ => {};
+          }
+          let [_] = supported.entries((valid))
+          let skip = match options.entry(value, (skip = $value:literal)) {
+              (true) => { true };
+              (false) => {};
+              _ => { ${let [] = options.entries((deserialize = false)) { true }} };
+          }
+          {
+              $d
+
+              impl ${d.name} {
+                  pub const REVISION: u16 = ${current.version};
+              }
+
+              impl ::revision::Revisioned for ${d.name} {
+                  fn revision() -> u16 { ${current.version} }
+              }
+
+              ${let [] = options.entries((serialize = false)) {
+                  impl ::revision::SerializeRevisioned for ${d.name} {
+                      fn serialize_revisioned<W: ::std::io::Write>(&self, writer: &mut W) -> Result<(), ::revision::Error> {
+                          unimplemented!()
+                      }
+                  }
+              }}
+
+              ${let [] = options.entries((deserialize = false)) {
+                  impl ::revision::DeserializeRevisioned for ${d.name} {
+                      fn deserialize_revisioned<R: ::std::io::Read>(reader: &mut R) -> Result<Self, ::revision::Error> {
+                          unimplemented!()
+                      }
+                  }
+              }}
+
+              ${let [_] = skip.entries((true)) {
+                  impl ::revision::SkipRevisioned for ${d.name} {
+                      fn skip_revisioned<R: ::std::io::Read>(reader: &mut R) -> Result<(), ::revision::Error> {
+                          unimplemented!()
+                      }
+
+                      fn skip_revisioned_slice(reader: &mut ::revision::SliceReader<'_>) -> Result<(), ::revision::Error> {
+                          unimplemented!()
+                      }
+                  }
+
+                  ${let [] = options.entries((deserialize = false)) {
+                      impl ::revision::SkipCheckRevisioned for ${d.name} {
+                          fn skip_check_revisioned<R: ::std::io::Read>(reader: &mut R) -> Result<(), ::revision::Error> {
+                              unimplemented!()
+                          }
+                      }
+                  }}
+              }}
+          }}
+    };
+}

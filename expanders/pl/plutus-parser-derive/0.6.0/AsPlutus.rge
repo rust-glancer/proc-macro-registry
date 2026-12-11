@@ -1,0 +1,65 @@
+macro_rules! AsPlutus {
+    derive() ($item:named_struct) => {
+        ${let index = match item {
+                  ($(#[$attr:meta])* $vis:vis struct $name:ident $($rest:tt)*) => {
+                      ${let [value] = item.attrs(#[variant = $index:literal]) { ${value.index} }}
+                      ${let [] = item.attrs(variant) { 0 }}
+                  };
+                  _ => {};
+              }
+          let [tag] = index.entries(($tag:literal)) {
+            impl ${item.impl_generics} plutus_parser::AsPlutus for ${item.name}${item.type_generics} ${item.where_clause} {
+                fn from_plutus(data: plutus_parser::PlutusData) -> Result<Self, plutus_parser::DecodeError> {
+                    let (variant, fields) = plutus_parser::parse_constr(data)?;
+                    if variant != ${tag.tag} {
+                        return Err(plutus_parser::DecodeError::unexpected_variant(variant));
+                    }
+
+                    let [${for field in item.fields sep(,) { ${field.name} }}] = plutus_parser::parse_variant(variant, fields)?;
+                    Ok(Self {
+                        ${for field in item.fields {
+                            ${field.name}: plutus_parser::AsPlutus::from_plutus(${field.name})
+                                .map_err(|error| error.with_field_name(stringify!(${field.name})))?,
+                        }}
+                    })
+                }
+
+                fn to_plutus(self) -> plutus_parser::PlutusData {
+                    plutus_parser::create_constr(${tag.tag}, vec![
+                        ${for field in item.fields { self.${field.name}.to_plutus(), }}
+                    ])
+                }
+            }
+        }}
+    };
+
+    derive() ($item:enum_item) => {
+        ${when none { for variant in item.variants let [] = variant.attrs(#[variant = $index:literal]) }
+          when none { for variant in item.variants when any { for field in variant.fields } } {
+            impl ${item.impl_generics} plutus_parser::AsPlutus for ${item.name}${item.type_generics} ${item.where_clause} {
+                fn from_plutus(data: plutus_parser::PlutusData) -> Result<Self, plutus_parser::DecodeError> {
+                    let (variant, fields) = plutus_parser::parse_constr(data)?;
+                    match variant {
+                        ${for state in item.variants
+                          let [tag] = state.attrs(#[variant = $index:literal]) {
+                            ${tag.index} => {
+                                let [] = plutus_parser::parse_variant(variant, fields)?;
+                                Ok(Self::${state.name})
+                            }
+                        }}
+                        _ => Err(plutus_parser::DecodeError::unexpected_variant(variant)),
+                    }
+                }
+
+                fn to_plutus(self) -> plutus_parser::PlutusData {
+                    match self {
+                        ${for state in item.variants
+                          let [tag] = state.attrs(#[variant = $index:literal]) {
+                            Self::${state.name} => plutus_parser::create_constr(${tag.index}, vec![]),
+                        }}
+                    }
+                }
+            }
+        }}
+    };
+}

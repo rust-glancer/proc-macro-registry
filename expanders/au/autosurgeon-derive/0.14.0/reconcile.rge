@@ -1,0 +1,103 @@
+macro_rules! Reconcile {
+    derive() ($d:struct_or_enum) => {
+        ${let layout = match d {
+              ($(#[$outer:meta])* $vis:vis struct $name:ident $(<$($param:ident),+>)? { $($fields:tt)* }) => { named };
+              ($(#[$outer:meta])* $vis:vis struct $name:ident $(<$($param:ident),+>)? ($($fields:tt)*) ;) => { tuple };
+              _ => {};
+          }
+          let [_] = layout.entries(($layout:ident))
+          let generics = match d.type_generics {
+              () => { () };
+              (<$first:ident>) => { ($first) };
+              (<$first:ident, $second:ident>) => { ($first, $second) };
+              _ => {};
+          }
+          let [params] = generics.entries((($($names:tt)*)))
+          let where_predicates = match d.where_clause {
+              (where $($predicates:tt)*) => { $predicates };
+              _ => {};
+          }
+          when none {
+              for owner in d.options(autosurgeon, ($name:ident = $value:literal))
+              let custom = match owner.name {
+                  (reconcile_with) => { yes };
+                  (reconcile) => { yes };
+                  (with) => { yes };
+                  _ => {};
+              }
+              let [_] = custom.entries((yes))
+          }
+          let key = match layout {
+              (tuple) => {
+                  ${let [field] = d.fields
+                    let [] = field.options(autosurgeon, (reconcile = $value:literal))
+                    let [] = field.options(autosurgeon, (reconcile_with = $value:literal))
+                    let [] = field.options(autosurgeon, (with = $value:literal))
+                    { (<${field.ty} as ::autosurgeon::Reconcile>::Key<'k>) }}
+                  ${when none { let [_] = d.fields } {
+                      ${for field in d.fields
+                        let [_] = field.attrs(key)
+                        { (::std::borrow::Cow<'k, ${field.ty}>) }}
+                      ${when none { for field in d.fields for marker in field.attrs(key) } { () }}
+                  }}
+              };
+              (named) => {
+                  ${for field in d.fields
+                    let [_] = field.attrs(key)
+                    { (::std::borrow::Cow<'k, ${field.ty}>) }}
+                  ${when none { for field in d.fields for marker in field.attrs(key) } { () }}
+              };
+              _ => {};
+          }
+          let [key] = key.entries((($($ty:tt)*)))
+          {
+              impl ${d.impl_generics} ::autosurgeon::Reconcile for ${d.name}${d.type_generics}
+              ${when any { for p in params.names.entries(($name:ident)) }
+                { where ${for p in params.names.entries(($name:ident)) { ${p.name}: ::autosurgeon::Reconcile, }} $where_predicates }}
+              ${when none { for p in params.names.entries(($name:ident)) } { ${d.where_clause} }}
+              {
+                  type Key<'k> =
+                      ${when any { for tokens in key.ty.entries(($ty:ty)) } { ${key.ty} }}
+                      ${when none { for tokens in key.ty.entries(($ty:ty)) } { ::autosurgeon::reconcile::NoKey }};
+
+                  fn reconcile<R: ::autosurgeon::Reconciler>(&self, reconciler: R) -> Result<(), R::Error> {
+                      ::core::unimplemented!()
+                  }
+
+                  ${when any { for tokens in key.ty.entries(($ty:ty)) }
+                    {
+                        fn hydrate_key<'k, D: ::autosurgeon::ReadDoc>(doc: &D, obj: &::automerge::ObjId, prop: ::autosurgeon::Prop<'_>) -> Result<::autosurgeon::reconcile::LoadKey<Self::Key<'k>>, ::autosurgeon::ReconcileError> {
+                            ::core::unimplemented!()
+                        }
+
+                        fn key<'k>(&'k self) -> ::autosurgeon::reconcile::LoadKey<Self::Key<'k>> {
+                            ::core::unimplemented!()
+                        }
+                    }}
+              }
+          }}
+    } reads {
+        ${for opt in d.options(autosurgeon, ($name:ident = $value:literal))
+          let help = match opt.name {
+              (hydrate) => { note(${opt.name}, hydrate); path_in_string(${opt.value}, value); };
+              (reconcile) => { note(${opt.name}, reconcile); path_in_string(${opt.value}, value); };
+              (reconcile_with) => { note(${opt.name}, reconcile_with); path_in_string(${opt.value}, module); };
+              (with) => { note(${opt.name}, with); path_in_string(${opt.value}, module); };
+              _ => {};
+          } { $help }}
+        ${for field in d.all_fields
+          for opt in field.options(autosurgeon, ($name:ident = $value:literal))
+          let help = match opt.name {
+              (hydrate) => { note(${opt.name}, hydrate); path_in_string(${opt.value}, value); };
+              (reconcile) => { note(${opt.name}, reconcile); path_in_string(${opt.value}, value); };
+              (reconcile_with) => { note(${opt.name}, reconcile_with); path_in_string(${opt.value}, module); };
+              (with) => { note(${opt.name}, with); path_in_string(${opt.value}, module); };
+              (missing) => { note(${opt.name}, missing); path_in_string(${opt.value}, value); };
+              (rename) => { note(${opt.name}, rename); };
+              _ => {};
+          } { $help }}
+        ${for field in d.all_fields
+          for attr in field.attrs(#[$marker:ident])
+          for key in attr.marker.entries((key)) { note(${key.head}, key); }}
+    };
+}

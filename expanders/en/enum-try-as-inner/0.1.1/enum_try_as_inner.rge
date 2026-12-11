@@ -1,0 +1,87 @@
+macro_rules! EnumTryAsInner {
+    derive() ($e:enum_item) => {
+        ${let error_name = match e.name { _ => { ${concat(${e.name}, Error)} }; }
+          let written = match e.where_clause {
+              (where $($bounds:tt)+) => { $bounds };
+              _ => {};
+          } {
+            ${for attr in e.attrs(#[derive_err($($derives:tt)*)]) {
+                ${for entry in attr.derives.entries(($path:path))
+                  let derived = match entry.path { (Debug) => {}; _ => { copy }; }
+                  let [_] = derived.entries((copy)) {
+                    #[derive(${entry.path})]
+                }}
+            }}
+            ${e.vis} struct $error_name ${e.impl_generics} ${e.where_clause} {
+                expected: &'static str,
+                actual: &'static str,
+                value: ::core::option::Option<${e.name} ${e.type_generics}>,
+            }
+
+            impl ${e.impl_generics} $error_name ${e.type_generics} ${e.where_clause} {
+                fn new(
+                    expected: &'static str,
+                    actual: &'static str,
+                    value: ::core::option::Option<${e.name} ${e.type_generics}>,
+                ) -> Self {
+                    Self { expected, actual, value }
+                }
+
+                pub fn expected(&self) -> &'static str { self.expected }
+                pub fn actual(&self) -> &'static str { self.actual }
+
+                pub fn value(&self) -> ::core::option::Option<&${e.name} ${e.type_generics}> {
+                    self.value.as_ref()
+                }
+
+                pub fn into_value(self) -> ::core::option::Option<${e.name} ${e.type_generics}> {
+                    self.value
+                }
+            }
+
+            impl ${e.impl_generics} ${e.name} ${e.type_generics} ${e.where_clause} {
+                fn variant_name(&self) -> &'static str {
+                    match self {
+                        ${for v in e.variants { Self::${v.name} { .. } => stringify!(${v.name}), }}
+                        _ => unreachable!(),
+                    }
+                }
+            }
+
+            ${when any {
+                for attr in e.attrs(#[derive_err($($derives:tt)*)])
+                for entry in attr.derives.entries((Debug), ($path:path))
+                let flag = match entry.head { (Debug) => { required }; _ => {}; }
+                let [_] = flag.entries((required))
+            } {
+                impl ${e.impl_generics} ::core::fmt::Debug for $error_name ${e.type_generics}
+                where ${e.name} ${e.type_generics}: ::core::fmt::Debug, $written
+                {
+                    fn fmt(&self, formatter: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+                        formatter.debug_struct(stringify!($error_name))
+                            .field("expected", &self.expected)
+                            .field("actual", &self.actual)
+                            .field("value", &self.value)
+                            .finish()
+                    }
+                }
+
+                impl ${e.impl_generics} ::core::fmt::Display for $error_name ${e.type_generics} ${e.where_clause} {
+                    fn fmt(&self, formatter: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+                        write!(
+                            formatter,
+                            concat!("expected ", stringify!(${e.name}), "::{}, but got ", stringify!(${e.name}), "::{}"),
+                            self.expected(), self.actual(),
+                        )
+                    }
+                }
+
+                impl ${e.impl_generics} ::std::error::Error for $error_name ${e.type_generics}
+                where ${e.name} ${e.type_generics}: ::core::fmt::Debug, $written
+                {}
+            }}
+        }}
+    };
+
+    derive() ($item:item) => {};
+}

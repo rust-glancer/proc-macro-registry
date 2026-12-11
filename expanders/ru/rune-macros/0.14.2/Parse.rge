@@ -1,0 +1,77 @@
+macro_rules! Parse {
+    derive() ($d:named_struct) => {
+        ${
+          let paths = match d.name {
+              _ => {
+                  ${for a in d.attrs(#[rune($($args:tt)*)])
+                    for opt in a.args.entries((module = $path:path), (crate = $path:path)) { (${opt.path}), }}
+                  ${for a in d.attrs(#[rune($($args:tt)*)])
+                    for opt in a.args.entries((module), (crate)) { (crate), }}
+              };
+          }
+          let runtime = match paths {
+              () => { rune };
+              (($path:path),) => { $path };
+              _ => {};
+          }
+          let [_] = runtime.entries(($path:path))
+          let params = match d.impl_generics {
+              () => { (()) };
+              (<$ty:ident $(,)?>) => { ((<$ty: ${runtime}::parse::Parse>)) };
+              (<$ty:ident : $bound:path $(,)?>) => { ((<$ty: $bound + ${runtime}::parse::Parse>)) };
+              (<$($l:lifetime),+ $(,)?>) => { ((${d.impl_generics})) };
+              _ => {};
+          }
+          let [generics] = params.entries(((($($parameters:tt)*))))
+          let parameters = match d.name {
+              _ => {
+                  ${for f in d.fields
+                    let [_] = f.options(rune, (meta))
+                    let [] = f.options(rune, (id))
+                    { ${f.name}: ${f.ty}, }}
+              };
+          }
+          let trait_impl = match parameters {
+              () => { yes };
+              _ => {
+                  ${when none { for opt in d.options(rune, (parse = "meta_only")) } { yes }}
+              };
+          }
+          {
+            ${let [_] = trait_impl.entries((yes)) {
+                impl ${generics.parameters} ${runtime}::parse::Parse for ${d.name}${d.type_generics} ${d.where_clause} {
+                    fn parse(parser: &mut ${runtime}::parse::Parser<'_>) -> ::core::result::Result<Self, ${runtime}::compile::Error> {
+                        unimplemented!()
+                    }
+                }
+            }}
+            ${let plain = match d.impl_generics { () => { ordinary }; _ => {}; }
+              let [_] = plain.entries((ordinary))
+              let supported = match parameters { () => {}; _ => { yes }; }
+              let [_] = supported.entries((yes)) {
+                impl ${d.name} {
+                    pub fn parse_with_meta(parser: &mut ${runtime}::parse::Parser<'_>, ${parameters})
+                        -> ::core::result::Result<Self, ${runtime}::compile::Error>
+                    {
+                        unimplemented!()
+                    }
+                }
+            }}
+          }}
+    } reads {
+        ${for a in d.attrs(#[rune($($args:tt)*)])
+          for opt in a.args.entries((module = $path:path), (crate = $path:path)) {
+              ty(${opt.path});
+              note(${opt.head}, runtime);
+          }}
+        ${for a in d.attrs(#[rune($($args:tt)*)])
+          for opt in a.args.entries((parse = "meta_only")) { note(${opt.head}, parse_meta_only); }}
+        ${for f in d.fields for a in f.attrs(#[rune($($args:tt)*)]) {
+            ${for opt in a.args.entries((parse_with = $callback:literal)) {
+                path_in_string(${opt.callback}, value);
+                note(${opt.head}, parse_with);
+            }}
+            ${for opt in a.args.entries((meta)) { note(${opt.head}, parse_meta); }}
+        }}
+    };
+}

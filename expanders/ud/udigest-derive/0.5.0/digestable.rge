@@ -1,0 +1,91 @@
+macro_rules! Digestable {
+    derive() ($s:named_struct) => {
+        ${let root = match s.name {
+              _ => {
+                  ${for attr in s.options(udigest, (root = $path:path)) { ${attr.path} }}
+                  ${let [] = s.options(udigest, (root = $path:path)) { ::udigest }}
+              };
+          }
+          let generics = match s.impl_generics {
+              () => { () };
+              (<$a:ident>) => { (<$a: $root::Digestable>) };
+              _ => {};
+          }
+          let [params] = generics.entries((($($tokens:tt)*)))
+          let [] = s.options(udigest, (bound = $value:literal))
+          {
+              impl ${params.tokens} $root::Digestable for ${s.name}${s.type_generics} ${s.where_clause} {
+                  fn unambiguously_encode(&self, encoder: $root::encoding::EncodeValue) {
+                      let mut encoder = encoder.encode_struct();
+
+                      ${for attr in s.options(udigest, (tag = $value:expr)) {
+                          let tag = ${attr.value};
+                          encoder.set_tag(AsRef::<[u8]>::as_ref(&tag));
+                      }}
+
+                      ${for f in s.fields
+                        let [] = f.options(udigest, (skip))
+                        let key = match f.name {
+                            _ => {
+                                ${for attr in f.options(udigest, (rename = $value:expr)) { ${attr.value} }}
+                                ${let [] = f.options(udigest, (rename = $value:expr)) { stringify!(${f.name}) }}
+                            };
+                        }
+                        let options = match f.name {
+                            _ => {
+                                ${for op in f.options(udigest, (with = $func:expr)) { with, }}
+                                ${for op in f.options(udigest, (as = $ty:ty)) { typed, }}
+                                ${for op in f.options(udigest, (as_bytes)) { bytes, }}
+                                ${for op in f.options(udigest, (as_bytes = $func:expr)) { bytes_function, }}
+                            };
+                        }
+                        {
+                            {
+                                let field_encoder = encoder.add_field($key);
+                                ${let [] = options.entries(($mode:ident)) {
+                                    $root::Digestable::unambiguously_encode(&self.${f.name}, field_encoder);
+                                }}
+                                ${for attr in f.options(udigest, (with = $func:expr)) {
+                                    (${attr.func})(&self.${f.name}, field_encoder);
+                                }}
+                                ${for attr in f.options(udigest, (as = $ty:ty)) {
+                                    <${attr.ty} as $root::DigestAs<${f.ty}>>::digest_as(&self.${f.name}, field_encoder);
+                                }}
+                                ${for attr in f.options(udigest, (as_bytes)) {
+                                    field_encoder.encode_leaf_value(AsRef::<[u8]>::as_ref(&self.${f.name}));
+                                }}
+                                ${for attr in f.options(udigest, (as_bytes = $func:expr)) {
+                                    let bytes = (${attr.func})(&self.${f.name});
+                                    field_encoder.encode_leaf_value(AsRef::<[u8]>::as_ref(&bytes));
+                                }}
+                            }
+                        }}
+                      encoder.finish();
+                  }
+              }
+          }}
+    } reads {
+        ${for f in s.fields for attr in f.attrs(#[udigest($($args:tt)*)]) {
+            ${for opt in attr.args.entries((skip)) { note(${opt.head}, skip); }}
+            ${for opt in attr.args.entries((rename = $value:expr)) { note(${opt.head}, rename); }}
+        }}
+    };
+
+    derive() ($s:struct_or_enum) => {
+        ${let plain = match s.impl_generics { () => { supported }; _ => {}; }
+          let [_] = plain.entries((supported))
+          let root = match s.name {
+              _ => {
+                  ${for attr in s.options(udigest, (root = $path:path)) { ${attr.path} }}
+                  ${let [] = s.options(udigest, (root = $path:path)) { ::udigest }}
+              };
+          }
+          {
+              impl $root::Digestable for ${s.name} {
+                  fn unambiguously_encode(&self, encoder: $root::encoding::EncodeValue) {
+                      unimplemented!()
+                  }
+              }
+          }}
+    };
+}

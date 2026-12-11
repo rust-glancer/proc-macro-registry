@@ -1,0 +1,64 @@
+macro_rules! Encoder {
+    derive() ($s:named_struct) => {
+        ${let plain = match s.impl_generics { () => { yes }; _ => {}; }
+          let [_] = plain.entries((yes))
+          {
+              impl fluvio_protocol::Encoder for ${s.name} {
+                  fn encode<T: fluvio_protocol::bytes::BufMut>(&self, dest: &mut T, version: fluvio_protocol::Version) -> Result<(), std::io::Error> {
+                      ${for f in s.fields
+                          let options = match f.name {
+                              _ => { ${for attr in f.attrs(#[fluvio($($opts:tt)*)]) sep(,) { ${attr.opts} } } };
+                          }
+                          let min = match f.name {
+                              _ => {
+                                  ${let [option] = options.entries((min_version = $value:literal)) { ${option.value} }}
+                                  ${let [] = options.entries((min_version = $value:literal)) { 0 }}
+                              };
+                          }
+                          {
+                              ${when any { for attr in f.attrs(varint) } { self.${f.name}.encode_varint(dest)?; }}
+                              ${when none { for attr in f.attrs(varint) } {
+                                  ${let [option] = options.entries((max_version = $value:literal)) {
+                                      if ($min..=${option.value}).contains(&version) { self.${f.name}.encode(dest, version)?; }
+                                  }}
+                                  ${let [] = options.entries((max_version = $value:literal)) {
+                                      if version >= $min { self.${f.name}.encode(dest, version)?; }
+                                  }}
+                              }}
+                          }}
+                      Ok(())
+                  }
+                  fn write_size(&self, version: fluvio_protocol::Version) -> usize {
+                      let mut len = 0;
+                      ${for f in s.fields
+                          let options = match f.name {
+                              _ => { ${for attr in f.attrs(#[fluvio($($opts:tt)*)]) sep(,) { ${attr.opts} } } };
+                          }
+                          let min = match f.name {
+                              _ => {
+                                  ${let [option] = options.entries((min_version = $value:literal)) { ${option.value} }}
+                                  ${let [] = options.entries((min_version = $value:literal)) { 0 }}
+                              };
+                          }
+                          {
+                              ${when any { for attr in f.attrs(varint) } { len += self.${f.name}.var_write_size(); }}
+                              ${when none { for attr in f.attrs(varint) } {
+                                  ${let [option] = options.entries((max_version = $value:literal)) {
+                                      if ($min..=${option.value}).contains(&version) { len += self.${f.name}.write_size(version); }
+                                  }}
+                                  ${let [] = options.entries((max_version = $value:literal)) {
+                                      if version >= $min { len += self.${f.name}.write_size(version); }
+                                  }}
+                              }}
+                          }}
+                      len
+                  }
+              }
+          }}
+    } reads {
+        ${for f in s.fields for attr in f.attrs(#[fluvio($($opts:tt)*)])
+          for opt in attr.opts.entries((min_version = $value:literal)) { note(${opt.head}, min_version); }}
+        ${for f in s.fields for attr in f.attrs(#[fluvio($($opts:tt)*)])
+          for opt in attr.opts.entries((max_version = $value:literal)) { note(${opt.head}, max_version); }}
+    };
+}

@@ -1,0 +1,42 @@
+macro_rules! GetStaticEquivalent {
+    derive() ($d:struct_or_enum) => {
+        ${let equivalent = match d.impl_generics {
+              () => {
+                  pub struct ${concat(_static_, ${d.name})}(extern "C" fn());
+
+                  unsafe impl ::abi_stable::pmr::GetStaticEquivalent_ for ${d.name} ${d.where_clause} {
+                      type StaticEquivalent = ${concat(_static_, ${d.name})};
+                  }
+              };
+              (<$lt:lifetime>) => {
+                  pub struct ${concat(_static_, ${d.name})}<$lt>(&$lt (), extern "C" fn());
+
+                  unsafe impl<$lt> ::abi_stable::pmr::GetStaticEquivalent_ for ${d.name}<$lt> ${d.where_clause} {
+                      type StaticEquivalent = ${concat(_static_, ${d.name})}<'static>;
+                  }
+              };
+              (<$param:ident>) => {
+                  pub struct ${concat(_static_, ${d.name})}<$param: ?Sized>(extern "C" fn(&$param));
+
+                  unsafe impl<$param> ::abi_stable::pmr::GetStaticEquivalent_ for ${d.name}<$param>
+                  ${let bounds = match d.where_clause {
+                        (where $($predicates:tt)*) => {
+                            where $param: ::abi_stable::pmr::GetStaticEquivalent_, $predicates
+                        };
+                        _ => { where $param: ::abi_stable::pmr::GetStaticEquivalent_ };
+                    }
+                    { ${bounds} }}
+                  {
+                      type StaticEquivalent =
+                          ${concat(_static_, ${d.name})}<::abi_stable::pmr::GetStaticEquivalent<$param>>;
+                  }
+              };
+              _ => {};
+          }
+          {
+              ${let [] = d.attrs(sabi) {
+                  const _: () = { ${equivalent} };
+              }}
+          }}
+    };
+}

@@ -1,0 +1,80 @@
+macro_rules! data_struct {
+    attr($($args:tt)*) ($d:struct_or_enum) => {
+        ${let yokeable = match d.type_generics {
+              () => { ${d.name} };
+              (<$lifetime:lifetime>) => { ${d.name}<'static> };
+              _ => {};
+          }
+          let [_] = yokeable.entries(($ty:ty))
+          {
+              #[derive(::icu_provider::prelude::yoke::Yokeable, ::icu_provider::prelude::zerofrom::ZeroFrom)]
+              $d
+
+              ${for marker in args.entries(($marker:ident), ($marker:ident = $key:literal), (marker($marker:ident, $key:literal $(, $($options:tt)*)?))) {
+                  pub struct ${marker.marker};
+                  impl ::icu_provider::DataMarker for ${marker.marker} {
+                      type Yokeable = $yokeable;
+                  }
+              }}
+
+              ${for marker in args.entries(($marker:ident = $key:literal)) {
+                  impl ::icu_provider::KeyedDataMarker for ${marker.marker} {
+                      const KEY: ::icu_provider::DataKey = ::icu_provider::data_key!(${marker.key});
+                  }
+              }}
+
+              ${for marker in args.entries((marker($marker:ident, $key:literal, $($options:tt)*)))
+                let fallback = match marker.key {
+                    _ => {
+                        ${let [opt] = marker.options.entries((fallback_by = $mode:literal))
+                          let value = match opt.mode {
+                              ("region") => { ::icu_provider::_internal::LocaleFallbackPriority::Region };
+                              ("language") => { ::icu_provider::_internal::LocaleFallbackPriority::Language };
+                              ("collation") => { ::icu_provider::_internal::LocaleFallbackPriority::Collation };
+                              _ => {};
+                          }
+                          { $value }}
+                        ${let [] = marker.options.entries((fallback_by = $mode:literal)) {
+                            ::icu_provider::_internal::LocaleFallbackPriority::const_default()
+                        }}
+                    };
+                }
+                {
+                    impl ::icu_provider::KeyedDataMarker for ${marker.marker} {
+                        const KEY: ::icu_provider::DataKey = ::icu_provider::data_key!(
+                            ${marker.key},
+                            ::icu_provider::DataKeyMetadata::construct_internal(
+                                $fallback,
+                                ${let [opt] = marker.options.entries((extension_key = $key:literal)) {
+                                    Some(::icu_provider::_internal::locid::extensions::unicode::key!(${opt.key}))
+                                }}
+                                ${let [] = marker.options.entries((extension_key = $key:literal)) { None }},
+                                ${let [_] = marker.options.entries((fallback_supplement = "collation")) {
+                                    Some(::icu_provider::_internal::LocaleFallbackSupplement::Collation)
+                                }}
+                                ${let [] = marker.options.entries((fallback_supplement = $mode:literal)) { None }},
+                                ${let [_] = marker.options.entries((singleton)) { true }}
+                                ${let [] = marker.options.entries((singleton)) { false }},
+                            )
+                        );
+                    }
+                }}
+
+              ${for marker in args.entries((marker($marker:ident, $key:literal))) {
+                  impl ::icu_provider::KeyedDataMarker for ${marker.marker} {
+                      const KEY: ::icu_provider::DataKey = ::icu_provider::data_key!(${marker.key});
+                  }
+              }}
+          }}
+    } reads {
+        ${for marker in args.entries((marker($marker:ident, $key:literal, $($options:tt)*)))
+          for opt in marker.options.entries(($name:ident = $value:literal), ($name:ident))
+          let help = match opt.name {
+              (fallback_by) => { note(${opt.name}, fallback_by); };
+              (extension_key) => { note(${opt.name}, extension_key); };
+              (fallback_supplement) => { note(${opt.name}, fallback_supplement); };
+              (singleton) => { note(${opt.name}, singleton); };
+              _ => {};
+          } { $help }}
+    };
+}

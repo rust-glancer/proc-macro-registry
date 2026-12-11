@@ -1,0 +1,79 @@
+macro_rules! JetStreamWireFormat {
+    derive() ($s:named_struct) => {
+        ${let plain = match s.impl_generics { () => { yes }; _ => {}; }
+          let [_] = plain.entries((yes))
+          when none {
+              for field in s.fields
+              for attr in field.attrs(#[jetstream($($opts:tt)*)])
+              let recognized = match attr.opts {
+                  (skip $(,)?) => { yes };
+                  (with($codec:path) $(,)?) => { yes };
+                  _ => {};
+              }
+              let [] = recognized.entries((yes))
+          }
+          {
+              const _: () = {
+                  extern crate std;
+                  use std::io;
+                  use jetstream_wireformat::WireFormat;
+
+                  impl WireFormat for ${s.name} {
+                      fn byte_size(&self) -> u32 {
+                          0 ${for field in s.fields
+                              let [] = field.attrs(#[jetstream(skip $(,)?)])
+                              {
+                                  ${let [opt] = field.attrs(#[jetstream(with($codec:path) $(,)?)]) {
+                                      + ${opt.codec}::byte_size(&self.${field.name})
+                                  }}
+                                  ${let [] = field.attrs(#[jetstream(with($codec:path) $(,)?)]) {
+                                      + WireFormat::byte_size(&self.${field.name})
+                                  }}
+                              }}
+                      }
+
+                      fn encode<W: io::Write>(&self, writer: &mut W) -> io::Result<()> {
+                          ${for field in s.fields
+                            let [] = field.attrs(#[jetstream(skip $(,)?)])
+                            {
+                                ${let [opt] = field.attrs(#[jetstream(with($codec:path) $(,)?)]) {
+                                    ${opt.codec}::encode(&self.${field.name}, writer)?;
+                                }}
+                                ${let [] = field.attrs(#[jetstream(with($codec:path) $(,)?)]) {
+                                    WireFormat::encode(&self.${field.name}, writer)?;
+                                }}
+                            }}
+                          Ok(())
+                      }
+
+                      fn decode<R: io::Read>(reader: &mut R) -> io::Result<Self> {
+                          Ok(Self {
+                              ${for field in s.fields {
+                                  ${field.name}:
+                                      ${when any { for opt in field.attrs(#[jetstream(skip $(,)?)]) } {
+                                          Default::default()
+                                      }}
+                                      ${let [] = field.attrs(#[jetstream(skip $(,)?)])
+                                        let [opt] = field.attrs(#[jetstream(with($codec:path) $(,)?)]) {
+                                            ${opt.codec}::decode(reader)?
+                                      }}
+                                      ${let [] = field.attrs(#[jetstream(skip $(,)?)])
+                                        let [] = field.attrs(#[jetstream(with($codec:path) $(,)?)]) {
+                                            WireFormat::decode(reader)?
+                                      }},
+                              }}
+                          })
+                      }
+                  }
+              };
+          }}
+    } reads {
+        ${for field in s.fields for attr in field.attrs(#[jetstream($($opts:tt)*)])
+          for opt in attr.opts.entries((skip)) { note(${opt.head}, skip); }}
+        ${for field in s.fields for attr in field.attrs(#[jetstream($($opts:tt)*)])
+          for opt in attr.opts.entries((with($codec:path))) {
+              note(${opt.head}, with);
+              expr(${opt.codec}::encode);
+          }}
+    };
+}

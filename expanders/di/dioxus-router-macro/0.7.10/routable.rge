@@ -1,0 +1,109 @@
+macro_rules! Routable {
+    derive() ($e:enum_item) => {
+        ${when any { for variant in e.variants }
+          when none {
+              for variant in e.variants
+              let [] = variant.attrs(route)
+              let [] = variant.attrs(child)
+          }
+          // Child routes need a named field, written as child or marked #[child].
+          when none {
+              for variant in e.variants
+              let [] = variant.attrs(route)
+              when any { for marker in variant.attrs(child) }
+              when none {
+                  for field in variant.fields
+                  let named = match field {
+                      ($(#[$attrs:meta])* $vis:vis child : $ty:ty) => { valid };
+                      ($(#[$attrs:meta])* $vis:vis $name:ident : $ty:ty) => {
+                          ${when any { for marker in field.attrs(#[child]) } { valid }}
+                      };
+                      _ => {};
+                  }
+                  let [_] = named.entries((valid))
+              }
+          }
+          let generated = match e.type_generics {
+              () => {
+                  // Scope the generated error type as the native derive does.
+                  const _: () = {
+                      #[derive(Debug)]
+                      pub enum ${concat(${e.name}, MatchError)} {}
+
+                      impl ::std::fmt::Display for ${concat(${e.name}, MatchError)} {
+                          fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+                              unimplemented!()
+                          }
+                      }
+
+                      impl ::std::fmt::Display for ${e.name} {
+                          fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+                              unimplemented!()
+                          }
+                      }
+
+                      impl ::std::str::FromStr for ${e.name} {
+                          type Err = dioxus_router::routable::RouteParseError<${concat(${e.name}, MatchError)}>;
+                          fn from_str(path: &str) -> ::std::result::Result<Self, Self::Err> {
+                              unimplemented!()
+                          }
+                      }
+
+                      impl<'a> ::core::convert::TryFrom<&'a str> for ${e.name} {
+                          type Error = <Self as ::std::str::FromStr>::Err;
+                          fn try_from(path: &'a str) -> ::std::result::Result<Self, Self::Error> {
+                              unimplemented!()
+                          }
+                      }
+
+                      impl dioxus_router::routable::Routable for ${e.name} where Self: Clone {
+                          const SITE_MAP: &'static [dioxus_router::routable::SiteMapSegment] = &[];
+                          fn render(&self, level: usize) -> dioxus_core::Element { unimplemented!() }
+                      }
+                  };
+              };
+              _ => {};
+          }
+          { $generated }}
+    } reads {
+        ${for variant in e.variants
+          for attr in variant.attrs(#[$key:ident($($args:tt)*)])
+          let notes = match attr.key {
+              (route) => {
+                  note(${attr.key}, route);
+                  ${let component = match attr.args {
+                      ($path:literal, $component:path $(,)?) => { expr($component); };
+                      _ => {};
+                  } { $component }}
+              };
+              (child) => { note(${attr.key}, child); };
+              (layout) => {
+                  note(${attr.key}, layout);
+                  ${let component = match attr.args {
+                      ($component:path $(,)?) => { expr($component); };
+                      _ => {};
+                  } { $component }}
+              };
+              (nest) => { note(${attr.key}, nest); };
+              (redirect) => {
+                  note(${attr.key}, redirect);
+                  ${let closure = match attr.args {
+                      ($path:literal, $closure:expr $(,)?) => { expr($closure); };
+                      _ => {};
+                  } { $closure }}
+              };
+              _ => {};
+          }
+          { $notes }}
+        ${for variant in e.variants
+          for attr in variant.attrs(#[$key:ident])
+          let notes = match attr.key {
+              (end_nest) => { note(${attr.key}, end_nest); };
+              (end_layout) => { note(${attr.key}, end_layout); };
+              _ => {};
+          }
+          { $notes }}
+        ${for field in e.all_fields for marker in field.attrs(#[$name:ident])
+          for child in marker.name.entries((child)) { note(${child.head}, child_field); }}
+    };
+}

@@ -57,8 +57,13 @@ def main() -> None:
     with TemporaryDirectory() as scratch:
         callers = Path(scratch)
         # These checks exercise the rules in this checkout, including unpublished edits.
-        for bundle in ("ajika_macros", "derive_more-impl", "tracing-attributes", "sqlx-macros"):
-            workspace = callers / bundle
+        for bundle in (
+            "aj/ajika_macros/0.2.1",
+            "de/derive_more-impl/2.1.1",
+            "tr/tracing-attributes/0.1.31",
+            "sq/sqlx-macros/0.8.6",
+        ):
+            workspace = callers / Path(bundle).parent.name
             shutil.copytree(
                 ROOT / "upstream" / bundle,
                 workspace,

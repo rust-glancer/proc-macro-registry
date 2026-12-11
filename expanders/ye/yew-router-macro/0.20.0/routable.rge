@@ -1,0 +1,94 @@
+macro_rules! Routable {
+    derive() ($d:enum_item) => {
+        ${let output = match d.type_generics {
+            () => {
+                ${let fallback = match d.name {
+                      _ => { ${for v in d.variants for attr in v.attrs(not_found) { (${v.name}), }} };
+                  }
+                  let valid = match fallback { ($(($name:ident),)?) => { yes }; _ => {}; }
+                  let [_] = valid.entries((yes))
+                  when none {
+                      for v in d.variants
+                      when none {
+                          let [_] = v.attrs(at)
+                          let [_] = v.attrs(#[at($path:literal)])
+                      }
+                  }
+                  when none {
+                      for v in d.variants
+                      let invalid = match v {
+                          ($(#[$attrs:meta])* $name:ident ($($fields:tt)*)) => { yes };
+                          ($(#[$attrs:meta])* $name:ident {$($fields:tt)*}) => {
+                              ${when any { for attr in v.attrs(not_found) } { yes }}
+                          };
+                          _ => {};
+                      }
+                      let [_] = invalid.entries((yes))
+                  } {
+                    impl ::yew_router::Routable for ${d.name} {
+                        fn from_path(
+                            path: &str,
+                            params: &::std::collections::HashMap<&str, &str>,
+                        ) -> ::std::option::Option<Self> {
+                            match path {
+                                ${for v in d.variants
+                                  let [route] = v.attrs(#[at($path:literal)])
+                                  let constructor = match v {
+                                      ($(#[$attrs:meta])* $variant:ident {$($fields:tt)*}) => {
+                                          Self::${v.name} {
+                                              ${for f in v.fields {
+                                                  ${f.name}: {
+                                                      let param = params.get(stringify!(${f.name}))?;
+                                                      let param = ::yew_router::__macro::decode_for_url(param).ok()?;
+                                                      param.parse().ok()?
+                                                  },
+                                              }}
+                                          }
+                                      };
+                                      _ => { Self::${v.name} };
+                                  }
+                                  { ${route.path} => ::std::option::Option::Some($constructor), }}
+                                _ => ::std::option::Option::None,
+                            }
+                        }
+
+                        fn to_path(&self) -> ::std::string::String { unimplemented!() }
+
+                        fn routes() -> ::std::vec::Vec<&'static str> {
+                            ::std::vec![${for v in d.variants let [route] = v.attrs(#[at($path:literal)]) sep(,) { ${route.path} }}]
+                        }
+
+                        fn not_found_route() -> ::std::option::Option<Self> {
+                            ${when none { for v in d.variants for flag in v.attrs(not_found) } { ::std::option::Option::None }}
+                            ${for v in d.variants
+                              let [flag] = v.attrs(not_found)
+                              { ::std::option::Option::Some(Self::${v.name}) }}
+                        }
+
+                        fn recognize(pathname: &str) -> ::std::option::Option<Self> { unimplemented!() }
+                    }
+
+                    ${for v in d.variants
+                      let [flag] = v.attrs(not_found)
+                      {
+                          impl ::std::default::Default for ${d.name} {
+                              fn default() -> Self { Self::${v.name} }
+                          }
+                      }}
+                }}
+            };
+            _ => {};
+        } { $output }}
+    } reads {
+        ${for v in d.variants
+          for route in v.attrs(#[at($path:literal)])
+          { note(${route.path}, route); }}
+        ${for v in d.variants
+          for helper in v.attrs(#[$name:ident])
+          let help = match helper.name {
+              (not_found) => { note(${helper.name}, not_found); };
+              _ => {};
+          }
+          { $help }}
+    };
+}

@@ -1,0 +1,80 @@
+macro_rules! Unmarshal {
+    derive() ($s:named_struct) => {
+        ${let generics = match s.impl_generics {
+              () => { (<'__internal_buf>) };
+              (<$lt:lifetime>) => { (<'__internal_buf: $lt, $lt: '__internal_buf>) };
+              (<$t:ident>) => { (<'__internal_buf, $t>) };
+              (<$t:ident : $bound:ty>) => { (<'__internal_buf, $t: $bound>) };
+              _ => {};
+          }
+          let [params] = generics.entries((($($generics:tt)*))) {
+            impl ${params.generics} ::rustbus::Unmarshal<'__internal_buf, '_> for ${s.name}${s.type_generics} ${s.where_clause} {
+                fn unmarshal(ctx: &mut ::rustbus::wire::unmarshal::UnmarshalContext<'_, '__internal_buf>) -> Result<(usize, Self), ::rustbus::wire::errors::UnmarshalError> {
+                    let start = ctx.offset;
+                    ctx.align_to(8)?;
+                    let value = Self {
+                        ${for f in s.fields {
+                            ${f.name}: <${f.ty} as ::rustbus::Unmarshal>::unmarshal(ctx)?.1,
+                        }}
+                    };
+                    Ok((ctx.offset - start, value))
+                }
+            }
+        }}
+    };
+
+    derive() ($e:enum_item) => {
+        ${when any { for _ in e.variants }
+          when none {
+              for v in e.variants
+              let valid = match v {
+                  ($(#[$a:meta])* $name:ident { $($fields:tt)+ } $(= $value:expr)?) => { valid };
+                  ($(#[$a:meta])* $name:ident($ty:ty $(,)?) $(= $value:expr)?) => { valid };
+                  _ => {};
+              }
+              let [] = valid.entries((valid))
+          }
+          let generics = match e.impl_generics {
+              () => { (<'__internal_buf>) };
+              (<$lt:lifetime>) => { (<'__internal_buf: $lt, $lt: '__internal_buf>) };
+              (<$t:ident>) => { (<'__internal_buf, $t>) };
+              (<$t:ident : $bound:ty>) => { (<'__internal_buf, $t: $bound>) };
+              _ => {};
+          }
+          let [params] = generics.entries((($($generics:tt)*))) {
+            impl ${params.generics} ::rustbus::Unmarshal<'__internal_buf, '_> for ${e.name}${e.type_generics} ${e.where_clause} {
+                fn unmarshal(ctx: &mut ::rustbus::wire::unmarshal::UnmarshalContext<'_, '__internal_buf>) -> Result<(usize, Self), ::rustbus::wire::errors::UnmarshalError> {
+                    let start = ctx.offset;
+                    let (sig_bytes, sig) = ::rustbus::wire::util::unmarshal_signature(&ctx.buf[ctx.offset..])?;
+                    ctx.offset += sig_bytes;
+                        ${for v in e.variants
+                          let shape = match v {
+                              ($(#[$a:meta])* $name:ident { $($fields:tt)* } $(= $value:expr)?) => { named };
+                              _ => {};
+                          }
+                          let ctor = match shape {
+                              (named) => {
+                                  { ${for f in v.fields { ${f.name}: <${f.ty} as ::rustbus::Unmarshal>::unmarshal(ctx)?.1, }} }
+                              };
+                              _ => {
+                                  (${for f in v.fields { <${f.ty} as ::rustbus::Unmarshal>::unmarshal(ctx)?.1 }})
+                              };
+                          } {
+                            {
+                                let mut signature = ::rustbus::wire::marshal::traits::SignatureBuffer::new();
+                                ${let [_] = shape.entries((named)) { signature.push_static("("); }}
+                                ${for f in v.fields { <${f.ty} as ::rustbus::Signature>::sig_str(&mut signature); }}
+                                ${let [_] = shape.entries((named)) { signature.push_static(")"); }}
+                                if sig == signature.as_str() {
+                                    ${let [_] = shape.entries((named)) { ctx.align_to(8)?; }}
+                                    let value = Self::${v.name}$ctor;
+                                    return Ok((ctx.offset - start, value));
+                                }
+                            }
+                        }}
+                    Err(::rustbus::wire::errors::UnmarshalError::NoMatchingVariantFound)
+                }
+            }
+        }}
+    };
+}

@@ -1,0 +1,200 @@
+macro_rules! bitflag {
+    attr($($args:tt)*) ($e:enum_item) => {
+        ${let word = match args {
+              (u8) => { u8 };
+              (u16) => { u16 };
+              (u32) => { u32 };
+              (u64) => { u64 };
+              (u128) => { u128 };
+              (usize) => { usize };
+              (i8) => { i8 };
+              (i16) => { i16 };
+              (i32) => { i32 };
+              (i64) => { i64 };
+              (i128) => { i128 };
+              (isize) => { isize };
+              _ => {};
+          }
+          let [_] = word.entries(($ty:ty))
+          let [] = e.type_generics.entries(($($params:tt)+))
+          let [_] = e.options(derive, (Clone))
+          let [_] = e.options(derive, (Copy))
+          let [] = e.attrs(repr)
+          let [] = e.attrs(non_exhaustive)
+          when none {
+              for v in e.variants
+              for f in v.fields
+          }
+          when none {
+              for v in e.variants
+              let present = match v.discriminant { (= $value:expr) => { yes }; _ => {}; }
+              let [] = present.entries((yes))
+          }
+          let reserved = match e.name {
+              _ => {
+                  ${let [a] = e.attrs(#[extra_valid_bits = $value:expr]) { ${a.value} }}
+                  ${let [] = e.attrs(extra_valid_bits) { 0 }}
+              };
+          }
+          {
+              #[repr(transparent)]
+              ${for a in e.attrs(#[$($tokens:tt)*])
+                let kept = match a.tokens {
+                    (derive($($paths:tt)*)) => {};
+                    (extra_valid_bits = $value:expr) => {};
+                    _ => { #[${a.tokens}] };
+                }
+                { $kept }}
+              #[derive(${for a in e.options(derive, ($item:ident))
+                  let derived = match a.item {
+                      (Clone) => { Clone };
+                      (Copy) => { Copy };
+                      (Debug) => { Debug };
+                      (Eq) => { Eq };
+                      (PartialEq) => { PartialEq };
+                      (Ord) => { Ord };
+                      (PartialOrd) => { PartialOrd };
+                      (Hash) => { Hash };
+                      _ => {};
+                  }
+                  let [_] = derived.entries(($name:ident)) { $derived, }})]
+              ${e.vis} struct ${e.name}($word) where $word: ::bitflag::BitsPrimitive;
+
+              impl ${e.name} {
+                  ${for v in e.variants
+                    let value = match v.discriminant { (= $value:expr) => { $value }; _ => {}; }
+                    { ${e.vis} const ${v.name}: Self = Self($value); }}
+
+                  const KNOWN_FLAGS: &'static [(&'static str, Self)] = &[
+                      ${for v in e.variants { (stringify!(${v.name}), Self::${v.name}), }}
+                  ];
+
+                  pub const fn bits(&self) -> $word { self.0 }
+
+                  pub const fn from_bits(bits: $word) -> Option<Self> {
+                      if Self::from_bits_truncate(bits).bits() == bits {
+                          Some(Self(bits))
+                      } else {
+                          None
+                      }
+                  }
+
+                  pub const fn from_bits_truncate(bits: $word) -> Self { Self(bits & Self::all().0) }
+                  pub const fn from_bits_retain(bits: $word) -> Self { Self(bits) }
+
+                  pub fn from_flag_name(name: &str) -> Option<Self> {
+                      match name {
+                          ${for v in e.variants { stringify!(${v.name}) => Some(Self::${v.name}), }}
+                          _ => None,
+                      }
+                  }
+
+                  pub const fn empty() -> Self { Self(0) }
+                  pub const fn all_bits() -> Self { Self(!0) }
+                  pub const fn all() -> Self { Self(($reserved) ${for v in e.variants { | Self::${v.name}.0 }}) }
+                  pub const fn is_empty(&self) -> bool { self.0 == 0 }
+                  pub const fn is_all_bits(&self) -> bool { self.0 == !0 }
+                  pub const fn is_all(&self) -> bool { Self::all().0 | self.0 == self.0 }
+                  pub const fn contains_unknown_bits(&self) -> bool { Self::all().0 & self.0 != self.0 }
+                  pub const fn truncated(&self) -> Self { Self::from_bits_truncate(self.0) }
+                  pub const fn intersects(&self, other: Self) -> bool { self.0 & other.0 != 0 }
+                  pub const fn contains(&self, other: Self) -> bool { self.0 & other.0 == other.0 }
+                  pub const fn not(self) -> Self { Self(!self.0) }
+                  pub const fn complement(self) -> Self { self.not().truncated() }
+
+                  pub const fn and(self, other: Self) -> Self { Self(self.0 & other.0) }
+                  pub const fn or(self, other: Self) -> Self { Self(self.0 | other.0) }
+                  pub const fn xor(self, other: Self) -> Self { Self(self.0 ^ other.0) }
+                  pub const fn difference(self, other: Self) -> Self { Self(self.0 & ! other.0) }
+                  pub const fn intersection(self, other: Self) -> Self { self.and(other) }
+                  pub const fn union(self, other: Self) -> Self { self.or(other) }
+                  pub const fn symmetric_difference(self, other: Self) -> Self { self.xor(other) }
+
+                  pub fn truncate(&mut self) { *self = self.truncated(); }
+                  pub fn set(&mut self, other: Self) { self.0 |= other.0; }
+                  pub fn unset(&mut self, other: Self) { self.0 &= !other.0; }
+                  pub fn toggle(&mut self, other: Self) { self.0 ^= other.0; }
+
+                  pub const fn iter(&self) -> ::bitflag::iter::Iter<Self> {
+                      ::bitflag::iter::Iter::__private_const_new(Self::KNOWN_FLAGS, *self, *self)
+                  }
+
+                  pub const fn iter_names(&self) -> ::bitflag::iter::IterNames<Self> {
+                      ::bitflag::iter::IterNames::__private_const_new(Self::KNOWN_FLAGS, *self, *self)
+                  }
+              }
+
+              impl ::bitflag::Flags for ${e.name} {
+                  const KNOWN_FLAGS: &'static [(&'static str, Self)] = Self::KNOWN_FLAGS;
+                  const EXTRA_VALID_BITS: $word =
+                      ${let [_] = e.attrs(extra_valid_bits) { $reserved }}
+                      ${let [] = e.attrs(extra_valid_bits) { Self::all().0 }};
+                  type Bits = $word;
+
+                  fn bits(&self) -> Self::Bits { self.0 }
+                  fn from_bits_retain(bits: Self::Bits) -> Self { Self(bits) }
+              }
+
+              impl ::core::ops::BitAnd for ${e.name} {
+                  type Output = Self;
+
+                  fn bitand(self, rhs: Self) -> Self { self.and(rhs) }
+              }
+
+              impl ::core::ops::BitOr for ${e.name} {
+                  type Output = Self;
+
+                  fn bitor(self, rhs: Self) -> Self { self.or(rhs) }
+              }
+
+              impl ::core::ops::BitXor for ${e.name} {
+                  type Output = Self;
+
+                  fn bitxor(self, rhs: Self) -> Self { self.xor(rhs) }
+              }
+
+              impl ::core::ops::Sub for ${e.name} {
+                  type Output = Self;
+
+                  fn sub(self, rhs: Self) -> Self { self.difference(rhs) }
+              }
+
+              impl ::core::ops::Not for ${e.name} {
+                  type Output = Self;
+
+                  fn not(self) -> Self { self.complement() }
+              }
+
+              impl ::core::str::FromStr for ${e.name} {
+                  type Err = ::bitflag::parser::ParseError;
+
+                  fn from_str(input: &str) -> Result<Self, Self::Err> {
+                      ::bitflag::parser::from_text(input)
+                  }
+              }
+
+              impl ::core::iter::IntoIterator for ${e.name} {
+                  type Item = Self;
+                  type IntoIter = ::bitflag::iter::Iter<Self>;
+
+                  fn into_iter(self) -> Self::IntoIter { self.iter() }
+              }
+
+              ${let [_] = e.options(derive, (Default)) {
+                  impl ::core::default::Default for ${e.name} {
+                      fn default() -> Self {
+                          ${for v in e.variants let [_] = v.attrs(default) { Self::${v.name} }}
+                          ${when none { for v in e.variants let [_] = v.attrs(default) } { Self::empty() }}
+                      }
+                  }
+              }}
+          }}
+    } reads {
+        ${for a in e.attrs(#[$key:ident = $value:expr])
+          let help = match a.key { (extra_valid_bits) => { note(${a.key}, extra); }; _ => {}; }
+          { $help }}
+        ${for v in e.variants for a in v.attrs(#[$key:ident])
+          let help = match a.key { (default) => { note(${a.key}, default); }; _ => {}; }
+          { $help }}
+    };
+}

@@ -1,0 +1,66 @@
+macro_rules! Bytecode {
+    derive() ($item:named_struct) => {
+        ${when any { for field in item.fields let [] = field.options(bytecode, (skip)) } {
+            impl ${item.impl_generics} ::bytecoding::Bytecode
+                for ${item.name}${item.type_generics} ${item.where_clause}
+            {
+                fn encode<B: ::bytecoding::bytes::BufMut>(&self, buf: &mut B) {
+                    ${for field in item.fields let [] = field.options(bytecode, (skip)) {
+                        <${field.ty} as ::bytecoding::Bytecode>::encode(&self.${field.name}, buf);
+                    }}
+                }
+
+                fn decode<B: ::bytecoding::bytes::Buf>(buf: &mut B) -> Result<Self, ::bytecoding::DecodeError> {
+                    Ok(Self {
+                        ${for field in item.fields {
+                            ${field.name}:
+                                ${let [] = field.options(bytecode, (skip)) { <${field.ty} as ::bytecoding::Bytecode>::decode(buf)? }}
+                                ${let [_] = field.options(bytecode, (skip)) { <${field.ty} as ::core::default::Default>::default() }},
+                        }}
+                    })
+                }
+            }
+        }}
+    };
+
+    derive() ($item:enum_item) => {
+        ${let [code_type] = item.attrs(#[bytecode(type = $ty:ident)])
+          when none {
+              for variant in item.variants
+              let [] = variant.options(bytecode, (code = $value:literal))
+          }
+          when none {
+              for variant in item.variants
+              when any { for field in variant.fields }
+          } {
+            impl ${item.impl_generics} ::bytecoding::Bytecode
+                for ${item.name}${item.type_generics} ${item.where_clause}
+            {
+                fn encode<B: ::bytecoding::bytes::BufMut>(&self, buf: &mut B) {
+                    let code: ${code_type.ty} = match self {
+                        ${for variant in item.variants
+                          let [op] = variant.options(bytecode, (code = $value:literal)) {
+                            Self::${variant.name} => ${op.value},
+                        }}
+                    };
+                    buf.put_slice(&code.to_be_bytes());
+                }
+
+                fn decode<B: ::bytecoding::bytes::Buf>(buf: &mut B) -> Result<Self, ::bytecoding::DecodeError> {
+                    let mut bytes = [0; ::core::mem::size_of::<${code_type.ty}>()];
+                    if buf.remaining() < bytes.len() {
+                        return Err(::bytecoding::DecodeError::UnexpectedEnd);
+                    }
+                    buf.copy_to_slice(&mut bytes);
+                    match ${code_type.ty}::from_be_bytes(bytes) {
+                        ${for variant in item.variants
+                          let [op] = variant.options(bytecode, (code = $value:literal)) {
+                            ${op.value} => Ok(Self::${variant.name}),
+                        }}
+                        _ => Err(::bytecoding::DecodeError::InvalidValue(Box::new(bytes))),
+                    }
+                }
+            }
+        }}
+    };
+}

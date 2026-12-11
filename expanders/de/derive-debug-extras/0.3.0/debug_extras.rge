@@ -1,0 +1,196 @@
+macro_rules! DebugExtras {
+    derive() ($owner:named_struct) => {
+        #[automatically_derived]
+        impl ${owner.impl_generics} ::std::fmt::Debug
+            for ${owner.name}${owner.type_generics} ${owner.where_clause}
+        {
+            fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+                f.debug_struct(stringify!(${owner.name}))
+                    ${for field in owner.fields
+                      let [] = field.attrs(debug_ignore) {
+                        ${when any { for opt in field.attrs(debug_as_display) } {
+                            .field(stringify!(${field.name}), &format_args!("{}", &self.${field.name}))
+                        }}
+                        ${when none { for opt in field.attrs(debug_as_display) } {
+                            .field(stringify!(${field.name}), &self.${field.name})
+                        }}
+                    }}
+                    .finish()
+            }
+        }
+    } reads {
+        ${for attr in owner.attrs(#[$name:ident])
+          let notes = match attr.name {
+              (debug_single_tuple_inline) => { note(${attr.name}, inline); };
+              _ => {};
+          } { $notes }}
+        ${for field in owner.all_fields
+          for attr in field.attrs(#[$name:ident])
+          let notes = match attr.name {
+              (debug_ignore) => { note(${attr.name}, ignore); };
+              (debug_as_display) => { note(${attr.name}, display); };
+              _ => {};
+          } { $notes }}
+    };
+
+    derive() ($owner:tuple_struct) => {
+        #[automatically_derived]
+        impl ${owner.impl_generics} ::std::fmt::Debug
+            for ${owner.name}${owner.type_generics} ${owner.where_clause}
+        {
+            fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+                ${let [field] = owner.fields {
+                    let Self(value) = self;
+                    ${let mode = match owner.name {
+                        _ => { ${when any { for opt in owner.attrs(debug_single_tuple_inline) } { inline }} };
+                    }
+                    let body = match mode {
+                        (inline) => {
+                            f.write_fmt(format_args!(concat!(stringify!(${owner.name}), "({:?})"), value))
+                        };
+                        _ => {
+                            f.debug_tuple(stringify!(${owner.name}))
+                                ${let [] = field.attrs(debug_ignore) {
+                                    ${when any { for opt in field.attrs(debug_as_display) } {
+                                        .field(&format_args!("{}", value))
+                                    }}
+                                    ${when none { for opt in field.attrs(debug_as_display) } {
+                                        .field(value)
+                                    }}
+                                }}
+                                .finish()
+                        };
+                    } { $body }}
+                }}
+                ${when none { let [_] = owner.fields } {
+                    unimplemented!()
+                }}
+            }
+        }
+    } reads {
+        ${for attr in owner.attrs(#[$name:ident])
+          let notes = match attr.name {
+              (debug_single_tuple_inline) => { note(${attr.name}, inline); };
+              _ => {};
+          } { $notes }}
+        ${for field in owner.all_fields
+          for attr in field.attrs(#[$name:ident])
+          let notes = match attr.name {
+              (debug_ignore) => { note(${attr.name}, ignore); };
+              (debug_as_display) => { note(${attr.name}, display); };
+              _ => {};
+          } { $notes }}
+    };
+
+    derive() ($owner:unit_struct) => {
+        #[automatically_derived]
+        impl ${owner.impl_generics} ::std::fmt::Debug
+            for ${owner.name}${owner.type_generics} ${owner.where_clause}
+        {
+            fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+                f.debug_struct(stringify!(${owner.name})).finish()
+            }
+        }
+    } reads {
+        ${for attr in owner.attrs(#[$name:ident])
+          let notes = match attr.name {
+              (debug_single_tuple_inline) => { note(${attr.name}, inline); };
+              _ => {};
+          } { $notes }}
+        ${for field in owner.all_fields
+          for attr in field.attrs(#[$name:ident])
+          let notes = match attr.name {
+              (debug_ignore) => { note(${attr.name}, ignore); };
+              (debug_as_display) => { note(${attr.name}, display); };
+              _ => {};
+          } { $notes }}
+    };
+
+    derive() ($owner:enum_item) => {
+        #[automatically_derived]
+        impl ${owner.impl_generics} ::std::fmt::Debug
+            for ${owner.name}${owner.type_generics} ${owner.where_clause}
+        {
+            fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+                match self {
+                    ${for variant in owner.variants
+                      let label = match variant.name {
+                          _ => { concat!(stringify!(${owner.name}), "::", stringify!(${variant.name})) };
+                      }
+                      let arm = match variant {
+                          ($(#[$attrs:meta])* $name:ident { $($fields:tt)* }) => {
+                            Self::${variant.name} {
+                                ${for field in variant.fields
+                                  let [] = field.attrs(debug_ignore) { ${field.name}, }}
+                                ..
+                            } => {
+                                f.debug_struct($label)
+                                    ${for field in variant.fields
+                                      let [] = field.attrs(debug_ignore) {
+                                        ${when any { for opt in field.attrs(debug_as_display) } {
+                                            .field(stringify!(${field.name}), &format_args!("{}", ${field.name}))
+                                        }}
+                                        ${when none { for opt in field.attrs(debug_as_display) } {
+                                            .field(stringify!(${field.name}), ${field.name})
+                                        }}
+                                    }}
+                                    .finish()
+                            },
+                          };
+                          ($(#[$attrs:meta])* $name:ident ($($fields:tt)*)) => {
+                              ${let [field] = variant.fields {
+                                Self::${variant.name}(value) => {
+                                    ${let mode = match variant.name {
+                                        _ => { ${when any { for opt in owner.attrs(debug_single_tuple_inline) } { inline }}
+                                               ${when none { for opt in owner.attrs(debug_single_tuple_inline) }
+                                                 when any { for opt in variant.attrs(debug_single_tuple_inline) } { inline }} };
+                                    }
+                                    let body = match mode {
+                                        (inline) => {
+                                            f.write_fmt(format_args!(concat!($label, "({:?})"), value))
+                                        };
+                                        _ => {
+                                            f.debug_tuple($label)
+                                                ${let [] = field.attrs(debug_ignore) {
+                                                    ${when any { for opt in field.attrs(debug_as_display) } {
+                                                        .field(&format_args!("{}", value))
+                                                    }}
+                                                    ${when none { for opt in field.attrs(debug_as_display) } {
+                                                        .field(value)
+                                                    }}
+                                                }}
+                                                .finish()
+                                        };
+                                    } { $body }}
+                                },
+                              }}
+                              ${when none { let [_] = variant.fields } {
+                                Self::${variant.name}(..) => unimplemented!(),
+                              }}
+                          };
+                          _ => { Self::${variant.name} => f.debug_struct($label).finish(), };
+                      } { $arm }}
+                }
+            }
+        }
+    } reads {
+        ${for attr in owner.attrs(#[$name:ident])
+          let notes = match attr.name {
+              (debug_single_tuple_inline) => { note(${attr.name}, inline); };
+              _ => {};
+          } { $notes }}
+        ${for variant in owner.variants
+          for attr in variant.attrs(#[$name:ident])
+          let notes = match attr.name {
+              (debug_single_tuple_inline) => { note(${attr.name}, inline); };
+              _ => {};
+          } { $notes }}
+        ${for field in owner.all_fields
+          for attr in field.attrs(#[$name:ident])
+          let notes = match attr.name {
+              (debug_ignore) => { note(${attr.name}, ignore); };
+              (debug_as_display) => { note(${attr.name}, display); };
+              _ => {};
+          } { $notes }}
+    };
+}

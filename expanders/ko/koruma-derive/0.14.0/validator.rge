@@ -1,0 +1,72 @@
+macro_rules! validator {
+    attr() ($s:named_struct) => {
+        ${let supported = match s.impl_generics { () => { yes }; _ => {}; }
+          let selected = match s.name {
+              _ => {
+                  ${for f in s.fields
+                    when any { for opt in f.options(koruma, (value)) }
+                    {
+                        ${let target = match f.ty.last_segment {
+                              (Option<$inner:ty>) => { $inner };
+                              _ => { ${f.ty} };
+                          } { (${f.name}: ${f.ty}; $target), }}
+                    }}
+                  ${when none { for f in s.fields for opt in f.options(koruma, (value)) }
+                    for f in s.fields
+                    let name = match f.name {
+                        (actual) => { candidate };
+                        (input) => { candidate };
+                        (value) => { candidate };
+                        _ => {};
+                    }
+                    let [_] = name.entries((candidate))
+                    let [] = f.options(koruma, (setter))
+                    let target = match f.ty.last_segment {
+                        (Option<$inner:ty>) => { $inner };
+                        _ => { ${f.ty} };
+                    } { (${f.name}: ${f.ty}; $target), }}
+              };
+          }
+          {
+              ${when none { let [_] = supported.entries((yes)) let [_] = selected.entries((($name:ident : $ty:ty; $target:ty))) } { $s }}
+              ${let [_] = supported.entries((yes))
+                let [value] = selected.entries((($name:ident : $ty:ty; $target:ty)))
+                {
+                    ${s.outer_attrs}
+                    ${s.vis} struct ${s.name} {
+                        ${for f in s.fields
+                          let vis = match f {
+                              ($(#[$($attrs:tt)*])* $vis:vis $name:ident : $ty:ty) => { $vis };
+                              _ => {};
+                          }
+                          {
+                              ${for attr in f.attrs(#[$key:ident $($args:tt)*])
+                                let kept = match attr.key {
+                                    (koruma) => {};
+                                    _ => { #[${attr.key} ${attr.args}] };
+                                } { $kept }}
+                              $vis ${f.name}: ${f.ty},
+                          }}
+                    }
+
+                    impl ${s.name} {
+                        pub fn ${value.name}(&self) -> &${value.ty} { &self.${value.name} }
+                    }
+
+                    impl ::koruma::ValidatorMetadata<${value.target}> for ${s.name}
+                    {
+                        fn validator_descriptor() -> ::koruma::ValidatorDescriptor { unimplemented!() }
+
+                        fn validator_params(&self) -> ::std::vec::Vec<::koruma::ValidatorParam> {
+                            unimplemented!()
+                        }
+                    }
+                }}
+          }}
+    } reads {
+        ${for f in s.fields for attr in f.attrs(#[koruma($($args:tt)*)]) {
+            ${for opt in attr.args.entries((value)) { note(${opt.head}, value); }}
+            ${for opt in attr.args.entries((skip_capture)) { note(${opt.head}, skip_capture); }}
+        }}
+    };
+}

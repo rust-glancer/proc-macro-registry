@@ -1,0 +1,90 @@
+macro_rules! From {
+    derive() ($s:tuple_struct) => {
+        ${let [field] = s.fields {
+            impl ${s.impl_generics} ::core::convert::From<${field.ty}>
+                for ${s.name}${s.type_generics} ${s.where_clause}
+            {
+                fn from(value: ${field.ty}) -> Self {
+                    Self(value)
+                }
+            }
+        }}
+    };
+    derive() ($s:named_struct) => {
+        ${let source_type = match s.name {
+              _ => {
+                  ${let [field] = s.fields { ${field.ty} }}
+                  ${when none { let [_] = s.fields } {
+                      (${for field in s.fields { ${field.ty}, }})
+                  }}
+              };
+          }
+          let source_value = match s.name {
+              _ => {
+                  ${let [field] = s.fields { let ${concat(__from_, ${field.name})} = value; }}
+                  ${when none { let [_] = s.fields } {
+                      let (${for field in s.fields { ${concat(__from_, ${field.name})}, }}) = value;
+                  }}
+              };
+          }
+          {
+              impl ${s.impl_generics} ::core::convert::From<$source_type>
+                  for ${s.name}${s.type_generics} ${s.where_clause}
+              {
+                  fn from(value: $source_type) -> Self {
+                      $source_value
+                      Self { ${for field in s.fields {
+                          ${field.name}: ${concat(__from_, ${field.name})},
+                      }} }
+                  }
+              }
+          }}
+    };
+
+    derive() ($s:unit_struct) => {
+        impl ${s.impl_generics} ::core::convert::From<()>
+            for ${s.name}${s.type_generics} ${s.where_clause}
+        {
+            fn from(_: ()) -> Self {
+                Self
+            }
+        }
+    };
+
+    derive() ($s:enum_item) => {
+        ${for variant in s.variants
+          let [] = variant.options(from, (skip))
+          {
+              ${let unit = match variant {
+                  ($(#[$attr:meta])* $name:ident $(= $disc:expr)?) => { yes };
+                  _ => {};
+              }
+              let [_] = unit.entries((yes))
+              {
+                  impl ${s.impl_generics} ::core::convert::From<()>
+                      for ${s.name}${s.type_generics} ${s.where_clause}
+                  {
+                      fn from(_: ()) -> Self {
+                          Self::${variant.name}
+                      }
+                  }
+              }}
+
+              ${let [payload] = variant.fields
+              let one = match variant {
+                  ($(#[$attr:meta])* $name:ident($ty:ty $(,)?)) => { $ty };
+                  _ => {};
+              }
+              let [field] = one.entries(($ty:ty))
+              {
+                  impl ${s.impl_generics} ::core::convert::From<${field.ty}>
+                      for ${s.name}${s.type_generics} ${s.where_clause}
+                  {
+                      fn from(value: ${field.ty}) -> Self {
+                          Self::${variant.name}(value)
+                      }
+                  }
+              }}
+          }}
+    };
+}

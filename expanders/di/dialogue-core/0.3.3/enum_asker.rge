@@ -1,0 +1,50 @@
+macro_rules! EnumAsker {
+    derive() ($d:enum_item) => {
+        ${let concrete = match d.impl_generics { () => { yes }; _ => {}; }
+          let [_] = concrete.entries((yes))
+          when none {
+              for v in d.variants
+              let named = match v {
+                  ($(#[$attr:meta])* $name:ident { $($fields:tt)* }) => { yes };
+                  _ => {};
+              }
+              let [_] = named.entries((yes))
+          }
+          {
+              impl ::dialogue_macro::Build for ${d.name} {
+                  fn build() -> Self {
+                      let choices: &[&str] = &[ ${for v in d.variants { ::core::stringify!(${v.name}), }} ];
+                      let theme = ::dialogue_macro::ColorfulTheme::default();
+                      let menu = ::dialoguer::Select::with_theme(&theme)
+                          .items(choices);
+                      ${for opt in d.options(asker, (prompt = $prompt:literal)) {
+                          let menu = menu.with_prompt(${opt.prompt});
+                      }}
+                      ${for opt in d.options(asker, (default = $default:literal)) {
+                          let default = choices.iter().position(|choice| *choice == ${opt.default})
+                              .expect("default variant is missing");
+                          let menu = menu.default(default);
+                      }}
+                      match choices[menu.interact().unwrap()] {
+                          ${for v in d.variants
+                            let result = match v {
+                                ($(#[$attr:meta])* $name:ident ($($field:tt)*)) => {
+                                    Self::${v.name}(${for field in v.fields { <${field.ty} as ::dialogue_macro::Build>::build(), }})
+                                };
+                                _ => { Self::${v.name} };
+                            }
+                            { ::core::stringify!(${v.name}) => $result, }}
+                          _ => unreachable!(),
+                      }
+                  }
+              }
+          }}
+    } reads {
+        ${for opt in d.options(asker, ($key:ident = $value:literal))
+          let help = match opt.key {
+              (prompt) => { note(${opt.key}, prompt); };
+              (default) => { note(${opt.key}, default_choice); };
+              _ => {};
+          } { $help }}
+    };
+}

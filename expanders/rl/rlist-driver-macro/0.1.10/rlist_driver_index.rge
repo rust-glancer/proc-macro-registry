@@ -1,0 +1,44 @@
+macro_rules! rlist_driver_index {
+    attr() ($d:enum_item) => {
+        ${let concrete = match d.impl_generics { () => { yes }; _ => {}; }
+          let [_] = concrete.entries((yes))
+          when none {
+              for v in d.variants
+              when none {
+                  let [field] = v.fields
+                  let [_] = v.options(rlist_driver, (name = $name:literal))
+                  let shape = match v {
+                      ($(#[$attr:meta])* $name:ident ($ty:ty $(,)?)) => { tuple };
+                      _ => {};
+                  }
+                  let [_] = shape.entries((tuple))
+              }
+          }
+          {
+              pub enum ${d.name} {
+                  ${for v in d.variants let [field] = v.fields { ${v.name}(${field.ty}), }}
+              }
+
+              impl<'de> ::serde::Deserialize<'de> for ${d.name} {
+                  fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+                  where
+                      D: ::serde::Deserializer<'de>,
+                  {
+                      #[derive(::serde::Deserialize)]
+                      #[serde(tag = "driver", content = "config")]
+                      enum Config {
+                          ${for v in d.variants
+                            let [field] = v.fields
+                            let [opt] = v.options(rlist_driver, (name = $name:literal))
+                            { #[serde(rename = ${opt.name})] ${v.name}(${field.ty}), }}
+                      }
+
+                      let config = <Config as ::serde::Deserialize>::deserialize(deserializer)?;
+                      Ok(match config {
+                          ${for v in d.variants { Config::${v.name}(value) => Self::${v.name}(value), }}
+                      })
+                  }
+              }
+          }}
+    };
+}

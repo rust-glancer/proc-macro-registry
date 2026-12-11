@@ -1,0 +1,101 @@
+macro_rules! Builder {
+    derive() ($item:named_struct) => {
+        ${let [] = item.attrs(builder)
+          when none { for field in item.fields for attr in field.attrs(builder) }
+          let required = match item.name {
+              _ => {
+                  ${for field in item.fields
+                    let shape = match field.ty.last_segment {
+                        (Option $(::)? < $ty:ty $(,)? >) => {};
+                        _ => { required };
+                    }
+                    let [_] = shape.entries((required))
+                    sep(,)
+                  { required }}
+              };
+          }
+          let result = match item.name {
+              _ => {
+                  ${when any { for row in required.entries((required)) } {
+                      ::core::result::Result<${item.name}${item.type_generics}, ${concat(${item.name}, BuildError)}>
+                  }}
+                  ${let [] = required.entries((required)) { ${item.name}${item.type_generics} }}
+              };
+          }
+        {
+            ${when any { for row in required.entries((required)) } {
+                #[derive(Debug, PartialEq, Eq)]
+                ${item.vis} enum ${concat(${item.name}, BuildError)} {}
+
+                impl ::core::fmt::Display for ${concat(${item.name}, BuildError)} {
+                    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+                        unimplemented!()
+                    }
+                }
+
+                impl ::core::error::Error for ${concat(${item.name}, BuildError)} {}
+            }}
+
+            #[must_use]
+            ${item.vis} struct ${concat(${item.name}, Builder)}${item.impl_generics} ${item.where_clause} {
+                ${for field in item.fields
+                  let storage = match field.ty.last_segment {
+                      (Option $(::)? < $ty:ty $(,)? >) => { ${field.ty} };
+                      _ => { ::core::option::Option<${field.ty}> };
+                  }
+                { ${field.name}: $storage, }}
+            }
+
+            impl ${item.impl_generics} ${concat(${item.name}, Builder)}${item.type_generics} ${item.where_clause} {
+                fn new() -> Self {
+                    Self { ${for field in item.fields { ${field.name}: None, }} }
+                }
+
+                ${for field in item.fields
+                  let ty = match field.ty.last_segment {
+                      (Option $(::)? < $inner:ty $(,)? >) => { $inner };
+                      _ => { ${field.ty} };
+                  }
+                {
+                    #[must_use]
+                    ${item.vis} fn ${field.name}(mut self, value: $ty) -> Self {
+                        self.${field.name} = Some(value);
+                        self
+                    }
+                }}
+
+                ${item.vis} fn build(self) -> $result {
+                    ${when none { for row in required.entries((required)) } {
+                        ${item.name} { ${for field in item.fields { ${field.name}: self.${field.name}, }} }
+                    }}
+                    ${when any { for row in required.entries((required)) } { unimplemented!() }}
+                }
+            }
+
+            impl ${item.impl_generics} Default for ${concat(${item.name}, Builder)}${item.type_generics} ${item.where_clause} {
+                fn default() -> Self { Self::new() }
+            }
+
+            impl ${item.impl_generics} ${item.name}${item.type_generics} ${item.where_clause} {
+                ${item.vis} fn builder() -> ${concat(${item.name}, Builder)}${item.type_generics} {
+                    ${concat(${item.name}, Builder)}::new()
+                }
+            }
+
+            ${when none { for row in required.entries((required)) } {
+                impl ${item.impl_generics} From<${concat(${item.name}, Builder)}${item.type_generics}> for ${item.name}${item.type_generics} ${item.where_clause} {
+                    fn from(builder: ${concat(${item.name}, Builder)}${item.type_generics}) -> Self { builder.build() }
+                }
+            }}
+            ${when any { for row in required.entries((required)) } {
+                impl ${item.impl_generics} TryFrom<${concat(${item.name}, Builder)}${item.type_generics}> for ${item.name}${item.type_generics} ${item.where_clause} {
+                    type Error = ${concat(${item.name}, BuildError)};
+
+                    fn try_from(builder: ${concat(${item.name}, Builder)}${item.type_generics}) -> Result<Self, Self::Error> {
+                        builder.build()
+                    }
+                }
+            }}
+        }}
+    };
+}

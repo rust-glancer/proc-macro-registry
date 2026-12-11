@@ -1,0 +1,102 @@
+macro_rules! Arbitrary {
+    derive() ($item:unit_struct) => {
+        ${let [] = item.attrs(proptest)
+          let implementation = match item.impl_generics {
+            () => {
+                impl ::proptest::arbitrary::Arbitrary for ${item.name} ${item.where_clause} {
+                    type Parameters = ();
+                    type Strategy = fn() -> Self;
+                    fn arbitrary_with(_: Self::Parameters) -> Self::Strategy { unimplemented!() }
+                }
+            };
+            _ => {};
+          } { $implementation }}
+    };
+
+    derive() ($item:struct_or_enum) => {
+        // Upstream uses flat tuple types for up to nine fields.
+        ${let [] = item.attrs(proptest)
+          when none { for field in item.fields for attr in field.attrs(proptest) }
+          let concrete = match item.impl_generics { () => { yes }; _ => {}; }
+          let [_] = concrete.entries((yes))
+          let shape = match item {
+              _ => {
+                  ${let [_] = item.fields { single }}
+                  ${let [_, _] = item.fields { product }}
+                  ${let [_, _, _] = item.fields { product }}
+                  ${let [_, _, _, _] = item.fields { product }}
+                  ${let [_, _, _, _, _] = item.fields { product }}
+                  ${let [_, _, _, _, _, _] = item.fields { product }}
+                  ${let [_, _, _, _, _, _, _] = item.fields { product }}
+                  ${let [_, _, _, _, _, _, _, _] = item.fields { product }}
+                  ${let [_, _, _, _, _, _, _, _, _] = item.fields { product }}
+              };
+          }
+          let [_] = shape.entries((single), (product))
+          let parameters = match shape {
+              (single) => {
+                  ${let [f] = item.fields { <${f.ty} as ::proptest::arbitrary::Arbitrary>::Parameters }}
+              };
+              _ => {
+                  (${for f in item.fields { <${f.ty} as ::proptest::arbitrary::Arbitrary>::Parameters, }})
+              };
+          }
+          let strategies = match shape {
+              (single) => {
+                  ${let [f] = item.fields { <${f.ty} as ::proptest::arbitrary::Arbitrary>::Strategy }}
+              };
+              _ => {
+                  (${for f in item.fields { <${f.ty} as ::proptest::arbitrary::Arbitrary>::Strategy, }})
+              };
+          }
+          let value = match shape {
+              (single) => { ${let [f] = item.fields { ${f.ty} }} };
+              _ => { (${for f in item.fields { ${f.ty}, }}) };
+          } {
+              impl ::proptest::arbitrary::Arbitrary for ${item.name} ${item.where_clause} {
+                  type Parameters = $parameters;
+                  type Strategy = ::proptest::strategy::Map<$strategies, fn($value) -> Self,>;
+                  fn arbitrary_with(_: Self::Parameters) -> Self::Strategy { unimplemented!() }
+              }
+          }}
+    } reads {
+        ${let kind = match item {
+              ($(#[$attr:meta])* $vis:vis enum $name:ident $($rest:tt)*) => { enumeration };
+              _ => {};
+          }
+          let [_] = kind.entries((enumeration))
+          for v in item.variants
+          for attr in v.attrs(#[proptest($($opts:tt)*)]) {
+              ${for opt in attr.opts.entries((skip)) { note(${opt.head}, skip); }}
+              ${for opt in attr.opts.entries((weight = $weight:literal), (weight($weight:literal))) {
+                  note(${opt.head}, weight);
+              }}
+          }}
+        ${for field in item.all_fields
+          for opt in field.options(proptest, ($key:ident ($value:ident)))
+          let detail = match opt.key {
+            (strategy) => { note(${opt.key}, strategy); expr(${opt.value}()); };
+            (value) => { note(${opt.key}, value); expr(${opt.value}()); };
+            (regex) => { note(${opt.key}, regex); expr(${opt.value}()); };
+            (filter) => { note(${opt.key}, filter); expr(${opt.value}); };
+            (params) => { note(${opt.key}, params); ty(${opt.value}); };
+            _ => {};
+          } { $detail }}
+        ${for field in item.all_fields
+          for opt in field.options(proptest, ($key:ident = $value:literal))
+          let detail = match opt.key {
+            (strategy) => { note(${opt.key}, strategy); };
+            (value) => { note(${opt.key}, value); };
+            (regex) => { note(${opt.key}, regex); };
+            (filter) => { note(${opt.key}, filter); path_in_string(${opt.value}, value); };
+            (params) => { note(${opt.key}, params); path_in_string(${opt.value}, type); };
+            _ => {};
+          } { $detail }}
+        ${for field in item.all_fields
+          for opt in field.options(proptest, ($key:ident))
+          let detail = match opt.key {
+            (no_params) => { note(${opt.key}, no_params); };
+            _ => {};
+          } { $detail }}
+    };
+}

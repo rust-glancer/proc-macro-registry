@@ -1,0 +1,49 @@
+macro_rules! Trace {
+    derive() ($s:named_struct) => {
+        const _: () = {
+            extern crate gcmodule as _gcmodule;
+            impl ${s.impl_generics} _gcmodule::Trace for ${s.name}${s.type_generics} ${s.where_clause} {
+                fn trace(&self, tracer: &mut _gcmodule::Tracer) {
+                    ${for f in s.fields let [] = f.attrs(#[trace(skip)]) {
+                        self.${f.name}.trace(tracer);
+                    }}
+                }
+
+                fn is_type_tracked() -> bool {
+                    ${for f in s.fields let [] = f.attrs(#[trace(skip)]) {
+                        if <${f.ty} as _gcmodule::Trace>::is_type_tracked() {
+                            return true;
+                        }
+                    }}
+                    false
+                }
+            }
+        };
+    } reads {
+        ${for f in s.fields for attr in f.attrs(#[trace($option:ident)])
+          for opt in attr.option.entries((skip)) { note(${opt.head}, skip); }}
+    };
+
+    derive() ($s:tuple_struct) => {
+        ${let [field] = s.fields {
+            const _: () = {
+                extern crate gcmodule as _gcmodule;
+                impl ${s.impl_generics} _gcmodule::Trace for ${s.name}${s.type_generics} ${s.where_clause} {
+                    fn trace(&self, tracer: &mut _gcmodule::Tracer) {
+                        ${let [] = field.attrs(#[trace(skip)]) { self.0.trace(tracer); }}
+                    }
+
+                    fn is_type_tracked() -> bool {
+                        ${let [] = field.attrs(#[trace(skip)]) {
+                            return <${field.ty} as _gcmodule::Trace>::is_type_tracked();
+                        }}
+                        ${when any { for attr in field.attrs(#[trace(skip)]) } { false }}
+                    }
+                }
+            };
+        }}
+    } reads {
+        ${for field in s.fields for attr in field.attrs(#[trace($option:ident)])
+          for opt in attr.option.entries((skip)) { note(${opt.head}, skip); }}
+    };
+}

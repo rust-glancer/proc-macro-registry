@@ -1,0 +1,78 @@
+version = "0.4.2"
+
+[[case]]
+export = "auto_scope"
+name = "template ties the scope and state to the generated page lifetime"
+input = "fn view(cx: Scope, state: &State) -> View<G> { render(cx, state) }"
+contains = ["fnview<'__page,G:::sycamore::prelude::Html>", "BoundedScope<'_,'__page>", "state:&'__pageState", "render(cx,state)"]
+
+[[case]]
+export = "browser_only_fn"
+name = "browser body is preserved with an engine stub"
+input = "pub async fn query(port: u16) -> u16 { port }"
+contains = ["#[cfg(engine)]pubfnquery(){}", "#[cfg(client)]pubasyncfnquery(port:u16)->u16{port}"]
+
+[[case]]
+export = "engine_only_fn"
+name = "engine body is preserved with a client stub"
+input = "pub async fn query(port: u16) -> u16 { port }"
+contains = ["#[cfg(client)]pubfnquery(){}", "#[cfg(engine)]pubasyncfnquery(port:u16)->u16{port}"]
+
+[[case]]
+export = "browser_main"
+name = "browser entry delegates to the authored code"
+input = "fn boot() -> ClientReturn { Ok(()) }"
+contains = ["#[cfg(client)]pubfnmain()->ClientReturn{Ok(())}"]
+
+[[case]]
+export = "engine_main"
+name = "engine entrypoint is asynchronous under Tokio"
+input = "async fn boot() { initialize().await; }"
+contains = ["#[cfg(engine)]#[tokio::main]asyncfnmain(){initialize().await;}"]
+
+[[case]]
+export = "main"
+name = "universal entry wires both targets to the authored app and server"
+args = "server::serve"
+input = "fn app<G: Html>() -> PerseusApp<G> { make_app() }"
+contains = ["run_dflt_engine(operation,__perseus_simple_main,server::serve)", "run_client(__perseus_simple_main)", "fn__perseus_simple_main<G:Html>()->PerseusApp<G>"]
+reads = ["expr server::serve"]
+
+[[case]]
+export = "main_export"
+name = "export entrypoint uses the export engine"
+input = "fn app<G: Html>() -> PerseusApp<G> { make_app() }"
+contains = ["run_dflt_engine_export_only(operation,__perseus_simple_main)", "run_client(__perseus_simple_main)"]
+
+[[case]]
+export = "test"
+name = "test preserves the inner asynchronous function signature"
+args = 'webdriver_url = "http://localhost:4444"'
+input = "async fn page(client: &mut Client) -> Result<(), Error> { wait(client).await }"
+contains = ["#[::tokio::test]asyncfnpage()", "asyncfnfn_internal(client:&mutClient)->Result<(),Error>{wait(client).await}"]
+notes = ['webdriver_url "http://localhost:4444"']
+
+[[case]]
+export = "ReactiveState"
+name = "reactive state wraps value fields and delegates nested state conversion"
+input = """
+pub struct State {
+    pub count: u32,
+    #[rx(nested)]
+    pub detail: Detail,
+}
+"""
+contains = [
+  "pubstructStatePerseusRxIntermediate",
+  "pubcount:::sycamore::prelude::RcSignal<u32>",
+  "pubdetail:<Detailas::perseus::state::MakeRx>::Rx",
+  "typeRx=StatePerseusRxIntermediate",
+  "impl::perseus::state::Freeze",
+]
+notes = ["nested nested"]
+
+[[case]]
+export = "UnreactiveState"
+name = "unreactive state implements its marker trait"
+input = "struct State { count: u8 }"
+contains = ["impl::perseus::state::UnreactiveStateforState{}"]

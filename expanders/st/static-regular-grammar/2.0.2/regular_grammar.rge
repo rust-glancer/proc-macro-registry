@@ -1,0 +1,169 @@
+macro_rules! RegularGrammar {
+    derive() ($item:tuple_struct) => {
+        ${let [field] = item.fields
+          let family = match item {
+              ($(#[$attr:meta])* $vis:vis struct $name:ident ([u8] $(,)?);) => { bytes };
+              ($(#[$attr:meta])* $vis:vis struct $name:ident (str $(,)?);) => { text };
+              _ => {};
+          }
+          let [_] = family.entries((bytes), (text))
+          let token = match family { (bytes) => { u8 }; _ => { char }; }
+          let owned = match family { (bytes) => { ::std::vec::Vec<u8> }; _ => { ::std::string::String }; }
+          let deref_target = match family {
+              (text) => { str };
+              _ => {
+                  ${let [_] = item.options(grammar, (ascii)) { str }}
+                  ${let [] = item.options(grammar, (ascii)) { [u8] }}
+              };
+          }
+          let textlike = match deref_target { (str) => { yes }; _ => {}; }
+          {
+              #[derive(Debug)]
+              ${item.vis} struct ${concat(Invalid, ${item.name})}<T>(pub T);
+
+              impl<T: ::core::fmt::Display> ::core::fmt::Display for ${concat(Invalid, ${item.name})}<T> {
+                  fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+                      ::core::write!(f, "Invalid value `{}`", self.0)
+                  }
+              }
+
+              impl<T: ::core::fmt::Debug + ::core::fmt::Display> ::std::error::Error for ${concat(Invalid, ${item.name})}<T> {}
+
+              impl ${item.name} {
+                  pub fn new<T: ?Sized + ::core::convert::AsRef<${field.ty}>>(
+                      input: &T,
+                  ) -> Result<&Self, ${concat(Invalid, ${item.name})}<&T>> {
+                      ::core::unimplemented!()
+                  }
+
+                  pub const unsafe fn new_unchecked(input: &${field.ty}) -> &Self {
+                      ::core::unimplemented!()
+                  }
+
+                  pub fn validate(input: impl Iterator<Item = $token>) -> bool {
+                      ::core::unimplemented!()
+                  }
+              }
+
+              impl<'a> ::core::convert::TryFrom<&'a ${field.ty}> for &'a ${item.name} {
+                  type Error = ${concat(Invalid, ${item.name})}<&'a ${field.ty}>;
+
+                  fn try_from(input: &'a ${field.ty}) -> Result<Self, Self::Error> {
+                      ${item.name}::new(input)
+                  }
+              }
+
+              impl<'a> ::core::convert::From<&'a ${item.name}> for &'a ${field.ty} {
+                  fn from(value: &'a ${item.name}) -> Self { &value.0 }
+              }
+
+              ${let [] = item.options(grammar, (no_deref)) {
+                  impl ::core::ops::Deref for ${item.name} {
+                      type Target = $deref_target;
+                      fn deref(&self) -> &Self::Target { ::core::unimplemented!() }
+                  }
+              }}
+
+              ${let [] = item.options(grammar, (no_borrow)) {
+                  impl ::core::convert::AsRef<${field.ty}> for ${item.name} {
+                      fn as_ref(&self) -> &${field.ty} { &self.0 }
+                  }
+
+                  impl ::core::borrow::Borrow<${field.ty}> for ${item.name} {
+                      fn borrow(&self) -> &${field.ty} { &self.0 }
+                  }
+
+                  impl ${item.name} {
+                      pub fn as_bytes(&self) -> &[u8] {
+                          ${let [_] = family.entries((bytes)) { &self.0 }}
+                          ${let [_] = family.entries((text)) { self.0.as_bytes() }}
+                      }
+
+                      ${let [_] = family.entries((text)) {
+                          pub fn as_str(&self) -> &str { &self.0 }
+                      }}
+
+                      ${let [_] = family.entries((bytes))
+                        let [_] = item.options(grammar, (ascii)) {
+                            pub fn as_str(&self) -> &str {
+                                ::core::str::from_utf8(&self.0).expect("ASCII input")
+                            }
+                        }}
+                  }
+              }}
+
+              ${let [buffer] = item.options(grammar, (sized($name:ident $($options:tt)*))) {
+                  #[derive(Clone)]
+                  ${item.vis} struct ${buffer.name}($owned);
+
+                  impl ${buffer.name} {
+                      pub fn new(input: $owned) -> Result<Self, ${concat(Invalid, ${item.name})}<$owned>> {
+                          ::core::unimplemented!()
+                      }
+
+                      pub const unsafe fn new_unchecked(input: $owned) -> Self {
+                          Self(input)
+                      }
+
+                      ${let [] = item.options(grammar, (no_borrow)) {
+                          pub fn as_bytes(&self) -> &[u8] {
+                              ${let [_] = family.entries((bytes)) { &self.0 }}
+                              ${let [_] = family.entries((text)) { self.0.as_bytes() }}
+                          }
+
+                          pub fn into_bytes(self) -> ::std::vec::Vec<u8> {
+                              ${let [_] = family.entries((bytes)) { self.0 }}
+                              ${let [_] = family.entries((text)) { self.0.into_bytes() }}
+                          }
+
+                          ${let [_] = family.entries((text)) {
+                              pub fn as_str(&self) -> &str { &self.0 }
+                              pub fn into_string(self) -> ::std::string::String { self.0 }
+                          }}
+                      }}
+                  }
+
+                  impl ::core::ops::Deref for ${buffer.name} {
+                      type Target = ${item.name};
+                      fn deref(&self) -> &Self::Target { ::core::unimplemented!() }
+                  }
+
+                  impl ::core::borrow::Borrow<${item.name}> for ${buffer.name} {
+                      fn borrow(&self) -> &${item.name} { self }
+                  }
+
+                  impl ::core::convert::AsRef<${item.name}> for ${buffer.name} {
+                      fn as_ref(&self) -> &${item.name} { self }
+                  }
+
+                  impl ::std::borrow::ToOwned for ${item.name} {
+                      type Owned = ${buffer.name};
+                      fn to_owned(&self) -> Self::Owned { ::core::unimplemented!() }
+                  }
+
+                  impl ::core::convert::TryFrom<$owned> for ${buffer.name} {
+                      type Error = ${concat(Invalid, ${item.name})}<$owned>;
+                      fn try_from(input: $owned) -> Result<Self, Self::Error> { Self::new(input) }
+                  }
+
+                  impl ::core::convert::From<${buffer.name}> for $owned {
+                      fn from(value: ${buffer.name}) -> Self { value.0 }
+                  }
+
+                  ${let [_] = textlike.entries((yes)) {
+                      impl ::core::str::FromStr for ${buffer.name} {
+                          type Err = ${concat(Invalid, ${item.name})}<::std::string::String>;
+                          fn from_str(input: &str) -> Result<Self, Self::Err> { ::core::unimplemented!() }
+                      }
+                  }}
+              }}
+          }}
+    } reads {
+        ${for attr in item.attrs(#[grammar($($options:tt)*)]) {
+            ${for opt in attr.options.entries((file = $path:literal)) { note(${opt.head}, file); }}
+            ${for opt in attr.options.entries((entry_point = $name:literal)) { note(${opt.head}, entry_point); }}
+            ${for opt in attr.options.entries((ascii)) { note(${opt.head}, ascii); }}
+            ${for opt in attr.options.entries((sized($name:ident $($options:tt)*))) { note(${opt.head}, sized); }}
+        }}
+    };
+}

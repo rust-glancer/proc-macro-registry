@@ -1,0 +1,49 @@
+macro_rules! interrupt {
+    attr($($args:tt)*) ($f:fn_item) => {
+        ${let flags = match args {
+              () => { interrupt() };
+              (core $(,)?) => { interrupt(core) };
+              (lowcode $(,)?) => { interrupt(lowcode) };
+              (core, lowcode $(,)?) => { interrupt(core, lowcode) };
+              (lowcode, core $(,)?) => { interrupt(core, lowcode) };
+              _ => {};
+          }
+          let [opts] = flags.entries((interrupt($($values:tt)*)))
+          let signature = match f {
+              ($(#[$attrs:meta])* fn $name:ident() { $($body:tt)* }) => {
+                  handler((), (), ($body))
+              };
+              ($(#[$attrs:meta])* fn $name:ident() -> $ret:ty { $($body:tt)* }) => {
+                  handler((), (-> $ret), ($body))
+              };
+              ($(#[$attrs:meta])* unsafe fn $name:ident() { $($body:tt)* }) => {
+                  handler((unsafe), (), ($body))
+              };
+              ($(#[$attrs:meta])* unsafe fn $name:ident() -> $ret:ty { $($body:tt)* }) => {
+                  handler((unsafe), (-> $ret), ($body))
+              };
+              _ => {};
+          }
+          let [sig] = signature.entries((handler(($($qual:tt)*), ($($ret:tt)*), ($($body:tt)*))))
+          let supported = match sig.ret { () => { yes }; (-> ()) => { yes }; (-> !) => { yes }; _ => {}; }
+          let [_] = supported.entries((yes)) {
+            #[allow(non_snake_case)]
+            #[unsafe(no_mangle)]
+            ${when none { for _ in opts.values.entries((lowcode)) } { #[unsafe(link_section = ".trap.rust")] }}
+            ${f.outer_attrs}
+            ${sig.qual} fn ${concat(__qingke_rt_, ${f.name})}() ${sig.ret} {
+                ${when any { for _ in opts.values.entries((core)) } {
+                    { ::qingke_rt::CoreInterrupt::${f.name}; }
+                }}
+                ${sig.body}
+            }
+        }}
+    } reads {
+        ${for opt in args.entries((core), (lowcode))
+          let help = match opt.head {
+              (core) => { note(${opt.head}, core); };
+              (lowcode) => { note(${opt.head}, lowcode); };
+              _ => {};
+          } { $help }}
+    };
+}

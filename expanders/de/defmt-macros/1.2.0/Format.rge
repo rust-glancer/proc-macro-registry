@@ -1,0 +1,100 @@
+macro_rules! Format {
+    derive() ($d:struct_or_enum) => {
+        ${let opts = match d.name {
+              _ => {
+                  ${for attr in d.attrs(#[defmt($($args:tt)*)])
+                    for opt in attr.args.entries((crate = $path:path)) { (${opt.path}) }}
+              };
+          }
+          let runtime = match opts {
+              () => { defmt };
+              (($path:path)) => { $path };
+              _ => {};
+          }
+          let explicit = match d.name {
+              _ => {
+                  ${for attr in d.attrs(#[defmt($($args:tt)*)])
+                    for opt in attr.args.entries((bound($($predicates:tt)*))) { (${opt.predicates}) }}
+              };
+          }
+          let form = match d.name {
+              _ => {
+                  ${let [] = d.options(defmt, (transparent)) { (normal) }}
+                  ${let [_] = d.options(defmt, (transparent))
+                    let transparent = match d {
+                        ($(#[$attr:meta])* $vis:vis enum $name:ident $($rest:tt)*) => {
+                            ${when none {
+                                  for variant in d.variants
+                                  when none { let [_] = variant.fields }
+                              } { (transparent) }}
+                        };
+                        _ => { ${let [_] = d.fields { (transparent) }} };
+                    }
+                    { $transparent }}
+              };
+          }
+          let bounds = match explicit {
+              (()) => { (supported) };
+              (($($predicates:tt)+)) => { (supported) where $predicates };
+              () => {
+                  ${let plain = match form {
+                      ((transparent)) => {
+                          ${let existing = match d.where_clause {
+                              (where $($terms:tt)+) => { $terms };
+                              _ => {};
+                          }
+                          let [path] = runtime.entries(($r:path)) {
+                              (supported) where
+                              ${for field in d.all_fields { ${field.ty}: ${path.r}::Format, }}
+                              ${existing}
+                          }}
+                      };
+                      _ => {
+                          // Ordinary derives need format-specific bounds for each field.
+                          ${let plain = match d.type_generics {
+                              () => { (supported) ${d.where_clause} };
+                              _ => {};
+                          } { $plain }}
+                      };
+                  } { $plain }}
+              };
+              _ => {};
+          }
+          let signature = match d.name { _ => { ${form} (${runtime}) ${bounds} }; }
+          let generated = match signature {
+              (($mode:ident) ($r:path) (supported) $($where:tt)*) => {
+                  impl ${d.impl_generics} $r::Format for ${d.name}${d.type_generics} $where {
+                      fn format(&self, formatter: $r::Formatter<'_>) { unimplemented!() }
+                      ${let extra = match form {
+                          ((normal)) => {
+                              fn _format_tag() -> $r::Str { unimplemented!() }
+                              fn _format_data(&self) { unimplemented!() }
+                          };
+                          _ => {};
+                      } { $extra }}
+                  }
+              };
+              _ => {};
+          }
+          { $generated }}
+    } reads {
+        ${for attr in d.attrs(#[defmt($($args:tt)*)])
+          for opt in attr.args.entries((crate = $path:path), (bound($($predicates:tt)*)), (transparent))
+          let help = match opt.head {
+              (crate) => { note(${opt.head}, crate); };
+              (bound) => { note(${opt.head}, bound); };
+              (transparent) => { note(${opt.head}, transparent); };
+              _ => {};
+          }
+          { $help }}
+        ${for field in d.all_fields
+          for attr in field.attrs(#[defmt($($args:tt)*)])
+          for opt in attr.args.entries((Debug2Format), (Display2Format))
+          let help = match opt.head {
+              (Debug2Format) => { note(${opt.head}, debug); };
+              (Display2Format) => { note(${opt.head}, display); };
+              _ => {};
+          }
+          { $help }}
+    };
+}

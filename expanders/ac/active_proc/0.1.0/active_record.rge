@@ -1,0 +1,56 @@
+macro_rules! ActiveRecord {
+    derive() ($d:named_struct) => {
+        ${let [] = d.where_clause.entries(($($predicate:tt)+))
+          let [] = d.attrs(#[active_record(children)])
+          when none { for f in d.fields let [_] = f.attrs(#[active_record(child)]) }
+          when any { for f in d.fields }
+          let name = match d.name { _ => {
+              ${let [rename] = d.attrs(#[active_record(rename = $name:literal)]) { ${rename.name} }}
+              ${let [] = d.attrs(#[active_record(rename = $name:literal)]) { stringify!(${d.name}) }}
+          }; }
+          {
+              impl ${d.impl_generics} ActiveRecord for ${d.name} ${d.type_generics}
+              where Self: Serialize + for<'a> Deserialize<'a>
+              {
+                  fn name() -> String { ${name}.to_string() }
+                  fn record_type() -> RecordType {
+                      RecordType::Struct(Some(true), std::collections::BTreeMap::default())
+                  }
+                  fn get_record_mut(&mut self) -> RecordMut<'_> { RecordMut::Struct(self) }
+                  fn get_record_ref(&self) -> RecordRef<'_> { RecordRef::Struct(self) }
+                  fn get_children_mut(&mut self) -> std::collections::BTreeMap<String, RecordMut<'_>> {
+                      std::collections::BTreeMap::default()
+                  }
+                  fn get_children(&self) -> std::collections::BTreeMap<String, RecordRef<'_>> {
+                      std::collections::BTreeMap::default()
+                  }
+                  fn set_state(&mut self, _state: &str) {}
+                  fn get_state(&self) -> Option<String> {
+                      let mut hash = std::hash::DefaultHasher::new();
+                      std::hash::Hasher::write(&mut hash, self.get_self().unwrap().as_bytes());
+                      Some(format!("{:#x}", std::hash::Hasher::finish(&hash)))
+                  }
+                  fn get_raw(&self) -> RawRecord {
+                      RawRecord::Struct(self.get_self().map(|s| (self.get_state(), s)), std::collections::BTreeMap::default())
+                  }
+                  fn from_raw(raw: RawRecord) -> Self {
+                      serde_json::from_str(&raw.r#struct().0.unwrap().1).unwrap()
+                  }
+              }
+
+              impl ${d.impl_generics} ActiveStruct for ${d.name} ${d.type_generics}
+              where Self: Serialize + for<'a> Deserialize<'a>
+              {
+                  fn get_self(&self) -> Option<String> { Some(serde_json::to_string(&self).unwrap()) }
+                  fn set_self(&mut self, selfs: String) { *self = serde_json::from_str(&selfs).unwrap(); }
+                  fn state(&self, other: Option<Option<&str>>) -> std::cmp::Ordering {
+                      match other {
+                          None => std::cmp::Ordering::Greater,
+                          Some(other) if other != self.get_state().as_deref() => std::cmp::Ordering::Greater,
+                          _ => std::cmp::Ordering::Equal,
+                      }
+                  }
+              }
+          }}
+    };
+}

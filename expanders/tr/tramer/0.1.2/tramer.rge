@@ -1,0 +1,45 @@
+macro_rules! tramer {
+    attr($($args:tt)*) ($f:fn_item) => {
+        ${let signature = match f {
+              ($(#[$attr:meta])* $vis:vis fn $name:ident ($($params:tt)*) -> $ret:ty $body:block) => {
+                  ($params) (-> $ret) ($body)
+              };
+              ($(#[$attr:meta])* $vis:vis fn $name:ident ($($params:tt)*) $body:block) => {
+                  ($params) () ($body)
+              };
+              _ => {};
+          }
+          let [signature] = signature.entries((($($params:tt)*) ($($ret:tt)*) ($body:block)))
+          let units = match args {
+              () => { ("millis", as_millis) };
+              ("millis") => { ("millis", as_millis) };
+              ("secs") => { ("secs", as_secs_f64) };
+              ("nanos") => { ("nanos", as_nanos) };
+              _ => {};
+          }
+          let [timer] = units.entries((($unit:literal, $elapsed:ident)))
+          {
+              ${for attr in f.attrs(#[$meta:meta]) { #[${attr.meta}] }}
+              ${f.vis} fn ${f.name}(${signature.params}) ${signature.ret} {
+                  let __start__ = ::std::time::Instant::now();
+                  let result = (|| ${signature.body})();
+                  println!(
+                      "{name} took {elapsed:.3} {time_unit}",
+                      name = ::core::stringify!(${f.name}),
+                      elapsed = __start__.elapsed().${timer.elapsed}(),
+                      time_unit = ${timer.unit},
+                  );
+                  result
+              }
+          }}
+    } reads {
+        ${for unit in args.entries(($name:literal))
+          let help = match unit.name {
+              ("millis") => { note(${unit.name}, unit); };
+              ("secs") => { note(${unit.name}, unit); };
+              ("nanos") => { note(${unit.name}, unit); };
+              _ => {};
+          }
+          { $help }}
+    };
+}

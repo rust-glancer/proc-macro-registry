@@ -1,0 +1,56 @@
+macro_rules! RandConstruct {
+    derive() ($item:unit_struct) => {
+        ${let shape = match item.impl_generics { () => { supported }; _ => {}; }
+          let [_] = shape.entries((supported)) {
+            impl RandConstruct for ${item.name} {
+                fn random() -> Self { Self }
+                fn uniform() -> Self { Self }
+                fn random_with_rng<R: rand::Rng + ?Sized>(_rng: &mut R) -> Self { Self }
+            }
+            impl ${item.name} {
+                pub fn random_with_env<ENV>() -> Self { Self }
+                pub fn random_uniform_with_env<ENV>() -> Self { Self }
+            }
+        }}
+    };
+    derive() ($item:named_struct) => {
+        ${let shape = match item.impl_generics { () => { supported }; _ => {}; }
+          let [_] = shape.entries((supported))
+          when none { for field in item.fields for option in field.attrs(rand_construct) } {
+            impl RandConstruct for ${item.name}
+            where
+                ${for field in item.fields
+                  let provider = match field.ty.last_segment {
+                      (Option<$inner:ty>) => { $inner };
+                      _ => { ${field.ty} };
+                  } { ${provider}: RandConstruct, }}
+            {
+                fn random() -> Self {
+                    Self {
+                        ${for field in item.fields
+                          let initializer = match field.ty.last_segment {
+                              (Option<$inner:ty>) => {
+                                  if rand::random::<f64>() < 0.5 { Some(<$inner>::random()) } else { None }
+                              };
+                              _ => { <${field.ty}>::random() };
+                          } { ${field.name}: ${initializer}, }}
+                    }
+                }
+                fn uniform() -> Self {
+                    Self {
+                        ${for field in item.fields
+                          let initializer = match field.ty.last_segment {
+                              (Option<$inner:ty>) => {
+                                  if rand::random::<f64>() < 0.5 { Some(<$inner>::uniform()) } else { None }
+                              };
+                              _ => { <${field.ty}>::uniform() };
+                          } { ${field.name}: ${initializer}, }}
+                    }
+                }
+                fn random_with_rng<R: rand::Rng + ?Sized>(rng: &mut R) -> Self {
+                    Self { ${for field in item.fields { ${field.name}: <_ as RandConstruct>::random_with_rng(rng), }} }
+                }
+            }
+        }}
+    };
+}

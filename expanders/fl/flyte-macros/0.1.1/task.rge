@@ -1,0 +1,69 @@
+macro_rules! task {
+    attr() (
+        $(#[$attr:meta])* $vis:vis async fn $name:ident($($arg:ident: $ty:ty),* $(,)?)
+            -> Result<(), $error:ty> $body:block
+    ) => {
+        $(#[$attr])*
+        $vis async fn $name($($arg: $ty),*) -> Result<(), $error> $body
+
+        $vis fn ${concat($name, _entry)}() -> ::flyte::TaskEntry {
+            ::flyte::TaskEntry {
+                name: ::core::stringify!($name),
+                interface: || ::flyte::TaskInterface {
+                    inputs: vec![$(::flyte::TaskVariable {
+                        name: ::core::stringify!($arg),
+                        literal_type: <$ty as ::flyte::FlyteType>::literal_type(),
+                        required: true,
+                    }),*],
+                    outputs: vec![],
+                },
+                run: |inputs: ::flyte::idl::Inputs| {
+                    ::std::boxed::Box::pin(async move {
+                        $(let $arg = <$ty as ::flyte::FlyteType>::from_literal(
+                            ::flyte::types::input_literal(&inputs, ::core::stringify!($arg))?,
+                        )?;)*
+                        $name($($arg),*).await?;
+                        Ok(::flyte::types::build_outputs(vec![]))
+                    })
+                },
+            }
+        }
+    };
+
+    attr() (
+        $(#[$attr:meta])* $vis:vis async fn $name:ident($($arg:ident: $ty:ty),* $(,)?)
+            -> Result<$success:ty, $error:ty> $body:block
+    ) => {
+        $(#[$attr])*
+        $vis async fn $name($($arg: $ty),*) -> Result<$success, $error> $body
+
+        $vis fn ${concat($name, _entry)}() -> ::flyte::TaskEntry {
+            ::flyte::TaskEntry {
+                name: ::core::stringify!($name),
+                interface: || ::flyte::TaskInterface {
+                    inputs: vec![$(::flyte::TaskVariable {
+                        name: ::core::stringify!($arg),
+                        literal_type: <$ty as ::flyte::FlyteType>::literal_type(),
+                        required: true,
+                    }),*],
+                    outputs: vec![::flyte::TaskVariable {
+                        name: "o0",
+                        literal_type: <$success as ::flyte::FlyteType>::literal_type(),
+                        required: true,
+                    }],
+                },
+                run: |inputs: ::flyte::idl::Inputs| {
+                    ::std::boxed::Box::pin(async move {
+                        $(let $arg = <$ty as ::flyte::FlyteType>::from_literal(
+                            ::flyte::types::input_literal(&inputs, ::core::stringify!($arg))?,
+                        )?;)*
+                        let value = $name($($arg),*).await?;
+                        Ok(::flyte::types::build_outputs(vec![
+                            ("o0", <$success as ::flyte::FlyteType>::to_literal(&value)?),
+                        ]))
+                    })
+                },
+            }
+        }
+    };
+}

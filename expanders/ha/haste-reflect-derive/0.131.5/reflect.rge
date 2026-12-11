@@ -1,0 +1,108 @@
+macro_rules! Reflect {
+    derive() ($item:named_struct) => {
+        ${let [resource] = item.attrs(#[fhir_type = $name:literal])
+          let generics = match item.type_generics { () => { absent }; _ => {}; }
+          let [_] = generics.entries((absent)) {
+              impl haste_reflect::MetaValue for ${item.name} {
+                  fn fields(&self) -> Vec<&'static str> {
+                      vec![${for field in item.fields sep(,) {
+                          ${let [rename] = field.attrs(#[rename_field = $name:literal]) { ${rename.name} }}
+                          ${when none { let [_] = field.attrs(#[rename_field = $name:literal]) } {
+                              ::core::stringify!(${field.name})
+                          }}
+                      }}]
+                  }
+
+                  fn get_field(&self, name: &str) -> Option<&dyn haste_reflect::MetaValue> {
+                      match name {
+                          ${for field in item.fields
+                            let label = match field.name {
+                                _ => {
+                                    ${let [rename] = field.attrs(#[rename_field = $name:literal]) { ${rename.name} }}
+                                    ${when none { let [_] = field.attrs(#[rename_field = $name:literal]) } {
+                                        ::core::stringify!(${field.name})
+                                    }}
+                                };
+                            }
+                            let value = match field.ty {
+                                (Option<$inner:ty $(,)?>) => {
+                                    self.${field.name}.as_ref().map(|value| value as &dyn haste_reflect::MetaValue)
+                                };
+                                _ => { Some(&self.${field.name}) };
+                            } { $label => $value, }}
+                          _ => None,
+                      }
+                  }
+
+                  fn get_field_mut(&mut self, name: &str) -> Option<&mut dyn haste_reflect::MetaValue> {
+                      match name {
+                          ${for field in item.fields {
+                              ${let [rename] = field.attrs(#[rename_field = $name:literal]) { ${rename.name} }}
+                              ${when none { let [_] = field.attrs(#[rename_field = $name:literal]) } {
+                                  ::core::stringify!(${field.name})
+                              }} => Some(&mut self.${field.name}),
+                          }}
+                          _ => None,
+                      }
+                  }
+
+                  fn get_index(&self, _: usize) -> Option<&dyn haste_reflect::MetaValue> { None }
+                  fn get_index_mut(&mut self, _: usize) -> Option<&mut dyn haste_reflect::MetaValue> { None }
+                  fn fhir_type(&self) -> &'static str { ${resource.name} }
+                  fn as_any(&self) -> &dyn ::core::any::Any { self }
+                  fn as_any_mut(&mut self) -> &mut dyn ::core::any::Any { self }
+                  fn flatten(&self) -> Vec<&dyn haste_reflect::MetaValue> { vec![self] }
+                  fn is_many(&self) -> bool { false }
+              }
+          }}
+    };
+
+    derive() ($item:enum_item) => {
+        ${let generics = match item.type_generics { () => { absent }; _ => {}; }
+          let [_] = generics.entries((absent))
+          when none { for variant in item.variants
+              let unsupported = match variant {
+                  ($(#[$attr:meta])* $name:ident ($ty:ty $(,)?)) => {};
+                  _ => { unsupported };
+              }
+              let [_] = unsupported.entries((unsupported))
+          } {
+              impl haste_reflect::MetaValue for ${item.name} {
+                  fn fields(&self) -> Vec<&'static str> {
+                      match self { ${for variant in item.variants { Self::${variant.name}(value) => value.fields(), }} }
+                  }
+                  fn get_field(&self, field: &str) -> Option<&dyn haste_reflect::MetaValue> {
+                      match self { ${for variant in item.variants { Self::${variant.name}(value) => value.get_field(field), }} }
+                  }
+                  fn get_field_mut(&mut self, field: &str) -> Option<&mut dyn haste_reflect::MetaValue> {
+                      match self { ${for variant in item.variants { Self::${variant.name}(value) => value.get_field_mut(field), }} }
+                  }
+                  fn get_index(&self, index: usize) -> Option<&dyn haste_reflect::MetaValue> {
+                      match self { ${for variant in item.variants { Self::${variant.name}(value) => value.get_index(index), }} }
+                  }
+                  fn get_index_mut(&mut self, index: usize) -> Option<&mut dyn haste_reflect::MetaValue> {
+                      match self { ${for variant in item.variants { Self::${variant.name}(value) => value.get_index_mut(index), }} }
+                  }
+                  fn fhir_type(&self) -> &'static str {
+                      match self { ${for variant in item.variants { Self::${variant.name}(value) => value.fhir_type(), }} }
+                  }
+                  fn as_any(&self) -> &dyn ::core::any::Any {
+                      match self { ${for variant in item.variants { Self::${variant.name}(value) => value.as_any(), }} }
+                  }
+                  fn as_any_mut(&mut self) -> &mut dyn ::core::any::Any {
+                      match self { ${for variant in item.variants { Self::${variant.name}(value) => value.as_any_mut(), }} }
+                  }
+                  fn clear(&mut self) -> bool {
+                      match self { ${for variant in item.variants { Self::${variant.name}(value) => value.clear(), }} }
+                  }
+                  fn retain(&mut self, keep: &mut dyn FnMut(&mut dyn haste_reflect::MetaValue) -> bool) {
+                      match self { ${for variant in item.variants { Self::${variant.name}(value) => value.retain(keep), }} }
+                  }
+                  fn flatten(&self) -> Vec<&dyn haste_reflect::MetaValue> {
+                      match self { ${for variant in item.variants { Self::${variant.name}(value) => value.flatten(), }} }
+                  }
+                  fn is_many(&self) -> bool { false }
+              }
+          }}
+    };
+}

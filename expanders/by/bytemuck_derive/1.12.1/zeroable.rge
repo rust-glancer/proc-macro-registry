@@ -1,0 +1,76 @@
+macro_rules! Zeroable {
+    derive() ($d:enum_item) => {
+        ${let [] = d.attrs(bytemuck)
+          let [] = d.all_fields
+          let [repr] = d.attrs(#[repr($kind:ident $(,)?)])
+          let [_] = d.attrs(repr)
+          let [_] = repr.kind.entries((C), (u8), (u16), (u32), (u64), (u128), (usize),
+                                       (i8), (i16), (i32), (i64), (i128), (isize))
+          when any { for variant in d.variants }
+          when none {
+              for variant in d.variants
+              let discriminant = match variant.discriminant {
+                  () => {};
+                  _ => { written };
+              }
+              let [_] = discriminant.entries((written))
+          }
+          let [] = d.attrs(zeroable)
+          {
+              unsafe impl ::bytemuck::Zeroable for ${d.name} {}
+          }}
+    } reads {
+        ${for option in d.options(bytemuck, ($key:ident = $path:literal))
+          for key in option.key.entries((crate)) {
+            note(${key.head}, runtime);
+            path_in_string(${option.path}, module);
+        }}
+    };
+    derive() ($d:struct_or_enum) => {
+        ${let [] = d.attrs(bytemuck)
+          let [] = d.attrs(zeroable)
+          let bounds = match d.impl_generics {
+              () => { supported (${d.where_clause}) };
+              (<$p:ident>) => {
+                  supported (where $p: ::bytemuck::Zeroable,
+                  ${let predicates = match d.where_clause {
+                      (where $($rest:tt)*) => { $rest };
+                      _ => {};
+                  } { $predicates }})
+              };
+              _ => {};
+          }
+          let [supported] = bounds.entries((supported ($($clause:tt)*)))
+          {
+              unsafe impl ${d.impl_generics} ::bytemuck::Zeroable
+                  for ${d.name}${d.type_generics} ${supported.clause} {}
+          }}
+        ${let [] = d.attrs(bytemuck)
+          let [_] = d.attrs(zeroable)
+          let [_] = d.attrs(#[zeroable(bound = "")])
+          let where_clause = match d.where_clause {
+              (where $($rest:tt)*) => {
+                  where ${for field in d.fields { ${field.ty}: ::bytemuck::Zeroable, }} $rest
+              };
+              _ => {
+                  ${when any { for field in d.fields } {
+                      where ${for field in d.fields sep(,) { ${field.ty}: ::bytemuck::Zeroable }}
+                  }}
+              };
+          }
+          {
+              unsafe impl ${d.impl_generics} ::bytemuck::Zeroable
+                  for ${d.name}${d.type_generics} ${where_clause} {}
+          }}
+    } reads {
+        ${for option in d.options(bytemuck, ($key:ident = $path:literal))
+          for key in option.key.entries((crate)) {
+            note(${key.head}, runtime);
+            path_in_string(${option.path}, module);
+        }}
+        ${for option in d.options(zeroable, ($key:ident = $bounds:literal))
+          for key in option.key.entries((bound)) {
+            note(${key.head}, bound);
+        }}
+    };
+}

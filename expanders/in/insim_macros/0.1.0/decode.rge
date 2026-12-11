@@ -1,0 +1,60 @@
+macro_rules! Decode {
+    derive() ($s:named_struct) => {
+        ${let plain = match s.type_generics { () => { non_generic }; _ => {}; }
+          let [_] = plain.entries((non_generic))
+          when none { for f in s.fields let [_] = f.options(insim, (duration($($args:tt)*))) } {
+            impl ::insim_core::Decode for ${s.name} {
+                fn decode(buf: &mut ::bytes::Bytes) -> Result<Self, ::insim_core::DecodeError> {
+                    ${for f in s.fields let [] = f.options(insim, (skip)) let [] = f.options(insim, (skip = true)) {
+                        ${let [pad] = f.options(insim, (pad_before = $size:literal)) {
+                            <::bytes::Bytes as ::bytes::buf::Buf>::advance(buf, ${pad.size});
+                        }}
+                        ${let [codepage] = f.options(insim, codepage, (length = $len:literal)) {
+                            let ${f.name} = <${f.ty} as ::insim_core::DecodeString>::decode_codepage(buf, ${codepage.len})?;
+                        }}
+                        ${let [ascii] = f.options(insim, ascii, (length = $len:literal))
+                          let [] = f.options(insim, codepage, (length = $len:literal)) {
+                            let ${f.name} = <${f.ty} as ::insim_core::DecodeString>::decode_ascii(buf, ${ascii.len})?;
+                        }}
+                        ${let [] = f.options(insim, ascii, (length = $len:literal))
+                          let [] = f.options(insim, codepage, (length = $len:literal)) {
+                            let ${f.name} = <${f.ty} as ::insim_core::Decode>::decode(buf)?;
+                        }}
+                        ${let [pad] = f.options(insim, (pad_after = $size:literal)) {
+                            <::bytes::Bytes as ::bytes::buf::Buf>::advance(buf, ${pad.size});
+                        }}
+                    }}
+                    Ok(Self { ${for f in s.fields let [] = f.options(insim, (skip)) let [] = f.options(insim, (skip = true)) { ${f.name}, }} })
+                }
+            }
+        }}
+    };
+
+    derive() ($e:enum_item) => {
+        ${let [attr] = e.attrs(#[repr($repr:ident)])
+          let allowed = match attr.repr {
+              (u8) => { yes };
+              (u16) => { yes };
+              (u32) => { yes };
+              (u64) => { yes };
+              _ => {};
+          }
+          let [_] = allowed.entries((yes))
+          when none { for v in e.variants for f in v.fields } {
+            impl ::insim_core::Decode for ${e.name} {
+                fn decode(buf: &mut ::bytes::Bytes) -> Result<Self, ::insim_core::DecodeError> {
+                    let value = match <${attr.repr} as ::insim_core::Decode>::decode(buf)? {
+                        ${for v in e.variants let [] = v.options(insim, (skip)) let [] = v.options(insim, (skip = true))
+                          let [discr] = v.discriminant.entries((= $tag:expr)) {
+                            found if found == ${discr.tag} => Self::${v.name},
+                        }}
+                        found => return Err(::insim_core::DecodeError::NoVariantMatch { found: found as u64 }),
+                    };
+                    Ok(value)
+                }
+            }
+        }}
+    };
+
+    derive() ($item:item) => {};
+}

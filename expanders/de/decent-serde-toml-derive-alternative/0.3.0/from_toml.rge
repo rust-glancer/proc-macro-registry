@@ -1,0 +1,71 @@
+macro_rules! FromToml {
+    derive() ($d:named_struct) => {
+        ${let signature = match d.impl_generics {
+            () => { () () };
+            (<$param:ident $(,)?>) => { (<$param>) ($param) };
+            _ => {};
+        }
+        let [sig] = signature.entries((($($params:tt)*) ($($bounds:tt)*)))
+        let [] = d.where_clause.entries(($($tokens:tt)+))
+        {
+            impl ${sig.params} ::decent_toml_rs_alternative::FromToml for ${d.name}${d.type_generics}
+                ${for param in sig.bounds.entries(($name:ident)) { where ${param.name}: ::decent_toml_rs_alternative::FromToml }}
+            {
+                fn from_toml(input: Option<&::decent_toml_rs_alternative::TomlValue>) -> Option<Self> {
+                    let ::decent_toml_rs_alternative::TomlValue::Table(table) = input? else { return None; };
+                    Some(Self {
+                        ${for field in d.fields {
+                            ${field.name}: <${field.ty} as ::decent_toml_rs_alternative::FromToml>::from_toml(table.get(stringify!(${field.name})))?,
+                        }}
+                    })
+                }
+            }
+        }}
+    };
+    derive() ($d:enum_item) => {
+        ${let signature = match d.impl_generics {
+            () => { () () };
+            (<$param:ident $(,)?>) => { (<$param>) ($param) };
+            _ => {};
+        }
+        let [sig] = signature.entries((($($params:tt)*) ($($bounds:tt)*)))
+        let [] = d.where_clause.entries(($($tokens:tt)+))
+        when none {
+            for variant in d.variants
+            let shape = match variant {
+                ($(#[$attrs:meta])* $name:ident) => {};
+                ($(#[$attrs:meta])* $name:ident { $($fields:tt)* }) => {};
+                _ => { unsupported };
+            }
+            for marker in shape.entries((unsupported))
+        }
+        {
+            impl ${sig.params} ::decent_toml_rs_alternative::FromToml for ${d.name}${d.type_generics}
+                ${for param in sig.bounds.entries(($name:ident)) { where ${param.name}: ::decent_toml_rs_alternative::FromToml }}
+            {
+                fn from_toml(input: Option<&::decent_toml_rs_alternative::TomlValue>) -> Option<Self> {
+                    let ::decent_toml_rs_alternative::TomlValue::Table(table) = input? else { return None; };
+                    let ::decent_toml_rs_alternative::TomlValue::String(kind) = table.get("kind")? else { return None; };
+                    match kind.as_str() {
+                        ${for variant in d.variants
+                          let value = match variant {
+                              ($(#[$attrs:meta])* $name:ident { $($fields:tt)* }) => {
+                                  let ::decent_toml_rs_alternative::TomlValue::Table(payload) = table.get("payload")? else { return None; };
+                                  Some(Self::${variant.name} {
+                                      ${for field in variant.fields {
+                                          ${field.name}: <${field.ty} as ::decent_toml_rs_alternative::FromToml>::from_toml(payload.get(stringify!(${field.name})))?,
+                                      }}
+                                  })
+                              };
+                              _ => { Some(Self::${variant.name}) };
+                          } {
+                            value if value == stringify!(${variant.name}) => { ${value} },
+                        }}
+                        _ => None,
+                    }
+                }
+            }
+        }}
+    };
+    derive() ($d:struct_or_enum) => {};
+}

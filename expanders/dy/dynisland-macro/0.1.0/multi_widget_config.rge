@@ -1,0 +1,105 @@
+macro_rules! MultiWidgetConfig {
+    derive() ($s:named_struct) => {
+        ${let nongeneric = match s.type_generics { () => { yes }; _ => {}; }
+          let [_] = nongeneric.entries((yes))
+          when none { for field in s.fields for helper in field.attrs(deserialize_struct) }
+          let main = match s.name { _ => { ${concat(${s.name}, Main)} }; }
+          let patch = match s.name { _ => { ${concat(De, ${s.name})} }; }
+          let patch_main = match s.name { _ => { ${concat(De, ${s.name}, Main)} }; }
+          {
+              #[derive(Debug, Clone, ::serde::Serialize)]
+              ${s.vis} struct $main {
+                  ${for field in s.fields
+                    let [] = field.attrs(child_only)
+                    {
+                        ${for attr in field.attrs(#[$meta:meta])
+                          let keep = match attr.meta {
+                              (serde(skip_serializing $($rest:tt)*)) => {};
+                              _ => { #[${attr.meta}] };
+                          }
+                          { $keep }}
+                        pub(crate) ${field.name}: ${field.ty},
+                    }}
+                  pub(crate) windows: ::std::collections::HashMap<String, Vec<${s.name}>>,
+              }
+
+              impl $main {
+                  pub fn default_conf(&self) -> ${s.name} {
+                      let child_default = ${s.name}::default();
+                      ${s.name} {
+                          ${for field in s.fields
+                            let [] = field.attrs(child_only)
+                            { ${field.name}: self.${field.name}.clone(), }}
+                          ${for field in s.fields
+                            let [_] = field.attrs(child_only)
+                            { ${field.name}: child_default.${field.name}, }}
+                      }
+                  }
+
+                  pub fn get_for_window(&self, window: &str, idx: usize) -> ${s.name} {
+                      self.windows.get(window).and_then(|items| items.get(idx))
+                          .cloned().unwrap_or_else(|| self.default_conf())
+                  }
+              }
+
+              impl Default for $main {
+                  fn default() -> Self {
+                      let child_default = ${s.name}::default();
+                      Self {
+                          ${for field in s.fields
+                            let [] = field.attrs(child_only)
+                            { ${field.name}: child_default.${field.name}, }}
+                          windows: ::std::collections::HashMap::new(),
+                      }
+                  }
+              }
+
+              #[derive(Debug, Clone, ::serde::Deserialize)]
+              #[serde(default)]
+              ${s.vis} struct $patch_main {
+                  ${for field in s.fields
+                    let [] = field.attrs(child_only)
+                    {
+                        ${for attr in field.attrs(#[$meta:meta]) { #[${attr.meta}] }}
+                        pub(crate) ${field.name}: ${field.ty},
+                    }}
+                  pub(crate) windows: ::std::collections::HashMap<String, Vec<$patch>>,
+              }
+
+              impl Default for $patch_main {
+                  fn default() -> Self {
+                      let child_default = ${s.name}::default();
+                      Self {
+                          ${for field in s.fields
+                            let [] = field.attrs(child_only)
+                            { ${field.name}: child_default.${field.name}, }}
+                          windows: ::std::collections::HashMap::new(),
+                      }
+                  }
+              }
+
+              impl $patch_main {
+                  pub fn into_main_config(self) -> $main {
+                      let mut main = $main {
+                          ${for field in s.fields
+                            let [] = field.attrs(child_only)
+                            { ${field.name}: self.${field.name}, }}
+                          windows: ::std::collections::HashMap::new(),
+                      };
+                      let default = main.default_conf();
+                      for (name, overrides) in self.windows {
+                          main.windows.insert(name, overrides.into_iter()
+                              .map(|value| value.into_config(&default))
+                              .collect());
+                      }
+                      main
+                  }
+              }
+          }}
+    } reads {
+        ${for field in s.fields
+          for option in field.attrs(#[$name:ident])
+          for key in option.name.entries((child_only))
+          { note(${key.head}, child_only); }}
+    };
+}

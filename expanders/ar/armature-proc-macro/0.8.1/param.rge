@@ -1,0 +1,46 @@
+macro_rules! Param {
+    derive() ($d:named_struct) => {
+        impl ${d.impl_generics} ${d.name}${d.type_generics} ${d.where_clause} {
+            pub fn from_request(request: &armature_core::HttpRequest) -> Result<Self, armature_core::Error> {
+                Ok(Self {
+                    ${for field in d.fields {
+                        ${field.name}: {
+                            let key = stringify!(${field.name});
+                            let raw = request.param(key).ok_or_else(|| {
+                                armature_core::Error::Validation(format!("Missing parameter: {}", key))
+                            })?;
+                            raw.parse::<${field.ty}>().map_err(|error| {
+                                armature_core::Error::Validation(format!("Invalid parameter '{}': {}", key, error))
+                            })?
+                        },
+                    }}
+                })
+            }
+
+            pub fn from_request_opt(request: &armature_core::HttpRequest) -> Option<Self> {
+                Self::from_request(request).ok()
+            }
+        }
+    };
+
+    derive() ($d:struct_or_enum) => {
+        impl ${d.impl_generics} ${d.name}${d.type_generics} ${d.where_clause} {
+            pub fn from_param(request: &armature_core::HttpRequest, param_name: &str) -> Result<Self, armature_core::Error>
+            where Self: std::str::FromStr, <Self as std::str::FromStr>::Err: std::fmt::Display,
+            {
+                let value = request.param(param_name).ok_or_else(|| {
+                    armature_core::Error::Validation(format!("Missing parameter: {}", param_name))
+                })?;
+                value.parse::<Self>().map_err(|error| {
+                    armature_core::Error::Validation(format!("Invalid parameter '{}': {}", param_name, error))
+                })
+            }
+
+            pub fn from_param_opt(request: &armature_core::HttpRequest, param_name: &str) -> Option<Self>
+            where Self: std::str::FromStr,
+            {
+                request.param(param_name).and_then(|value| value.parse::<Self>().ok())
+            }
+        }
+    };
+}

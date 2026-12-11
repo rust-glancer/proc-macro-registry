@@ -1,0 +1,54 @@
+macro_rules! DekuSize {
+    derive() ($d:enum_item) => {};
+
+    derive() ($d:struct_or_enum) => {
+        ${when none {
+              for a in d.attrs(#[deku($($opts:tt)*)])
+              for opt in a.opts.entries((seek_rewind), (seek_from_current = $distance:literal), (seek_from_end = $distance:literal), (seek_from_start = $position:literal), (size_bound $($rest:tt)*), (bound $($rest:tt)*), (magic = $bytes:literal))
+          }
+          when none {
+              for f in d.fields
+              for a in f.attrs(#[deku($($opts:tt)*)])
+              for opt in a.opts.entries((seek_rewind), (seek_from_current = $distance:literal), (seek_from_end = $distance:literal), (seek_from_start = $position:literal), (magic = $bytes:literal), (cond = $expr:literal), (bits = $width:literal), (pad_bits_before = $width:literal), (pad_bits_after = $width:literal), (pad_bytes_before = $width:literal), (pad_bytes_after = $width:literal))
+          }
+          let written = match d.where_clause {
+              (where $($predicates:tt)*) => { $predicates };
+              _ => {};
+          }
+          let bounds = match d.name {
+              _ => {
+                  ${for f in d.fields
+                    let [] = f.options(deku, (skip))
+                    let [] = f.options(deku, (temp))
+                    let [] = f.options(deku, (bytes = $width:literal))
+                    { ${f.ty}: ::deku::DekuSize, }}
+              };
+          }
+          let where_clause = match bounds {
+              () => { ${d.where_clause} };
+              _ => { where ${bounds} ${written} };
+          }
+          {
+            impl ${d.impl_generics} ::deku::DekuSize for ${d.name}${d.type_generics} ${where_clause} {
+                const SIZE_BITS: usize = 0 ${for f in d.fields
+                  let [] = f.options(deku, (skip))
+                  let [] = f.options(deku, (temp))
+                  {
+                    ${let [width] = f.options(deku, (bytes = $width:literal)) { + (${width.width}) * 8 }}
+                    ${let [] = f.options(deku, (bytes = $width:literal)) { + <${f.ty} as ::deku::DekuSize>::SIZE_BITS }}
+                  }};
+            }
+          }}
+    } reads {
+        ${for a in d.attrs(#[deku($($options:tt)*)]) {
+            ${for opt in a.options.entries((ctx = $declaration:literal)) { note(${opt.head}, ctx); }}
+            ${for opt in a.options.entries((ctx_default = $value:literal)) { note(${opt.head}, ctx_default); }}
+            ${for opt in a.options.entries((id_type = $ty:literal)) { path_in_string(${opt.ty}, type); }}
+        }}
+        ${for f in d.all_fields for a in f.attrs(#[deku($($options:tt)*)]) {
+            ${for opt in a.options.entries((bits = $width:literal)) { note(${opt.head}, bits); }}
+            ${for opt in a.options.entries((bytes = $width:literal)) { note(${opt.head}, bytes); }}
+            ${for opt in a.options.entries((skip), (skip = $mode:literal)) { note(${opt.head}, skip); }}
+        }}
+    };
+}

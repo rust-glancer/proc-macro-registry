@@ -1,0 +1,177 @@
+macro_rules! Protocol {
+    derive() ($item:struct_or_enum) => {
+        ${let unsupported = match item.impl_generics {
+              () => {};
+              _ => { unsupported };
+          }
+          let [] = unsupported.entries((unsupported))
+          let [] = item.where_clause.entries((where $($rest:tt)*))
+          {
+              impl ::protocol::Parcel for ${item.name} {
+                  const TYPE_NAME: &'static str = ::core::stringify!(${item.name});
+
+                  fn read_field(
+                      reader: &mut dyn ::std::io::Read,
+                      settings: &::protocol::Settings,
+                      _: &mut ::protocol::hint::Hints,
+                  ) -> ::protocol::Result<Self> {
+                      ${let body = match item {
+                          ($(#[$attr:meta])* $vis:vis struct $name:ident { $($fields:tt)* }) => {
+                              ${when none { for field in item.fields for attr in field.attrs(protocol) } {
+                                  let mut hints = ::protocol::hint::Hints::default();
+                                  hints.begin_fields();
+                                  Ok(Self {
+                                      ${for field in item.fields sep(,) {
+                                          ${field.name}: {
+                                              let result = <${field.ty} as ::protocol::Parcel>::read_field(reader, settings, &mut hints);
+                                              hints.next_field();
+                                              result?
+                                          }
+                                      }}
+                                  })
+                              }}
+                              ${when any { for field in item.fields for attr in field.attrs(protocol) } {
+                                  ::core::unimplemented!()
+                              }}
+                          };
+                          ($(#[$attr:meta])* $vis:vis struct $name:ident ( $($fields:tt)* ) ;) => {
+                              let mut hints = ::protocol::hint::Hints::default();
+                              hints.begin_fields();
+                              Ok(Self(
+                                  ${for field in item.fields sep(,) {
+                                      {
+                                          let result = <${field.ty} as ::protocol::Parcel>::read_field(reader, settings, &mut hints);
+                                          hints.next_field();
+                                          result?
+                                      }
+                                  }}
+                              ))
+                          };
+                          ($(#[$attr:meta])* $vis:vis struct $name:ident ;) => { Ok(Self) };
+                          _ => { ::core::unimplemented!() };
+                      } { $body }}
+                  }
+
+                  fn write_field(
+                      &self,
+                      writer: &mut dyn ::std::io::Write,
+                      settings: &::protocol::Settings,
+                      _: &mut ::protocol::hint::Hints,
+                  ) -> ::protocol::Result<()> {
+                      ${let body = match item {
+                          ($(#[$attr:meta])* $vis:vis struct $name:ident { $($fields:tt)* }) => {
+                              ${when none { for field in item.fields for attr in field.attrs(protocol) } {
+                                  let mut hints = ::protocol::hint::Hints::default();
+                                  hints.begin_fields();
+                                  ${for field in item.fields {
+                                      let result = ::protocol::Parcel::write_field(&self.${field.name}, writer, settings, &mut hints);
+                                      hints.next_field();
+                                      result?;
+                                  }}
+                                  Ok(())
+                              }}
+                              ${when any { for field in item.fields for attr in field.attrs(protocol) } {
+                                  ::core::unimplemented!()
+                              }}
+                          };
+                          ($(#[$attr:meta])* $vis:vis struct $name:ident ($field_vis:vis $ty:ty $(,)?);) => {
+                              let mut hints = ::protocol::hint::Hints::default();
+                              hints.begin_fields();
+                              ::protocol::Parcel::write_field(&self.0, writer, settings, &mut hints)
+                          };
+                          ($(#[$attr:meta])* $vis:vis struct $name:ident ;) => { Ok(()) };
+                          _ => { ::core::unimplemented!() };
+                      } { $body }}
+                  }
+              }
+
+              ${let definition = match item {
+                  ($(#[$attr:meta])* $vis:vis enum $name:ident { $($variants:tt)* }) => { enum };
+                  _ => {};
+              }
+              let [_] = definition.entries((enum))
+              let tag = match item.name {
+                  _ => {
+                      ${let [repr] = item.options(repr, ($ty:ident)) { ${repr.ty} }}
+                      ${let [] = item.attrs(repr) {
+                          ${when any { for opt in item.options(protocol, (discriminant = "integer")) } { u32 }}
+                          ${let [] = item.options(protocol, (discriminant = "integer")) { ::std::string::String }}
+                      }}
+                  };
+              } {
+                  impl ::protocol::Enum for ${item.name} {
+                      type Discriminant = $tag;
+
+                      fn discriminator(&self) -> Self::Discriminant {
+                          ${when any { for opt in item.options(protocol, (discriminant = "integer")) } {
+                              let tag: Self::Discriminant = 1;
+                              ${for variant in item.variants
+                                let explicit = match variant.discriminant {
+                                    () => { tag };
+                                    (= $value:literal) => { $value };
+                                    _ => { ::core::unimplemented!() };
+                                }
+                                let selected = match variant.name {
+                                    _ => {
+                                        ${let [opt] = variant.options(protocol, (discriminator($value:literal))) { ${opt.value} }}
+                                        ${let [] = variant.options(protocol, (discriminator($value:literal))) { $explicit }}
+                                    };
+                                }
+                                let variant_pattern = match variant {
+                                    ($(#[$attr:meta])* $name:ident { $($fields:tt)* } $(= $value:expr)?) => { Self::${variant.name} { .. } };
+                                    ($(#[$attr:meta])* $name:ident ( $($fields:tt)* ) $(= $value:expr)?) => { Self::${variant.name}(..) };
+                                    _ => { Self::${variant.name} };
+                                } {
+                                    let tag = $selected;
+                                    if ::core::matches!(self, $variant_pattern) {
+                                        return tag;
+                                    }
+                                    let tag = tag + 1;
+                                }}
+                              ::core::unreachable!()
+                          }}
+                          ${let [] = item.options(protocol, (discriminant = "integer")) {
+                              match self {
+                                  ${for variant in item.variants
+                                    let variant_pattern = match variant {
+                                        ($(#[$attr:meta])* $name:ident { $($fields:tt)* }) => { Self::${variant.name} { .. } };
+                                        ($(#[$attr:meta])* $name:ident ( $($fields:tt)* )) => { Self::${variant.name}(..) };
+                                        _ => { Self::${variant.name} };
+                                    } {
+                                        $variant_pattern => {
+                                            ${let [opt] = variant.options(protocol, (discriminator($value:literal))) {
+                                                ::std::string::String::from(${opt.value})
+                                            }}
+                                            ${let [] = variant.options(protocol, (discriminator($value:literal))) {
+                                                ::std::string::String::from(::core::stringify!(${variant.name}))
+                                            }}
+                                        },
+                                    }}
+                              }
+                          }}
+                      }
+                  }
+              }}
+          }}
+    } reads {
+        ${for attr in item.attrs(#[protocol($($options:tt)*)])
+          for opt in attr.options.entries((discriminant = $value:literal)) {
+              note(${opt.head}, discriminant);
+          }}
+        ${let definition = match item {
+              ($(#[$attr:meta])* $vis:vis enum $name:ident { $($variants:tt)* }) => { enum };
+              _ => {};
+          }
+          let [_] = definition.entries((enum))
+          for variant in item.variants
+          for attr in variant.attrs(#[protocol($($options:tt)*)])
+          for opt in attr.options.entries((discriminator($value:literal))) {
+              note(${opt.head}, discriminator);
+          }}
+        ${for field in item.all_fields
+          for attr in field.attrs(#[protocol($($options:tt)*)])
+          for opt in attr.options.entries((length_prefix($($inner:tt)*))) {
+              note(${opt.head}, length_prefix);
+          }}
+    };
+}

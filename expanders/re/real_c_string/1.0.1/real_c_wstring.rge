@@ -1,0 +1,41 @@
+macro_rules! real_c_wstring {
+    ($value:literal) => {
+        const {
+            const TEXT: &str = $value;
+            const BYTES: &[u8] = TEXT.as_bytes();
+            const LENGTH: usize = {
+                let mut count = 0;
+                let mut offset = 0;
+                while offset < BYTES.len() {
+                    if BYTES[offset] & 0xc0 != 0x80 {
+                        count += 1;
+                    }
+                    offset += 1;
+                }
+                count
+            };
+            // Iterate Unicode scalars from valid UTF-8, storing one code unit for each.
+            const UNITS: [i16; LENGTH + 1] = {
+                let mut units = [0; LENGTH + 1];
+                let mut offset = 0;
+                let mut output = 0;
+                while offset < BYTES.len() {
+                    let first = BYTES[offset];
+                    let width = if first < 0x80 { 1 } else if first < 0xe0 { 2 } else if first < 0xf0 { 3 } else { 4 };
+                    let mut scalar = if width == 1 { first as u32 } else { (first & (0x7f >> width)) as u32 };
+                    let mut next = 1;
+                    while next < width {
+                        scalar = (scalar << 6) | (BYTES[offset + next] & 0x3f) as u32;
+                        next += 1;
+                    }
+                    assert!(scalar <= 0xffff);
+                    units[output] = scalar as i16;
+                    offset += width;
+                    output += 1;
+                }
+                units
+            };
+            UNITS.as_ptr()
+        }
+    };
+}

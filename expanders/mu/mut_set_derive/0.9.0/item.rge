@@ -1,0 +1,85 @@
+macro_rules! item {
+    attr() ($s:named_struct) => {
+        ${let [] = s.impl_generics.entries(($($generic:tt)+))
+          when none { for f in s.fields for opt in f.attrs(#[id($($options:tt)*)]) }
+          let markers = match s.name {
+              _ => {
+                  ${for f in s.fields for opt in f.attrs(#[id]) { (${f.name}: ${f.ty}), }}
+              };
+          }
+          let [key] = markers.entries((($field:ident : $ty:ty)))
+          let id = match s.name { _ => { ${concat(${s.name}, Id)} }; }
+          let readonly = match s.name { _ => { ${concat(IdReadonly, ${s.name})} }; }
+          let module = match s.name { _ => { ${concat(__mut_set_, ${s.name})} }; } {
+            ${s.outer_attrs}
+            #[repr(C)]
+            ${s.vis} struct ${s.name} {
+                ${for f in s.fields {
+                    ${for opt in f.attrs(#[$attr:meta])
+                      let preserved = match opt.attr { (id) => {}; _ => { #[${opt.attr}] }; } { $preserved }}
+                    ${f.vis} ${f.name}: ${f.ty},
+                }}
+            }
+
+            pub type $id = ${key.ty};
+
+            #[doc(hidden)]
+            mod $module {
+                use super::*;
+
+                #[repr(C)]
+                pub struct $readonly {
+                    ${for f in s.fields {
+                        ${let [] = f.attrs(#[id]) { pub(super) }}
+                        ${f.name}: ${f.ty},
+                    }}
+                }
+
+                impl ::core::ops::Deref for $readonly {
+                    type Target = ${s.name};
+
+                    fn deref(&self) -> &Self::Target {
+                        ::core::unimplemented!()
+                    }
+                }
+
+                impl ::core::borrow::Borrow<$id> for ${s.name} {
+                    fn borrow(&self) -> &$id { &self.${key.field} }
+                }
+
+                impl ::core::hash::Hash for ${s.name} {
+                    fn hash<H: ::core::hash::Hasher>(&self, state: &mut H) {
+                        ::core::hash::Hash::hash(&self.${key.field}, state);
+                    }
+                }
+
+                impl PartialEq for ${s.name} {
+                    fn eq(&self, other: &Self) -> bool { self.${key.field} == other.${key.field} }
+                }
+
+                impl Eq for ${s.name} {}
+
+                impl PartialOrd for ${s.name} {
+                    fn partial_cmp(&self, other: &Self) -> Option<::core::cmp::Ordering> {
+                        self.${key.field}.partial_cmp(&other.${key.field})
+                    }
+                }
+
+                impl Ord for ${s.name} {
+                    fn cmp(&self, other: &Self) -> ::core::cmp::Ordering {
+                        self.${key.field}.cmp(&other.${key.field})
+                    }
+                }
+
+                impl ::mut_set::Item for ${s.name} {
+                    type Id = $id;
+                    type IdReadonlyItem = $readonly;
+
+                    unsafe fn __unsafe_deref_mut(&self) -> &mut Self::IdReadonlyItem {
+                        ::core::unimplemented!()
+                    }
+                }
+            }
+        }}
+    };
+}

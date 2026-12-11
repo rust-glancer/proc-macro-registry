@@ -1,0 +1,58 @@
+macro_rules! context {
+    attr($($args:tt)*) ($f:fn_item) => {
+        ${let signature = match f {
+              ($(#[$a:meta])* $vis:vis async fn $name:ident($($params:tt)*) -> $output:ty $body:block) => {
+                  signature(async, ($params), $output, $body)
+              };
+              ($(#[$a:meta])* $vis:vis fn $name:ident($($params:tt)*) -> $output:ty $body:block) => {
+                  signature(sync, ($params), $output, $body)
+              };
+              _ => {};
+          }
+          let config = match args {
+              (move, $($format:tt)+) => { config((move), ($format)) };
+              ($($format:tt)+) => { config((), ($format)) };
+              _ => {};
+          }
+          let generated = match signature {
+              _ => {
+                  ${let [sig] = signature.entries((signature($kind:ident, ($($params:tt)*), $output:ty, $body:block)))
+                    let [cfg] = config.entries((config(($($capture:tt)*), ($($format:tt)*))))
+                    let block = match sig.kind {
+                        (async) => {
+                            ${f.outer_attrs}
+                            ${f.vis} async fn ${f.name}(${sig.params}) -> ${sig.output} {
+                                let result: ${sig.output} = async ${cfg.capture} { ${sig.body} }.await;
+                                result.map_err(|err| err.context(format!(${cfg.format})).into())
+                            }
+                        };
+                        _ => {
+                            ${f.outer_attrs}
+                            ${f.vis} fn ${f.name}(${sig.params}) -> ${sig.output} {
+                                let force_fn_once = ::core::iter::empty::<()>();
+                                (${cfg.capture} || -> ${sig.output} {
+                                    ::core::mem::drop(force_fn_once);
+                                    ${sig.body}
+                                })().map_err(|err| err.context(format!(${cfg.format})).into())
+                            }
+                        };
+                    } { $block }}
+              };
+          }
+          let output = match generated { () => { $f }; _ => { $generated }; } { $output }}
+    } reads {
+        ${let modifier = match args {
+              ($mode:ident, $fmt:literal $($rest:tt)*) => { $mode };
+              _ => {};
+          }
+          for opt in modifier.entries((move)) { note(${opt.head}, move); }}
+        ${let arguments = match args {
+              (move, $fmt:literal, $($values:tt)*) => { $values };
+              ($fmt:literal, $($values:tt)*) => { $values };
+              _ => {};
+          }
+          for arg in arguments.entries(($name:ident = $value:expr), ($value:expr)) {
+              expr(${arg.value});
+          }}
+    };
+}

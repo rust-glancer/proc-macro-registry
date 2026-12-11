@@ -1,0 +1,135 @@
+macro_rules! FromStr {
+    derive() ($s:struct_or_enum) => {
+        ${let display_options = match s {
+              _ => {
+                  ${for a in s.attrs(#[display($($args:tt)*)])
+                    for opt in a.args.entries((bound($($bounds:tt)*)), (crate = $path:path), ($format:literal)) {
+                      ${let option = match opt.head {
+                            (bound) => { bound(${opt.bounds}), };
+                            (crate) => { runtime(${opt.path}), };
+                            _ => { formatted, };
+                        } { $option }}
+                  }}
+              };
+          }
+          let shape = match s {
+            ($(#[$a:meta])* $vis:vis enum $name:ident $($rest:tt)*) => {
+                ${when none {
+                    for v in s.variants
+                    let [] = v.attrs(#[display($text:literal $(, $($opts:tt)*)?)])
+                    let [] = display_options.entries((formatted))
+                    let [] = v.options(from_str, (regex = $pattern:literal))
+                    let [] = v.options(from_str, (ignore))
+                    let [] = s.options(from_str, (regex = $pattern:literal))
+                    let shape = match v {
+                        ($(#[$a:meta])* $variant:ident $(= $value:expr)?) => { unit };
+                        _ => { payload };
+                    }
+                    let [_] = shape.entries((payload))
+                }
+                when none { for _ in s.options(from_str, (default)) }
+                  { yes }}
+            };
+            _ => {
+                ${when any { for _ in display_options.entries((formatted)) } { yes, }}
+                ${when any { for _ in s.options(from_str, (regex = $pattern:literal)) } { yes, }}
+                ${let [_] = s.fields { yes, }}
+            };
+          }
+          when any { for _ in shape.entries((yes)) }
+          let predicates = match s {
+            _ => {
+                ${let [explicit] = s.options(from_str, (bound($ty:ty))) {
+                    (${explicit.ty}: ::core::str::FromStr,)
+                }}
+                ${let [_] = s.options(from_str, (bound())) { () }}
+                ${let [explicit] = display_options.entries((bound($ty:ty)))
+                  let [] = s.options(from_str, (bound($($limits:tt)*)))
+                  { (${explicit.ty}: ::core::str::FromStr,) }}
+                ${let [_] = display_options.entries((bound()))
+                  let [] = s.options(from_str, (bound($($limits:tt)*)))
+                  { () }}
+                ${let [] = display_options.entries((bound($($limits:tt)*)))
+                  let [] = s.options(from_str, (bound($($limits:tt)*)))
+                  let generic = match s.impl_generics { () => { no }; _ => { yes }; } {
+                  ${let [_] = generic.entries((no)) { () }}
+                  ${let [_] = generic.entries((yes))
+                    let [f] = s.fields
+                    let [] = display_options.entries((formatted))
+                    let [] = f.attrs(#[display(with = $transform:expr $(, $($opts:tt)*)?)])
+                    let [] = f.attrs(#[display(bound($($limits:tt)*) $(, $($opts:tt)*)?)])
+                    let [] = s.options(from_str, (regex = $pattern:literal))
+                    let [] = f.options(from_str, (with = $transform:expr))
+                    let [] = f.options(from_str, (bound($($limits:tt)*)))
+                    { (${f.ty}: ::core::str::FromStr,) }}
+                }}
+            };
+          }
+          let [predicates] = predicates.entries((($($bounds:tt)*)))
+          let runtime = match s {
+              _ => {
+                  ${let [custom] = display_options.entries((runtime($path:path))) { ${custom.path} }}
+                  ${let [] = display_options.entries((runtime($path:path))) { ::parse_display }}
+              };
+          }
+          let [_] = runtime.entries(($path:path))
+          let bounds = match predicates.bounds {
+              () => { ${s.where_clause} };
+              _ => {
+                  where ${predicates.bounds}
+                  ${let written = match s.where_clause {
+                        (where $($rest:tt)*) => { $rest };
+                        _ => {};
+                    } { $written }}
+              };
+          } {
+            impl ${s.impl_generics} ::core::str::FromStr for ${s.name}${s.type_generics} $bounds {
+                type Err = $runtime::ParseError;
+
+                fn from_str(value: &str) -> ::core::result::Result<Self, Self::Err> {
+                    unimplemented!()
+                }
+            }
+        }}
+    } reads {
+        ${for a in s.attrs(#[display($($args:tt)*)])
+          for opt in a.args.entries((crate = $path:path), ($format:literal)) {
+            ${let note = match opt.head {
+                  (crate) => { note(${opt.head}, crate_path); };
+                  _ => {};
+              } { $note }}
+        }}
+        ${for f in s.all_fields for a in f.attrs(#[display($($args:tt)*)])
+          for opt in a.args.entries((with = $transform:expr), ($format:literal)) {
+            ${let note = match opt.head {
+                  (with) => { note(${opt.head}, formatter); expr(${opt.transform}); };
+                  _ => {};
+              } { $note }}
+        }}
+        ${for a in s.attrs(#[from_str($($args:tt)*)])
+          for opt in a.args.entries((regex = $pattern:literal)) {
+            note(${opt.head}, regex);
+        }}
+        ${for f in s.all_fields for a in f.attrs(#[from_str($($args:tt)*)])
+          for opt in a.args.entries((with = $transform:expr), (regex = $pattern:literal)) {
+            ${let note = match opt.head {
+                  (with) => { note(${opt.head}, parser); expr(${opt.transform}); };
+                  (regex) => { note(${opt.head}, regex); };
+                  _ => {};
+              } { $note }}
+        }}
+        ${let variants = match s {
+              ($(#[$a:meta])* $vis:vis enum $name:ident $($rest:tt)*) => {
+                  ${for v in s.variants for a in v.attrs(#[from_str($($args:tt)*)])
+                    for opt in a.args.entries((ignore), (regex = $pattern:literal)) {
+                      ${let note = match opt.head {
+                            (ignore) => { note(${opt.head}, ignore); };
+                            (regex) => { note(${opt.head}, regex); };
+                            _ => {};
+                        } { $note }}
+                  }}
+              };
+              _ => {};
+          } { $variants }}
+    };
+}

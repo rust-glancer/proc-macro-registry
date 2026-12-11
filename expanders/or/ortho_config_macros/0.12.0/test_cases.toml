@@ -1,0 +1,80 @@
+version = "0.12.0"
+
+[[case]]
+export = "OrthoConfig"
+name = "loading traits retain the environment prefix and field default expression"
+input = """
+#[ortho_config(prefix = "APP_", profiles)]
+struct Settings {
+    #[ortho_config(default = default_port(), cli_long = "server-port", cli_default_as_absent)]
+    port: u16,
+    #[ortho_config(nested, skip_cli)]
+    network: Network,
+}
+"""
+contains = [
+  "impl::ortho_config::OrthoConfigforSettings",
+  "fnprefix()->&'staticstr",
+  "fnload_from_iter_with_sources",
+  "pubfnmerge_from_layers",
+  "impl::ortho_config::RequiredConfigSchemaforSettings",
+  "impl::ortho_config::docs::OrthoConfigDocsforSettings",
+  "impl::ortho_config::OrthoConfigLocalizationforSettings",
+]
+reads = ["expr default_port()"]
+notes = ["prefix prefix", "profiles profiles", "cli_long cli_long", "cli_default_as_absent cli_default_as_absent", "nested nested", "skip_cli skip_cli", "default default"]
+
+[[case]]
+export = "RequiredConfigSchema"
+name = "transparent schema keeps generic bounds and has no nested object"
+input = """
+#[serde(transparent)]
+struct Wrapper<T> where T: RequiredConfigSchema {
+    #[ortho_config(nested)]
+    inner: T,
+}
+"""
+contains = [
+  "impl<T>::ortho_config::RequiredConfigSchemaforWrapper<T>whereT:RequiredConfigSchema",
+  "fncollect_required_schema",
+  "fndeclares_nested_object()->bool{false}",
+  "fnrequired_route_hints",
+]
+excludes = ["fnload_from_iter"]
+notes = ["nested nested"]
+
+[[case]]
+export = "OrthoConfigSubcommandDocs"
+name = "documentation delegates to the wrapped command and passes the explicit label"
+input = """
+enum Action {
+    #[command(name = "serve-http")]
+    Serve(ServeArgs),
+}
+"""
+contains = [
+  "impl::ortho_config::docs::OrthoConfigSubcommandDocsforAction",
+  'command_path.push("serve-http".to_string())',
+  "<ServeArgsas::ortho_config::docs::OrthoConfigDocs>::get_doc_metadata_for_path(&command_path)",
+  'metadata.app_name="serve-http".to_string()',
+]
+notes = ['command_name "serve-http"']
+
+[[case]]
+export = "SelectedSubcommandMerge"
+name = "only the opted-in variant consumes its Clap matches"
+input = """
+enum Action {
+    Run(RunArgs),
+    #[command(name = "serve-http")]
+    #[ortho_subcommand(with_matches)]
+    Serve(ServeArgs),
+}
+"""
+contains = [
+  "Self::Run(args)=>{letmerged=::ortho_config::SubcmdConfigMerge::load_and_merge(&args)",
+  "SubcmdConfigMerge::load_and_merge_with_matches(&args,subcommand_matches)",
+  'MissingSubcommandMatches{selected:"serve-http"',
+  "fnload_and_merge_selected_with_sources",
+]
+notes = ["with_matches with_matches", 'command_name "serve-http"']

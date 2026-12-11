@@ -1,0 +1,44 @@
+macro_rules! XrpcRequest {
+    derive() ($item:struct_or_enum) => {
+        ${let [nsid] = item.options(xrpc, (nsid = $value:literal))
+            let [output] = item.options(xrpc, (output = $value:path))
+            let [method] = item.options(xrpc, (method = $value:ident))
+            let method_expr = match method.value {
+                (Query) => { ::jacquard_common::xrpc::XrpcMethod::Query };
+                (Procedure) => { ::jacquard_common::xrpc::XrpcMethod::Procedure("application/json") };
+                _ => {};
+            } {
+            pub struct ${concat(${item.name}, Response)};
+
+            impl ::jacquard_common::xrpc::XrpcResp for ${concat(${item.name}, Response)} {
+                const NSID: &'static str = ${nsid.value};
+                const ENCODING: &'static str = "application/json";
+                type Output<S: ::jacquard_common::BosStr> = ${output.value}<S>;
+                type Err = ${let [error] = item.options(xrpc, (error = $value:ty)) { ${error.value} }}
+                    ${let [] = item.options(xrpc, (error = $value:ty)) { ::jacquard_common::xrpc::GenericError }};
+            }
+
+            impl ${item.impl_generics} ::jacquard_common::xrpc::XrpcRequest for ${item.name}${item.type_generics} ${item.where_clause} {
+                const NSID: &'static str = ${nsid.value};
+                const METHOD: ::jacquard_common::xrpc::XrpcMethod = $method_expr;
+                type Response = ${concat(${item.name}, Response)};
+            }
+
+            ${let [marker] = item.options(xrpc, (server)) {
+                pub struct ${concat(${item.name}, Endpoint)};
+
+                impl ::jacquard_common::xrpc::XrpcEndpoint for ${concat(${item.name}, Endpoint)} {
+                    const PATH: &'static str = ::core::concat!("/xrpc/", ${nsid.value});
+                    const METHOD: ::jacquard_common::xrpc::XrpcMethod = $method_expr;
+                    type Request<S: ::jacquard_common::BosStr> = ${item.name}${let args = match item.type_generics {
+                        () => {};
+                        _ => { <S> };
+                    } { $args }};
+                    type Response = ${concat(${item.name}, Response)};
+                }
+            }}
+        }}
+    } reads {
+        ${for attr in item.options(xrpc, (nsid = $value:literal)) { note(${attr.value}, nsid); }}
+    };
+}

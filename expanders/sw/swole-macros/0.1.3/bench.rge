@@ -1,0 +1,53 @@
+macro_rules! bench {
+    attr() (
+        $(#[$attrs:meta])* $vis:vis fn $name:ident() $(-> $out:ty)? $body:block
+    ) => {
+        $(#[$attrs])*
+        $vis fn $name() $(-> $out)? $body
+
+        const _: () = {
+            ::swole::__private::inventory::submit! {
+                ::swole::__private::Bench {
+                    file: ::core::file!(),
+                    module: ::core::module_path!(),
+                    name: ::core::stringify!($name),
+                    cases: || ::swole::__private::single(None, || {
+                        ::swole::__private::cloned(|| (), |()| ::swole::__private::black_box($name as fn() -> _)())
+                    }),
+                }
+            }
+        };
+    };
+
+    attr(args = $values:expr $(,)?) (
+        $(#[$attrs:meta])* $vis:vis fn $name:ident($arg:pat_param : $ty:ty $(,)?) $(-> $out:ty)? $body:block
+    ) => {
+        $(#[$attrs])*
+        $vis fn $name($arg: $ty) $(-> $out)? $body
+
+        const _: () = {
+            ::swole::__private::inventory::submit! {
+                ::swole::__private::Bench {
+                    file: ::core::file!(),
+                    module: ::core::module_path!(),
+                    name: ::core::stringify!($name),
+                    cases: || ::swole::__private::each($values, |case_value| (None, move || {
+                        ::swole::__private::cloned(
+                            move || ::core::clone::Clone::clone(&case_value),
+                            move |input| ::swole::__private::black_box($name as fn($ty) -> _)(
+                                ::swole::__private::black_box(input),
+                            ),
+                        )
+                    })),
+                }
+            }
+        };
+    };
+
+    attr($($args:tt)*) ($f:fn_item) => { $f } reads {
+        ${for option in args.entries(
+            (args = $expr:expr), (setup = $expr:path), (before = $expr:path),
+            (after = $expr:path), (bytes = $expr:expr), (items = $expr:expr)
+         ) { expr(${option.expr}); }}
+    };
+}

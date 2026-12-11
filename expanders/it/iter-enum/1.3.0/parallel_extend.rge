@@ -1,0 +1,55 @@
+macro_rules! ParallelExtend {
+    derive() ($e:enum_item) => {
+        ${when any { for _ in e.variants }
+          let invalid = match e {
+              _ => {
+                  ${for v in e.variants let shape = match v {
+                      ($(#[$a:meta])* $name:ident ($(#[$f:meta])* $ty:ty $(,)?)) => {};
+                      _ => { invalid, };
+                  } { $shape }}
+              };
+          }
+          let [] = invalid.entries((invalid))
+          let predicates = match e.where_clause {
+              (where $($rest:tt)*) => { $rest };
+              _ => {};
+          }
+          let arms = match e {
+              _ => {
+                  ${for v in e.variants let [f] = v.fields {
+                      variant((Self::${v.name}(value)), ${f.ty}),
+                  }}
+              };
+          }
+          let generic_tokens = match e.impl_generics {
+              () => { params(<__Item: ::core::marker::Send>) };
+              (<$life:lifetime $($rest:tt)*) => {};
+              (<$($rest:tt)*) => { params(<__Item: ::core::marker::Send, $rest) };
+              _ => {};
+          }
+          let [params] = generic_tokens.entries((params($($tokens:tt)*)))
+          let bounds = match e.impl_generics {
+              () => { ${e.where_clause} };
+              _ => {
+                  where
+                      ${for v in e.variants let [f] = v.fields { ${f.ty}: ::rayon::iter::ParallelExtend<__Item>, }}
+                      $predicates
+              };
+          } {
+            impl ${params.tokens} ::rayon::iter::ParallelExtend<__Item> for ${e.name}${e.type_generics}
+            $bounds
+            {
+                fn par_extend<__I>(&mut self, iter: __I)
+                where __I: ::rayon::iter::IntoParallelIterator<Item = __Item>
+                {
+                    match self {
+                        ${for v in arms.entries((variant(($($pattern:tt)*), $ty:ty))) {
+                            ${v.pattern} => <${v.ty} as ::rayon::iter::ParallelExtend<__Item>>::par_extend(value, iter),
+                        }}
+                    }
+                }
+
+            }
+        }}
+    };
+}

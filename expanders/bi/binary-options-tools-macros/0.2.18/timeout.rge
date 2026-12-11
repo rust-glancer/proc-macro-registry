@@ -1,0 +1,60 @@
+macro_rules! timeout {
+    attr($secs:expr, tracing($($trace:tt)+)) (
+        $(#[$attrs:meta])* $vis:vis async fn $name:ident($($arg:ident : $ty:ty),* $(,)?)
+            $(-> $ret:ty)? $body:block
+    ) => {
+        #[::tracing::instrument($($trace)+)]
+        async fn $name($($arg : $ty),*) $(-> $ret)? {
+            $(#[$attrs])* $vis async fn $name($($arg : $ty),*) $(-> $ret)? $body
+            let res = ::tokio::select! {
+                res = $name($($arg),*) => Ok(res),
+                _ = ::tokio::time::sleep(::std::time::Duration::from_secs($secs)) => Err(
+                    ::binary_options_tools_core::error::CoreError::TimeoutError {
+                        task: stringify!($name).to_string(),
+                        duration: ::std::time::Duration::from_secs($secs),
+                    }
+                ),
+            };
+            res?
+        }
+    };
+    attr($secs:expr, tracing()) (
+        $(#[$attrs:meta])* $vis:vis async fn $name:ident($($arg:ident : $ty:ty),* $(,)?)
+            $(-> $ret:ty)? $body:block
+    ) => {
+        #[::tracing::instrument]
+        async fn $name($($arg : $ty),*) $(-> $ret)? {
+            $(#[$attrs])* $vis async fn $name($($arg : $ty),*) $(-> $ret)? $body
+            let res = ::tokio::select! {
+                res = $name($($arg),*) => Ok(res),
+                _ = ::tokio::time::sleep(::std::time::Duration::from_secs($secs)) => Err(
+                    ::binary_options_tools_core::error::CoreError::TimeoutError {
+                        task: stringify!($name).to_string(),
+                        duration: ::std::time::Duration::from_secs($secs),
+                    }
+                ),
+            };
+            res?
+        }
+    };
+    attr($secs:expr $(,)?) (
+        $(#[$attrs:meta])* $vis:vis async fn $name:ident($($arg:ident : $ty:ty),* $(,)?)
+            $(-> $ret:ty)? $body:block
+    ) => {
+
+        async fn $name($($arg : $ty),*) $(-> $ret)? {
+            $(#[$attrs])* $vis async fn $name($($arg : $ty),*) $(-> $ret)? $body
+            let res = ::tokio::select! {
+                res = $name($($arg),*) => Ok(res),
+                _ = ::tokio::time::sleep(::std::time::Duration::from_secs($secs)) => Err(
+                    ::binary_options_tools_core::error::CoreError::TimeoutError {
+                        task: stringify!($name).to_string(),
+                        duration: ::std::time::Duration::from_secs($secs),
+                    }
+                ),
+            };
+            res?
+        }
+    };
+    attr($($args:tt)*) ($owner:item) => { $owner };
+}

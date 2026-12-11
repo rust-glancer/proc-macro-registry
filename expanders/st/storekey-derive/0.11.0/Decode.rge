@@ -1,0 +1,48 @@
+macro_rules! Decode {
+    derive() ($d:struct_or_enum) => {
+        ${
+            let formats = match d.name {
+                _ => {
+                    ${for opt in d.attrs(#[storekey(format = $type:literal)]) { ${opt.type}, }}
+                };
+            }
+            let config = match formats {
+                () => { (FormatGen,)(FormatGen) };
+                ("()",) => { ()(()) };
+                _ => {};
+            }
+            let [fmt] = config.entries((($($param:tt)*)($($arg:tt)*)))
+            let arguments = match d.impl_generics {
+                () => { (${fmt.param}) };
+                (<$lt:lifetime>) => { ($lt, ${fmt.param}) };
+                (<$name:ident>) => { (${fmt.param} $name: ::storekey::Decode<${fmt.arg}>,) };
+                (<$name:ident : $bound:path>) => { (${fmt.param} $name: $bound + ::storekey::Decode<${fmt.arg}>,) };
+                (<$lt:lifetime, $name:ident>) => { ($lt, ${fmt.param} $name: ::storekey::Decode<${fmt.arg}>,) };
+                _ => {};
+            }
+            let [params] = arguments.entries((($($parts:tt)*)))
+            let header = match params.parts {
+                () => {};
+                _ => { <${params.parts}> };
+            }
+            {
+                impl ${header} ::storekey::Decode<${fmt.arg}> for ${d.name}${d.type_generics} ${d.where_clause} {
+                    fn decode<__Reader: ::std::io::BufRead>(reader: &mut ::storekey::Reader<__Reader>) -> ::std::result::Result<Self, ::storekey::DecodeError> {
+                        unimplemented!()
+                    }
+                }
+            }
+        }
+    } reads {
+        ${for a in d.attrs(#[storekey($($args:tt)*)]) {
+            ${for opt in a.args.entries((format = $path:literal)) {
+                ${let read = match opt.path {
+                    ("()") => {};
+                    _ => { path_in_string(${opt.path}, type); };
+                }
+                { $read }}
+                note(${opt.head}, format);
+            }}
+        }}
+    };
+}

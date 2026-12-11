@@ -1,0 +1,66 @@
+macro_rules! TypedAccounts {
+    derive() ($s:named_struct) => {
+        ${let nongeneric = match s.type_generics { () => { yes }; _ => {}; }
+          let [_] = nongeneric.entries((yes))
+          {
+              impl FromAccountMetas for ${s.name} {
+                  fn from_account_metas(account_metas: &[AccountMeta]) -> Result<Self> {
+                      let names: &[&str] = &[${for field in s.fields { ::core::stringify!(${field.name}), }}];
+                      if account_metas.len() != names.len() {
+                          return Err(anchor_lang::error::ErrorCode::ConstraintSigner.into());
+                      }
+
+                      let mut remaining = account_metas.iter();
+                      ${for field in s.fields {
+                          let ${concat(__account_, ${field.name})} = remaining.next().unwrap();
+                          ${for helper in field.attrs(#[account($($tokens:tt)*)])
+                            let selected = match helper.tokens {
+                                (mut $(,)?) => { yes };
+                                (mut, signer $(,)?) => { yes };
+                                (signer, mut $(,)?) => { yes };
+                                _ => {};
+                            }
+                            let [_] = selected.entries((yes))
+                            {
+                                if !${concat(__account_, ${field.name})}.is_writable {
+                                    return Err(anchor_lang::error::ErrorCode::ConstraintMut.into());
+                                }
+                            }}
+                          ${for helper in field.attrs(#[account($($tokens:tt)*)])
+                            let selected = match helper.tokens {
+                                (signer $(,)?) => { yes };
+                                (mut, signer $(,)?) => { yes };
+                                (signer, mut $(,)?) => { yes };
+                                _ => {};
+                            }
+                            let [_] = selected.entries((yes))
+                            {
+                                if !${concat(__account_, ${field.name})}.is_signer {
+                                    return Err(anchor_lang::error::ErrorCode::ConstraintSigner.into());
+                                }
+                            }}
+                      }}
+                      Ok(Self {
+                          ${for field in s.fields { ${field.name}: ${concat(__account_, ${field.name})}.clone(), }}
+                      })
+                  }
+              }
+
+              impl Clone for ${s.name} {
+                  fn clone(&self) -> Self {
+                      Self { ${for field in s.fields { ${field.name}: self.${field.name}.clone(), }} }
+                  }
+              }
+          }}
+    } reads {
+        ${for field in s.fields
+          for helper in field.attrs(#[account($($entries:tt)*)])
+          for option in helper.entries.entries(($key:ident))
+          let help = match option.key {
+              (signer) => { note(${option.key}, signer); };
+              (mut) => { note(${option.key}, writable); };
+              _ => {};
+          }
+          { $help }}
+    };
+}

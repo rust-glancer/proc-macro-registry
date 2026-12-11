@@ -1,0 +1,112 @@
+macro_rules! bitpack {
+    attr($($args:tt)*) ($s:named_struct) => {
+        ${let valid = match args.entry(ty, (storage = $ty:ty)) {
+              (u8) => { (u8) };
+              (u16) => { (u16) };
+              (u32) => { (u32) };
+              (u64) => { (u64) };
+              (u128) => { (u128) };
+              (usize) => { (usize) };
+              _ => {};
+          }
+          let unsupported = match s.name {
+              _ => {
+                  ${let [] = valid.entries((($ty:ty))) { unsupported, }}
+                  ${let generic = match s.impl_generics { () => {}; _ => { unsupported, }; } { $generic }}
+                  ${for f in s.fields let [] = f.attrs(#[bits($count:literal)]) { unsupported, }}
+              };
+          }
+          {
+              ${when any { for item in unsupported.entries((unsupported)) } { $s }}
+              ${let [] = unsupported.entries((unsupported))
+                let [storage] = valid.entries((($ty:ty)))
+                let version = match args.entry(value, (version = $value:literal)) {
+                    ($number:literal) => { $number };
+                    _ => { 1 };
+                }
+                {
+                    #[repr(transparent)]
+                    #[derive(Clone, Copy, PartialEq, Eq, Hash, Default)]
+                    ${s.vis} struct ${s.name} { raw: ${storage.ty} }
+                    impl ${s.name} {
+                        pub const VERSION: u32 = $version;
+                        pub const STORAGE_BITS: u32 = <${storage.ty}>::BITS;
+                        pub const USED_BITS: u32 = 0 ${for f in s.fields for attr in f.attrs(#[bits($count:literal)]) { + ${attr.count} }};
+                        pub const RAW_MASK_U128: u128 = match Self::USED_BITS {
+                            0 => 0,
+                            128 => u128::MAX,
+                            width => (1u128 << width) - 1,
+                        };
+                        pub const RAW_MASK: ${storage.ty} = Self::RAW_MASK_U128 as ${storage.ty};
+                        pub const ZERO: Self = Self { raw: 0 };
+                        pub const FLAGS: &'static [::big_bad_bool::BitFlag] = &[
+                            ${for f in s.fields
+                              for attr in f.attrs(#[flags($($values:tt)*)])
+                              for flag in attr.values.entries(($name:ident = $index:literal)) {
+                                  ::big_bad_bool::BitFlag::new(
+                                      ::core::stringify!(${f.name}), ${flag.index}, ::core::stringify!(${flag.name}), "",
+                                  ),
+                              }}
+                        ];
+                        pub const LABELS: &'static [::big_bad_bool::ValueLabel] = &[
+                            ${for f in s.fields
+                              for attr in f.attrs(#[labels($($values:tt)*)])
+                              for label in attr.values.entries(($name:ident = $value:literal)) {
+                                  ::big_bad_bool::ValueLabel::named(
+                                      ::core::stringify!(${f.name}), ${label.value}, ::core::stringify!(${label.name}),
+                                  ),
+                              }}
+                        ];
+                        pub const fn raw(self) -> ${storage.ty} { self.raw }
+                        pub const fn from_raw(raw: ${storage.ty}) -> Self { Self { raw: raw & Self::RAW_MASK } }
+                        pub const fn from_raw_unchecked(raw: ${storage.ty}) -> Self { Self { raw } }
+                        pub const fn is_valid_raw(raw: ${storage.ty}) -> bool { (raw & !Self::RAW_MASK) == 0 }
+                        pub fn try_from_raw(raw: ${storage.ty}) -> ::core::option::Option<Self> { unimplemented!() }
+                        pub fn try_from_raw_checked(raw: ${storage.ty}) -> ::core::result::Result<Self, ::big_bad_bool::BitpackError> {
+                            unimplemented!()
+                        }
+                        pub const fn new(${for f in s.fields sep(,) { ${f.name}: ${f.ty} }}) -> Self { unimplemented!() }
+                        pub const fn try_new(${for f in s.fields sep(,) { ${f.name}: ${f.ty} }}) -> ::core::option::Option<Self> {
+                            unimplemented!()
+                        }
+                        pub fn new_checked(${for f in s.fields sep(,) { ${f.name}: ${f.ty} }}) -> ::core::result::Result<Self, ::big_bad_bool::BitpackError> {
+                            unimplemented!()
+                        }
+                        ${for f in s.fields {
+                            pub const fn ${f.name}(self) -> ${f.ty} { unimplemented!() }
+                            pub fn ${concat(set_, ${f.name})}(&mut self, value: ${f.ty}) { unimplemented!() }
+                            pub fn ${concat(try_set_, ${f.name})}(&mut self, value: ${f.ty}) -> bool { unimplemented!() }
+                            pub fn ${concat(with_, ${f.name})}(self, value: ${f.ty}) -> Self { unimplemented!() }
+
+                        }}
+                    }
+                    impl ::big_bad_bool::PackedWord for ${s.name} {
+                        type Raw = ${storage.ty};
+                        const STORAGE_BITS: u32 = Self::STORAGE_BITS;
+                        const USED_BITS: u32 = Self::USED_BITS;
+                        const FIELDS: &'static [::big_bad_bool::BitFieldSpec] = unimplemented!();
+                        fn raw_u128(self) -> u128 { self.raw as u128 }
+                        fn raw_storage(self) -> Self::Raw { self.raw }
+                        fn from_raw_u128_truncating(raw: u128) -> Self { Self::from_raw(raw as ${storage.ty}) }
+                        fn try_from_raw_u128(raw: u128) -> ::core::option::Option<Self> { unimplemented!() }
+                        fn try_from_raw_u128_checked(raw: u128) -> ::core::result::Result<Self, ::big_bad_bool::BitpackError> {
+                            unimplemented!()
+                        }
+                    }
+                    impl ::core::fmt::Debug for ${s.name} {
+                        fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result { unimplemented!() }
+                    }
+                }}
+          }}
+    } reads {
+        ${for arg in args.entries((storage = $ty:ty)) { note(${arg.head}, storage); }}
+        ${for arg in args.entries((version = $value:literal)) { note(${arg.head}, version); }}
+        ${for f in s.fields for attr in f.attrs(#[bits($count:literal)]) { note(${attr.count}, width); }}
+        ${for f in s.fields
+          for attr in f.attrs(#[labels($($labels:tt)*)])
+          for label in attr.labels.entries(($name:ident = $value:literal)) { note(${label.name}, label); }}
+        ${for f in s.fields
+          for attr in f.attrs(#[flags($($flags:tt)*)])
+          for flag in attr.flags.entries(($name:ident = $index:literal)) { note(${flag.name}, flag); }}
+    };
+}

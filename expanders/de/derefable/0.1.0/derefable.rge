@@ -1,0 +1,51 @@
+macro_rules! Derefable {
+    derive() ($s:enum_item) => {};
+
+    derive() ($s:struct_or_enum) => {
+        ${let ordinary = match s.impl_generics { () => { yes }; _ => {}; }
+          let [_] = ordinary.entries((yes))
+          let targets = match s {
+              _ => {
+                  ${for f in s.fields for _ in f.attrs(deref) {
+                      target((${f.ty}), ${when any { for _ in f.options(deref, (mutable)) } { mutable }}),
+                  }}
+              };
+          }
+          let [target] = targets.entries((target(($ty:ty), $($mutable:tt)*)))
+          let pattern = match s {
+              ($(#[$a:meta])* $vis:vis struct $name:ident ($($fields:tt)*) ;) => {
+                  Self(${for f in s.fields sep(,) {
+                      ${when any { for _ in f.attrs(deref) } { field }}
+                      ${when none { for _ in f.attrs(deref) } { _ }}
+                  }})
+              };
+              _ => {
+                  Self { ${for f in s.fields when any { for _ in f.attrs(deref) } { ${f.name}: field, }} .. }
+              };
+          } {
+            impl std::ops::Deref for ${s.name} {
+                type Target = ${target.ty};
+
+                fn deref(&self) -> &Self::Target {
+                    let $pattern = self;
+                    field
+                }
+            }
+
+            ${let mutable = match target.mutable {
+                  (mutable) => {
+                      impl std::ops::DerefMut for ${s.name} {
+                          fn deref_mut(&mut self) -> &mut Self::Target {
+                              let $pattern = self;
+                              field
+                          }
+                      }
+                  };
+                  _ => {};
+              } { $mutable }}
+        }}
+    } reads {
+        ${for f in s.fields for a in f.attrs(#[$name:ident $($args:tt)*])
+          let help = match a.name { (deref) => { note(${a.name}, deref); }; _ => {}; } { $help }}
+    };
+}

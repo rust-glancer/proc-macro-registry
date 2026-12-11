@@ -1,0 +1,82 @@
+macro_rules! Cli {
+    derive() ($owner:struct_or_enum) => {
+        ${let supported = match owner.impl_generics {
+            () => { plain };
+            _ => {};
+        }
+        let parser = match owner.name {
+            ($name:ident) => {
+                ${for opt in owner.options(cli, (parser = $function:ident)) { ${opt.function} }}
+            };
+            _ => {};
+        }
+        let app = match parser {
+            ($function:ident) => {
+                ::bpaf_kit::App::new($function(), ::bpaf_kit::build_info!())
+                    ${for attr in owner.attrs(#[bpaf($($args:tt)*)])
+                      for opt in attr.args.entries((options($name:literal))) {
+                          .cargo_subcommand(${opt.name})
+                      }}
+                    ${for opt in owner.options(cli, (log = $value:literal))
+                      let log = match opt.value {
+                          (false) => { ::core::option::Option::None };
+                          ($value:literal) => { ::core::option::Option::Some($value) };
+                          _ => {};
+                      } { .log($log) }}
+            };
+            _ => { unimplemented!() };
+        }
+        let log_args = match owner {
+            ($(#[$attrs:meta])* $vis:vis struct $name:ident { $($fields:tt)* }) => {
+                ${for field in owner.fields
+                  for opt in field.options(cli, (log_args)) {
+                      ${field.name}
+                  }}
+            };
+            _ => {};
+        }
+        let run = match log_args {
+            ($name:ident) => { Self::__bpaf_kit_app().run_with_log_args(|opts: &Self| &opts.$name) };
+            () => { Self::__bpaf_kit_app().run() };
+            _ => { unimplemented!() };
+        }
+        let generated = match supported {
+            (plain) => {
+                impl ${owner.name} {
+                    #[must_use]
+                    pub fn parser() -> ::bpaf_kit::bpaf::OptionParser<Self> {
+                        Self::__bpaf_kit_app().into_parser()
+                    }
+
+                    fn __bpaf_kit_app() -> ::bpaf_kit::App<Self> {
+                        $app
+                    }
+
+                    #[must_use]
+                    pub fn cli() -> Self {
+                        $run
+                    }
+                }
+            };
+            _ => {};
+        } { $generated }}
+    } reads {
+        ${for attr in owner.attrs(#[cli($($args:tt)*)])
+          for opt in attr.args.entries((parser = $function:ident), (log = $value:literal))
+          let read = match opt.head {
+              (parser) => { note(${opt.head}, parser); expr(${opt.function}); };
+              (log) => { note(${opt.head}, log); };
+              _ => {};
+          } { $read }}
+        ${let fields = match owner {
+            ($(#[$attrs:meta])* $vis:vis struct $name:ident { $($fields:tt)* }) => {
+                ${for field in owner.fields
+                  for attr in field.attrs(#[cli($($args:tt)*)])
+                  for opt in attr.args.entries((log_args)) {
+                      note(${opt.head}, log_args);
+                  }}
+            };
+            _ => {};
+        } { $fields }}
+    };
+}

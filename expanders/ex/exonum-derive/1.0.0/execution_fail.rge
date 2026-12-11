@@ -1,0 +1,68 @@
+macro_rules! ExecutionFail {
+    derive() ($d:enum_item) => {
+        ${let [] = d.options(execution_fail, (crate = $path:literal))
+          let [] = d.all_fields
+          when any { for v in d.variants }
+          when none {
+              for v in d.variants
+              let code = match v.discriminant { (= $value:expr) => { written }; _ => {}; }
+              let [] = code.entries((written))
+          }
+          let kind = match d.name {
+              _ => {
+                  ${let [opt] = d.options(execution_fail, (kind = $kind:literal))
+                    let known = match opt.kind {
+                        ("common") => { Common };
+                        ("core") => { Core };
+                        ("runtime") => { Runtime };
+                        ("service") => { Service };
+                        _ => {};
+                    }
+                    { $known }}
+                  ${let [] = d.options(execution_fail, (kind = $kind:literal)) { Service }}
+              };
+          }
+          let [_] = kind.entries(($name:ident))
+          {
+              impl ::std::fmt::Display for ${d.name} {
+                  fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+                      match self {
+                          ${for v in d.variants {
+                              Self::${v.name} => {
+                                  let docs: &[&str] = &[ ${for doc in v.attrs(#[doc = $text:literal]) { ${doc.text}, }} ];
+                                  f.write_str(&docs.iter().map(|line| line.trim()).collect::<Vec<_>>().join(" "))
+                              },
+                          }}
+                      }
+                  }
+              }
+
+              impl ::exonum::runtime::ExecutionFail for ${d.name} {
+                  fn kind(&self) -> ::exonum::runtime::ErrorKind {
+                      match self {
+                          ${for v in d.variants
+                            let code = match v.discriminant { (= $value:expr) => { $value }; _ => {}; }
+                            { Self::${v.name} => ::exonum::runtime::ErrorKind::$kind { code: $code }, }}
+                      }
+                  }
+
+                  fn description(&self) -> String {
+                      self.to_string()
+                  }
+              }
+
+              impl ::core::convert::From<${d.name}> for ::exonum::runtime::ExecutionError {
+                  fn from(inner: ${d.name}) -> Self {
+                      Self::new(
+                          ::exonum::runtime::ExecutionFail::kind(&inner),
+                          ::exonum::runtime::ExecutionFail::description(&inner),
+                      )
+                  }
+              }
+          }}
+    } reads {
+        ${for opt in d.options(execution_fail, ($key:ident = $value:literal))
+          let help = match opt.key { (kind) => { note(${opt.key}, error_kind); }; _ => {}; }
+          { $help }}
+    };
+}

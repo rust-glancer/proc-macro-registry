@@ -1,0 +1,71 @@
+macro_rules! Payload {
+    derive() ($s:named_struct) => {
+        ${let plain = match s.impl_generics { () => { supported }; _ => {}; }
+          let [_] = plain.entries((supported))
+          when none { for f in s.fields for attr in f.attrs(validify) }
+          when none { for f in s.fields
+                      for attr in f.attrs(#[serde($($args:tt)*)])
+                      for opt in attr.args.entries((deserialize_with = $p:literal), (with = $p:literal)) }
+          let payload = match s.name { _ => { ${concat(${s.name}, Payload)} }; }
+          {
+              #[derive(Debug, ::validify::Validate, serde::Deserialize)]
+              ${for attr in s.attrs(#[serde($($args:tt)*)]) { #[serde(${attr.args})] }}
+              ${s.vis} struct $payload {
+                  ${for f in s.fields
+                    let optional = match f.ty.last_segment {
+                        (Option<$inner:ty>) => { yes };
+                        _ => {};
+                    }
+                    {
+                        ${for attr in f.attrs(#[serde($($args:tt)*)]) { #[serde(${attr.args})] }}
+                        ${let [_] = optional.entries((yes)) { ${f.name}: ${f.ty}, }}
+                        ${let [] = optional.entries((yes)) { #[validate(required)] ${f.name}: Option<${f.ty}>, }}
+                    }}
+              }
+
+              impl From<${s.name}> for $payload {
+                  fn from(original: ${s.name}) -> Self {
+                      Self {
+                          ${for f in s.fields
+                            let value = match f.ty.last_segment {
+                                (Option<$inner:ty>) => { original.${f.name} };
+                                _ => { Some(original.${f.name}) };
+                            }
+                            { ${f.name}: $value, }}
+                      }
+                  }
+              }
+
+              impl From<$payload> for ${s.name} {
+                  fn from(payload: $payload) -> Self {
+                      Self {
+                          ${for f in s.fields
+                            let value = match f.ty.last_segment {
+                                (Option<$inner:ty>) => { payload.${f.name} };
+                                _ => { payload.${f.name}.unwrap() };
+                            }
+                            { ${f.name}: $value, }}
+                      }
+                  }
+              }
+
+              impl ::validify::ValidifyPayload for ${s.name} {
+                  type Payload = $payload;
+
+                  fn validate_from(payload: Self::Payload) -> Result<Self, ::validify::ValidationErrors> {
+                      <Self::Payload as ::validify::Validate>::validate(&payload)?;
+                      let original = Self::from(payload);
+                      <Self as ::validify::Validate>::validate(&original)?;
+                      Ok(original)
+                  }
+
+                  fn validify_from(payload: Self::Payload) -> Result<Self, ::validify::ValidationErrors> {
+                      <Self::Payload as ::validify::Validate>::validate(&payload)?;
+                      let mut original = Self::from(payload);
+                      <Self as ::validify::Validify>::validify(&mut original)?;
+                      Ok(original)
+                  }
+              }
+          }}
+    };
+}

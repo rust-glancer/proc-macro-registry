@@ -1,0 +1,56 @@
+macro_rules! EguiProbe {
+    derive() ($d:struct_or_enum) => {
+        ${let constraints = match d {
+            _ => {
+                ${for attr in d.attrs(#[egui_probe(where $($predicates:tt)+)])
+                  let bounds = match attr.predicates {
+                      ($($ty:ty : $bound:path),+ $(,)?) => { supported };
+                      _ => {};
+                  }
+                  let [_] = bounds.entries((supported))
+                  for bound in attr.predicates.entries(($ty:ty : $bound:path)) {
+                      ${bound.ty}: ${bound.bound},
+                  }}
+            };
+        }
+          let original = match d.where_clause {
+              (where $($predicates:tt)+) => { $predicates };
+              _ => {};
+          }
+          let clause = match constraints {
+              () => { ${d.where_clause} };
+              _ => { where $constraints $original };
+          } {
+            impl ${d.impl_generics} ::egui_probe::EguiProbe for ${d.name}${d.type_generics} $clause {
+                fn probe(&mut self, ui: &mut ::egui_probe::egui::Ui, style: &::egui_probe::Style) -> ::egui_probe::egui::Response {
+                    unimplemented!()
+                }
+
+                fn iterate_inner(
+                    &mut self,
+                    ui: &mut ::egui_probe::egui::Ui,
+                    f: &mut dyn FnMut(&str, &mut ::egui_probe::egui::Ui, &mut dyn ::egui_probe::EguiProbe),
+                ) { unimplemented!() }
+            }
+        }}
+    } reads {
+        ${for attr in d.attrs(#[egui_probe($($options:tt)*)])
+          for opt in attr.options.entries((transparent)) { note(${opt.head}, transparent); }}
+        ${for attr in d.attrs(#[egui_probe($head:ident $($predicates:tt)+)])
+          let help = match attr.head {
+              (where) => { note(${attr.head}, bounds); };
+              _ => {};
+          } { $help }}
+        ${for f in d.all_fields
+          for attr in f.attrs(#[egui_probe($($options:tt)*)])
+          for opt in attr.options.entries((skip), (name = $label:literal), (with $callback:expr), (as $callback:expr), (range = $range:expr))
+          let read = match opt.head {
+              (skip) => { note(${opt.head}, skip); };
+              (name) => { note(${opt.head}, name); };
+              (with) => { note(${opt.head}, with); expr(${opt.callback}); };
+              (as) => { note(${opt.head}, as); expr(${opt.callback}); };
+              (range) => { note(${opt.head}, range); expr(${opt.range}); };
+              _ => {};
+          } { $read }}
+    };
+}

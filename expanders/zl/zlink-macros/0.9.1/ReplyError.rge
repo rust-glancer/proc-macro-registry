@@ -1,0 +1,61 @@
+macro_rules! ReplyError {
+    derive() ($d:enum_item) => {
+        ${let [] = d.impl_generics.entries(($($generic:tt)+))
+          let [config] = d.options(zlink, (interface = $name:literal))
+          when none { for _ in d.options(zlink, (rename_all = $case:literal)) }
+          when none { for _ in d.options(zlink, (rename = $name:literal)) }
+          when none {
+              for v in d.variants
+              let unit = match v {
+                  ($(#[$a:meta])* $name:ident $(= $discriminant:expr)?) => { yes };
+                  _ => {};
+              }
+              let [] = unit.entries((yes))
+          }
+          when none { for v in d.variants for _ in v.options(zlink, (flatten)) }
+          when none { for v in d.variants for _ in v.options(zlink, (skip)) }
+          let subject = match d.name {
+              ($name:ident) => {
+                  ${when any { for _ in d.variants } { self }}
+                  ${when none { for _ in d.variants } { *self }}
+              };
+              _ => {};
+          }
+          {
+              impl serde::Serialize for ${d.name} {
+                  fn serialize<S>(&self, serializer: S) -> ::core::result::Result<S::Ok, S::Error>
+                  where
+                      S: serde::Serializer,
+                  {
+                      match ${subject} {
+                          ${for v in d.variants
+                            let name = match v.name {
+                                ($name:ident) => {
+                                    ${let [rename] = v.options(zlink, (rename = $text:literal)) { ${rename.text} }}
+                                    ${let [] = v.options(zlink, (rename = $text:literal)) { stringify!($name) }}
+                                };
+                                _ => {};
+                            }
+                            {
+                                Self::${v.name} => {
+                                    use serde::ser::SerializeMap;
+                                    let mut map = serializer.serialize_map(Some(1))?;
+                                    map.serialize_entry("error", concat!(${config.name}, ".", ${name}))?;
+                                    map.end()
+                                },
+                            }}
+                      }
+                  }
+              }
+
+              impl<'de> serde::Deserialize<'de> for ${d.name} {
+                  fn deserialize<D>(deserializer: D) -> ::core::result::Result<Self, D::Error>
+                  where
+                      D: serde::Deserializer<'de>,
+                  {
+                      unimplemented!()
+                  }
+              }
+          }}
+    };
+}

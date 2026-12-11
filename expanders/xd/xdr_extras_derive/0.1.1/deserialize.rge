@@ -1,0 +1,110 @@
+macro_rules! DeserializeWithDiscriminant {
+    derive() ($d:enum_item) => {
+        ${
+          let plain = match d.impl_generics { () => { yes }; _ => {}; }
+          let [_] = plain.entries((yes))
+          let [repr] = d.attrs(#[repr($word:ident)])
+          let number = match repr.word {
+              (u8) => { u8 };
+              (u16) => { u16 };
+              (u32) => { u32 };
+              (u64) => { u64 };
+              (u128) => { u128 };
+              (usize) => { usize };
+              (i8) => { i8 };
+              (i16) => { i16 };
+              (i32) => { i32 };
+              (i64) => { i64 };
+              (i128) => { i128 };
+              (isize) => { isize };
+              _ => {};
+          }
+          let [integer] = number.entries(($ty:ty))
+          when none {
+              for v in d.variants
+              let [] = v.discriminant.entries((= $value:expr))
+          }
+          when none {
+              for v in d.variants
+              when any { for opt in v.options(serde, (other)) }
+              let invalid = match v {
+                  ($(#[$attrs:meta])* $name:ident = $value:expr) => {};
+                  _ => { invalid };
+              }
+              let [_] = invalid.entries((invalid))
+          }
+          let other = match d.name {
+              _ => {
+                  ${for v in d.variants
+                    when any { for opt in v.options(serde, (other)) }
+                    { ${v.name}, }}
+              };
+          }
+          let fallback = match other {
+              () => {
+                  ::std::result::Result::Err(::serde::de::Error::custom(
+                      ::std::format!("unexpected value {disc:?} for {}", stringify!(${d.name})),
+                  ))
+              };
+              ($variant:ident,) => { ::std::result::Result::Ok(${d.name}::$variant) };
+              _ => {};
+          }
+          let [_] = fallback.entries(($result:expr))
+          {
+              impl<'de> ::serde::Deserialize<'de> for ${d.name} {
+                  fn deserialize<D>(deserializer: D) -> ::std::result::Result<Self, D::Error>
+                  where D: ::serde::Deserializer<'de>,
+                  {
+                      struct Visitor;
+
+                      impl<'de> ::serde::de::Visitor<'de> for Visitor {
+                          type Value = ${d.name};
+
+                          fn expecting(&self, formatter: &mut ::std::fmt::Formatter) -> ::std::fmt::Result {
+                              ::std::fmt::Formatter::write_str(formatter, stringify!(${d.name}))
+                          }
+
+                          fn visit_seq<A>(self, mut seq: A) -> ::std::result::Result<Self::Value, A::Error>
+                          where A: ::serde::de::SeqAccess<'de>,
+                          {
+                              let disc: ${integer.ty} = ::serde::de::SeqAccess::next_element(&mut seq)?
+                                  .ok_or(::serde::de::Error::custom("expected discriminant"))?;
+                              match disc {
+                                  ${for v in d.variants
+                                    let [] = v.options(serde, (other))
+                                    let [tag] = v.discriminant.entries((= $value:expr))
+                                    let payload = match v {
+                                        ($(#[$attrs:meta])* $name:ident { $($fields:tt)* } = $value:expr) => {
+                                            { ${for f in v.fields {
+                                                ${f.name}: ::serde::de::SeqAccess::next_element(&mut seq)?
+                                                    .ok_or(::serde::de::Error::custom("expected field"))?,
+                                            }} }
+                                        };
+                                        ($(#[$attrs:meta])* $name:ident ($($fields:tt)*) = $value:expr) => {
+                                            ( ${for f in v.fields {
+                                                ::serde::de::SeqAccess::next_element(&mut seq)?
+                                                    .ok_or(::serde::de::Error::custom("expected field"))?,
+                                            }} )
+                                        };
+                                        _ => {};
+                                    }
+                                    {
+                                        v if v == ${tag.value} => ::std::result::Result::Ok(${d.name}::${v.name} ${payload}),
+                                    }}
+                                  _ => ${fallback}
+                              }
+                          }
+                      }
+
+                      ::serde::de::Deserializer::deserialize_struct(
+                          deserializer, stringify!(${d.name}), &["disc", "value"], Visitor,
+                      )
+                  }
+              }
+          }}
+    } reads {
+        ${for v in d.variants
+          for attr in v.attrs(#[serde($($args:tt)*)])
+          for opt in attr.args.entries((other)) { note(${opt.head}, other); }}
+    };
+}

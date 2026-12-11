@@ -1,0 +1,99 @@
+macro_rules! Decode {
+    derive() ($d:struct_or_enum) => {
+        ${let groups = match d {
+            ($(#[$attr:meta])* $vis:vis enum $name:ident $($item:tt)*) => {
+                ${for variant in d.variants
+                  let [] = variant.attrs(skip)
+                  sep(,) { (${for field in variant.fields sep(,) { (${field.ty}) }}) }}
+            };
+            _ => {
+                (${for field in d.fields sep(,) { (${field.ty}) }})
+            };
+        }
+        let original = match d.where_clause { (where $($predicates:tt)+) => { $predicates }; _ => {}; }
+        when none {
+            for group in groups.entries((($($fields:tt)*)))
+            let shape = match group.fields {
+                () => {};
+                (($a:ty)) => {};
+                (($a:ty), ($b:ty)) => {};
+                (($a:ty), ($b:ty), ($c:ty)) => {};
+                (($a:ty), ($b:ty), ($c:ty), ($e:ty)) => {};
+                _ => { (unsupported) };
+            }
+            let [_] = shape.entries(((unsupported)))
+        }
+        let codec_bounds = match d.name {
+            _ => {
+                ${for group in groups.entries((($($fields:tt)*)))
+                  let predicates = match group.fields {
+                      (($a:ty)) => { $a: ::ed::Decode, };
+                      (($a:ty), ($b:ty)) => { $a: ::ed::Terminated + ::ed::Decode, $b: ::ed::Decode, };
+                      (($a:ty), ($b:ty), ($c:ty)) => {
+                          $a: ::ed::Terminated + ::ed::Decode, $b: ::ed::Terminated + ::ed::Decode, $c: ::ed::Decode,
+                      };
+                      (($a:ty), ($b:ty), ($c:ty), ($e:ty)) => {
+                          $a: ::ed::Terminated + ::ed::Decode, $b: ::ed::Terminated + ::ed::Decode,
+                          $c: ::ed::Terminated + ::ed::Decode, $e: ::ed::Decode,
+                      };
+                      _ => {};
+                  }
+                  { $predicates }}
+            };
+        }
+        let clause = match codec_bounds {
+            () => { ${d.where_clause} };
+            _ => { where $codec_bounds $original };
+        }
+        let positional = match d {
+            ($(#[$attr:meta])* $vis:vis enum $name:ident $($item:tt)*) => { (enumeration) };
+            _ => {
+                ${for field in d.fields
+                  let kind = match field {
+                      ($(#[$attr:meta])* $vis:vis $ty:ty) => { (tuple) };
+                      _ => {};
+                  }
+                  { $kind }}
+            };
+        }
+        let runtime = match positional { ((enumeration)) => { ::ed }; _ => { ed }; }
+        {
+            impl ${d.impl_generics} $runtime::Decode for ${d.name}${d.type_generics} $clause {
+                fn decode<__R: std::io::Read>(mut input: __R) -> $runtime::Result<Self> {
+                    ${let body = match positional {
+                        () => {
+                            Ok(Self {
+                                ${for f in d.fields { ${f.name}: ::ed::Decode::decode(&mut input)?, }}
+                            })
+                        };
+                        _ => { unimplemented!() };
+                    } { $body }}
+                }
+
+                ${let method = match positional {
+                    ((enumeration)) => {};
+                    _ => {
+                        fn decode_into<__R: std::io::Read>(&mut self, mut input: __R) -> $runtime::Result<()> {
+                            ${let body = match positional {
+                                () => {
+                                    ${for f in d.fields { self.${f.name}.decode_into(&mut input)?; }}
+                                    Ok(())
+                                };
+                                _ => { unimplemented!() };
+                            } { $body }}
+                        }
+                    };
+                } { $method }}
+            }
+        }}
+    } reads {
+        ${let comments = match d {
+            ($(#[$attr:meta])* $vis:vis enum $name:ident $($item:tt)*) => {
+                ${for variant in d.variants
+                  for attr in variant.attrs(#[skip])
+                  { note(${variant.name}, skip); }}
+            };
+            _ => {};
+        } { $comments }}
+    };
+}

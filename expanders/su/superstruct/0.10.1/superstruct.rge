@@ -1,0 +1,120 @@
+macro_rules! superstruct {
+    attr($($args:tt)*) ($s:named_struct) => {
+        ${let [list] = args.entries((variants($($names:tt)*)))
+          let [] = args.entries((meta_variants($($names:tt)*)))
+          let declaration_generics = match s {
+              ($(#[$attrs:meta])* $vis:vis struct $name:ident<$param:ident = $default:ty $(,)?> { $($fields:tt)* }) => {
+                  <$param = $default>
+              };
+              ($(#[$attrs:meta])* $vis:vis struct $name:ident<$param:ident : $bound:path = $default:ty $(,)?> { $($fields:tt)* }) => {
+                  <$param: $bound = $default>
+              };
+              _ => { ${s.impl_generics} };
+          } {
+            ${for v in list.names.entries(($name:ident)) {
+                ${for option in args.entries((variant_attributes($($attrs:tt)*)))
+                  for a in option.attrs.entries(($attr:meta)) { #[${a.attr}] }}
+                ${s.vis} struct ${concat(${s.name}, ${v.name})} $declaration_generics ${s.where_clause} {
+                    ${for f in s.fields let [] = f.options(superstruct, (only($($names:tt)*))) {
+                        ${for a in f.attrs(#[$head:ident $($tail:tt)*])
+                          let other = match a.head {
+                              (superstruct) => {};
+                              _ => { #[${a.head} ${a.tail}] };
+                          } { $other }}
+                        ${f.vis} ${f.name}: ${f.ty},
+                    }}
+                }
+            }}
+
+            ${let [] = args.entries((no_enum), (no_enum = true)) {
+                ${s.outer_attrs}
+                ${s.vis} enum ${s.name} $declaration_generics ${s.where_clause} {
+                    ${for v in list.names.entries(($name:ident)) {
+                        ${for option in args.entries((enum_variant_attributes($($attrs:tt)*)))
+                          for a in option.attrs.entries(($attr:meta)) { #[${a.attr}] }}
+                        ${v.name}(${concat(${s.name}, ${v.name})}${s.type_generics}),
+                    }}
+                }
+
+                ${for v in list.names.entries(($name:ident))
+                  let variant_ty = match v.name {
+                      _ => { ${concat(${s.name}, ${v.name})}${s.type_generics} };
+                  } {
+                    impl ${s.impl_generics} From<$variant_ty> for ${s.name}${s.type_generics} ${s.where_clause} {
+                        fn from(value: $variant_ty) -> Self { Self::${v.name}(value) }
+                    }
+                }}
+
+                impl ${s.impl_generics} ${s.name}${s.type_generics} ${s.where_clause} {
+                    ${for f in s.fields
+                      let [] = f.options(superstruct, (only($($names:tt)*)))
+                      let [] = f.options(superstruct, (no_getter))
+                      let [] = f.options(superstruct, getter, (rename = $name:literal))
+                      let result = match f {
+                          _ => {
+                              ${when any { for _ in f.options(superstruct, getter, (copy)) } { ${f.ty} }}
+                              ${when none { for _ in f.options(superstruct, getter, (copy)) } { &${f.ty} }}
+                          };
+                      } {
+                        pub fn ${f.name}(&self) -> $result {
+                            match self {
+                                ${for v in list.names.entries(($name:ident)) {
+                                    Self::${v.name}(inner) => ${when none { for _ in f.options(superstruct, getter, (copy)) } { & }}inner.${f.name},
+                                }}
+                            }
+                        }
+
+                        ${let [] = f.options(superstruct, getter, (no_mut)) {
+                            pub fn ${concat(${f.name}, _mut)}(&mut self) -> &mut ${f.ty} {
+                                match self {
+                                    ${for v in list.names.entries(($name:ident)) { Self::${v.name}(inner) => &mut inner.${f.name}, }}
+                                }
+                            }
+                        }}
+                    }}
+                }
+
+                ${let plain = match s.impl_generics { () => { yes }; _ => {}; }
+                  let [_] = plain.entries((yes))
+                  let ref_ty = match s.name { _ => { ${concat(${s.name}, Ref)} }; }
+                  let ref_mut_ty = match s.name { _ => { ${concat(${s.name}, RefMut)} }; } {
+                    #[derive(Clone, Copy)]
+                    ${s.vis} enum $ref_ty<'a> {
+                        ${for v in list.names.entries(($name:ident)) { ${v.name}(&'a ${concat(${s.name}, ${v.name})}), }}
+                    }
+                    ${s.vis} enum $ref_mut_ty<'a> {
+                        ${for v in list.names.entries(($name:ident)) { ${v.name}(&'a mut ${concat(${s.name}, ${v.name})}), }}
+                    }
+
+                    impl ${s.name} {
+                        pub fn to_ref(&self) -> $ref_ty<'_> {
+                            match self {
+                                ${for v in list.names.entries(($name:ident)) { Self::${v.name}(inner) => $ref_ty::${v.name}(inner), }}
+                            }
+                        }
+
+                        pub fn to_mut(&mut self) -> $ref_mut_ty<'_> {
+                            match self {
+                                ${for v in list.names.entries(($name:ident)) { Self::${v.name}(inner) => $ref_mut_ty::${v.name}(inner), }}
+                            }
+                        }
+                    }
+                }}
+            }}
+        }}
+    } reads {
+        ${for option in args.entries((variants($($names:tt)*)), (no_enum), (no_enum = true))
+          let help = match option.head {
+              (variants) => { note(${option.head}, variants); };
+              (no_enum) => { note(${option.head}, no_enum); };
+              _ => {};
+          } { $help }}
+        ${for f in s.fields for a in f.attrs(#[superstruct($($options:tt)*)])
+          for option in a.options.entries((only($($names:tt)*)), (no_getter))
+          let help = match option.head {
+              (only) => { note(${option.head}, only); };
+              (no_getter) => { note(${option.head}, no_getter); };
+              _ => {};
+          } { $help }}
+    };
+}

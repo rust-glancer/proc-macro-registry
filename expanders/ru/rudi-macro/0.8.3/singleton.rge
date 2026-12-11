@@ -1,0 +1,126 @@
+macro_rules! Singleton {
+    attr($($args:tt)*) ($s:struct_or_enum) => {
+        ${let shape = match s {
+              ($(#[$attrs:meta])* $vis:vis struct $name:ident { $($body:tt)* }) => { named };
+              ($(#[$attrs:meta])* $vis:vis struct $name:ident ;) => { unit };
+              _ => {};
+          }
+          let [_] = shape.entries(($form:ident))
+          {
+              ${let [_] = shape.entries((unit)) { $s }}
+              ${let [_] = shape.entries((named)) {
+                  ${s.outer_attrs}
+                  ${s.vis} struct ${s.name} {
+                      ${for f in s.fields {
+                          ${for a in f.attrs(#[$($tokens:tt)*])
+                            let kept = match a.tokens {
+                                (di) => {};
+                                (di ($($opts:tt)*)) => {};
+                                _ => { #[${a.tokens}] };
+                            }
+                            { $kept }}
+                          ${f.vis} ${f.name}: ${f.ty},
+                      }}
+                  }
+              }}
+
+              impl ${s.impl_generics} ::rudi::DefaultProvider for ${s.name}${s.type_generics} ${s.where_clause} {
+                  type Type = Self;
+
+                  fn provider() -> ::rudi::Provider<Self> {
+                      ${let [] = args.entries(($($tokens:tt)+))
+                        let [_] = shape.entries((unit))
+                        { ::rudi::singleton(|_| Self).into() }}
+                      ${let [_] = shape.entries((named)) { ::core::unimplemented!() }}
+                      ${let [_] = shape.entries((unit))
+                        when any { for opt in args.entries(($($tokens:tt)+)) }
+                        { ::core::unimplemented!() }}
+                  }
+              }
+          }}
+    } reads {
+        ${for a in args.entries(($key:ident = $value:expr))
+          let help = match a.key {
+              (name) => { note(${a.key}, name); expr(${a.value}); };
+              (condition) => { note(${a.key}, condition); expr(${a.value}); };
+              (bind) => { note(${a.key}, bind); expr(${a.value}); };
+              _ => {};
+          }
+          { $help }}
+        ${for f in s.all_fields for a in f.options(di, ($key:ident = $value:expr))
+          let help = match a.key {
+              (name) => { note(${a.key}, dependency_name); expr(${a.value}); };
+              (default) => { note(${a.key}, default); expr(${a.value}); };
+              _ => {};
+          }
+          { $help }}
+        ${for f in s.all_fields for a in f.options(di, ($key:ident))
+          let help = match a.key {
+              (option) => { note(${a.key}, option); };
+              (vec) => { note(${a.key}, vec); };
+              (default) => { note(${a.key}, default); };
+              _ => {};
+          }
+          { $help }}
+    };
+
+    attr() ($(#[doc = $docs:literal])* $vis:vis fn $name:ident() -> $result:ty $body:block) => {
+        $(#[doc = $docs])*
+        #[allow(non_camel_case_types)]
+        $vis struct $name;
+
+        impl ::rudi::DefaultProvider for $name {
+            type Type = $result;
+
+            fn provider() -> ::rudi::Provider<Self::Type> {
+                fn $name() -> $result $body
+                ::rudi::singleton(|_| $name()).into()
+            }
+        }
+    };
+
+    attr() ($(#[doc = $docs:literal])* $vis:vis fn $name:ident() $body:block) => {
+        $(#[doc = $docs])*
+        #[allow(non_camel_case_types)]
+        $vis struct $name;
+
+        impl ::rudi::DefaultProvider for $name {
+            type Type = ();
+
+            fn provider() -> ::rudi::Provider<Self::Type> {
+                fn $name() $body
+                ::rudi::singleton(|_| $name()).into()
+            }
+        }
+    };
+
+    attr() ($(#[doc = $docs:literal])* $vis:vis async fn $name:ident() -> $result:ty $body:block) => {
+        $(#[doc = $docs])*
+        #[allow(non_camel_case_types)]
+        $vis struct $name;
+
+        impl ::rudi::DefaultProvider for $name {
+            type Type = $result;
+
+            fn provider() -> ::rudi::Provider<Self::Type> {
+                async fn $name() -> $result $body
+                ::rudi::singleton_async(|_| ::std::boxed::Box::pin(async { $name().await })).into()
+            }
+        }
+    };
+
+    attr() ($(#[doc = $docs:literal])* $vis:vis async fn $name:ident() $body:block) => {
+        $(#[doc = $docs])*
+        #[allow(non_camel_case_types)]
+        $vis struct $name;
+
+        impl ::rudi::DefaultProvider for $name {
+            type Type = ();
+
+            fn provider() -> ::rudi::Provider<Self::Type> {
+                async fn $name() $body
+                ::rudi::singleton_async(|_| ::std::boxed::Box::pin(async { $name().await })).into()
+            }
+        }
+    };
+}

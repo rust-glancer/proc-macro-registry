@@ -1,0 +1,56 @@
+macro_rules! FromDeb822 {
+    derive() ($s:named_struct) => {
+        ${let generated = match s.type_generics {
+            () => {
+                impl<P: deb822_fast::convert::Deb822LikeParagraph>
+                    deb822_fast::FromDeb822Paragraph<P> for ${s.name}
+                {
+                    fn from_paragraph(para: &P) -> Result<Self, String> {
+                        Ok(Self {
+                            ${for field in s.fields {
+                                ${field.name}: {
+                                    ${let field_override = match field {
+                                        _ => { ${let [option] = field.options(deb822, (field = $key:literal)) { ${option.key} }} };
+                                    }
+                                    let key = match field_override {
+                                        ($key:literal) => { $key };
+                                        _ => { stringify!(${field.name}) };
+                                    }
+                                    let parser_override = match field {
+                                        _ => { ${let [option] = field.options(deb822, (deserialize_with = $parser:path)) { ${option.parser} }} };
+                                    }
+                                    let parse = match parser_override {
+                                        ($parser:path) => { $parser };
+                                        _ => { ::std::str::FromStr::from_str };
+                                    }
+                                    let load = match field.ty.last_segment {
+                                        (Option<$element:ty $(,)?>) => {
+                                            para.get($key).map(|value| $parse(&value)
+                                                .map_err(|error| format!("parsing field {}: {}", $key, error)))
+                                                .transpose()?
+                                        };
+                                        _ => {
+                                            $parse(&para.get($key)
+                                                .ok_or_else(|| format!("missing field: {}", $key))?)
+                                                .map_err(|error| format!("parsing field {}: {}", $key, error))?
+                                        };
+                                    } { $load }}
+                                },
+                            }}
+                        })
+                    }
+                }
+            };
+            _ => {};
+        } { $generated }}
+    } reads {
+        ${for field in s.fields
+          for attr in field.attrs(#[deb822($($args:tt)*)])
+          for opt in attr.args.entries((field = $name:literal), (deserialize_with = $parser:path))
+          let help = match opt.head {
+              (field) => { note(${opt.head}, field); };
+              (deserialize_with) => { note(${opt.head}, deserialize_with); expr(${opt.parser}); };
+              _ => {};
+          } { $help }}
+    };
+}

@@ -1,0 +1,179 @@
+macro_rules! enum_extend {
+    attr($($args:tt)*) ($e:enum_item) => {
+        ${when any { for v in e.variants }
+          when none { for v in e.variants for f in v.fields }
+          let integer = match args {
+              () => { usize };
+              _ => {
+                  ${for option in args.entries((IntType = $value:literal))
+                    let primitive = match option.value {
+                                    ("i8") => { i8 };
+                                    ("u8") => { u8 };
+                                    ("i16") => { i16 };
+                                    ("u16") => { u16 };
+                                    ("i32") => { i32 };
+                                    ("u32") => { u32 };
+                                    ("i64") => { i64 };
+                                    ("u64") => { u64 };
+                                    ("i128") => { i128 };
+                                    ("u128") => { u128 };
+                                    ("isize") => { isize };
+                                    ("usize") => { usize };
+                        _ => {};
+                    } { $primitive }}
+              };
+          }
+          let [target] = integer.entries(($repr:ident))
+          let explicit = match e {
+              _ => {
+                  ${for v in e.variants
+                    let disc = match v.discriminant { (= $expr:expr) => { $expr }; _ => {}; }
+                    let [value] = disc.entries(($expr:expr)) {
+                      entry(${v.name}, (${value.expr})),
+                  }}
+              };
+          } {
+            ${e.outer_attrs}
+            ${let [] = e.attrs(repr)
+              when any { for _ in args.entries((IntType = $value:literal)) } { #[repr(${target.repr})] }}
+            ${let [] = e.attrs(repr) let [] = args.entries((IntType = $value:literal))
+              when any { for _ in explicit.entries((entry($name:ident, ($expr:expr)))) } {
+                #[repr(${target.repr})]
+            }}
+            ${let [] = e.options(derive, (Clone))
+              when any { for _ in explicit.entries((entry($name:ident, ($expr:expr)))) } { #[derive(Clone)] }}
+            ${e.vis} enum ${e.name} {
+                ${for v in e.variants { ${v.outer_attrs} ${v.name}${v.discriminant}, }}
+            }
+
+            impl ${e.name} {
+                pub const fn count() -> usize {
+                    Self::list().len()
+                }
+
+                pub const fn list() -> [${e.name}; 0 ${for v in e.variants { + { let _ = stringify!(${v.name}); 1 } }}] {
+                    [${for v in e.variants { Self::${v.name}, }}]
+                }
+
+                pub const fn ordinal(&self) -> usize {
+                    enum VariantOrdinal { ${for v in e.variants { ${v.name}, }} }
+                    match self { ${for v in e.variants { Self::${v.name} => VariantOrdinal::${v.name} as usize, }} }
+                }
+
+                pub const fn valid_ordinal(ordinal: usize) -> bool {
+                    ordinal < Self::count()
+                }
+
+                pub const fn variant_name(&self) -> &'static str {
+                    match self { ${for v in e.variants { Self::${v.name} => stringify!(${v.name}), }} }
+                }
+
+                pub const fn ref_from_ordinal(ord: usize) -> Option<&'static Self> {
+                    const ITEMS: [${e.name}; 0 ${for v in e.variants { + { let _ = stringify!(${v.name}); 1 } }}] = ${e.name}::list();
+                    if Self::valid_ordinal(ord) { Some(&ITEMS[ord]) } else { None }
+                }
+
+                pub fn iter() -> impl Iterator<Item = &'static ${e.name}> {
+                    const ITEMS: [${e.name}; 0 ${for v in e.variants { + { let _ = stringify!(${v.name}); 1 } }}] = ${e.name}::list();
+                    ITEMS.iter()
+                }
+
+                pub const fn is_first(&self) -> bool { self.ordinal() == 0 }
+
+                pub const fn is_last(&self) -> bool { self.ordinal() + 1 == Self::count() }
+
+                pub const fn comes_before(&self, other: &Self) -> bool { self.ordinal() < other.ordinal() }
+
+                pub const fn comes_after(&self, other: &Self) -> bool { self.ordinal() > other.ordinal() }
+
+                pub const fn next(&self) -> &'static Self {
+                    Self::ref_from_ordinal((self.ordinal() + 1) % Self::count()).unwrap()
+                }
+
+                pub const fn previous(&self) -> &'static Self {
+                    let ordinal = self.ordinal();
+                    let previous = if ordinal == 0 { Self::count() - 1 } else { ordinal - 1 };
+                    Self::ref_from_ordinal(previous).unwrap()
+                }
+
+                pub const fn next_linear(&self) -> Option<&'static Self> {
+                    Self::ref_from_ordinal(self.ordinal() + 1)
+                }
+
+                pub const fn previous_linear(&self) -> Option<&'static Self> {
+                    match self.ordinal().checked_sub(1) {
+                        Some(ordinal) => Self::ref_from_ordinal(ordinal),
+                        None => None,
+                    }
+                }
+
+                pub fn slice(start: usize, end: usize) -> &'static [Self] {
+                    const ITEMS: [${e.name}; 0 ${for v in e.variants { + { let _ = stringify!(${v.name}); 1 } }}] = ${e.name}::list();
+                    if start < end && end <= Self::count() { &ITEMS[start..end] } else { &[] }
+                }
+
+                pub fn range(range: core::ops::Range<usize>) -> &'static [Self] {
+                    Self::slice(range.start, range.end)
+                }
+
+                pub fn first_n(n: usize) -> &'static [Self] {
+                    Self::slice(0, n.min(Self::count()))
+                }
+
+                pub fn last_n(n: usize) -> &'static [Self] {
+                    Self::slice(Self::count().saturating_sub(n), Self::count())
+                }
+
+                pub fn variant_names() -> Vec<&'static str> {
+                    Self::iter().map(|v| v.variant_name()).collect()
+                }
+
+                ${let by_value = match e {
+                      _ => {
+                          ${when any { for _ in e.options(derive, (Clone)) } { yes }}
+                          ${let [] = e.options(derive, (Clone))
+                            when any { for _ in explicit.entries((entry($name:ident, ($expr:expr)))) } { yes }}
+                      };
+                  }
+                  let [_] = by_value.entries((yes)) {
+                    pub const fn from_ordinal(ordinal: usize) -> Option<Self> {
+                        match ordinal {
+                            ${for v in e.variants {
+                                value if value == Self::${v.name}.ordinal() => Some(Self::${v.name}),
+                            }}
+                            _ => None,
+                        }
+                    }
+                }}
+
+                ${when any { for _ in explicit.entries((entry($name:ident, ($expr:expr)))) } {
+                    pub const fn ${concat(from_, ${target.repr})}(value: ${target.repr}) -> Option<Self> {
+                        match value {
+                            ${for v in explicit.entries((entry($name:ident, ($expr:expr)))) {
+                                value if value == (${v.expr}) => Some(Self::${v.name}),
+                            }}
+                            _ => None,
+                        }
+                    }
+
+                    ${let [] = e.options(derive, (Copy)) {
+                        pub fn ${concat(as_, ${target.repr})}(&self) -> ${target.repr} { self.clone() as ${target.repr} }
+                    }}
+                    ${for a in e.options(derive, (Copy)) {
+                        pub const fn ${concat(as_, ${target.repr})}(&self) -> ${target.repr} { *self as ${target.repr} }
+                    }}
+                }}
+            }
+
+            ${when any { for _ in explicit.entries((entry($name:ident, ($expr:expr)))) } {
+                impl ::core::convert::TryFrom<${target.repr}> for ${e.name} {
+                    type Error = ();
+
+                    fn try_from(value: ${target.repr}) -> Result<Self, Self::Error> {
+                        Self::${concat(from_, ${target.repr})}(value).ok_or(())
+                    }
+                }
+            }}
+        }}
+    };
+}

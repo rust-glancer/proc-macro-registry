@@ -1,0 +1,49 @@
+macro_rules! EnumCommonFields {
+    derive() ($e:enum_item) => {
+        ${when any { for v in e.variants }
+          when none {
+              for v in e.variants
+              let shape = match v {
+                  ($(#[$attr:meta])* $name:ident { $($tail:tt)* } $(= $value:expr)?) => {};
+                  ($(#[$attr:meta])* $name:ident ($(#[$fa:meta])* $ty:ty $(,)?) $(= $value:expr)?) => {};
+                  _ => { unsupported };
+              }
+              let [_] = shape.entries((unsupported))
+          }
+          for attr in e.attrs(#[common_field($($args:tt)*)])
+          let recipes = match attr.args {
+                  ($field:ident as $name:ident : $ty:ty) => { (shared ($field) ($name) ($ty)) };
+                  ($field:ident : $ty:ty) => { (shared ($field) ($field) ($ty)), };
+                  (mut $field:ident : $ty:ty) => { (shared ($field) ($field) ($ty)), (mutable ($field) (${concat($field, _mut)}) ($ty)), };
+                  (mut_only $field:ident as $name:ident : $ty:ty) => { (mutable ($field) ($name) ($ty)) };
+                  (mut_only $field:ident : $ty:ty) => { (mutable ($field) (${concat($field, _mut)}) ($ty)), };
+                  (all $field:ident : $ty:ty) => { (shared ($field) ($field) ($ty)), (mutable ($field) (${concat($field, _mut)}) ($ty)), (owned ($field) (${concat(into_, $field)}) ($ty)), };
+                  (own $field:ident : $ty:ty) => { (shared ($field) ($field) ($ty)), (mutable ($field) (${concat($field, _mut)}) ($ty)), (owned ($field) (${concat(into_, $field)}) ($ty)), };
+                  (own_only $field:ident as $name:ident : $ty:ty) => { (owned ($field) ($name) ($ty)) };
+                  (own_only $field:ident : $ty:ty) => { (owned ($field) (${concat(into_, $field)}) ($ty)), };
+                  _ => {};
+              }
+          for recipe in recipes.entries((($mode:ident ($field:ident) ($method:ident) ($ty:ty))))
+          let reference = match recipe.mode {
+              (shared) => { & };
+              (mutable) => { &mut };
+              _ => {};
+          } {
+            impl ${e.name} {
+                pub fn ${recipe.method}($reference self) -> $reference ${recipe.ty} {
+                    match self {
+                        ${for v in e.variants
+                          let arm = match v {
+                              ($(#[$attr:meta])* $name:ident { $($tail:tt)* } $(= $value:expr)?) => {
+                                  Self::$name { ${recipe.field}, .. } => ${recipe.field}
+                              };
+                              _ => { Self::${v.name}(inner) => $reference inner.${recipe.field} };
+                          } { $arm, }}
+                    }
+                }
+            }
+        }}
+    };
+
+    derive() ($item:item) => {};
+}

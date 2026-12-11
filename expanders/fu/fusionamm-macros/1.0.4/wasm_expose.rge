@@ -1,0 +1,85 @@
+macro_rules! wasm_expose {
+    attr() ($item:named_struct) => {
+        ${let replacement = match item.impl_generics {
+            () => {
+                #[derive(::serde::Serialize, ::serde::Deserialize, ::tsify::Tsify)]
+                #[serde(rename_all = "camelCase")]
+                #[tsify(from_wasm_abi, into_wasm_abi)]
+                ${item.outer_attrs}${item.vis} struct ${item.name} {
+                    ${for field in item.fields {
+                        ${field.outer_attrs}
+                        ${let marker = match field.ty {
+                            (u64) => {
+                                #[serde(serialize_with = "crate::u64_serialize")]
+                                #[tsify(type = "bigint")]
+                            };
+                            _ => {};
+                        } { $marker }}
+                        ${field.vis} ${field.name}: ${field.ty},
+                    }}
+                }
+            };
+            _ => { $item };
+        } { $replacement }}
+    };
+
+    attr() ($item:enum_item) => {
+        ${let replacement = match item.impl_generics {
+            () => {
+                #[derive(::serde::Serialize, ::serde::Deserialize, ::tsify::Tsify)]
+                #[serde(rename_all = "camelCase")]
+                #[tsify(from_wasm_abi, into_wasm_abi)]
+                ${item.outer_attrs}${item.vis} enum ${item.name} {
+                    ${for variant in item.variants
+                    let variant_item = match variant {
+                        ($(#[$attrs:meta])* $name:ident { $($fields:tt)* } $(= $tag:expr)?) => {
+                            ${variant.outer_attrs} ${variant.name} {
+                                ${for field in variant.fields {
+                                    ${field.outer_attrs}
+                                    ${let marker = match field.ty {
+                                        (u64) => {
+                                            #[serde(serialize_with = "crate::u64_serialize")]
+                                            #[tsify(type = "bigint")]
+                                        };
+                                        _ => {};
+                                    } { $marker }}
+                                    ${field.vis} ${field.name}: ${field.ty},
+                                }}
+                            } ${variant.discriminant}
+                        };
+                        _ => { ${variant} };
+                    } { $variant_item, }}
+                }
+            };
+            _ => { $item };
+        } { $replacement }}
+    };
+
+
+    attr() ($(#[$attrs:meta])* $vis:vis const $name:ident: $ty:ty = $value:literal;) => {
+        #[::wasm_bindgen::prelude::wasm_bindgen(skip_jsdoc)]
+        pub fn ${concat(_, $name)}() -> $ty { $value }
+
+        $(#[$attrs])*
+        $vis const $name: $ty = $value;
+    };
+
+
+    attr() ($(#[$attrs:meta])* $vis:vis const $name:ident: $ty:ty = -$value:literal;) => {
+        #[::wasm_bindgen::prelude::wasm_bindgen(skip_jsdoc)]
+        pub fn ${concat(_, $name)}() -> $ty { -$value }
+
+        $(#[$attrs])*
+        $vis const $name: $ty = -$value;
+    };
+
+
+    attr() ($(#[$attrs:meta])* $vis:vis const $name:ident: $ty:ty = [$($value:literal),* $(,)?];) => {
+        #[::wasm_bindgen::prelude::wasm_bindgen(skip_jsdoc)]
+        pub fn ${concat(_, $name)}() -> $ty { [$($value),*] }
+
+        $(#[$attrs])*
+        $vis const $name: $ty = [$($value),*];
+    };
+
+}

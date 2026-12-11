@@ -1,0 +1,136 @@
+macro_rules! UnitEnum {
+    derive() ($e:enum_item) => {
+        ${let available = match e.impl_generics { () => { yes }; _ => {}; }
+          let [_] = available.entries((yes))
+          when any { for v in e.variants }
+          let invalid = match e {
+              _ => {
+                  ${for v in e.variants
+                    let shape = match v {
+                        ($(#[$attr:meta])* $name:ident $(= $disc:expr)?) => {
+                            ${when any { for a in v.attrs(unit_enum) } { invalid, }}
+                        };
+                        ($(#[$attr:meta])* $name:ident($ty:ty $(,)?) $(= $disc:expr)?) => {
+                            ${when none { for a in v.options(unit_enum, (other)) } { invalid, }}
+                        };
+                        _ => { invalid, };
+                    } { $shape }}
+              };
+          }
+          let [] = invalid.entries((invalid))
+          let catch_all = match e {
+              _ => {
+                  ${for v in e.variants let [_] = v.options(unit_enum, (other)) { ${v.name}, }}
+              };
+          }
+          let reprs = match e {
+              _ => {
+                  ${for r in e.options(repr, ($hint:ident))
+                    let ty = match r.hint {
+                          (u8) => { u8 };
+                          (u16) => { u16 };
+                          (u32) => { u32 };
+                          (u64) => { u64 };
+                          (u128) => { u128 };
+                          (usize) => { usize };
+                          (i8) => { i8 };
+                          (i16) => { i16 };
+                          (i32) => { i32 };
+                          (i64) => { i64 };
+                          (i128) => { i128 };
+                          (isize) => { isize };
+                          _ => {};
+                    } { $ty }}
+              };
+          }
+          let repr = match reprs {
+              () => { i32 };
+              ($ty:ident) => { $ty };
+              _ => {};
+          }
+          let incoming = match catch_all {
+              () => { ((::core::option::Option<Self>) (::core::option::Option::Some) (::core::option::Option::None)) };
+              ($name:ident,) => { ((Self) () (Self::$name(discr))) };
+              _ => {};
+          }
+          let [r] = repr.entries(($ty:ident))
+          for mode in incoming.entries(((($ret:ty) ($($some:tt)*) ($($fallback:tt)*)))) {
+            impl ${e.name} {
+                pub const VALUES: [Self; Self::len()] = [
+                    ${for v in e.variants let [] = v.options(unit_enum, (other)) { Self::${v.name}, }}
+                ];
+
+                pub fn values() -> impl ::core::iter::Iterator<Item = Self> {
+                    ::core::iter::IntoIterator::into_iter(Self::VALUES)
+                }
+
+                pub const fn len() -> usize {
+                    [${for v in e.variants let [] = v.options(unit_enum, (other)) sep(,) { () }}].len()
+                }
+
+                pub const fn name(&self) -> &'static str {
+                    match self {
+                        ${for v in e.variants { Self::${v.name} { .. } => stringify!(${v.name}), }}
+                    }
+                }
+
+                pub const fn ordinal(&self) -> usize {
+                    let mut index = 0;
+                    ${for v in e.variants let [] = v.options(unit_enum, (other)) {
+                        if matches!(self, Self::${v.name}) { return index; }
+                        index += 1;
+                    }}
+                    index
+                }
+
+                pub const fn from_ordinal(ord: usize) -> ::core::option::Option<Self> {
+                    let mut index = 0;
+                    ${for v in e.variants let [] = v.options(unit_enum, (other)) {
+                        if ord == index { return ::core::option::Option::Some(Self::${v.name}); }
+                        index += 1;
+                    }}
+                    ::core::option::Option::None
+                }
+
+                pub const fn discriminant(&self) -> ${r.ty} {
+                    let mut next: ${r.ty} = 0;
+                    ${for v in e.variants let [] = v.options(unit_enum, (other))
+                      let explicit = match v.discriminant {
+                          (= $value:expr) => { next = $value; };
+                          _ => {};
+                      } {
+                        $explicit
+                        if matches!(self, Self::${v.name}) { return next; }
+                        next = next.wrapping_add(1);
+                    }}
+                    ${let fallback = match catch_all {
+                        ($name:ident,) => {
+                            match self {
+                                Self::$name(value) => *value,
+                                _ => unreachable!(),
+                            }
+                        };
+                        _ => { unreachable!() };
+                    } { $fallback }}
+                }
+
+                pub const fn from_discriminant(discr: ${r.ty}) -> ${mode.ret} {
+                    let mut next: ${r.ty} = 0;
+                    ${for v in e.variants let [] = v.options(unit_enum, (other))
+                      let explicit = match v.discriminant {
+                          (= $value:expr) => { next = $value; };
+                          _ => {};
+                      } {
+                        $explicit
+                        if next == discr { return ${mode.some}(Self::${v.name}); }
+                        next = next.wrapping_add(1);
+                    }}
+                    ${mode.fallback}
+                }
+            }
+        }}
+    } reads {
+        ${for v in e.variants for a in v.attrs(#[unit_enum($($args:tt)*)])
+          for opt in a.args.entries((other)) { note(${opt.head}, other); }}
+    };
+}

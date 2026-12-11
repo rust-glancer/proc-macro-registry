@@ -1,0 +1,70 @@
+macro_rules! DeserializeLabeledStringEnum {
+    derive() ($d:enum_item) => {
+        ${let [] = d.impl_generics.entries(($($params:tt)+))
+        when any { for variant in d.variants }
+        when none {
+            for variant in d.variants
+            when none { let [_] = variant.attrs(#[string = $label:literal]) }
+        }
+        when none {
+            for variant in d.variants
+            let kind = match variant {
+                ($(#[$attrs:meta])* $name:ident $(= $value:expr)?) => {};
+                _ => { unsupported };
+            }
+            let [_] = kind.entries((unsupported))
+        }
+        let visitor = match d.name { _ => { ${concat(${d.name}, Visitor)} }; }
+        {
+            impl ::core::str::FromStr for ${d.name} {
+                type Err = ::std::string::String;
+
+                fn from_str(value: &str) -> ::core::result::Result<Self, Self::Err> {
+                    let value = ::unicase::UniCase::new(value);
+                    ${for variant in d.variants {
+                        ${for attr in variant.attrs(#[string = $label:literal]) {
+                            if value == ::unicase::UniCase::new(${attr.label}) { return Ok(Self::${variant.name}); }
+                        }}
+                        ${for attr in variant.attrs(#[alias = $alias:literal]) {
+                            if value == ::unicase::UniCase::new(${attr.alias}) { return Ok(Self::${variant.name}); }
+                        }}
+                    }}
+                    Err(::std::format!("invalid {}: {}", stringify!(${d.name}), value))
+                }
+            }
+
+            struct ${visitor};
+
+            impl<'de> ::serde::de::Visitor<'de> for ${visitor} {
+                type Value = ${d.name};
+
+                fn expecting(&self, formatter: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+                    formatter.write_fmt(format_args!("a valid {} string value", stringify!(${d.name})))
+                }
+
+                fn visit_str<E>(self, value: &str) -> ::core::result::Result<Self::Value, E>
+                where E: ::serde::de::Error,
+                {
+                    <Self::Value as ::core::str::FromStr>::from_str(value)
+                        .map_err(|_| E::invalid_value(::serde::de::Unexpected::Str(value), &self))
+                }
+            }
+
+            impl<'de> ::serde::Deserialize<'de> for ${d.name} {
+                fn deserialize<D>(deserializer: D) -> ::core::result::Result<Self, D::Error>
+                where D: ::serde::Deserializer<'de>,
+                {
+                    deserializer.deserialize_str(${visitor})
+                }
+            }
+        }}
+    } reads {
+        ${for variant in d.variants for attr in variant.attrs(#[string = $label:literal]) {
+            note(${attr.label}, label);
+        }}
+        ${for variant in d.variants for attr in variant.attrs(#[alias = $alias:literal]) {
+            note(${attr.alias}, alias);
+        }}
+    };
+    derive() ($d:struct_or_enum) => {};
+}

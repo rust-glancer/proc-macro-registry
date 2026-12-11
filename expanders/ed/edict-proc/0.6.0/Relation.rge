@@ -1,0 +1,86 @@
+macro_rules! Relation {
+    derive() ($d:struct_or_enum) => {
+        ${let bounds = match d.name {
+              ($name:ident) => {
+                  ${let [] = d.attrs(#[edict(where $($pred:tt)+)]) { (${d.where_clause}) }}
+                  ${let [extra] = d.attrs(#[edict(where $($pred:tt)+)])
+                    let written = match d.where_clause { () => { empty }; _ => {}; }
+                    let [_] = written.entries((empty))
+                    { (where ${extra.pred}) }}
+              };
+              _ => {};
+          }
+          let [bounds] = bounds.entries((($($clause:tt)*)))
+          {
+              impl ${d.impl_generics} edict::relation::Relation for ${d.name}${d.type_generics} ${bounds.clause} {
+                  ${for attr in d.attrs(#[edict($($args:tt)*)])
+                    for opt in attr.args.entries(
+                        (name = $name:literal),
+                        (on_drop = $handler:expr),
+                        (on_replace = $handler:expr),
+                        (on_target_drop = $handler:expr),
+                        (exclusive),
+                        (symmetric),
+                        (owned),
+                        (where $($extra:tt)+)
+                    )
+                    let item = match opt.head {
+                        (exclusive) => { const EXCLUSIVE: bool = true; };
+                        (symmetric) => { const SYMMETRIC: bool = true; };
+                        (owned) => { const OWNED: bool = true; };
+                        (name) => {
+                            fn name() -> &'static str { ${opt.name} }
+                        };
+                        (on_drop) => {
+                            fn on_drop(&mut self, entity: edict::entity::EntityId, target: edict::entity::EntityId, encoder: edict::action::LocalActionEncoder<'_>) {
+                                (${opt.handler})(self, entity, target, encoder)
+                            }
+                        };
+                        (on_replace) => {
+                            fn on_replace(&mut self, value: &Self, entity: edict::entity::EntityId, target: edict::entity::EntityId, new_target: edict::entity::EntityId, encoder: edict::action::LocalActionEncoder<'_>) -> bool {
+                                (${opt.handler})(self, value, entity, target, new_target, encoder)
+                            }
+                        };
+                        (on_target_drop) => {
+                            fn on_target_drop(entity: edict::entity::EntityId, target: edict::entity::EntityId, encoder: edict::action::LocalActionEncoder<'_>) {
+                                (${opt.handler})(entity, target, encoder)
+                            }
+                        };
+                        _ => {};
+                    }
+                    { $item }}
+              }
+
+              ${for attr in d.attrs(#[edict($($args:tt)*)])
+                    for opt in attr.args.entries(
+                        (name = $name:literal),
+                        (on_drop = $handler:expr),
+                        (on_replace = $handler:expr),
+                        (on_target_drop = $handler:expr),
+                        (exclusive),
+                        (symmetric),
+                        (owned),
+                        (where $($extra:tt)+)
+                    )
+                    let picked = match opt.head { (exclusive) => { yes }; _ => {}; }
+                    let [_] = picked.entries((yes)) {
+                  impl ${d.impl_generics} edict::relation::ExclusiveRelation for ${d.name}${d.type_generics} ${bounds.clause} {}
+              }}
+          }}
+    } reads {
+        ${for attrs in d.attrs(#[edict($($args:tt)*)])
+          for opt in attrs.args.entries((name = $name:literal)) { note(${opt.head}, name); }}
+        ${for attrs in d.attrs(#[edict($($args:tt)*)])
+          for opt in attrs.args.entries((on_drop = $handler:expr)) { note(${opt.head}, on_drop); expr(${opt.handler}); }}
+        ${for attrs in d.attrs(#[edict($($args:tt)*)])
+          for opt in attrs.args.entries((on_replace = $handler:expr)) { note(${opt.head}, on_replace); expr(${opt.handler}); }}
+        ${for attrs in d.attrs(#[edict($($args:tt)*)])
+          for opt in attrs.args.entries((on_target_drop = $handler:expr)) { note(${opt.head}, on_target_drop); expr(${opt.handler}); }}
+        ${for attrs in d.attrs(#[edict($($args:tt)*)])
+          for opt in attrs.args.entries((exclusive)) { note(${opt.head}, exclusive); }}
+        ${for attrs in d.attrs(#[edict($($args:tt)*)])
+          for opt in attrs.args.entries((symmetric)) { note(${opt.head}, symmetric); }}
+        ${for attrs in d.attrs(#[edict($($args:tt)*)])
+          for opt in attrs.args.entries((owned)) { note(${opt.head}, owned); }}
+    };
+}

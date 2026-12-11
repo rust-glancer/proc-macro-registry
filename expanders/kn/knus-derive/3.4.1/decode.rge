@@ -1,0 +1,124 @@
+macro_rules! Decode {
+    derive() ($d:struct_or_enum) => {
+        ${let span_type = match d {
+              _ => {
+                  ${for span in d.options(knus, (span_type = $ty:ty)) { [${span.ty}] }}
+              };
+          }
+          let generic = match d.impl_generics {
+              () => { [<S: ::knus::traits::ErrorSpan>] [S] [${d.where_clause}] };
+              _ => {};
+          }
+          let selected = match span_type {
+              ([$span:ty]) => { [${d.impl_generics}] [$span] [${d.where_clause}] };
+              _ => { $generic };
+          }
+          let field_modes = match d {
+              ($(#[$attrs:meta])* $vis:vis struct $name:ident $($rest:tt)*) => { struct_fields };
+              _ => {};
+          }
+          for scope in selected.entries(([$($impl_args:tt)*] [$span:ty] [$($bounds:tt)*])) {
+              impl ${scope.impl_args} ::knus::Decode<${scope.span}> for ${d.name}${d.type_generics} ${scope.bounds} {
+                  fn decode_node(
+                      node: &::knus::ast::SpannedNode<${scope.span}>,
+                      ctx: &mut ::knus::decode::Context<${scope.span}>,
+                  ) -> ::std::result::Result<Self, ::knus::errors::DecodeError<${scope.span}>> {
+                      unimplemented!()
+                  }
+              }
+
+              ${for marker in field_modes.entries((struct_fields))
+                when none {
+                    for field in d.fields
+                    for attr in field.attrs(#[knus($($args:tt)*)])
+                    for mode in attr.args.entries(
+                        (argument), (arguments), (property), (property($($args:tt)*)), (properties),
+                        (span), (node_name), (type_name), (flatten($($args:tt)*))
+                    )
+                } {
+                    impl ${scope.impl_args} ::knus::DecodeChildren<${scope.span}> for ${d.name}${d.type_generics} ${scope.bounds} {
+                        fn decode_children(
+                            nodes: &[::knus::ast::SpannedNode<${scope.span}>],
+                            ctx: &mut ::knus::decode::Context<${scope.span}>,
+                        ) -> ::std::result::Result<Self, ::knus::errors::DecodeError<${scope.span}>> {
+                            unimplemented!()
+                        }
+                    }
+                }}
+
+              ${for marker in field_modes.entries((struct_fields))
+                when none {
+                    for field in d.fields
+                    for attr in field.attrs(#[knus($($args:tt)*)])
+                    for mode in attr.args.entries(
+                        (argument), (arguments), (property), (property($($args:tt)*)), (properties),
+                        (child), (children), (children($($args:tt)*)),
+                        (span), (node_name), (type_name), (flatten($($args:tt)*))
+                    )
+                    let invalid = match mode.head {
+                        (property) => {
+                            ${let answer = match field.ty.last_segment { (Option<$element:ty>) => {}; _ => { yes }; } { $answer }}
+                        };
+                        (child) => {
+                            ${let answer = match field.ty.last_segment {
+                                (Option<$element:ty>) => {};
+                                (bool) => {};
+                                _ => { yes };
+                            } { $answer }}
+                        };
+                        _ => { yes };
+                    }
+                    for unsuitable in invalid.entries((yes))
+                } {
+                    impl ${scope.impl_args} ::knus::traits::DecodePartial<${scope.span}> for ${d.name}${d.type_generics} ${scope.bounds} {
+                        fn insert_child(
+                            &mut self,
+                            node: &::knus::ast::SpannedNode<${scope.span}>,
+                            ctx: &mut ::knus::decode::Context<${scope.span}>,
+                        ) -> ::std::result::Result<bool, ::knus::errors::DecodeError<${scope.span}>> {
+                            unimplemented!()
+                        }
+
+                        fn insert_property(
+                            &mut self,
+                            name: &::knus::span::Spanned<Box<str>, ${scope.span}>,
+                            value: &::knus::ast::Value<${scope.span}>,
+                            ctx: &mut ::knus::decode::Context<${scope.span}>,
+                        ) -> ::std::result::Result<bool, ::knus::errors::DecodeError<${scope.span}>> {
+                            unimplemented!()
+                        }
+                    }
+                }}
+          }}
+    } reads {
+        ${for option in d.options(knus, (span_type = $ty:ty)) { ty(${option.ty}); }}
+        ${for field in d.all_fields
+          for attr in field.attrs(#[knus($($args:tt)*)])
+          for option in attr.args.entries(
+              (argument), (arguments), (property), (property(name = $name:literal)), (properties),
+              (child), (children), (children(name = $name:literal)), (skip), (span), (node_name), (type_name),
+              (default = $value:expr), (default), (flatten($($args:tt)*)), (unwrap($($args:tt)*)), (str), (bytes)
+          )
+          let read = match option.head {
+              (argument) => { note(${option.head}, argument); };
+              (arguments) => { note(${option.head}, arguments); };
+              (property) => { note(${option.head}, property); };
+              (properties) => { note(${option.head}, properties); };
+              (child) => { note(${option.head}, child); };
+              (children) => { note(${option.head}, children); };
+              (skip) => { note(${option.head}, skip); };
+              (span) => { note(${option.head}, span); };
+              (node_name) => { note(${option.head}, node_name); };
+              (type_name) => { note(${option.head}, type_name); };
+              (default) => { note(${option.head}, default); };
+              (flatten) => { note(${option.head}, flatten); };
+              _ => {};
+          } { $read }}
+        ${for field in d.all_fields
+          for option in field.options(knus, (default = $value:expr)) { expr(${option.value}); }}
+        ${for field in d.all_fields
+          for option in field.options(knus, (property(name = $name:literal))) { note(${option.name}, property_name); }}
+        ${for field in d.all_fields
+          for option in field.options(knus, (children(name = $name:literal))) { note(${option.name}, child_name); }}
+    };
+}

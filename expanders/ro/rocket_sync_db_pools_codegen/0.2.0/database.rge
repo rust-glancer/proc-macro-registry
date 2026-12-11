@@ -1,0 +1,49 @@
+macro_rules! database {
+    attr($database:literal) ($(#[$attr:meta])* $vis:vis struct $name:ident($(#[$field_attr:meta])* $field_vis:vis $conn:ty $(,)?);) => {
+        $(#[$attr])*
+        $vis struct $name(::rocket_sync_db_pools::Connection<Self, $conn>);
+
+        impl $name {
+            pub fn fairing() -> impl ::rocket_sync_db_pools::rocket::fairing::Fairing {
+                <::rocket_sync_db_pools::ConnectionPool<Self, $conn>>::fairing(concat!("'", $database, "' Database Pool"), $database)
+            }
+
+            pub fn pool<P: ::rocket_sync_db_pools::rocket::Phase>(
+                rocket: &::rocket_sync_db_pools::rocket::Rocket<P>,
+            ) -> Option<&::rocket_sync_db_pools::ConnectionPool<Self, $conn>> {
+                <::rocket_sync_db_pools::ConnectionPool<Self, $conn>>::pool(rocket)
+            }
+
+            pub async fn run<F, R>(&self, callback: F) -> R
+            where
+                F: FnOnce(&mut $conn) -> R + Send + 'static,
+                R: Send + 'static,
+            {
+                self.0.run(callback).await
+            }
+
+            pub async fn get_one<P: ::rocket_sync_db_pools::rocket::Phase>(
+                rocket: &::rocket_sync_db_pools::rocket::Rocket<P>,
+            ) -> Option<Self> {
+                <::rocket_sync_db_pools::ConnectionPool<Self, $conn>>::get_one(rocket).await.map(Self)
+            }
+        }
+
+        #[::rocket_sync_db_pools::rocket::async_trait]
+        impl<'r> ::rocket_sync_db_pools::rocket::request::FromRequest<'r> for $name {
+            type Error = ();
+
+            async fn from_request(
+                request: &'r ::rocket_sync_db_pools::rocket::request::Request<'_>,
+            ) -> ::rocket_sync_db_pools::rocket::request::Outcome<Self, ()> {
+                <::rocket_sync_db_pools::Connection<Self, $conn>>::from_request(request).await.map(Self)
+            }
+        }
+
+        impl ::rocket_sync_db_pools::rocket::Sentinel for $name {
+            fn abort(rocket: &::rocket_sync_db_pools::rocket::Rocket<::rocket_sync_db_pools::rocket::Ignite>) -> bool {
+                <::rocket_sync_db_pools::Connection<Self, $conn>>::abort(rocket)
+            }
+        }
+    };
+}

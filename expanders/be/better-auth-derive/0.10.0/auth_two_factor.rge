@@ -1,0 +1,74 @@
+macro_rules! AuthTwoFactor {
+    derive() ($item:named_struct) => {
+        ${let bindings = match item {
+              _ => {
+                  ${for f in item.fields
+                    let logical = match f {
+                        _ => {
+                            ${for a in f.options(auth, (field = $value:literal)) { ${a.value} }}
+                            ${when none { for _ in f.options(auth, (field = $value:literal)) } { ${f.name} }}
+                        };
+                    }
+                    let getter = match logical {
+                        (id) => { getter(id, "id", (&str), borrow) };
+                        ("id") => { getter(id, "id", (&str), borrow) };
+                        (secret) => { getter(secret, "secret", (&str), borrow) };
+                        ("secret") => { getter(secret, "secret", (&str), borrow) };
+                        (backup_codes) => { getter(backup_codes, "backup_codes", (::core::option::Option<&str>), deref) };
+                        ("backup_codes") => { getter(backup_codes, "backup_codes", (::core::option::Option<&str>), deref) };
+                        (user_id) => { getter(user_id, "user_id", (&str), borrow) };
+                        ("user_id") => { getter(user_id, "user_id", (&str), borrow) };
+                        (created_at) => { getter(created_at, "created_at", (::chrono::DateTime<::chrono::Utc>), value) };
+                        ("created_at") => { getter(created_at, "created_at", (::chrono::DateTime<::chrono::Utc>), value) };
+                        (updated_at) => { getter(updated_at, "updated_at", (::chrono::DateTime<::chrono::Utc>), value) };
+                        ("updated_at") => { getter(updated_at, "updated_at", (::chrono::DateTime<::chrono::Utc>), value) };
+                        _ => {};
+                    }
+                    let [row] = getter.entries((getter($name:ident, $default:literal, ($($ty:tt)*), $mode:ident)))
+                    let column = match f {
+                        _ => {
+                            ${for a in f.options(auth, (column = $value:literal)) { ${a.value} }}
+                            ${when none { for _ in f.options(auth, (column = $value:literal)) } { ${row.default} }}
+                        };
+                    } {
+                      field(${row.name}, ${f.name}, (${row.ty}), ${row.mode}, $column),
+                  }}
+              };
+          } {
+            impl ${item.impl_generics} ::better_auth_core::entity::AuthTwoFactor
+                for ${item.name}${item.type_generics} ${item.where_clause}
+            {
+                ${for row in bindings.entries((field($getter:ident, $member:ident, ($($ty:tt)*), $mode:ident, $column:literal)))
+                  let value = match row.mode {
+                      (borrow) => { &self.${row.member} };
+                      (deref) => { self.${row.member}.as_deref() };
+                      (reference) => { self.${row.member}.as_ref() };
+                      _ => { self.${row.member} };
+                  } {
+                    fn ${row.getter}(&self) -> ${row.ty} { $value }
+                }}
+            }
+
+            impl ${item.impl_generics} ::better_auth_core::entity::AuthTwoFactorMeta
+                for ${item.name}${item.type_generics} ${item.where_clause}
+            {
+                ${for a in item.options(auth, (table = $value:literal)) {
+                    fn table() -> &'static str { ${a.value} }
+                }}
+                ${for row in bindings.entries((field($getter:ident, $member:ident, ($($ty:tt)*), $mode:ident, $column:literal))) {
+                    fn ${concat(col_, ${row.getter})}() -> &'static str { ${row.column} }
+                }}
+            }
+        }}
+
+        ${when any { for _ in item.options(auth, (from_row)) } {
+            impl ${item.impl_generics} ::sqlx::FromRow<'_, ::sqlx::postgres::PgRow>
+                for ${item.name}${item.type_generics} ${item.where_clause}
+            {
+                fn from_row(row: &::sqlx::postgres::PgRow) -> ::core::result::Result<Self, ::sqlx::Error> {
+                    unimplemented!()
+                }
+            }
+        }}
+    };
+}

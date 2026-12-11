@@ -1,0 +1,267 @@
+macro_rules! Queryable {
+    derive() ($owner:named_struct) => {
+        ${let paths = match owner.name {
+            _ => {
+                ${for attr in owner.attrs(#[gel($($args:tt)*)])
+                  for opt in attr.args.entries((crate_path = $path:path)) {
+                    ${opt.path}
+                }}
+            };
+        }
+        let runtime = match paths {
+            ($path:path) => { $path };
+            _ => { ::gel_protocol };
+        } {
+            ${when any { for opt in owner.options(gel, (json)) } {
+                impl ${owner.impl_generics} $runtime::queryable::Queryable
+                    for ${owner.name}${owner.type_generics}
+                {
+                    type Args = ();
+
+                    fn decode(decoder: &$runtime::queryable::Decoder, _: &(), bytes: &[u8])
+                        -> Result<Self, $runtime::errors::DecodeError>
+                    {
+                        let json: $runtime::model::Json =
+                            $runtime::queryable::Queryable::decode(decoder, &(), bytes)?;
+                        ::serde_json::from_str(json.as_ref()).map_err($runtime::errors::decode_error)
+                    }
+
+                    fn check_descriptor(
+                        ctx: &$runtime::queryable::DescriptorContext,
+                        type_pos: $runtime::descriptors::TypePos,
+                    ) -> Result<(), $runtime::queryable::DescriptorMismatch> {
+                        <$runtime::model::Json as $runtime::queryable::Queryable>::check_descriptor(ctx, type_pos)
+                    }
+                }
+            }}
+            ${when none { for opt in owner.options(gel, (json)) } {
+                impl ${owner.impl_generics} $runtime::queryable::Queryable
+                    for ${owner.name}${owner.type_generics}
+                {
+                    type Args = (::std::vec::Vec<usize>, (
+                        ${for field in owner.fields {
+                            ${when any { for opt in field.options(gel, (json)) } { (), }}
+                            ${when none { for opt in field.options(gel, (json)) } {
+                                <${field.ty} as $runtime::queryable::Queryable>::Args,
+                            }}
+                        }}
+                    ));
+
+                    fn decode(_: &$runtime::queryable::Decoder, _: &Self::Args, _: &[u8])
+                        -> Result<Self, $runtime::errors::DecodeError>
+                    {
+                        unimplemented!()
+                    }
+
+                    fn check_descriptor(
+                        ctx: &$runtime::queryable::DescriptorContext,
+                        type_pos: $runtime::descriptors::TypePos,
+                    ) -> Result<Self::Args, $runtime::queryable::DescriptorMismatch> {
+                        let desc = ctx.get(type_pos)?;
+                        let $runtime::descriptors::Descriptor::ObjectShape(shape) = desc else {
+                            return Err(ctx.wrong_type(desc, "str"));
+                        };
+
+                        let mut index = 0;
+                        for (present, description) in [
+                            (ctx.has_implicit_tid, "implicit __tid__"),
+                            (ctx.has_implicit_tname, "implicit __tname__"),
+                            (ctx.has_implicit_id, "implicit id"),
+                        ] {
+                            if present {
+                                if !shape.elements[index].flag_implicit {
+                                    return Err(ctx.expected(description));
+                                }
+                                index += 1;
+                            }
+                        }
+
+                        let field_count = 0 ${for field in owner.fields { + 1 }};
+                        if shape.elements.len() != field_count {
+                            return Err(ctx.field_number(field_count, shape.elements.len()));
+                        }
+                        let elements: ::std::collections::HashMap<_, _> = shape.elements.iter()
+                            .enumerate()
+                            .map(|(position, element)| (element.name.as_str(), (position, element)))
+                            .collect();
+                        let mut order = ::std::vec::Vec::with_capacity(field_count);
+
+                        ${for field in owner.fields
+                          let overrides = match field.name {
+                              _ => {
+                                  ${for attr in field.attrs(#[gel($($args:tt)*)])
+                                    for opt in attr.args.entries((rename = $value:literal)) {
+                                      ${opt.value}
+                                  }}
+                              };
+                          }
+                          let name = match overrides {
+                              ($value:literal) => { $value };
+                              _ => { stringify!(${field.name}) };
+                          }
+                          let ty = match field.name {
+                              _ => {
+                                  ${when any { for opt in field.options(gel, (json)) } { $runtime::model::Json }}
+                                  ${when none { for opt in field.options(gel, (json)) } { ${field.ty} }}
+                              };
+                          } {
+                            let Some((position, element)) = elements.get($name) else {
+                                return Err(ctx.expected(concat!("field ", $name)));
+                            };
+                            order.push(*position);
+                            let ${concat(__gel_args_, ${field.name})} =
+                                <$ty as $runtime::queryable::Queryable>::check_descriptor(ctx, element.type_pos)?;
+                        }}
+
+                        Ok((order, (${for field in owner.fields { ${concat(__gel_args_, ${field.name})}, }})))
+                    }
+                }
+            }}
+        }}
+    } reads {
+        ${for attr in owner.attrs(#[gel($($args:tt)*)]) {
+            ${for opt in attr.args.entries((json)) { note(${opt.head}, json); }}
+            ${for opt in attr.args.entries((crate_path = $path:path)) { note(${opt.head}, crate_path); }}
+        }}
+        ${for member in owner.fields
+          for attr in member.attrs(#[gel($($args:tt)*)]) {
+            ${for opt in attr.args.entries((json)) { note(${opt.head}, json); }}
+            ${for opt in attr.args.entries((rename = $value:literal)) { note(${opt.head}, rename); }}
+        }}
+    };
+    derive() ($owner:enum_item) => {
+        ${let paths = match owner.name {
+            _ => {
+                ${for attr in owner.attrs(#[gel($($args:tt)*)])
+                  for opt in attr.args.entries((crate_path = $path:path)) {
+                    ${opt.path}
+                }}
+            };
+        }
+        let runtime = match paths {
+            ($path:path) => { $path };
+            _ => { ::gel_protocol };
+        } {
+            ${when any { for opt in owner.options(gel, (json)) } {
+                impl ${owner.impl_generics} $runtime::queryable::Queryable
+                    for ${owner.name}${owner.type_generics}
+                {
+                    type Args = ();
+
+                    fn decode(decoder: &$runtime::queryable::Decoder, _: &(), bytes: &[u8])
+                        -> Result<Self, $runtime::errors::DecodeError>
+                    {
+                        let json: $runtime::model::Json =
+                            $runtime::queryable::Queryable::decode(decoder, &(), bytes)?;
+                        ::serde_json::from_str(json.as_ref()).map_err($runtime::errors::decode_error)
+                    }
+
+                    fn check_descriptor(
+                        ctx: &$runtime::queryable::DescriptorContext,
+                        type_pos: $runtime::descriptors::TypePos,
+                    ) -> Result<(), $runtime::queryable::DescriptorMismatch> {
+                        <$runtime::model::Json as $runtime::queryable::Queryable>::check_descriptor(ctx, type_pos)
+                    }
+                }
+            }}
+            ${when none { for opt in owner.options(gel, (json)) } {
+                impl ${owner.impl_generics} $runtime::queryable::Queryable
+                    for ${owner.name}${owner.type_generics}
+                {
+                    type Args = ();
+
+                    fn decode(_: &$runtime::queryable::Decoder, _: &(), bytes: &[u8])
+                        -> Result<Self, $runtime::errors::DecodeError>
+                    {
+                        ${for variant in owner.variants
+                          let shape = match variant {
+                              ($(#[$attrs:meta])* $name:ident $(= $disc:expr)?) => { unit };
+                              _ => {};
+                          }
+                          let [_] = shape.entries((unit))
+                          let overrides = match variant.name {
+                              _ => {
+                                  ${for attr in variant.attrs(#[gel($($args:tt)*)])
+                                    for opt in attr.args.entries((rename = $value:literal)) {
+                                      ${opt.value}
+                                  }}
+                              };
+                          }
+                          let name = match overrides {
+                              ($value:literal) => { $value };
+                              _ => { stringify!(${variant.name}) };
+                          } {
+                            if bytes == $name.as_bytes() {
+                                return Ok(Self::${variant.name});
+                            }
+                        }}
+                        Err($runtime::errors::ExtraEnumValue.build())
+                    }
+
+                    fn check_descriptor(
+                        ctx: &$runtime::queryable::DescriptorContext,
+                        type_pos: $runtime::descriptors::TypePos,
+                    ) -> Result<(), $runtime::queryable::DescriptorMismatch> {
+                        let descriptor = ctx.get(type_pos)?;
+                        match descriptor {
+                            $runtime::descriptors::Descriptor::Enumeration(_) => Ok(()),
+                            _ => Err(ctx.wrong_type(descriptor, "str")),
+                        }
+                    }
+                }
+            }}
+        }}
+    } reads {
+        ${for attr in owner.attrs(#[gel($($args:tt)*)]) {
+            ${for opt in attr.args.entries((json)) { note(${opt.head}, json); }}
+            ${for opt in attr.args.entries((crate_path = $path:path)) { note(${opt.head}, crate_path); }}
+        }}
+        ${for member in owner.variants
+          for attr in member.attrs(#[gel($($args:tt)*)]) {
+            ${for opt in attr.args.entries((json)) { note(${opt.head}, json); }}
+            ${for opt in attr.args.entries((rename = $value:literal)) { note(${opt.head}, rename); }}
+        }}
+    };
+    derive() ($owner:struct_or_enum) => {
+        ${let paths = match owner.name {
+            _ => {
+                ${for attr in owner.attrs(#[gel($($args:tt)*)])
+                  for opt in attr.args.entries((crate_path = $path:path)) {
+                    ${opt.path}
+                }}
+            };
+        }
+        let runtime = match paths {
+            ($path:path) => { $path };
+            _ => { ::gel_protocol };
+        } {
+            ${when any { for opt in owner.options(gel, (json)) } {
+                impl ${owner.impl_generics} $runtime::queryable::Queryable
+                    for ${owner.name}${owner.type_generics}
+                {
+                    type Args = ();
+
+                    fn decode(decoder: &$runtime::queryable::Decoder, _: &(), bytes: &[u8])
+                        -> Result<Self, $runtime::errors::DecodeError>
+                    {
+                        let json: $runtime::model::Json =
+                            $runtime::queryable::Queryable::decode(decoder, &(), bytes)?;
+                        ::serde_json::from_str(json.as_ref()).map_err($runtime::errors::decode_error)
+                    }
+
+                    fn check_descriptor(
+                        ctx: &$runtime::queryable::DescriptorContext,
+                        type_pos: $runtime::descriptors::TypePos,
+                    ) -> Result<(), $runtime::queryable::DescriptorMismatch> {
+                        <$runtime::model::Json as $runtime::queryable::Queryable>::check_descriptor(ctx, type_pos)
+                    }
+                }
+            }}
+        }}
+    } reads {
+        ${for attr in owner.attrs(#[gel($($args:tt)*)]) {
+            ${for opt in attr.args.entries((json)) { note(${opt.head}, json); }}
+            ${for opt in attr.args.entries((crate_path = $path:path)) { note(${opt.head}, crate_path); }}
+        }}
+    };
+}

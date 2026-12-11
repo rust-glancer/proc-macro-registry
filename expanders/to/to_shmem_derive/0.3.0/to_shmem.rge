@@ -1,0 +1,56 @@
+macro_rules! ToShmem {
+    derive() ($d:struct_or_enum) => {
+        ${let opt_out = match d.name {
+              _ => {
+                  ${when any { for a in d.attrs(#[shmem($($opts:tt)*)])
+                              for opt in a.opts.entries((no_bounds), (no_bounds = true)) } { disabled }}
+              };
+          }
+          let params = match opt_out {
+              (disabled) => { (${d.impl_generics}) };
+              _ => {
+                  ${let p = match d.impl_generics {
+                      () => { () };
+                      (<$t:ident>) => { (<$t: ::to_shmem::ToShmem>) };
+                      (<$t:ident, $u:ident>) => { (<$t: ::to_shmem::ToShmem, $u: ::to_shmem::ToShmem>) };
+                      _ => {};
+                  }
+                  { $p }}
+              };
+          }
+          let [p] = params.entries((($($params:tt)*)))
+          let field_bounds = match d.name {
+              _ => {
+                  ${for field in d.all_fields
+                    when any { for a in field.attrs(#[shmem($($opts:tt)*)])
+                               for opt in a.opts.entries((field_bound), (field_bound = true)) }
+                    { ${field.ty}: ::to_shmem::ToShmem, }}
+              };
+          }
+          let where_clause = match field_bounds {
+              () => { ${d.where_clause} };
+              _ => {
+                  ${let original = match d.where_clause {
+                      (where $($tail:tt)*) => { $tail };
+                      _ => {};
+                  }
+                  { where $field_bounds $original }}
+              };
+          }
+          {
+              impl ${p.params} ::to_shmem::ToShmem for ${d.name}${d.type_generics} $where_clause {
+                  fn to_shmem(&self, builder: &mut ::to_shmem::SharedMemoryBuilder) -> ::to_shmem::Result<Self> {
+                      ::core::unimplemented!()
+                  }
+              }
+          }}
+    } reads {
+        ${for a in d.attrs(#[shmem($($opts:tt)*)])
+          for opt in a.opts.entries((no_bounds), (no_bounds = $enabled:literal))
+          { note(${opt.head}, no_bounds); }}
+        ${for field in d.all_fields
+          for a in field.attrs(#[shmem($($opts:tt)*)])
+          for opt in a.opts.entries((field_bound), (field_bound = $enabled:literal))
+          { note(${opt.head}, field_bound); }}
+    };
+}

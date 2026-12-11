@@ -1,0 +1,52 @@
+macro_rules! Encode {
+    derive() ($d:named_struct) => {
+        ${let concrete = match d.impl_generics { () => { yes }; _ => {}; }
+          let [_] = concrete.entries((yes))
+          when none {
+              for f in d.fields
+              let valid = match f.ty.last_segment {
+                  (Vec<$item:ty>) => {
+                      ${let [count] = f.options(bloop, (count = $width:ident))
+                        let known = match count.width { (u8) => { yes }; (u32) => { yes }; _ => {}; }
+                        { $known }}
+                  };
+                  _ => { ${let [] = f.options(bloop, (count = $width:tt)) { yes }} };
+              }
+              let [] = valid.entries((yes))
+          }
+          {
+              #[automatically_derived]
+              impl ::bloop_protocol::codec::Encode for ${d.name} {
+                  fn encode(&self, out: &mut Vec<u8>) -> Result<(), ::bloop_protocol::codec::EncodeError> {
+                      ${for f in d.fields
+                        let operation = match f.ty.last_segment {
+                            (Vec<u8>) => {
+                                ${let [count] = f.options(bloop, (count = $width:ident))
+                                  { ::bloop_protocol::codec::${concat(encode_bytes_, ${count.width})}(&self.${f.name}, out)? }}
+                            };
+                            (Vec<$item:ty>) => {
+                                ${let [count] = f.options(bloop, (count = $width:ident))
+                                  { ::bloop_protocol::codec::${concat(encode_counted_, ${count.width})}(&self.${f.name}, out)? }}
+                            };
+                            _ => { ::bloop_protocol::codec::Encode::encode(&self.${f.name}, out)? };
+                        }
+                        { $operation; }}
+                      Ok(())
+                  }
+              }
+          }}
+    } reads {
+        ${for f in d.fields for opt in f.options(bloop, ($key:ident = $width:ident))
+          let help = match opt.key { (count) => { note(${opt.key}, count); }; _ => {}; }
+          { $help }}
+    };
+
+    derive() ($d:unit_struct) => {
+        #[automatically_derived]
+        impl ::bloop_protocol::codec::Encode for ${d.name} {
+            fn encode(&self, _: &mut Vec<u8>) -> Result<(), ::bloop_protocol::codec::EncodeError> {
+                Ok(())
+            }
+        }
+    };
+}

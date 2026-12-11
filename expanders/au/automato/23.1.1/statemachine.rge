@@ -1,0 +1,103 @@
+macro_rules! statemachine {
+    // The initial state is listed first in this form. The generated declarations
+    // make the data types available even without the computed observer hook names.
+    ($machine:ident $(: $shared:ty)? {
+        init $first:ident $(: $initial:ty)? { $($first_event:ident => $first_target:ident),* $(,)? }
+        $(, $name:ident $(: $data:ty)? { $($event:ident => $target:ident),* $(,)? })* $(,)?
+    }) => {
+        #[derive(Debug)]
+        pub enum InitError<T> { EmptyId, ObserverError(T) }
+
+        #[derive(Debug)]
+        pub enum TransitionError<T> { ObserverError(T) }
+
+        #[derive(Debug)]
+        pub enum RestoreError { EmptyData, UnexpectedData, InvalidData, InvalidState }
+
+        #[derive(Debug)]
+        pub enum RetrieveError<T> { RestoreError(RestoreError), RetrieverError(T) }
+
+        pub enum Encoded { Json(serde_json::Value) }
+
+        #[async_trait]
+        pub trait Observer<S: Send> {
+            type ID: Send + Sync;
+            type Error;
+
+            async fn on_init<'a>(
+                &mut self, ctx: &mut S, to: State<'a>,
+                id: Option<Self::ID>, data: &($($shared)?),
+            ) -> Result<Option<Self::ID>, Self::Error> {
+                Ok(id)
+            }
+
+            async fn on_transition<'a>(
+                &mut self, ctx: &mut S, from: State<'a>, to: State<'a>,
+                id: &Self::ID, data: &($($shared)?),
+            ) -> Result<(), Self::Error> {
+                Ok(())
+            }
+        }
+
+        #[async_trait]
+        pub trait Retriever<T: Send, U: Observer<T> + Send> {
+            type Error;
+            async fn on_retrieve(
+                &mut self, ctx: &mut T, id: &U::ID,
+            ) -> Result<(String, Encoded, Encoded), Self::Error>;
+        }
+
+        pub struct $machine<S, T: Send, U: Observer<T> + Send> {
+            observer: U,
+            id: U::ID,
+            pub state: S,
+            data: ($($shared)?),
+            phantom: PhantomData<T>,
+        }
+
+        pub enum State<'a> {
+            $first(&'a ($($initial)?)),
+            $($name(&'a ($($data)?)),)*
+        }
+
+        impl<'a> State<'a> {
+            pub fn to_string(&self) -> String {
+                match self {
+                    Self::$first(_) => String::from(stringify!($first)),
+                    $(Self::$name(_) => String::from(stringify!($name)),)*
+                }
+            }
+
+            pub fn data_as_json(&self) -> Result<serde_json::Value, serde_json::Error> {
+                match self {
+                    Self::$first(data) => serde_json::to_value(data),
+                    $(Self::$name(data) => serde_json::to_value(data),)*
+                }
+            }
+        }
+
+        pub enum ${concat(Wrapped, $machine)}<S: Send, T: Observer<S> + Send> {
+            $first($machine<$first, S, T>),
+            $($name($machine<$name, S, T>),)*
+        }
+
+        pub struct $first { data: ($($initial)?) }
+
+        impl $first {
+            pub fn data(&self) -> &($($initial)?) { &self.data }
+        }
+
+        $(
+            pub struct $name { data: ($($data)?) }
+
+            impl $name {
+                pub fn data(&self) -> &($($data)?) { &self.data }
+            }
+        )*
+
+        impl<S: Send, T: Observer<S> + Send> $machine<$first, S, T> {
+            pub fn id(&self) -> &T::ID { &self.id }
+            pub fn data(&self) -> &($($shared)?) { &self.data }
+        }
+    };
+}

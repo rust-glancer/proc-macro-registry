@@ -1,0 +1,221 @@
+macro_rules! Archive {
+    derive() ($d:struct_or_enum) => {
+        ${
+          let override_path = match d.name {
+              _ => {
+                  ${for attr in d.attrs(#[rkyv($($args:tt)*)]) {
+                      ${for opt in attr.args.entries((crate = $path:path)) { (${opt.path}), }}
+                      ${for opt in attr.args.entries((crate)) { (crate), }}
+                  }}
+              };
+          }
+          let runtime = match override_path {
+              () => { (::rkyv) };
+              (($path:path),) => { ($path) };
+              _ => {};
+          }
+          let [r] = runtime.entries((($path:path)))
+          let written = match d.where_clause {
+              (where $($terms:tt)+) => { $terms };
+              _ => {};
+          }
+          when none {
+              for attr in d.attrs(#[rkyv($($args:tt)*)])
+              for opt in attr.args.entries((remote = $ty:path), (as = $ty:ty))
+          }
+          when none {
+              for attr in d.attrs(#[rkyv($($args:tt)*)])
+              for opt in attr.args.entries((archive_bounds($($terms:tt)*)))
+              let supported = match opt.terms {
+                  ($source:ty : $bound:path $(,)?) => { yes };
+                  _ => {};
+              }
+              when none { for _ in supported.entries((yes)) }
+          }
+          // The generated declarations must preserve the shape of the caller's item
+          // and cannot substitute the impl generics if the original has defaults.
+          let kind = match d {
+              ($(#[$($attr:tt)*])* $vis:vis enum $name:ident $(<$($param:ident),+>)? { $($body:tt)* }) => { variants };
+              ($(#[$($attr:tt)*])* $vis:vis struct $name:ident $(<$($param:ident),+>)? { $($body:tt)* }) => { named };
+              ($(#[$($attr:tt)*])* $vis:vis struct $name:ident $(<$($param:ident),+>)? ($($body:tt)*) $($rest:tt)*) => { tuple };
+              ($(#[$($attr:tt)*])* $vis:vis struct $name:ident ;) => { unit };
+              _ => {};
+          }
+          let [_] = kind.entries(($kind:ident))
+          let named_archived = match d.name {
+              _ => {
+                  ${for opt in d.options(rkyv, (archived = $name:ident)) {
+                      (${opt.name}),
+                  }}
+              };
+          }
+          let archived_name = match named_archived {
+              () => { (${concat(Archived, ${d.name})}) };
+              (($name:ident),) => { ($name) };
+              _ => {};
+          }
+          let [a] = archived_name.entries((($name:ident)))
+          let named_resolver = match d.name {
+              _ => {
+                  ${for opt in d.options(rkyv, (resolver = $name:ident)) {
+                      (${opt.name}),
+                  }}
+              };
+          }
+          let resolver_name = match named_resolver {
+              () => { (${concat(${d.name}, Resolver)}) };
+              (($name:ident),) => { ($name) };
+              _ => {};
+          }
+          let [z] = resolver_name.entries((($name:ident)))
+          let archive_bounds = match d.name {
+              _ => {
+                  where
+                  ${for f in d.all_fields let [] = f.options(rkyv, (omit_bounds)) {
+                      ${let [] = f.options(rkyv, (with = $ty:ty)) {
+                          ${f.ty}: ${r.path}::Archive,
+                      }}
+                      ${let [w] = f.options(rkyv, (with = $ty:ty)) {
+                          ${w.ty}: ${r.path}::with::ArchiveWith<${f.ty}>,
+                      }}
+                  }}
+                  ${for attr in d.attrs(#[rkyv($($args:tt)*)])
+                    for opt in attr.args.entries((archive_bounds($source:ty : $bound:path $(,)?))) {
+                      ${opt.source}: ${opt.bound},
+                  }}
+                  ${written}
+              };
+          }
+          let declarations = match d.name {
+              _ => { (Archived ${a.name}), (Resolver ${z.name}) };
+          }
+          {
+              ${for item in declarations.entries((($assoc:ident $name:ident)))
+                let repr = match item.assoc {
+                    (Archived) => { archived };
+                    _ => {};
+                }
+                {
+                  ${let [_] = kind.entries((named)) {
+                      ${let [_] = repr.entries((archived)) { #[repr(C)] }}
+                      ${d.vis} struct ${item.name}${d.impl_generics} ${archive_bounds} {
+                          ${for f in d.fields {
+                              ${let [_] = repr.entries((archived)) { ${f.vis} }}
+                              ${f.name}:
+                              ${let [] = f.options(rkyv, (with = $ty:ty)) {
+                                  <${f.ty} as ${r.path}::Archive>::${item.assoc}
+                              }}
+                              ${let [w] = f.options(rkyv, (with = $ty:ty)) {
+                                  <${w.ty} as ${r.path}::with::ArchiveWith<${f.ty}>>::${item.assoc}
+                              }},
+                          }}
+                      }
+                  }}
+                  ${let [_] = kind.entries((tuple)) {
+                      ${let [_] = repr.entries((archived)) { #[repr(C)] }}
+                      ${d.vis} struct ${item.name}${d.impl_generics}(
+                          ${for f in d.fields {
+                              ${let [_] = repr.entries((archived)) { ${f.vis} }}
+                              ${let [] = f.options(rkyv, (with = $ty:ty)) {
+                                  <${f.ty} as ${r.path}::Archive>::${item.assoc}
+                              }}
+                              ${let [w] = f.options(rkyv, (with = $ty:ty)) {
+                                  <${w.ty} as ${r.path}::with::ArchiveWith<${f.ty}>>::${item.assoc}
+                              }},
+                          }}
+                      ) ${archive_bounds};
+                  }}
+                  ${let [_] = kind.entries((unit)) {
+                      ${let [_] = repr.entries((archived)) { #[repr(C)] }}
+                      ${d.vis} struct ${item.name}${d.impl_generics} ${d.where_clause};
+                  }}
+                  ${let [_] = kind.entries((variants)) {
+                      ${let [_] = repr.entries((archived)) { #[repr(u8)] }}
+                      ${d.vis} enum ${item.name}${d.impl_generics} ${archive_bounds} {
+                          ${for v in d.variants
+                            let shape = match v {
+                                ($(#[$($attr:tt)*])* $name:ident { $($body:tt)* } $(= $discr:expr)?) => { named };
+                                ($(#[$($attr:tt)*])* $name:ident ($($body:tt)*) $(= $discr:expr)?) => { tuple };
+                                _ => {};
+                            }
+                            let fields = match v.name {
+                                _ => {
+                                    ${for f in v.fields {
+                                        ${let [_] = shape.entries((named)) { ${f.name}: }}
+                                        ${let [] = f.options(rkyv, (with = $ty:ty)) {
+                                            <${f.ty} as ${r.path}::Archive>::${item.assoc}
+                                        }}
+                                        ${let [w] = f.options(rkyv, (with = $ty:ty)) {
+                                            <${w.ty} as ${r.path}::with::ArchiveWith<${f.ty}>>::${item.assoc}
+                                        }},
+                                    }}
+                                };
+                            }
+                            {
+                                ${v.name}
+                                ${let [_] = shape.entries((named)) { { ${fields} } }}
+                                ${let [_] = shape.entries((tuple)) { ( ${fields} ) }}
+                                ${let [_] = repr.entries((archived)) { ${v.discriminant} }},
+                            }}
+                      }
+                  }}
+              }}
+
+              impl ${d.impl_generics} ${r.path}::Archive for ${d.name}${d.type_generics}
+              ${archive_bounds}
+              {
+                  type Archived = ${a.name}${d.type_generics};
+                  type Resolver = ${z.name}${d.type_generics};
+
+                  fn resolve(&self, resolver: Self::Resolver, out: ${r.path}::Place<Self::Archived>) {
+                      unimplemented!()
+                  }
+              }
+
+              unsafe impl ${d.impl_generics} ${r.path}::Portable for ${a.name}${d.type_generics}
+              where
+                  ${for f in d.all_fields {
+                      ${let [] = f.options(rkyv, (with = $ty:ty)) {
+                          <${f.ty} as ${r.path}::Archive>::Archived: ${r.path}::Portable,
+                      }}
+                      ${let [w] = f.options(rkyv, (with = $ty:ty)) {
+                          <${w.ty} as ${r.path}::with::ArchiveWith<${f.ty}>>::Archived: ${r.path}::Portable,
+                      }}
+                  }}
+                  ${let predicates = match archive_bounds {
+                      (where $($terms:tt)+) => { $terms };
+                      _ => {};
+                  } { ${predicates} }}
+              {}
+          }}
+    } reads {
+        ${for attr in d.attrs(#[rkyv($($args:tt)*)]) for opt in attr.args.entries((archive_bounds($($terms:tt)*))) { note(${opt.head}, archive_bounds); }}
+        ${for attr in d.attrs(#[rkyv($($args:tt)*)]) {
+            ${for opt in attr.args.entries((crate = $path:path)) {
+                ty(${opt.path});
+                note(${opt.head}, crate_path);
+            }}
+            ${for opt in attr.args.entries((crate)) { note(${opt.head}, crate_path); }}
+        }}
+        ${for attr in d.attrs(#[rkyv($($args:tt)*)]) {
+            ${for opt in attr.args.entries((archived = $name:ident)) { note(${opt.head}, archived); }}
+            ${for opt in attr.args.entries((resolver = $name:ident)) { note(${opt.head}, resolver); }}
+            ${for opt in attr.args.entries((as = $type:ty)) {
+                ty(${opt.type});
+                note(${opt.head}, archive_as);
+            }}
+            ${for opt in attr.args.entries((remote = $type:path)) {
+                ty(${opt.type});
+                note(${opt.head}, remote);
+            }}
+        }}
+        ${for f in d.all_fields
+          for attr in f.attrs(#[rkyv($($args:tt)*)]) {
+              ${for opt in attr.args.entries((with = $type:ty)) {
+                  ty(${opt.type});
+                  note(${opt.head}, with);
+              }}
+              ${for opt in attr.args.entries((omit_bounds)) { note(${opt.head}, omit_bounds); }}
+          }}
+    };
+}

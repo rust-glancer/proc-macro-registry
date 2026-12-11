@@ -1,0 +1,60 @@
+macro_rules! Parse {
+    derive() ($item:named_struct) => {
+        impl ${item.impl_generics} ::syn::parse::Parse for ${item.name}${item.type_generics} ${item.where_clause} {
+            fn parse(__input: ::syn::parse::ParseStream) -> ::syn::Result<Self> {
+                ${for field in item.fields
+                  for attr in field.attrs(#[syn($($options:tt)*)])
+                  for option in attr.options.entries((parenthesized), (braced), (bracketed)) {
+                      let ${concat(__syn_contents_, ${field.name})};
+                  }}
+                Ok(Self {
+                    ${for field in item.fields
+                      let input = match field.name {
+                          _ => {
+                              ${when none { for attr in field.attrs(#[syn($($options:tt)*)])
+                                    for inside in attr.options.entries((in = $group:ident))
+                              } { __input }}
+                              ${for attr in field.attrs(#[syn($($options:tt)*)])
+                                for inside in attr.options.entries((in = $group:ident)) {
+                                    &${concat(__syn_contents_, ${inside.group})}
+                              }}
+                          };
+                      } {
+                          ${field.name}: {
+                              let input = $input;
+                              ${for attr in field.attrs(#[syn($($options:tt)*)]) {
+                                  ${for delimiter in attr.options.entries((parenthesized)) {
+                                      ::syn::parenthesized!(${concat(__syn_contents_, ${field.name})} in input)
+                                  }}
+                                  ${for delimiter in attr.options.entries((braced)) {
+                                      ::syn::braced!(${concat(__syn_contents_, ${field.name})} in input)
+                                  }}
+                                  ${for delimiter in attr.options.entries((bracketed)) {
+                                      ::syn::bracketed!(${concat(__syn_contents_, ${field.name})} in input)
+                                  }}
+                              }}
+                              ${for parse in field.attrs(#[parse($callback:expr $(,)?)]) {
+                                  input.call(${parse.callback})?
+                              }}
+                              ${for parse in field.attrs(#[parse($callback:expr, boxed $(,)?)]) {
+                                  ::std::boxed::Box::new(input.call(${parse.callback})?)
+                              }}
+                              ${when none { for attr in field.attrs(#[syn($($options:tt)*)])
+                                    for delimiter in attr.options.entries((parenthesized), (braced), (bracketed))
+                              }
+                                when none { for parser in field.attrs(parse) } {
+                                  input.parse()?
+                              }}
+                          },
+                    }}
+                })
+            }
+        }
+    };
+
+    derive() ($item:struct_or_enum) => {
+        impl ${item.impl_generics} ::syn::parse::Parse for ${item.name}${item.type_generics} ${item.where_clause} {
+            fn parse(_input: ::syn::parse::ParseStream) -> ::syn::Result<Self> { ::core::unimplemented!() }
+        }
+    };
+}

@@ -1,0 +1,66 @@
+macro_rules! AtatUrc {
+    derive() ($owner:enum_item) => {
+        impl ${owner.impl_generics} atat::AtatUrc
+            for ${owner.name}${owner.type_generics} ${owner.where_clause}
+        {
+            fn parse(response: &[u8]) -> Option<Self> {
+                let index = response.iter().position(|&byte| byte == b':').unwrap_or(response.len());
+                ${for variant in owner.variants
+                  for attr in variant.attrs(#[at_urc($code:literal $($tail:tt)*)])
+                  let shape = match variant {
+                      ($(#[$attrs:meta])* $name:ident $(= $discriminant:expr)?) => { unit };
+                      ($(#[$attrs:meta])* $name:ident ($($rest:tt)*)) => { tuple };
+                      _ => {};
+                  } {
+                    if &response[..index] == ::core::convert::AsRef::<[u8]>::as_ref(${attr.code}) {
+                        ${let [_] = shape.entries((unit)) {
+                            return Some(Self::${variant.name});
+                        }}
+                        ${let [_] = shape.entries((tuple))
+                          let [field] = variant.fields {
+                            return Some(Self::${variant.name}(atat::serde_at::from_slice::<${field.ty}>(response).ok()?));
+                        }}
+                    }
+                }}
+                None
+            }
+        }
+
+        impl ${owner.impl_generics} atat::Parser
+            for ${owner.name}${owner.type_generics} ${owner.where_clause}
+        {
+            fn parse<'a>(buffer: &'a [u8]) -> Result<(&'a [u8], usize), atat::digest::ParseError> {
+                ${for variant in owner.variants
+                  for attr in variant.attrs(#[at_urc($code:literal $($tail:tt)*)])
+                  let options = match attr.tail {
+                      (, $($settings:tt)*) => { $settings };
+                      _ => {};
+                  }
+                  let parser = match options.entry(hook, (parse = $hook:path)) {
+                      ($hook:path) => { $hook };
+                      _ => { atat::digest::parser::urc_helper };
+                  } {
+                    if let Some(result) = atat::digest::parser::try_urc(
+                        $parser(::core::convert::AsRef::<[u8]>::as_ref(${attr.code})), buffer,
+                    ) {
+                        return result;
+                    }
+                }}
+                Err(atat::digest::ParseError::NoMatch)
+            }
+        }
+    } reads {
+        ${for variant in owner.variants
+          for attr in variant.attrs(#[at_urc($code:literal $($tail:tt)*)])
+          let options = match attr.tail {
+              (, $($settings:tt)*) => { $settings };
+              _ => {};
+          } {
+            note(${attr.code}, urc);
+            ${for opt in options.entries((parse = $hook:path)) {
+                note(${opt.head}, urc_parse);
+                expr(${opt.hook});
+            }}
+        }}
+    };
+}

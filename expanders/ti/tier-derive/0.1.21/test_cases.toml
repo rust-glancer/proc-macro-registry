@@ -1,0 +1,57 @@
+version = "0.1.21"
+
+[[case]]
+export = "TierConfig"
+name = "renames, aliases, and direct secret metadata"
+input = '''
+pub struct Config {
+    #[serde(rename = "url", alias = "endpoint")]
+    #[tier(env = "SERVICE_URL", non_empty)]
+    pub address: String,
+    #[tier(secret, deny_sources("env", "cli"))]
+    pub token: String,
+}
+'''
+contains = [
+    "impl::tier::TierMetadataforConfig",
+    '::tier::FieldMetadata::new("url").alias("endpoint").env("SERVICE_URL").non_empty()',
+    '::tier::FieldMetadata::new(stringify!(token)).secret().deny_sources([::tier::SourceKind::Environment,::tier::SourceKind::Arguments,])',
+]
+notes = ["env env", "non_empty non_empty", "secret secret", "deny_sources deny_sources"]
+
+[[case]]
+export = "TierPatch"
+name = "a sparse nested patch forwards optional values at its resolved path"
+input = '''
+struct ConfigPatch {
+    #[tier(path_expr = Config::PATH_ADDRESS)]
+    endpoint: Option<String>,
+    #[tier(nested, path = "db")]
+    database: Option<DatabasePatch>,
+    #[tier(skip)]
+    scratch: String,
+}
+'''
+contains = [
+    "impl::tier::TierPatchforConfigPatch",
+    "ifletSome(value)=&self.endpoint",
+    "::tier::patch::join_patch_prefix(__tier_prefix,(Config::PATH_ADDRESS))",
+    '::tier::patch::join_patch_prefix(__tier_prefix,"db")',
+    "::tier::TierPatch::write_layer(value,__tier_builder,&__tier_path)",
+]
+excludes = ["self.scratch"]
+reads = ["expr Config::PATH_ADDRESS"]
+notes = ["path_expr path_expr", "nested nested", "path path", "skip skip"]
+
+[[case]]
+export = "TierConfig"
+name = "cross-field checks keep navigation for each path expression"
+input = '''
+#[tier(exactly_one_of_expr(Config::PATH_TOKEN, Config::PATH_ADDRESS))]
+struct Config {
+    address: Option<String>,
+    token: Option<String>,
+}
+'''
+contains = ["impl::tier::TierMetadataforConfig"]
+reads = ["expr Config::PATH_TOKEN", "expr Config::PATH_ADDRESS"]

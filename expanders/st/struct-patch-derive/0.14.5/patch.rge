@@ -1,0 +1,68 @@
+macro_rules! Patch {
+    derive() ($d:named_struct) => {
+        ${let plain = match d.impl_generics { () => { supported }; _ => {}; }
+          let [_] = plain.entries((supported))
+          let [] = d.attrs(patch)
+          when none {
+              for field in d.fields
+              for attr in field.attrs(patch)
+              let [] = field.attrs(#[patch(skip $(,)? )])
+          }
+          {
+              ${d.vis} struct ${concat(${d.name},Patch)} {
+                  ${for field in d.fields
+                    let [] = field.options(patch, (skip)) {
+                        pub ${field.name}: Option<${field.ty}>,
+                    }}
+              }
+
+              impl struct_patch::traits::Patch<${concat(${d.name},Patch)}> for ${d.name} ${d.where_clause} {
+                  fn apply(&mut self, patch: ${concat(${d.name},Patch)}) {
+                      ${for field in d.fields
+                        let [] = field.options(patch, (skip)) {
+                            if let Some(value) = patch.${field.name} {
+                                self.${field.name} = value;
+                            }
+                        }}
+                  }
+
+                  fn into_patch(self) -> ${concat(${d.name},Patch)} {
+                      ${concat(${d.name},Patch)} {
+                          ${for field in d.fields
+                            let [] = field.options(patch, (skip)) {
+                                ${field.name}: Some(self.${field.name}),
+                            }}
+                      }
+                  }
+
+                  fn into_patch_by_diff(self, previous: Self) -> ${concat(${d.name},Patch)} {
+                      ${concat(${d.name},Patch)} {
+                          ${for field in d.fields
+                            let [] = field.options(patch, (skip)) {
+                                ${field.name}: if self.${field.name} != previous.${field.name} {
+                                    Some(self.${field.name})
+                                } else {
+                                    None
+                                },
+                            }}
+                      }
+                  }
+
+                  fn new_empty_patch() -> ${concat(${d.name},Patch)} {
+                      ${concat(${d.name},Patch)} {
+                          ${for field in d.fields
+                            let [] = field.options(patch, (skip)) {
+                                ${field.name}: None,
+                            }}
+                      }
+                  }
+              }
+          }}
+    } reads {
+        ${for field in d.fields
+          for attr in field.attrs(#[patch($($args:tt)*)])
+          for opt in attr.args.entries((skip)) {
+              note(${opt.head}, skip);
+          }}
+    };
+}

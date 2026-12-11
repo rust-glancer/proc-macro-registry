@@ -1,0 +1,159 @@
+macro_rules! ArrowSerialize {
+    derive() ($s:tuple_struct) => {
+        ${let [_] = s.options(arrow_field, (transparent))
+          let [f] = s.fields
+          let [] = f.options(arrow_field, (type = $target:literal)) {
+            impl ::arrow2_convert::serialize::ArrowSerialize for ${s.name} {
+                type MutableArrayType = <${f.ty} as ::arrow2_convert::serialize::ArrowSerialize>::MutableArrayType;
+
+                fn new_array() -> Self::MutableArrayType {
+                    <${f.ty} as ::arrow2_convert::serialize::ArrowSerialize>::new_array()
+                }
+
+                fn arrow_serialize(value: &Self, array: &mut Self::MutableArrayType) -> ::arrow2::error::Result<()> {
+                    <${f.ty} as ::arrow2_convert::serialize::ArrowSerialize>::arrow_serialize(&value.0, array)
+                }
+            }
+        }}
+    };
+
+    derive() ($s:named_struct) => {
+        ${let [_] = s.options(arrow_field, (transparent))
+          let [f] = s.fields
+          let [] = f.options(arrow_field, (type = $target:literal)) {
+            impl ::arrow2_convert::serialize::ArrowSerialize for ${s.name} {
+                type MutableArrayType = <${f.ty} as ::arrow2_convert::serialize::ArrowSerialize>::MutableArrayType;
+
+                fn new_array() -> Self::MutableArrayType {
+                    <${f.ty} as ::arrow2_convert::serialize::ArrowSerialize>::new_array()
+                }
+
+                fn arrow_serialize(value: &Self, array: &mut Self::MutableArrayType) -> ::arrow2::error::Result<()> {
+                    <${f.ty} as ::arrow2_convert::serialize::ArrowSerialize>::arrow_serialize(&value.${f.name}, array)
+                }
+            }
+        }}
+
+        ${let [] = s.options(arrow_field, (transparent))
+          when none { for f in s.fields for _ in f.options(arrow_field, (type = $target:literal)) }
+          let fields = match s {
+              _ => { ${for f in s.fields let [] = f.options(arrow_field, (skip)) { field(${f.name}), }} };
+          }
+          let first = match fields {
+              (field($name:ident), $($rest:tt)*) => { $name };
+              _ => {};
+          }
+          let [first] = first.entries(($name:ident)) {
+            #[derive(Debug)]
+            ${s.vis} struct ${concat(Mutable, ${s.name}, Array)} {
+                ${for f in s.fields let [] = f.options(arrow_field, (skip)) {
+                    ${concat(field_, ${f.name})}: <${f.ty} as ::arrow2_convert::serialize::ArrowSerialize>::MutableArrayType,
+                }}
+                data_type: ::arrow2::datatypes::DataType,
+                validity: Option<::arrow2::bitmap::MutableBitmap>,
+            }
+
+            impl ${concat(Mutable, ${s.name}, Array)} {
+                pub fn new() -> Self {
+                    Self {
+                        ${for f in s.fields let [] = f.options(arrow_field, (skip)) {
+                            ${concat(field_, ${f.name})}: <${f.ty} as ::arrow2_convert::serialize::ArrowSerialize>::new_array(),
+                        }}
+                        data_type: <${s.name} as ::arrow2_convert::field::ArrowField>::data_type(),
+                        validity: None,
+                    }
+                }
+            }
+
+            impl Default for ${concat(Mutable, ${s.name}, Array)} {
+                fn default() -> Self { Self::new() }
+            }
+
+            impl<T: ::std::borrow::Borrow<${s.name}>> ::arrow2::array::TryPush<Option<T>>
+                for ${concat(Mutable, ${s.name}, Array)}
+            {
+                fn try_push(&mut self, item: Option<T>) -> ::arrow2::error::Result<()> {
+                    use ::arrow2::array::MutableArray;
+                    let is_valid = item.is_some();
+                    if let Some(value) = item {
+                        let value = value.borrow();
+                        ${for f in s.fields let [] = f.options(arrow_field, (skip)) {
+                            <${f.ty} as ::arrow2_convert::serialize::ArrowSerialize>::arrow_serialize(
+                                &value.${f.name}, &mut self.${concat(field_, ${f.name})},
+                            )?;
+                        }}
+                    } else {
+                        ${for f in s.fields let [] = f.options(arrow_field, (skip)) {
+                            MutableArray::push_null(&mut self.${concat(field_, ${f.name})});
+                        }}
+                    }
+                    if let Some(validity) = &mut self.validity {
+                        validity.push(is_valid);
+                    } else if !is_valid {
+                        let mut validity = ::arrow2::bitmap::MutableBitmap::new();
+                        validity.extend_constant(self.len() - 1, true);
+                        validity.push(false);
+                        self.validity = Some(validity);
+                    }
+                    Ok(())
+                }
+            }
+
+            impl<T: ::std::borrow::Borrow<${s.name}>> ::arrow2::array::TryExtend<Option<T>>
+                for ${concat(Mutable, ${s.name}, Array)}
+            {
+                fn try_extend<I: IntoIterator<Item = Option<T>>>(&mut self, iter: I) -> ::arrow2::error::Result<()> {
+                    for item in iter {
+                        ::arrow2::array::TryPush::try_push(self, item)?;
+                    }
+                    Ok(())
+                }
+            }
+
+            impl ::arrow2::array::MutableArray for ${concat(Mutable, ${s.name}, Array)} {
+                fn data_type(&self) -> &::arrow2::datatypes::DataType { &self.data_type }
+                fn len(&self) -> usize { ::arrow2::array::MutableArray::len(&self.${concat(field_, ${first.name})}) }
+                fn validity(&self) -> Option<&::arrow2::bitmap::MutableBitmap> { self.validity.as_ref() }
+                fn as_box(&mut self) -> Box<dyn ::arrow2::array::Array> {
+                    Box::new(::arrow2::array::StructArray::new(
+                        self.data_type.clone(),
+                        vec![
+                            ${for f in s.fields let [] = f.options(arrow_field, (skip)) {
+                                ::arrow2::array::MutableArray::as_box(&mut self.${concat(field_, ${f.name})}),
+                            }}
+                        ],
+                        self.validity.take().map(Into::into),
+                    ))
+                }
+                fn as_arc(&mut self) -> ::std::sync::Arc<dyn ::arrow2::array::Array> { self.as_box().into() }
+                fn as_any(&self) -> &dyn ::core::any::Any { self }
+                fn as_mut_any(&mut self) -> &mut dyn ::core::any::Any { self }
+                fn push_null(&mut self) {
+                    ::arrow2::array::TryPush::try_push(self, None::<${s.name}>).unwrap();
+                }
+                fn shrink_to_fit(&mut self) {
+                    ${for f in s.fields let [] = f.options(arrow_field, (skip)) {
+                        ::arrow2::array::MutableArray::shrink_to_fit(&mut self.${concat(field_, ${f.name})});
+                    }}
+                    if let Some(validity) = &mut self.validity { validity.shrink_to_fit(); }
+                }
+                fn reserve(&mut self, additional: usize) {
+                    ${for f in s.fields let [] = f.options(arrow_field, (skip)) {
+                        ::arrow2::array::MutableArray::reserve(&mut self.${concat(field_, ${f.name})}, additional);
+                    }}
+                    if let Some(validity) = &mut self.validity { validity.reserve(additional); }
+                }
+            }
+
+            impl ::arrow2_convert::serialize::ArrowSerialize for ${s.name} {
+                type MutableArrayType = ${concat(Mutable, ${s.name}, Array)};
+
+                fn new_array() -> Self::MutableArrayType { Self::MutableArrayType::default() }
+
+                fn arrow_serialize(value: &Self, array: &mut Self::MutableArrayType) -> ::arrow2::error::Result<()> {
+                    ::arrow2::array::TryPush::try_push(array, Some(value))
+                }
+            }
+        }}
+    };
+}

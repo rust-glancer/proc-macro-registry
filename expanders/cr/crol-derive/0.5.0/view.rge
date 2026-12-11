@@ -1,0 +1,40 @@
+macro_rules! View {
+    derive() ($s:named_struct) => {
+        ${let [] = s.options(serde, (rename_all = $value:literal)) {
+            impl ${s.impl_generics} ::crol::View for ${s.name}${s.type_generics} ${s.where_clause} {
+                fn read(source: &::crol::ViewSource<'_>) -> ::std::result::Result<Self, ::crol::Error> {
+                    Ok(Self {
+                        ${for field in s.fields
+                          let path = match field {
+                              _ => {
+                                  ${for path in field.options(crol, (path = $value:literal)) { ${path.value} }}
+                                  ${let [] = field.options(crol, (path = $value:literal)) {
+                                      ${for name in field.options(crol, (rename = $value:literal)) { ${name.value} }}
+                                      ${let [] = field.options(crol, (rename = $value:literal)) {
+                                          ${for name in field.options(serde, (rename = $value:literal)) { ${name.value} }}
+                                          ${let [] = field.options(serde, (rename = $value:literal)) { stringify!(${field.name}) }}
+                                      }}
+                                  }}
+                              };
+                          }
+                          let ty = match field.ty.last_segment {
+                              (Option<$inner:ty>) => { optional(($inner)) };
+                              _ => { required((${field.ty})) };
+                          } {
+                            ${field.name}: {
+                                let steps: Vec<&str> = $path.split('.').collect();
+                                ${for inner in ty.entries((optional(($ty:ty)))) {
+                                    source.optional::<${inner.ty}>(&steps)?
+                                }}
+                                ${for inner in ty.entries((required(($ty:ty)))) {
+                                    ${let [] = field.options(crol, (default)) { source.field::<${inner.ty}>(&steps)? }}
+                                    ${let [_] = field.options(crol, (default)) { source.optional::<${inner.ty}>(&steps)?.unwrap_or_default() }}
+                                }}
+                            },
+                        }}
+                    })
+                }
+            }
+        }}
+    };
+}

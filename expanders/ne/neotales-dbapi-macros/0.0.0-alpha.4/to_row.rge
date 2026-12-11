@@ -1,0 +1,70 @@
+macro_rules! ToRow {
+    derive() ($d:named_struct) => {
+        ${let runtime = match d.name {
+              _ => {
+                  ${let [opt] = d.options(db, (crate = $path:literal))
+                    let parsed = match opt.path {
+                        ("crate") => { crate };
+                        ("::neotales_dbapi") => { ::neotales_dbapi };
+                        ("neotales_dbapi") => { neotales_dbapi };
+                        _ => {};
+                    } { $parsed }}
+                  ${let [] = d.options(db, (crate = $path:literal)) { ::neotales_dbapi }}
+              };
+          }
+          let [_] = runtime.entries(($path:path))
+          {
+              impl ${d.impl_generics} $runtime::query::ToRow for ${d.name}${d.type_generics} ${d.where_clause} {
+                  fn to_named_row(&self) -> $runtime::query::NamedRow {
+                      let mut row = $runtime::query::NamedRow::with_capacity(
+                          0usize ${for field in d.fields let [] = field.options(db, (skip)) { + 1usize }},
+                      );
+                      ${for field in d.fields
+                        let [] = field.options(db, (skip))
+                        let column = match field.name {
+                                  _ => {
+                                      ${let [opt] = field.options(db, (rename = $name:literal)) { ${opt.name} }}
+                                      ${let [] = field.options(db, (rename = $name:literal)) { ::core::stringify!(${field.name}) }}
+                                  };
+                              }
+                        {
+                            ${let [] = field.options(db, (skip_if_none))
+                              { row = row.set($column, ::core::clone::Clone::clone(&self.${field.name})); }}
+                            ${let [_] = field.options(db, (skip_if_none))
+                              {
+                                  if let Some(ref value) = self.${field.name} {
+                                      row = row.set($column, ::core::clone::Clone::clone(value));
+                                  }
+                              }}
+                        }}
+                      row
+                  }
+              }
+          }}
+    } reads {
+        ${for opt in d.options(db, ($key:ident = $value:literal))
+          let help = match opt.key {
+              (table) => { note(${opt.key}, table); };
+              (schema) => { note(${opt.key}, schema); };
+              (crate) => { note(${opt.key}, crate_path); path_in_string(${opt.value}, module); };
+              _ => {};
+          } { $help }}
+        ${for field in d.fields
+          for opt in field.options(db, ($key:ident = $value:literal))
+          let help = match opt.key {
+              (rename) => { note(${opt.key}, rename); };
+              (try_from) => { note(${opt.key}, try_from); path_in_string(${opt.value}, type); };
+              _ => {};
+          } { $help }}
+        ${for field in d.fields
+          for opt in field.options(db, ($key:ident))
+          let help = match opt.key {
+              (primary_key) => { note(${opt.key}, primary_key); };
+              (skip) => { note(${opt.key}, skip); };
+              (skip_if_none) => { note(${opt.key}, skip_if_none); };
+              (default) => { note(${opt.key}, default); };
+              (flatten) => { note(${opt.key}, flatten); };
+              _ => {};
+          } { $help }}
+    };
+}

@@ -1,0 +1,54 @@
+macro_rules! Enum {
+    derive() ($e:enum_item) => {
+        ${when any { for v in e.variants }
+          when none { for v in e.variants for f in v.fields }
+          when none {
+              for v in e.variants
+              let [_] = v.attrs(id)
+              for other in e.variants
+              let [] = other.attrs(id)
+          }
+          {
+              impl Enum for ${e.name} {
+                  fn variants() -> &'static [&'static str] {
+                      &[${for v in e.variants {
+                          ${let [a] = v.attrs(#[name = $name:literal]) { ${a.name}, }}
+                          ${let [] = v.attrs(name) { stringify!(${v.name}), }}
+                      }}]
+                  }
+
+                  fn ids() -> Option<&'static [&'static str]> {
+                      ${when any { for v in e.variants let [_] = v.attrs(id) } {
+                          Some(&[${for v in e.variants
+                              let [a] = v.attrs(#[id = $id:literal]) { ${a.id}, }}])
+                      }}
+                      ${when none { for v in e.variants let [_] = v.attrs(id) } { None }}
+                  }
+
+                  fn to_index(self) -> usize {
+                      let ordered = [${for v in e.variants { Self::${v.name}, }}];
+                      ordered.iter().position(|variant| {
+                          ::core::mem::discriminant(variant) == ::core::mem::discriminant(&self)
+                      }).expect("variant is in declaration order")
+                  }
+
+                  fn from_index(index: usize) -> Self {
+                      let mut ordered = [${for v in e.variants { Self::${v.name}, }}];
+                      if index < ordered.len() {
+                          ordered.swap(0, index);
+                      }
+                      let [first, ..] = ordered;
+                      first
+                  }
+              }
+          }}
+    } reads {
+        ${for v in e.variants for a in v.attrs(#[$key:ident = $value:literal])
+          let help = match a.key {
+              (name) => { note(${a.key}, variant_name); };
+              (id) => { note(${a.key}, variant_id); };
+              _ => {};
+          }
+          { $help }}
+    };
+}

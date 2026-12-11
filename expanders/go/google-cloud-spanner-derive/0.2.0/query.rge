@@ -1,0 +1,51 @@
+macro_rules! Query {
+    derive() ($owner:named_struct) => {
+        const _: () = {
+            use ::google_cloud_spanner::row::{Error as RowError, Row, Struct, TryFromStruct, TryFromValue};
+
+            ${for field in owner.fields
+              let options = match field.name {
+                  _ => {
+                      ${for attr in field.attrs(#[spanner($($args:tt)*)])
+                        for opt in attr.args.entries((name = $value:literal)) {
+                          ${opt.value}
+                      }}
+                  };
+              }
+              let name = match options {
+                  ($value:literal) => { $value };
+                  _ => { unimplemented!() };
+              } {
+                fn ${concat(__spanner_column_, ${field.name})}() -> &'static str { $name }
+            }}
+
+            impl TryFromStruct for ${owner.name} {
+                fn try_from_struct(row: Struct<'_>) -> Result<Self, RowError> {
+                    Ok(Self {
+                        ${for field in owner.fields {
+                            ${field.name}: row.column_by_name(${concat(__spanner_column_, ${field.name})}())?,
+                        }}
+                    })
+                }
+            }
+
+            impl ::core::convert::TryFrom<Row> for ${owner.name} {
+                type Error = RowError;
+
+                fn try_from(row: Row) -> Result<Self, RowError> {
+                    Ok(Self {
+                        ${for field in owner.fields {
+                            ${field.name}: row.column_by_name(${concat(__spanner_column_, ${field.name})}())?,
+                        }}
+                    })
+                }
+            }
+        };
+    } reads {
+        ${for field in owner.fields
+          for attr in field.attrs(#[spanner($($args:tt)*)])
+          for opt in attr.args.entries((name = $value:literal)) {
+            note(${opt.head}, name);
+        }}
+    };
+}

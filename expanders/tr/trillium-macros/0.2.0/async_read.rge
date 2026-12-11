@@ -1,0 +1,73 @@
+macro_rules! AsyncRead {
+    derive() ($(#[$attr:meta])* $vis:vis struct $name:ident <$param:ident> ($field_vis:vis $item:ident $(,)?) ;) => {
+        impl<$param> AsyncRead for $name<$param>
+        where
+            $item: AsyncRead + Unpin,
+            Self: Unpin,
+        {
+            fn poll_read(mut self: std::pin::Pin<&mut Self>, cx: &mut std::task::Context<'_>, buf: &mut [u8]) -> std::task::Poll<std::io::Result<usize>> {
+                std::pin::Pin::new(&mut self.0).poll_read(cx, buf)
+            }
+
+            fn poll_read_vectored(mut self: std::pin::Pin<&mut Self>, cx: &mut std::task::Context<'_>, bufs: &mut [std::io::IoSliceMut<'_>]) -> std::task::Poll<std::io::Result<usize>> {
+                std::pin::Pin::new(&mut self.0).poll_read_vectored(cx, bufs)
+            }
+        }
+    };
+
+    derive() ($s:named_struct) => {
+        ${let [] = s.type_generics.entries((<$($params:tt)*>))
+        let [] = s.where_clause.entries((where $($predicates:tt)*))
+        let marked = match s.name {
+            _ => {
+                ${for candidate in s.fields
+                  let flag = match s.name {
+                      _ => {
+                          ${when any { for attr in candidate.attrs(async_io) } { (yes) }}
+                          ${when any { for attr in candidate.attrs(async_read) } { (yes) }}
+                      };
+                  }
+                  when any { for token in flag.entries(((yes))) }
+                  { (marked) }}
+            };
+        }
+        for field in s.fields
+        let selected = match marked {
+            () => { ${let [_] = s.fields { (yes) }} };
+            ((marked)) => {
+                ${when any { for attr in field.attrs(async_io) } { (yes) }}
+                ${when any { for attr in field.attrs(async_read) } { (yes) }}
+            };
+            _ => {};
+        }
+        when any { for token in selected.entries(((yes))) }
+        {
+            impl AsyncRead for ${s.name} where Self: Unpin {
+                fn poll_read(mut self: std::pin::Pin<&mut Self>, cx: &mut std::task::Context<'_>, buf: &mut [u8]) -> std::task::Poll<std::io::Result<usize>> {
+                    std::pin::Pin::new(&mut self.${field.name}).poll_read(cx, buf)
+                }
+
+                fn poll_read_vectored(mut self: std::pin::Pin<&mut Self>, cx: &mut std::task::Context<'_>, bufs: &mut [std::io::IoSliceMut<'_>]) -> std::task::Poll<std::io::Result<usize>> {
+                    std::pin::Pin::new(&mut self.${field.name}).poll_read_vectored(cx, bufs)
+                }
+            }
+        }}
+    };
+
+    derive() ($s:tuple_struct) => {
+        ${let [] = s.type_generics.entries((<$($params:tt)*>))
+        let [] = s.where_clause.entries((where $($predicates:tt)*))
+        let [field] = s.fields
+        {
+            impl AsyncRead for ${s.name} where Self: Unpin {
+                fn poll_read(mut self: std::pin::Pin<&mut Self>, cx: &mut std::task::Context<'_>, buf: &mut [u8]) -> std::task::Poll<std::io::Result<usize>> {
+                    std::pin::Pin::new(&mut self.0).poll_read(cx, buf)
+                }
+
+                fn poll_read_vectored(mut self: std::pin::Pin<&mut Self>, cx: &mut std::task::Context<'_>, bufs: &mut [std::io::IoSliceMut<'_>]) -> std::task::Poll<std::io::Result<usize>> {
+                    std::pin::Pin::new(&mut self.0).poll_read_vectored(cx, bufs)
+                }
+            }
+        }}
+    };
+}

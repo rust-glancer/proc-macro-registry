@@ -1,0 +1,64 @@
+macro_rules! BinarySerde {
+    derive() ($item:named_struct) => {
+        ${let shape = match item.impl_generics { () => { (supported) }; _ => {}; }
+          let [_] = shape.entries(((supported))) {
+            #[automatically_derived]
+            impl ::binary_serde::BinarySerde for ${item.name} {
+                const SERIALIZED_SIZE: usize = 0 ${for field in item.fields {
+                    + <${field.ty} as ::binary_serde::BinarySerde>::SERIALIZED_SIZE
+                }};
+
+                type RecursiveArray =
+                    ${for field in item.fields { ::binary_serde::recursive_array::RecursiveArrayConcatenation<u8, }}
+                    ::binary_serde::recursive_array::EmptyRecursiveArray
+                    ${for field in item.fields { , <${field.ty} as ::binary_serde::BinarySerde>::RecursiveArray> }};
+
+                fn binary_serialize(&self, buf: &mut [u8], endianness: ::binary_serde::Endianness) {
+                    let mut remaining = buf;
+                    ${for field in item.fields {
+                        let (part, rest) = remaining.split_at_mut(<${field.ty} as ::binary_serde::BinarySerde>::SERIALIZED_SIZE);
+                        ::binary_serde::BinarySerde::binary_serialize(&self.${field.name}, part, endianness);
+                        remaining = rest;
+                    }}
+                }
+
+                fn binary_deserialize(buf: &[u8], endianness: ::binary_serde::Endianness) -> Result<Self, ::binary_serde::DeserializeError> {
+                    let mut remaining = buf;
+                    Ok(Self {
+                        ${for field in item.fields {
+                            ${field.name}: {
+                                let (part, rest) = remaining.split_at(<${field.ty} as ::binary_serde::BinarySerde>::SERIALIZED_SIZE);
+                                remaining = rest;
+                                <${field.ty} as ::binary_serde::BinarySerde>::binary_deserialize(part, endianness)?
+                            },
+                        }}
+                    })
+                }
+            }
+        }}
+    };
+
+    derive() ($item:enum_item) => {
+        ${for repr in item.attrs(#[repr($ty:ident)])
+          when none { for variant in item.variants for field in variant.fields } {
+            impl ::binary_serde::BinarySerde for ${item.name} {
+                const SERIALIZED_SIZE: usize = <${repr.ty} as ::binary_serde::BinarySerde>::SERIALIZED_SIZE;
+                type RecursiveArray = <${repr.ty} as ::binary_serde::BinarySerde>::RecursiveArray;
+
+                fn binary_serialize(&self, buf: &mut [u8], endianness: ::binary_serde::Endianness) {
+                    ::binary_serde::BinarySerde::binary_serialize(&(self.clone() as ${repr.ty}), buf, endianness)
+                }
+
+                fn binary_deserialize(buf: &[u8], endianness: ::binary_serde::Endianness) -> Result<Self, ::binary_serde::DeserializeError> {
+                    let value = <${repr.ty} as ::binary_serde::BinarySerde>::binary_deserialize(buf, endianness)?;
+                    match value {
+                        ${for variant in item.variants {
+                            value if value == (Self::${variant.name} as ${repr.ty}) => Ok(Self::${variant.name}),
+                        }}
+                        _ => Err(::binary_serde::DeserializeError::InvalidEnumValue { enum_name: stringify!(${item.name}) }),
+                    }
+                }
+            }
+        }}
+    };
+}

@@ -1,0 +1,61 @@
+// Adapted for the editor from ve-tos-generic 0.0.7.
+// Copyright (2024) Volcengine. SPDX-License-Identifier: Apache-2.0
+macro_rules! MultipartUploadQuery {
+    derive() ($item:named_struct) => {
+        ${let receiver = match item.name {
+            _ => {
+                ${when none { for attr in item.attrs(use_inner) } { self }}
+                ${when any { for attr in item.attrs(use_inner) } { self.inner }}
+            };
+        }
+        let modes = match item.name {
+            _ => {
+                ${for attr in item.attrs(#[$($arguments:tt)*])
+                  for mode in attr.arguments.entries((handle_stream), (handle_async), (handle_content))
+                  { ${mode.head}, }}
+            };
+        }
+        let kind = match modes {
+            () => { plain };
+            (handle_stream,) => { handle_stream };
+            (handle_async,) => { handle_async };
+            (handle_content,) => { handle_content };
+            _ => {};
+        }
+        for selected in kind.entries((plain), (handle_stream), (handle_async), (handle_content))
+        let implementation = match selected.head {
+            (plain) => { impl };
+            _ => { impl<B> };
+        }
+        let constraints = match selected.head {
+            (handle_stream) => { <B> where B: std::io::Read + Send + 'static };
+            (handle_async) => { <B> where B: Stream<Item = Result<bytes::Bytes, crate::error::TosError>> + Send };
+            (handle_content) => { <B> };
+            _ => {};
+        } {
+            $implementation ${item.name} $constraints {
+                pub fn upload_id(&self) -> &str {
+                    &$receiver.upload_id
+                }
+                pub fn part_number(&self) -> isize {
+                    $receiver.part_number
+                }
+                pub fn set_upload_id(&mut self, upload_id: impl Into<String>){
+                    $receiver.upload_id = upload_id.into();
+                }
+                pub fn set_part_number(&mut self, part_number: isize) {
+                    $receiver.part_number = part_number;
+                }
+            }
+
+             $implementation crate::internal::MultipartUploadQuery for ${item.name} $constraints {
+                fn upload_id(&self) -> &str {
+                    &$receiver.upload_id
+                }
+                fn part_number(&self) -> isize {
+                    $receiver.part_number
+                }
+            }
+        }}
+    };
+}

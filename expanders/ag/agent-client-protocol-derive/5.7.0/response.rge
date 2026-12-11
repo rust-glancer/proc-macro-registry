@@ -1,0 +1,49 @@
+macro_rules! JsonRpcResponse {
+    derive() ($message:struct_or_enum) => {
+        ${let options = match message {
+            _ => {
+                ${for attr in message.attrs(#[response($($args:tt)*)])
+                  for option in attr.args.entries((crate = $value:path))
+                  { ${option.head} = ${option.value}, }}
+            };
+        }
+        let runtime = match options.entry(path, (crate = $path:path)) {
+            ($path:path) => { $path };
+            _ => { agent_client_protocol };
+        }
+        let written = match message.where_clause {
+            (where $($predicates:tt)+) => { $predicates };
+            _ => {};
+        } {
+            #[automatically_derived]
+            impl ${message.impl_generics} $runtime::JsonRpcResponse
+                for ${message.name}${message.type_generics}
+            where
+                Self: ::core::fmt::Debug + ::core::clone::Clone + ::core::marker::Send
+                    + $runtime::__private::serde::Serialize
+                    + $runtime::__private::serde::de::DeserializeOwned + 'static,
+                $written
+            {
+                fn into_json(self, _: &str)
+                    -> ::core::result::Result<$runtime::__private::serde_json::Value, $runtime::Error>
+                {
+                    $runtime::__private::serde_json::to_value(self)
+                        .map_err($runtime::Error::into_internal_error)
+                }
+
+                fn from_json(_: &str, __acp_value: $runtime::__private::serde_json::Value)
+                    -> ::core::result::Result<Self, $runtime::Error>
+                {
+                    $runtime::__private::deserialize_result(__acp_value)
+                }
+            }
+        }}
+    } reads {
+        ${for attr in message.attrs(#[response($($args:tt)*)])
+          for option in attr.args.entries((crate = $value:path))
+          let read = match option.head {
+              (crate) => { note(${option.head}, crate_path); };
+              _ => {};
+          } { $read }}
+    };
+}

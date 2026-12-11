@@ -1,0 +1,151 @@
+version = "0.8.64"
+
+[[case]]
+export = "Immutable"
+name = "possible interior mutability is checked on the field type"
+input = "struct Wrapper<T>(T) where T: Send;"
+contains = ["ImmutableforWrapper<T>whereT:::zerocopy::Immutable,T:Send"]
+
+[[case]]
+export = "Immutable"
+name = "quoted crate path has navigation and prevents a default path assumption"
+input = '#[zerocopy(crate = "renamed::zero")] struct Packet(u8);'
+reads = ['module "renamed::zero"']
+notes = ["runtime crate"]
+excludes = ["Immutable"]
+
+[[case]]
+export = "TryFromBytes"
+name = "checked byte conversion retains generic field bounds"
+input = "struct Checked<T>(T);"
+contains = ["TryFromBytesforChecked<T>whereT:::zerocopy::TryFromBytes"]
+excludes = ["FromZerosforChecked", "::FromBytesforChecked"]
+
+[[case]]
+export = "TryFromBytes"
+name = "C repr permits a checked conversion on an enum"
+input = "#[repr(C)] enum Tag { Value(u8), Other }"
+contains = ["TryFromBytesforTagwhereu8:::zerocopy::TryFromBytes"]
+
+[[case]]
+export = "TryFromBytes"
+name = "an enum without a repr gets no conversion"
+input = "enum Tag { Value(u8), Other }"
+excludes = ["TryFromBytes"]
+
+[[case]]
+export = "FromZeros"
+name = "a fieldless enum with zero discriminant"
+input = "#[repr(u8)] enum State { First = 1, None = 0 }"
+contains = ["TryFromBytesforState", "FromZerosforState"]
+
+[[case]]
+export = "FromZeros"
+name = "nonzero discriminants give no zero conversion"
+input = "#[repr(u8)] enum State { First = 1, Second }"
+excludes = ["FromZeros", "TryFromBytes"]
+
+[[case]]
+export = "FromBytes"
+name = "the unconditional conversion implies both narrower conversions"
+input = "struct Packet<T> { data: T }"
+contains = [
+    "TryFromBytesforPacket<T>whereT:::zerocopy::TryFromBytes",
+    "FromZerosforPacket<T>whereT:::zerocopy::FromZeros",
+    "FromBytesforPacket<T>whereT:::zerocopy::FromBytes",
+]
+
+[[case]]
+export = "FromBytes"
+name = "an invariant prevents FromBytes"
+version = "0.8.66"
+input = "struct Checked(#[zerocopy(invariant(true))] u8);"
+excludes = ["FromBytes", "FromZeros"]
+
+[[case]]
+export = "IntoBytes"
+name = "a transparent wrapper inherits the field's conversion bound"
+input = "#[repr(transparent)] struct Wrapper<T>(T);"
+contains = ["IntoBytesforWrapper<T>whereT:::zerocopy::IntoBytes"]
+
+[[case]]
+export = "IntoBytes"
+name = "packing removes alignment gaps"
+input = "#[repr(C, packed)] struct Record { byte: u8, word: u32 }"
+contains = ["IntoBytesforRecordwhereu8:::zerocopy::IntoBytes,u32:::zerocopy::IntoBytes"]
+
+[[case]]
+export = "IntoBytes"
+name = "an unpacked C record may contain padding"
+input = '#[repr(C)] #[zerocopy(on_error = "skip")] struct Record { byte: u8, word: u32 }'
+excludes = ["IntoBytes"]
+notes = ["on_error on_error"]
+
+[[case]]
+export = "IntoBytes"
+name = "a fieldless integer enum with stronger alignment may contain padding"
+input = "#[repr(u8, align(2))] enum State { Ready, Busy }"
+excludes = ["IntoBytes"]
+
+[[case]]
+export = "Unaligned"
+name = "packing imposes no alignment requirement on the fields"
+input = "#[repr(C, packed(1))] struct Record<T>(T);"
+contains = ["UnalignedforRecord<T>"]
+excludes = ["T:::zerocopy::Unaligned"]
+
+[[case]]
+export = "Unaligned"
+name = "a transparent wrapper keeps its field's alignment bound"
+input = "#[repr(transparent)] struct Record<T>(T);"
+contains = ["UnalignedforRecord<T>whereT:::zerocopy::Unaligned"]
+
+[[case]]
+export = "KnownLayout"
+name = "fixed-size non-C layout has no pointer metadata"
+input = "struct Record(u32);"
+contains = ["KnownLayoutforRecordwhereSelf:::core::marker::Sized", "typePointerMetadata=();"]
+
+[[case]]
+export = "KnownLayout"
+name = "C slice tail supplies pointer metadata"
+input = "#[repr(C)] struct Packet { tag: u8, bytes: [u16] }"
+contains = ["KnownLayoutforPacketwhere[u16]:::zerocopy::KnownLayout", "typePointerMetadata=<[u16]as::zerocopy::KnownLayout>::PointerMetadata;"]
+
+[[case]]
+export = "SplitAt"
+name = "a packed slice projects unaligned elements"
+input = "#[repr(C, packed)] struct Packet { tag: u8, tail: [u16] }"
+contains = ["SplitAtforPacketwhere[u16]:::zerocopy::SplitAt", "typeElem=::zerocopy::Unalign<<[u16]as::zerocopy::SplitAt>::Elem>;"]
+
+[[case]]
+export = "ByteEq"
+name = "equality requires a readable immutable byte representation"
+input = "struct Record<T>(T);"
+contains = ["PartialEqforRecord<T>whereSelf:::zerocopy::IntoBytes+::zerocopy::Immutable", "EqforRecord<T>"]
+
+[[case]]
+export = "ByteHash"
+name = "byte hashing keeps the written bounds"
+input = "struct Record<T>(T) where T: Send;"
+contains = ["HashforRecord<T>whereSelf:::zerocopy::IntoBytes+::zerocopy::Immutable,T:Send", "fnhash_slice"]
+
+[[case]]
+export = "SplitAt"
+name = "an unpacked C slice uses its native element type"
+input = "#[repr(C)] struct Packet([u16]);"
+contains = ["typeElem=<[u16]as::zerocopy::SplitAt>::Elem;"]
+excludes = ["Unalign<"]
+
+[[case]]
+export = "SplitAt"
+name = "packing alone does not define a splittable layout"
+input = "#[repr(packed)] struct Packet([u16]);"
+excludes = ["SplitAt"]
+
+[[case]]
+export = "KnownLayout"
+name = "C layout projects metadata from the final field"
+input = "#[repr(C)] struct Packet<T: ?Sized> { header: u16, flags: u32, tail: T }"
+contains = ["T:::zerocopy::KnownLayout", "typePointerMetadata=<Tas::zerocopy::KnownLayout>::PointerMetadata"]
+excludes = ["u16:::zerocopy::KnownLayout", "u32:::zerocopy::KnownLayout"]

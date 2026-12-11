@@ -1,0 +1,111 @@
+macro_rules! Row {
+    derive() ($row:named_struct) => {
+        ${when any { for field in row.fields }
+          let [] = row.options(clickhouse, (crate = $path:literal))
+          let rename = match row.name {
+              _ => {
+                  ${for _ in row.options(serde, (rename_all = $rule:literal)) { rename, }}
+                  ${for _ in row.options(serde, (rename_all($($rules:tt)*))) { rename, }}
+              };
+          }
+          let value = match row.type_generics {
+              () => { Self };
+              (<$($param:ident),+>) => { Self };
+              (<$lt:lifetime>) => { ${row.name}<'__v> };
+              (<$lt:lifetime, $ty:ident>) => { ${row.name}<'__v, $ty> };
+              (<$lt:lifetime, $t:ident, $u:ident>) => { ${row.name}<'__v, $t, $u> };
+              _ => {};
+          }
+          let implementation = match value {
+              () => {};
+              _ => {
+                  #[automatically_derived]
+                  impl ${row.impl_generics} clickhouse::Row
+                      for ${row.name}${row.type_generics} ${row.where_clause}
+                  {
+                      const NAME: &'static str = stringify!(${row.name});
+                      ${when any { for _ in rename.entries((rename)) } {
+                          const COLUMN_NAMES: &'static [&'static str] = ::core::unimplemented!();
+                      }}
+                      ${let [] = rename.entries((rename)) {
+                      const COLUMN_NAMES: &'static [&'static str] = &[
+                          ${for field in row.fields
+                            let [] = field.options(serde, (skip))
+                            let [] = field.options(serde, (skip_serializing))
+                            let [] = field.options(serde, (skip_deserializing))
+                            let resolved = match field.name {
+                                _ => {
+                                    ${for option in field.options(serde, (rename = $value:literal)) { ${option.value} }}
+                                    ${for option in field.options(serde, rename, (serialize = $value:literal)) { ${option.value} }}
+                                };
+                            }
+                            let name = match resolved {
+                                ($name:literal) => { $name };
+                                _ => { stringify!(${field.name}) };
+                            } { $name, }}
+                      ];
+                      }}
+                      const COLUMN_COUNT: usize = <Self as clickhouse::Row>::COLUMN_NAMES.len();
+                      const KIND: clickhouse::_priv::RowKind = clickhouse::_priv::RowKind::Struct;
+
+                      type Value<'__v> = $value;
+                  }
+              };
+          } { $implementation }}
+    } reads {
+        ${for attr in row.attrs(#[clickhouse($($args:tt)*)])
+          for option in attr.args.entries((crate = $path:literal)) {
+              note(${option.head}, crate_path);
+              path_in_string(${option.path}, module);
+          }}
+        ${for attr in row.attrs(#[serde($($args:tt)*)])
+          for option in attr.args.entries((rename_all = $rule:literal), (rename_all($($rules:tt)*))) {
+              note(${option.head}, rename_all);
+          }}
+        ${for field in row.fields
+          for attr in field.attrs(#[serde($($args:tt)*)])
+          for option in attr.args.entries((rename = $name:literal), (rename($($names:tt)*))) {
+              note(${option.head}, rename);
+          }}
+        ${for field in row.fields
+          for attr in field.attrs(#[serde($($args:tt)*)])
+          for option in attr.args.entries((skip), (skip_serializing), (skip_deserializing)) {
+              note(${option.head}, skip);
+          }}
+    };
+
+    derive() ($row:tuple_struct) => {
+        ${when any { for field in row.fields }
+          let [] = row.options(clickhouse, (crate = $path:literal))
+          let value = match row.type_generics {
+              () => { Self };
+              (<$($param:ident),+>) => { Self };
+              (<$lt:lifetime>) => { ${row.name}<'__v> };
+              (<$lt:lifetime, $ty:ident>) => { ${row.name}<'__v, $ty> };
+              (<$lt:lifetime, $t:ident, $u:ident>) => { ${row.name}<'__v, $t, $u> };
+              _ => {};
+          }
+          let implementation = match value {
+              () => {};
+              _ => {
+                  #[automatically_derived]
+                  impl ${row.impl_generics} clickhouse::Row
+                      for ${row.name}${row.type_generics} ${row.where_clause}
+                  {
+                      const NAME: &'static str = stringify!(${row.name});
+                      const COLUMN_NAMES: &'static [&'static str] = &[];
+                      const COLUMN_COUNT: usize = <Self as clickhouse::Row>::COLUMN_NAMES.len();
+                      const KIND: clickhouse::_priv::RowKind = clickhouse::_priv::RowKind::Struct;
+
+                      type Value<'__v> = $value;
+                  }
+              };
+          } { $implementation }}
+    } reads {
+        ${for attr in row.attrs(#[clickhouse($($args:tt)*)])
+          for option in attr.args.entries((crate = $path:literal)) {
+              note(${option.head}, crate_path);
+              path_in_string(${option.path}, module);
+          }}
+    };
+}

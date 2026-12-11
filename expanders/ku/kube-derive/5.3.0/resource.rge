@@ -1,0 +1,56 @@
+macro_rules! Resource {
+    derive() ($s:named_struct) => {
+        ${let [parent] = s.options(resource, (inherit = $path:path))
+          let [] = s.options(resource, crates, (kube_core = $path:literal))
+          let [] = s.options(resource, crates, (k8s_openapi = $path:literal))
+          let core = match s.name {
+              _ => {
+                  ${let [path] = s.options(resource, crates, (kube_core = $path:path)) { ${path.path} }}
+                  ${let [] = s.options(resource, crates, (kube_core = $path:path)) { ::kube::core }}
+              };
+          }
+          let openapi = match s.name {
+              _ => {
+                  ${let [path] = s.options(resource, crates, (k8s_openapi = $path:path)) { ${path.path} }}
+                  ${let [] = s.options(resource, crates, (k8s_openapi = $path:path)) { ::k8s_openapi }}
+              };
+          }
+          let generic = match s.impl_generics { () => {}; _ => { generic }; }
+          let [] = generic.entries((generic))
+          when any {
+              for f in s.fields
+              let metadata = match f.name { (metadata) => { metadata }; _ => {}; }
+              let [_] = metadata.entries((metadata))
+          } {
+              impl $core::Resource for ${s.name} {
+                  type DynamicType = <${parent.path} as $core::Resource>::DynamicType;
+                  type Scope = <${parent.path} as $core::Resource>::Scope;
+
+                  fn group(dt: &Self::DynamicType) -> ::std::borrow::Cow<'_, str> { unimplemented!() }
+                  fn kind(dt: &Self::DynamicType) -> ::std::borrow::Cow<'_, str> { unimplemented!() }
+                  fn version(dt: &Self::DynamicType) -> ::std::borrow::Cow<'_, str> { unimplemented!() }
+                  fn api_version(dt: &Self::DynamicType) -> ::std::borrow::Cow<'_, str> { unimplemented!() }
+                  fn plural(dt: &Self::DynamicType) -> ::std::borrow::Cow<'_, str> { unimplemented!() }
+                  fn meta(&self) -> &$openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta { unimplemented!() }
+                  fn meta_mut(&mut self) -> &mut $openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta { unimplemented!() }
+              }
+          }}
+    } reads {
+        ${for helper in s.attrs(#[resource($($args:tt)*)]) {
+            ${for opt in helper.args.entries((inherit = $path:literal)) {
+                path_in_string(${opt.path}, type);
+                note(${opt.head}, inherit);
+            }}
+            ${for opt in helper.args.entries((inherit = $path:path)) {
+                ty(${opt.path});
+                note(${opt.head}, inherit);
+            }}
+            ${for crates in helper.args.entries((crates($($args:tt)*))) {
+                ${for opt in crates.args.entries((kube_core = $path:literal), (k8s_openapi = $path:literal)) {
+                    path_in_string(${opt.path}, module);
+                    note(${opt.head}, crate);
+                }}
+            }}
+        }}
+    };
+}

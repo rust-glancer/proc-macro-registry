@@ -1,0 +1,82 @@
+macro_rules! configuration {
+    attr($(validate = $validator:path $(,)?)?) (
+        $(#[$attr:meta])* $vis:vis struct $name:ident {
+            $($field_vis:vis $field:ident: $ty:ty),* $(,)?
+        }
+    ) => {
+        $(#[$attr])*
+        #[derive(
+            ::std::fmt::Debug, ::std::clone::Clone,
+            ::apollo_configuration::private::schemars::JsonSchema,
+            ::apollo_configuration::private::serde::Deserialize,
+        )]
+        #[serde(crate = "::apollo_configuration::private::serde")]
+        #[schemars(crate = "::apollo_configuration::private::schemars")]
+        #[serde(deny_unknown_fields)]
+        $vis struct $name {
+            $(#[serde(default)] $field_vis $field: $ty,)*
+        }
+
+        #[automatically_derived]
+        impl ::core::default::Default for $name {
+            fn default() -> Self {
+                Self { $($field: ::core::default::Default::default(),)* }
+            }
+        }
+
+        #[automatically_derived]
+        impl ::apollo_configuration::Validate for $name {
+            fn validate(&self, mut errors: ::apollo_configuration::ErrorCollector<'_>) {
+                $(let pre_validate_len = { let _ = stringify!($validator); errors.len() };)?
+                $(self.$field.validate(errors.nest(stringify!($field)));)*
+                $(if errors.len() == pre_validate_len { $validator(self, errors); })?
+            }
+        }
+
+        impl ::apollo_configuration::Configuration for $name {}
+    };
+
+    attr() ($item:enum_item) => {
+        ${let shape = match item {
+              ($(#[$attr:meta])* $vis:vis enum $name:ident {
+                  $($(#[config(default)])? $variant:ident),+ $(,)?
+              }) => { plain };
+              _ => {};
+          }
+          let [_] = shape.entries((plain))
+          let defaults = match item {
+              _ => {
+                  ${for variant in item.variants
+                    let [_] = variant.options(config, (default)) { (${variant.name}), }}
+              };
+          }
+          {
+            ${item.outer_attrs}
+            #[derive(
+                ::std::fmt::Debug, ::std::clone::Clone,
+                ::apollo_configuration::private::schemars::JsonSchema,
+                ::apollo_configuration::private::serde::Deserialize,
+            )]
+            #[serde(crate = "::apollo_configuration::private::serde")]
+            #[schemars(crate = "::apollo_configuration::private::schemars")]
+            #[serde(rename_all = "snake_case", deny_unknown_fields)]
+            ${item.vis} enum ${item.name} {
+                ${for variant in item.variants { ${variant.name}, }}
+            }
+
+            ${let [default_variant] = defaults.entries((($name:ident))) {
+                #[automatically_derived]
+                impl ::core::default::Default for ${item.name} {
+                    fn default() -> Self { Self::${default_variant.name} }
+                }
+            }}
+
+            #[automatically_derived]
+            impl ::apollo_configuration::Validate for ${item.name} {
+                fn validate(&self, _errors: ::apollo_configuration::ErrorCollector<'_>) {}
+            }
+
+            impl ::apollo_configuration::Configuration for ${item.name} {}
+        }}
+    };
+}

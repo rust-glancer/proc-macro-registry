@@ -1,0 +1,84 @@
+macro_rules! DeriveEntityModel {
+    derive() ($s:named_struct) => {
+        ${let has_model_name = match s.name { (Model) => { Model }; _ => {}; }
+          let [_] = has_model_name.entries((Model))
+          let generic = match s.impl_generics { () => {}; _ => { generic }; }
+          let [] = generic.entries((generic))
+          when any {
+              for f in s.fields
+              let [] = f.options(sea_orm, (ignore))
+              for pk in f.options(sea_orm, (primary_key))
+          }
+          {
+              ${let [table] = s.options(sea_orm, (table_name = $name:literal)) {
+                  #[derive(Copy, Clone, Default, Debug)]
+                  ${s.vis} struct Entity;
+
+                  impl ::sea_orm::Iden for Entity {
+                      fn unquoted(&self) -> &str { ${table.name} }
+                  }
+                  impl ::sea_orm::IdenStatic for Entity {
+                      fn as_str(&self) -> &'static str { ${table.name} }
+                  }
+                  impl ::sea_orm::EntityName for Entity {
+                      fn table_name(&self) -> &'static str { ${table.name} }
+                      fn schema_name(&self) -> ::core::option::Option<&str> {
+                          ${let [schema] = s.options(sea_orm, (schema_name = $name:literal)) {
+                              ::core::option::Option::Some(${schema.name})
+                          }}
+                          ${let [] = s.options(sea_orm, (schema_name = $name:literal)) {
+                              ::core::option::Option::None
+                          }}
+                      }
+                      fn comment(&self) -> ::core::option::Option<&str> { unimplemented!() }
+                  }
+              }}
+
+              // Column and PrimaryKey variant names depend on SeaORM's case conversion.
+              // The data in each ActiveModel field comes directly from the written struct.
+              #[derive(Clone, Debug, PartialEq)]
+              ${s.vis} struct ActiveModel {
+                  ${for f in s.fields
+                    let [] = f.options(sea_orm, (ignore))
+                    let compound = match f.ty.last_segment {
+                        (BelongsTo $(::)? $(<$ty:ty $(,)?>)?) => { compound };
+                        (HasOne $(::)? $(<$ty:ty $(,)?>)?) => { compound };
+                        (HasMany $(::)? $(<$ty:ty $(,)?>)?) => { compound };
+                        _ => {};
+                    }
+                    let [] = compound.entries((compound)) {
+                        pub ${f.name}: ::sea_orm::ActiveValue<${f.ty}>,
+                    }}
+              }
+
+              impl ::core::default::Default for ActiveModel {
+                  fn default() -> Self { unimplemented!() }
+              }
+              impl ::core::convert::From<${s.name}> for ActiveModel {
+                  fn from(model: ${s.name}) -> Self { unimplemented!() }
+              }
+              impl ::sea_orm::IntoActiveModel<ActiveModel> for ${s.name} {
+                  fn into_active_model(self) -> ActiveModel { unimplemented!() }
+              }
+
+              impl ::sea_orm::FromQueryResult for ${s.name} {
+                  fn from_query_result(row: &::sea_orm::QueryResult, pre: &str)
+                      -> ::core::result::Result<Self, ::sea_orm::DbErr>
+                  { unimplemented!() }
+
+                  fn from_query_result_nullable(row: &::sea_orm::QueryResult, pre: &str)
+                      -> ::core::result::Result<Self, ::sea_orm::TryGetError>
+                  { unimplemented!() }
+              }
+          }}
+    } reads {
+        ${for helper in s.attrs(#[sea_orm($($args:tt)*)]) {
+            ${for opt in helper.args.entries((table_name = $name:literal)) { note(${opt.head}, table_name); }}
+            ${for opt in helper.args.entries((schema_name = $name:literal)) { note(${opt.head}, schema_name); }}
+        }}
+        ${for f in s.fields for helper in f.attrs(#[sea_orm($($args:tt)*)]) {
+            ${for opt in helper.args.entries((ignore)) { note(${opt.head}, ignore); }}
+            ${for opt in helper.args.entries((primary_key)) { note(${opt.head}, primary_key); }}
+        }}
+    };
+}

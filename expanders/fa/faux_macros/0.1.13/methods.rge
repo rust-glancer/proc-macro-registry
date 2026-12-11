@@ -1,0 +1,39 @@
+macro_rules! methods {
+    attr()
+    (impl $owner:ident {
+        $(pub fn $method:ident(&self $(, $arg:ident: $ty:path)* $(,)?) -> $ret:path $body:block)+
+    }) => {
+        impl ${concat(_FauxOriginal_, $owner)} {
+            $(pub fn $method(&self $(, $arg: $ty)*) -> $ret $body)+
+        }
+
+        impl $owner {
+            $(
+                pub fn $method(&self $(, $arg: $ty)*) -> $ret {
+                    match &self.0 {
+                        faux::MaybeFaux::Real(real) => real.$method($($arg),*),
+                        faux::MaybeFaux::Faux(mock) => unsafe {
+                            mock.call_stub(Self::${concat(_faux_, $method)}, stringify!($method), ($($arg),*), "")
+                                .unwrap_or_else(|error| panic!("{}", error))
+                        }
+                    }
+                }
+
+                pub fn ${concat(_when_, $method)}<'m>(
+                    &'m mut self,
+                ) -> faux::When<'m, &'m Self, ($($ty),*), $ret, faux::matcher::AnyInvocation> {
+                    match &mut self.0 {
+                        faux::MaybeFaux::Faux(mock) => {
+                            faux::When::new(Self::${concat(_faux_, $method)}, stringify!($method), mock)
+                        }
+                        faux::MaybeFaux::Real(_) => panic!("cannot stub a real value"),
+                    }
+                }
+
+                pub fn ${concat(_faux_, $method)}(&self, _: ($($ty),*)) -> $ret {
+                    panic!("the faux stub function may not be called directly")
+                }
+            )+
+        }
+    };
+}

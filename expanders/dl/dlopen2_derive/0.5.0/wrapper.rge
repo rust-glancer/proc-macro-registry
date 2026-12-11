@@ -1,0 +1,107 @@
+macro_rules! WrapperApi {
+    derive() ($api:named_struct) => {
+        ${when none {
+            for field in api.fields
+            let visible = match field.vis { () => {}; _ => { public }; }
+            let [_] = visible.entries((public))
+        } {
+            impl ${api.impl_generics} WrapperApi for ${api.name}${api.type_generics} ${api.where_clause} {
+                unsafe fn load(lib: &::dlopen2::raw::Library) -> ::std::result::Result<Self, ::dlopen2::Error> {
+                    unimplemented!()
+                }
+            }
+
+            impl ${api.impl_generics} ${api.name}${api.type_generics} ${api.where_clause} {
+                ${for field in api.fields
+                  let optional = match field.ty.last_segment {
+                      (Option<$ty:ty>) => { yes };
+                      _ => {};
+                  }
+                  let inner = match field.ty.last_segment {
+                      (Option<$ty:ty>) => { $ty };
+                      _ => { ${field.ty} };
+                  }
+                  let attrs = match field.name {
+                      _ => {
+                          ${for attr in field.attrs(#[$key:ident $($args:tt)*])
+                            let kept = match attr.key {
+                                (dlopen2_allow_null) => {};
+                                (dlopen2_name) => {};
+                                _ => { #[${attr.key} ${attr.args}] };
+                            } { $kept }}
+                      };
+                  }
+                  let safety = match inner {
+                      (unsafe $($rest:tt)*) => { unsafe };
+                      _ => {};
+                  }
+                  let safe_type = match inner {
+                      (unsafe $($rest:tt)*) => { $rest };
+                      _ => { $inner };
+                  }
+                  let signature = match safe_type {
+                      (extern $abi:literal $($rest:tt)*) => { $rest };
+                      (extern $($rest:tt)*) => { $rest };
+                      _ => { $safe_type };
+                  }
+                  let wrapper = match signature {
+                      (fn($($args:tt)*) $(-> $out:ty)?) => {
+                          ${let ret = match out {
+                              ($ty:ty) => { $ty };
+                              _ => { () };
+                          }
+                          let result = match optional {
+                              (yes) => { ::core::option::Option<$ret> };
+                              _ => { $ret };
+                          }
+                          let expansion = match args {
+                              ($($param:ident: $ty:ty),* $(,)?) => {
+                                  $attrs pub $safety fn ${field.name}(&self, $args) -> $result { unimplemented!() }
+                                  ${let has = match optional {
+                                      (yes) => {
+                                          $attrs pub fn ${concat(has_, ${field.name})}(&self) -> bool { unimplemented!() }
+                                      };
+                                      _ => {};
+                                  } { $has }}
+                              };
+                              _ => {};
+                          } { $expansion }}
+                      };
+                      (& $($lifetime:lifetime)? mut $ty:ty) => {
+                          ${let methods = match optional {
+                              (yes) => {
+                                  $attrs pub fn ${field.name}(&mut self) -> ::core::option::Option<&mut $ty> { unimplemented!() }
+                              };
+                              _ => {
+                                  $attrs pub fn ${field.name}(&self) -> &$ty { unimplemented!() }
+                                  $attrs pub fn ${concat(${field.name}, _mut)}(&mut self) -> &mut $ty { unimplemented!() }
+                              };
+                          } { $methods }}
+                      };
+                      (& $($lifetime:lifetime)? $ty:ty) => {
+                          ${let ret = match optional {
+                              (yes) => { ::core::option::Option<&$ty> };
+                              _ => { &$ty };
+                          } {
+                              $attrs pub fn ${field.name}(&self) -> $ret { unimplemented!() }
+                          }}
+                      };
+                      _ => {};
+                  } { $wrapper }}
+            }
+        }}
+    } reads {
+        ${for field in api.fields
+          for attr in field.attrs(#[$key:ident = $symbol:literal])
+          let read = match attr.key {
+              (dlopen2_name) => { note(${attr.key}, symbol_name); };
+              _ => {};
+          } { $read }}
+        ${for field in api.fields
+          for attr in field.attrs(#[$key:ident])
+          let read = match attr.key {
+              (dlopen2_allow_null) => { note(${attr.key}, allow_null); };
+              _ => {};
+          } { $read }}
+    };
+}

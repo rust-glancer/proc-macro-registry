@@ -1,0 +1,120 @@
+macro_rules! EsEntity {
+    derive() ($d:named_struct) => {
+        ${
+          let plain = match d.impl_generics { () => { yes }; _ => {}; }
+          let [_] = plain.entries((yes))
+          let [] = d.options(es_entity, (event = $path:literal))
+          let [] = d.options(es_entity, (new = $path:literal))
+          let hydrate_vis = match d.name {
+              _ => {
+                  ${for opt in d.options(es_entity, (hydrator = $vis:literal)) { ${opt.vis}, }}
+              };
+          }
+          let visibility = match hydrate_vis {
+              () => { () };
+              ("pub",) => { (pub) };
+              ("pub(crate)",) => { (pub(crate)) };
+              _ => {};
+          }
+          let [vis] = visibility.entries((($raw:vis)))
+          let stream_field = match d.name {
+              _ => {
+                  ${for f in d.fields
+                    let field = match f.name {
+                        (events) => { (${f.name}) (${f.ty.last_segment}), };
+                        _ => { ${when any { for opt in f.options(es_entity, (events)) } {
+                            (${f.name}) (${f.ty.last_segment}),
+                        }} };
+                    }
+                    { ${field} }}
+              };
+          }
+          let [stream] = stream_field.entries((($member:ident) ($container:ty)))
+          let projection = match stream.container {
+              (EntityEvents<$event:ty, $snapshot:ty $(,)?>) => { $snapshot };
+              (EntityEvents<$event:ty $(,)?>) => { es_entity::NoSnapshot };
+              _ => {};
+          }
+          let [snapshot] = projection.entries(($ty:ty))
+          let event = match d.name { _ => { ${concat(${d.name}, Event)} }; }
+          let new = match d.name { _ => { ${concat(New, ${d.name})} }; }
+          let hydrator = match d.name { _ => { ${concat(${d.name}, Hydrator)} }; }
+          {
+              impl es_entity::EsEntity for ${d.name} {
+                  type Event = ${event};
+                  type New = ${new};
+                  type Snapshot = ${snapshot.ty};
+
+                  fn events_mut(&mut self) -> &mut es_entity::EntityEvents<${event}, ${snapshot.ty}> {
+                      &mut self.${stream.member}
+                  }
+                  fn events(&self) -> &es_entity::EntityEvents<${event}, ${snapshot.ty}> {
+                      &self.${stream.member}
+                  }
+                  fn __entity_id(&self) -> &<${event} as es_entity::EsEvent>::EntityId {
+                      &self.id
+                  }
+              }
+
+              #[derive(Default)]
+              ${vis.raw} struct ${hydrator} {
+                  ${for f in d.fields
+                    let [] = f.options(es_entity, (events))
+                    let skip = match f.name { (events) => { skip }; _ => {}; }
+                    let [] = skip.entries((skip))
+                    let stored = match f.ty.last_segment {
+                        (Option<$inner:ty>) => { ${f.ty} };
+                        _ => { Option<${f.ty}> };
+                    }
+                    { ${f.name}: ${stored}, }}
+              }
+
+              impl ${d.name} {
+                  ${vis.raw} fn hydrator() -> ${hydrator} { ${hydrator}::default() }
+              }
+
+              impl ${hydrator} {
+                  ${for f in d.fields
+                    let [] = f.options(es_entity, (events))
+                    let skip = match f.name { (events) => { skip }; _ => {}; }
+                    let [] = skip.entries((skip))
+                    let setter = match f.ty.last_segment {
+                        (Option<$inner:ty>) => {
+                            ${vis.raw} fn ${f.name}(&mut self, ${f.name}: $inner) -> &mut Self {
+                                self.${f.name} = Some(${f.name});
+                                self
+                            }
+                            ${vis.raw} fn ${concat(maybe_, ${f.name})}(&mut self, ${f.name}: ${f.ty}) -> &mut Self {
+                                self.${f.name} = ${f.name};
+                                self
+                            }
+                        };
+                        _ => {
+                            ${vis.raw} fn ${f.name}(&mut self, ${f.name}: ${f.ty}) -> &mut Self {
+                                self.${f.name} = Some(${f.name});
+                                self
+                            }
+                        };
+                    }
+                    { ${setter} }}
+                  ${vis.raw} fn build(self, events: es_entity::EntityEvents<${event}, ${snapshot.ty}>)
+                      -> Result<${d.name}, es_entity::EntityHydrationError> {
+                      unimplemented!()
+                  }
+              }
+          }}
+    } reads {
+        ${for a in d.attrs(#[es_entity($($args:tt)*)]) {
+            ${for opt in a.args.entries((event = $path:literal)) {
+                path_in_string(${opt.path}, type);
+                note(${opt.head}, event);
+            }}
+            ${for opt in a.args.entries((new = $path:literal)) {
+                path_in_string(${opt.path}, type);
+                note(${opt.head}, new);
+            }}
+        }}
+        ${for f in d.fields for a in f.attrs(#[es_entity($($args:tt)*)])
+          for opt in a.args.entries((events)) { note(${opt.head}, events); }}
+    };
+}

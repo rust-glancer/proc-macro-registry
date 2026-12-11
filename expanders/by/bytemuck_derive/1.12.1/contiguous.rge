@@ -1,0 +1,47 @@
+macro_rules! Contiguous {
+    derive() ($d:enum_item) => {
+        ${let [] = d.all_fields
+          when none {
+              for v in d.variants
+              let unexpected = match v {
+                  ($(#[$attr:meta])* $name:ident $(= $value:expr)?) => {};
+                  _ => { data_variant };
+              }
+              let [_] = unexpected.entries((data_variant))
+          }
+          when any { for variant in d.variants }
+          let sequence = match d.name { _ => {
+              ${for variant in d.variants {
+                  ${let kind = match variant.discriminant {
+                      () => { implicit, };
+                      (= $value:literal) => { start, };
+                      (= - $value:literal) => { start, };
+                      _ => { unsupported, };
+                  } { $kind }}
+              }}
+          }; }
+          let supported = match sequence {
+              (implicit, $(implicit,)*) => { yes };
+              (start, $(implicit,)*) => { yes };
+              _ => {};
+          }
+          let [_] = supported.entries((yes))
+          let [] = d.attrs(bytemuck)
+          let [_] = d.attrs(repr)
+          let [repr] = d.attrs(#[repr($integer:ident $(,)?)])
+          let [_] = repr.integer.entries((u8), (u16), (u32), (u64), (u128), (usize),
+                                          (i8), (i16), (i32), (i64), (i128), (isize))
+          {
+              unsafe impl ::bytemuck::Contiguous for ${d.name} {
+                  type Int = ${repr.integer};
+                  const MIN_VALUE: Self::Int = [${for variant in d.variants { Self::${variant.name} as Self::Int, }}][0];
+                  const MAX_VALUE: Self::Int = {
+                      let values = [${for variant in d.variants { Self::${variant.name} as Self::Int, }}];
+                      values[values.len() - 1]
+                  };
+                  fn from_integer(value: Self::Int) -> ::core::option::Option<Self> { unimplemented!() }
+                  fn into_integer(self) -> Self::Int { unimplemented!() }
+              }
+          }}
+    };
+}

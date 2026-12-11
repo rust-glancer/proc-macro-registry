@@ -1,0 +1,46 @@
+macro_rules! BuiltinOptions {
+    derive() ($d:enum_item) => {
+        ${let header = match d.type_generics {
+            () => { (<'__bash_builtin__cstr>) () };
+            (<$lt:lifetime>) => { (<'__bash_builtin__cstr, $lt>) (where '__bash_builtin__cstr: $lt) };
+            _ => {};
+        }
+        let [header] = header.entries((( $($params:tt)* ) ( $($bounds:tt)* ))) {
+            impl ${header.params} ::bash_builtins::BuiltinOptions<'__bash_builtin__cstr> for ${d.name}${d.type_generics} ${header.bounds} {
+                fn options() -> &'static [u8] {
+                    &[
+                        ${for variant in d.variants for attr in variant.attrs(#[opt = $letter:literal]) {
+                            ${attr.letter} as u8,
+                            ${let [f] = variant.fields {
+                                <${f.ty} as ::bash_builtins::convert::FromWordPointer>::OPTSTR_ARGUMENT,
+                            }}
+                        }}
+                        0,
+                    ]
+                }
+
+                fn from_option(
+                    opt: ::std::os::raw::c_int,
+                    arg: Option<&'__bash_builtin__cstr ::std::ffi::CStr>,
+                ) -> ::bash_builtins::Result<Self> {
+                    match opt {
+                        ${for variant in d.variants for attr in variant.attrs(#[opt = $letter:literal]) {
+                            ${let [] = variant.fields {
+                                value if value == ${attr.letter} as ::std::os::raw::c_int => Ok(Self::${variant.name}),
+                            }}
+                            ${let [f] = variant.fields {
+                                value if value == ${attr.letter} as ::std::os::raw::c_int => {
+                                    <${f.ty} as ::bash_builtins::convert::FromWordPointer>::extract_value(arg).map(Self::${variant.name})
+                                }
+                            }}
+                        }}
+                        _ => {
+                            ::bash_builtins::log::show_usage();
+                            Err(::bash_builtins::Error::Usage)
+                        }
+                    }
+                }
+            }
+        }}
+    };
+}

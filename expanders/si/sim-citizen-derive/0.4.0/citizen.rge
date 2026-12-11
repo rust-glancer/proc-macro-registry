@@ -1,0 +1,88 @@
+macro_rules! Citizen {
+    derive() ($item:named_struct) => {
+        ${let [symbol] = item.options(citizen, (symbol = $symbol:literal))
+          let [version] = item.options(citizen, (version = $version:literal))
+          let implementation = match item.impl_generics {
+              () => {
+                  impl ::sim_citizen::Citizen for ${item.name} {
+                      fn citizen_symbol() -> ::sim_kernel::Symbol { ::sim_citizen::parse_symbol(${symbol.symbol}) }
+                      fn citizen_version() -> u32 { ${version.version} }
+                      fn citizen_arity() -> usize { Self::citizen_fields().len() }
+                      fn citizen_fields() -> &'static [&'static str] {
+                          &[${for field in item.fields sep(,) { ::core::stringify!(${field.name}) }}]
+                      }
+                  }
+
+                  impl ::sim_kernel::Object for ${item.name} {
+                      fn display(&self, cx: &mut ::sim_kernel::Cx) -> ::sim_kernel::Result<String> {
+                          ::core::unimplemented!()
+                      }
+                      fn as_any(&self) -> &dyn ::std::any::Any { self }
+                  }
+
+                  impl ::sim_kernel::ObjectCompat for ${item.name} {
+                      fn class(&self, cx: &mut ::sim_kernel::Cx) -> ::sim_kernel::Result<::sim_kernel::ClassRef> {
+                          ::core::unimplemented!()
+                      }
+                      fn as_expr(&self, cx: &mut ::sim_kernel::Cx) -> ::sim_kernel::Result<::sim_kernel::Expr> {
+                          ::sim_citizen::constructor_expr(cx, self)
+                      }
+                      fn as_object_encoder(&self) -> Option<&dyn ::sim_kernel::ObjectEncode> { Some(self) }
+                  }
+
+                  impl ::sim_kernel::ObjectEncode for ${item.name} {
+                      fn object_encoding(&self, cx: &mut ::sim_kernel::Cx) -> ::sim_kernel::Result<::sim_kernel::ObjectEncoding> {
+                          ${for field in item.fields for opt in field.options(citizen, (with = $codec:path)) {
+                              let _ = ${opt.codec}::encode(&self.${field.name});
+                          }}
+                          ::core::unimplemented!()
+                      }
+                  }
+
+                  impl ::sim_citizen::CitizenRuntime for ${item.name} {
+                      fn citizen_info() -> ::sim_citizen::CitizenInfo {
+                          ::sim_citizen::CitizenInfo {
+                              symbol: ${symbol.symbol},
+                              version: ${version.version},
+                              crate_name: env!("CARGO_PKG_NAME"),
+                              arity: <Self as ::sim_citizen::Citizen>::citizen_arity(),
+                              install: Self::install,
+                              conformance: Self::conformance,
+                          }
+                      }
+
+                      fn conformance(cx: &mut ::sim_kernel::Cx) -> ::sim_kernel::Result<()> {
+                          ${for fixture in item.options(citizen, (fixtures = $function:path)) {
+                              for value in ${fixture.function}() { ::sim_citizen::check_fixture(cx, value)?; }
+                          }}
+                          ::core::unimplemented!()
+                      }
+
+                      fn construct_from_values(
+                          cx: &mut ::sim_kernel::Cx,
+                          args: ::std::vec::Vec<::sim_kernel::Value>,
+                      ) -> ::sim_kernel::Result<Self> {
+                          ::core::unimplemented!()
+                      }
+
+                      fn example() -> Self {
+                          ${when none { for opt in item.options(citizen, (example = $function:path)) } {
+                              <Self as ::std::default::Default>::default()
+                          }}
+                          ${for opt in item.options(citizen, (example = $function:path)) { ${opt.function}() }}
+                      }
+                  }
+              };
+              _ => {};
+          } { ${implementation} }}
+    } reads {
+        ${for attr in item.attrs(#[citizen($($options:tt)*)]) {
+              ${for opt in attr.options.entries((symbol = $symbol:literal)) { note(${opt.head}, symbol); }}
+              ${for opt in attr.options.entries((version = $version:literal)) { note(${opt.head}, version); }}
+              ${for opt in attr.options.entries((example = $example:path)) { note(${opt.head}, example); }}
+              ${for opt in attr.options.entries((fixtures = $fixtures:path)) { note(${opt.head}, fixtures); }}
+          }}
+        ${for field in item.fields for attr in field.attrs(#[citizen($($options:tt)*)])
+          for opt in attr.options.entries((with = $codec:path)) { note(${opt.head}, with); }}
+    };
+}

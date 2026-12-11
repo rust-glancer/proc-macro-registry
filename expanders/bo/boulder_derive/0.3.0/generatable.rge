@@ -1,0 +1,46 @@
+macro_rules! Generatable {
+    derive() ($s:named_struct) => {
+        ${let [] = s.impl_generics.entries(($($generics:tt)+)) {
+            const _: () = {
+                ${s.vis} struct Generator<BoulderTypeMarkerParam> {
+                    marker: ::core::marker::PhantomData<BoulderTypeMarkerParam>,
+                    ${for f in s.fields {
+                        ${f.name}: Box<dyn ::boulder::Generator<Output = ${f.ty}>>,
+                    }}
+                }
+
+                impl<Target> Generator<Target> {
+                    ${for f in s.fields {
+                        pub fn ${f.name}<V>(mut self, generator: V) -> Self
+                        where V: ::boulder::Generator<Output = ${f.ty}> + 'static {
+                            self.${f.name} = Box::new(generator);
+                            self
+                        }
+                    }}
+                }
+
+                impl ::boulder::guts::generator::BoulderBase for ${s.name} {
+                    type Base = Self;
+                }
+
+                impl ::boulder::guts::generator::MiniGeneratable<${s.name}> for ${s.name} {
+                    type Generator = Generator<${s.name}>;
+
+                    fn mini_generator() -> Self::Generator {
+                        ::core::unimplemented!()
+                    }
+                }
+
+                impl ::boulder::guts::generator::MiniGenerator for Generator<${s.name}> {
+                    type Output = ${s.name};
+
+                    fn generate(&mut self) -> Self::Output {
+                        ${s.name} { ${for f in s.fields { ${f.name}: self.${f.name}.generate(), }} }
+                    }
+                }
+            };
+        }}
+    } reads {
+        ${for f in s.fields for opt in f.options(boulder, (generator = $expr:expr)) { expr(${opt.expr}); }}
+    };
+}

@@ -1,0 +1,47 @@
+macro_rules! log {
+    attr($($args:tt)*) ($f:fn_item) => {
+        ${let level = match args {
+              (debug) => { DEBUG };
+              (info) => { INFO };
+              (warn) => { WARN };
+              (error) => { ERROR };
+              (trace) => { TRACE };
+              _ => {};
+          }
+          let signature = match f {
+              ($(#[$attr:meta])* $visibility:vis fn $name:ident $params:tt $body:block) => {
+                  ($name plain $params () $body)
+              };
+              ($(#[$attr:meta])* $visibility:vis fn $name:ident $params:tt -> $result:ty $body:block) => {
+                  ($name plain $params ($result) $body)
+              };
+              ($(#[$attr:meta])* $visibility:vis async fn $name:ident $params:tt $body:block) => {
+                  ($name async_fn $params () $body)
+              };
+              ($(#[$attr:meta])* $visibility:vis async fn $name:ident $params:tt -> $result:ty $body:block) => {
+                  ($name async_fn $params ($result) $body)
+              };
+              _ => {};
+          }
+          let selected = match level {
+              ($level:ident) => { ${signature} };
+              _ => {};
+          }
+          {
+              ${let [] = selected.entries((($name:ident $mode:ident $params:tt $result:tt $body:block))) { $f }}
+              ${let [method] = selected.entries((($name:ident $mode:ident $params:tt $result:tt $body:block)))
+                let kind = match method.mode { (async_fn) => { async }; _ => {}; }
+                let result = match method.result { (($ty:ty)) => { -> $ty }; _ => {}; }
+                {
+                    #[allow(unused_must_use, unreachable_code)]
+                    ${f.outer_attrs}
+                    ${kind} fn ${method.name} ${method.params} ${result} {
+                        use okstd::oklog::setup_logging;
+                        use tracing::level_filters::LevelFilter;
+                        setup_logging(LevelFilter::${level});
+                        return ${method.body}
+                    }
+                }}
+          }}
+    };
+}

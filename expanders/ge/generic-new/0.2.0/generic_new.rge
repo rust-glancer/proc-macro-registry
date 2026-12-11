@@ -1,0 +1,39 @@
+macro_rules! GenericNew {
+    derive() ($s:named_struct) => {
+        impl ${s.name} {
+            pub fn new(
+                ${for f in s.fields sep(,) {
+                    ${let [] = f.attrs(generic_new)
+                      let input = match f.ty {
+                          (String) => { impl ::std::convert::AsRef<::std::primitive::str> };
+                          (PathBuf) => { impl ::std::convert::AsRef<::std::path::Path> };
+                          (Vec<String>) => { impl ::std::iter::IntoIterator<Item = impl AsRef<::std::primitive::str>> };
+                          (Vec<PathBuf>) => { impl ::std::iter::IntoIterator<Item = impl AsRef<::std::path::Path>> };
+                          (Vec<$item:ty>) => { impl ::std::iter::IntoIterator<Item = $item> };
+                          _ => { ${f.ty} };
+                      } { ${f.name}: $input }}
+                    ${let [_] = f.attrs(#[generic_new(ignore)]) { ${f.name}: ${f.ty} }}
+                    ${for attr in f.attrs(#[generic_new($($opts:tt)*)])
+                      let ty = match attr.opts {
+                          (ty = $ty:ty, converter = $converter:expr $(,)?) => { $ty };
+                          (converter = $converter:expr, ty = $ty:ty $(,)?) => { $ty };
+                          _ => {};
+                      }
+                      let [arg] = ty.entries(($ty:ty)) { ${f.name}: ${arg.ty} }}
+                }}
+            ) -> Self {
+                ::core::unimplemented!()
+            }
+        }
+    } reads {
+        ${for f in s.fields for attr in f.attrs(#[generic_new($($opts:tt)*)])
+          for opt in attr.opts.entries((ignore), (ty = $ty:ty), (converter = $converter:expr))
+          let description = match opt.head {
+              (ignore) => { ignore };
+              (ty) => { custom_type };
+              _ => { converter };
+          } {
+            note(${opt.head}, $description);
+        }}
+    };
+}

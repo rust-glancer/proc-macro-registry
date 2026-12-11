@@ -1,0 +1,45 @@
+macro_rules! unsafe_target_feature {
+    attr($feature:literal) ($item:fn_item) => {
+        ${let annotated = match item {
+            ($(#[$attr:meta])* $vis:vis unsafe fn $name:ident $($rest:tt)*) => {
+                #[target_feature(enable = $feature)]
+                $item
+            };
+            ($(#[$attr:meta])* $vis:vis fn $name:ident $parameters:tt $(-> $ret:ty)? $body:block) => {
+                ${let args = match parameters {
+                    (($($args:tt)*)) => { $args };
+                    _ => {};
+                }
+                  let valid = match parameters {
+                      (($($name:ident : $ty:ty),* $(,)?)) => { supported };
+                      _ => {};
+                  }
+                  let output = match ret {
+                      ($ty:ty) => { -> $ty };
+                      _ => {};
+                  } {
+                      ${when none { let [_] = valid.entries((supported)) } { $item }}
+                      ${let [_] = valid.entries((supported)) {
+                          #[inline(always)]
+                          ${when any { for attr in item.attrs(test) } { #[cfg(target_feature = $feature)] }}
+                          ${for attr in item.attrs(#[$($tokens:tt)*])
+                            let carried = match attr.tokens {
+                                (inline) => {};
+                                (inline(always)) => {};
+                                _ => { #[${attr.tokens}] };
+                            } { $carried }}
+                          ${item.vis} fn ${item.name} $parameters $output {
+                              #[target_feature(enable = $feature)]
+                              ${when any { for attr in item.attrs(inline) } { #[inline] }}
+                              unsafe fn ${concat(_impl_, ${item.name})} $parameters $output $body
+                              unsafe {
+                                  ${concat(_impl_, ${item.name})}(${for arg in args.entries(($name:ident : $ty:ty)) sep(,) { ${arg.name} }})
+                              }
+                          }
+                      }}
+                  }}
+            };
+            _ => { $item };
+        } { $annotated }}
+    };
+}

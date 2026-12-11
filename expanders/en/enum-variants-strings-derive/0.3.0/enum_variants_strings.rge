@@ -1,0 +1,67 @@
+macro_rules! EnumVariantsStrings {
+    derive() ($e:enum_item) => {
+        ${let variants = match e {
+              _ => {
+                  ${for v in e.variants
+                    let names = match v {
+                        _ => {
+                            ${let [a] = v.attrs(#[enum_variants_strings_mappings($($names:tt)*)]) { ${a.names} }}
+                            ${let [] = v.attrs(enum_variants_strings_mappings)
+                              let [_] = e.options(enum_variants_strings_transform, (transform = "none")) {
+                                stringify!(${v.name})
+                            }}
+                        };
+                    }
+                    let shape = match v {
+                        ($(#[$a:meta])* $name:ident { $($fields:tt)* } $(= $disc:expr)?) => {
+                            shape((Self::$name { .. }), (Self::$name { ${for f in v.fields { ${f.name}: Default::default(), }} }))
+                        };
+                        ($(#[$a:meta])* $name:ident ($($fields:tt)*) $(= $disc:expr)?) => {
+                            shape((Self::$name(..)), (Self::$name(${for _ in v.fields sep(,) { Default::default() }})))
+                        };
+                        _ => { shape((Self::${v.name}), (Self::${v.name})) };
+                    }
+                    let [variant] = shape.entries((shape(($($pat:tt)*), ($expr:expr))))
+                    when any { for _ in names.entries(($text:expr)) } {
+                        mapping((${variant.pat}), (${variant.expr}), ($names)),
+                    }}
+              };
+          } {
+            impl ::enum_variants_strings::EnumVariantsStrings for ${e.name} {
+                fn from_str(input: &str) -> Result<Self, &[&str]> {
+                    match input {
+                        ${for v in variants.entries((mapping(($($pat:tt)*), ($expr:expr), ($($names:tt)*)))) {
+                            ${for a in v.names.entries(($text:expr)) {
+                                name if name == ${a.text} => Ok(${v.expr}),
+                            }}
+                        }}
+                        _ => Err(&[
+                            ${for v in variants.entries((mapping(($($pat:tt)*), ($expr:expr), ($($names:tt)*))))
+                              for a in v.names.entries(($text:expr)) { ${a.text}, }}
+                        ]),
+                    }
+                }
+
+                fn to_str(&self) -> &'static str {
+                    match self {
+                        ${for v in variants.entries((mapping(($($pat:tt)*), ($expr:expr), ($($names:tt)*)))) {
+                            ${v.pat} => {
+                                let names = [${for a in v.names.entries(($text:expr)) { ${a.text}, }}];
+                                names[names.len() - 1]
+                            },
+                        }}
+                        _ => unimplemented!(),
+                    }
+                }
+            }
+        }}
+    } reads {
+        ${for a in e.attrs(#[enum_variants_strings_transform($($args:tt)*)])
+          for opt in a.args.entries((transform = $text:literal)) { note(${opt.head}, transform); }}
+        ${for v in e.variants for a in v.attrs(#[$name:ident($($args:tt)*)])
+          let help = match a.name {
+              (enum_variants_strings_mappings) => { note(${a.name}, mappings); };
+              _ => {};
+          } { $help }}
+    };
+}

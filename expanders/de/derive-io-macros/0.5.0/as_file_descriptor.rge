@@ -1,0 +1,104 @@
+macro_rules! AsFileDescriptor {
+    derive() ($d:struct_or_enum) => {
+        ${let layout = match d {
+              ($(#[$attr:meta])* $vis:vis struct $($tail:tt)*) => { supported };
+              _ => {};
+          }
+          let [_] = layout.entries((supported))
+          let marked = match d.name {
+              _ => {
+                  ${for field in d.fields
+                    when any { for attr in field.attrs(descriptor) }
+                    { (found), }}
+              };
+          }
+          let [_] = marked.entries(((found)))
+          for field in d.fields
+          let [_] = field.attrs(descriptor)
+          when none {
+              for attr in field.attrs(#[descriptor($($args:tt)*)])
+              for opt in attr.args.entries(($written:meta))
+              let [] = opt.written.entries((as_fd = $callback:ident), (as_raw_fd = $callback:ident), (as_handle = $callback:ident), (as_raw_handle = $callback:ident))
+          }
+          let access = match field {
+              ($(#[$attr:meta])* $vis:vis $name:ident : $ty:ty) => { ($name) };
+              _ => { ${let [_] = d.fields { (0) }} };
+          }
+          let [member] = access.entries((($part:tt)))
+          {
+              #[cfg(unix)]
+              impl ${d.impl_generics} ::std::os::fd::AsFd for ${d.name}${d.type_generics}
+              ${let predicates = match d.where_clause {
+                  (where $($written:tt)*) => { where ${field.ty}: ::std::os::fd::AsFd, $written };
+                  _ => { where ${field.ty}: ::std::os::fd::AsFd };
+              } { ${predicates} }}
+              {
+                  fn as_fd(&self) -> ::std::os::fd::BorrowedFd<'_> {
+                      ${let [] = field.options(descriptor, (as_fd = $callback:ident)) {
+                          ::std::os::fd::AsFd::as_fd(&self.${member.part})
+                      }}
+                      ${let [override] = field.options(descriptor, (as_fd = $callback:ident)) {
+                          ${override.callback}(&self.${member.part})
+                      }}
+                  }
+              }
+
+              #[cfg(unix)]
+              impl ${d.impl_generics} ::std::os::fd::AsRawFd for ${d.name}${d.type_generics}
+              ${let predicates = match d.where_clause {
+                  (where $($written:tt)*) => { where ${field.ty}: ::std::os::fd::AsRawFd, $written };
+                  _ => { where ${field.ty}: ::std::os::fd::AsRawFd };
+              } { ${predicates} }}
+              {
+                  fn as_raw_fd(&self) -> ::std::os::fd::RawFd {
+                      ${let [] = field.options(descriptor, (as_raw_fd = $callback:ident)) {
+                          ::std::os::fd::AsRawFd::as_raw_fd(&self.${member.part})
+                      }}
+                      ${let [override] = field.options(descriptor, (as_raw_fd = $callback:ident)) {
+                          ${override.callback}(&self.${member.part})
+                      }}
+                  }
+              }
+
+              #[cfg(windows)]
+              impl ${d.impl_generics} ::std::os::windows::io::AsHandle for ${d.name}${d.type_generics}
+              ${let predicates = match d.where_clause {
+                  (where $($written:tt)*) => { where ${field.ty}: ::std::os::windows::io::AsHandle, $written };
+                  _ => { where ${field.ty}: ::std::os::windows::io::AsHandle };
+              } { ${predicates} }}
+              {
+                  fn as_handle(&self) -> ::std::os::windows::io::BorrowedHandle<'_> {
+                      ${let [] = field.options(descriptor, (as_handle = $callback:ident)) {
+                          ::std::os::windows::io::AsHandle::as_handle(&self.${member.part})
+                      }}
+                      ${let [override] = field.options(descriptor, (as_handle = $callback:ident)) {
+                          ${override.callback}(&self.${member.part})
+                      }}
+                  }
+              }
+
+              #[cfg(windows)]
+              impl ${d.impl_generics} ::std::os::windows::io::AsRawHandle for ${d.name}${d.type_generics}
+              ${let predicates = match d.where_clause {
+                  (where $($written:tt)*) => { where ${field.ty}: ::std::os::windows::io::AsRawHandle, $written };
+                  _ => { where ${field.ty}: ::std::os::windows::io::AsRawHandle };
+              } { ${predicates} }}
+              {
+                  fn as_raw_handle(&self) -> ::std::os::windows::io::RawHandle {
+                      ${let [] = field.options(descriptor, (as_raw_handle = $callback:ident)) {
+                          ::std::os::windows::io::AsRawHandle::as_raw_handle(&self.${member.part})
+                      }}
+                      ${let [override] = field.options(descriptor, (as_raw_handle = $callback:ident)) {
+                          ${override.callback}(&self.${member.part})
+                      }}
+                  }
+              }
+          }}
+    } reads {
+        ${for field in d.all_fields for attr in field.attrs(#[descriptor($($args:tt)*)])
+          for opt in attr.args.entries((as_fd = $callback:ident), (as_raw_fd = $callback:ident), (as_handle = $callback:ident), (as_raw_handle = $callback:ident)) {
+              note(${opt.head}, callback);
+              expr(${opt.callback});
+          }}
+    };
+}

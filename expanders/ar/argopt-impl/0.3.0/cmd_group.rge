@@ -1,0 +1,65 @@
+macro_rules! cmd_group {
+    attr($($args:tt)*) ($f:fn_item) => {
+        ${let source = match f {
+              ($(#[$attrs:meta])* $vis:vis fn $name:ident($($params:tt)*) $(-> $ret:ty)? $body:block) => {
+                  ([] [$params] [$ret] [$body])
+              };
+              ($(#[$attrs:meta])* $vis:vis async fn $name:ident($($params:tt)*) $(-> $ret:ty)? $body:block) => {
+                  ([async] [$params] [$ret] [$body])
+              };
+              _ => {};
+          }
+          let [sig] = source.entries((( [$($asyncness:tt)*] [$($params:tt)*] [$($ret:tt)*] [$body:block] )))
+          let output = match sig.ret {
+              ($ret:ty) => { -> $ret };
+              _ => {};
+          }
+          let module = match f.name { _ => { ${concat(__, ${f.name}, __impl)} }; }
+          let [choices] = args.entries((commands = [$($list:tt)*]))
+          {
+              #[doc(hidden)]
+              pub mod $module {
+                  use ::argopt::clap;
+                  use super::*;
+
+                  #[derive(clap::Parser)]
+                  ${for attr in f.attrs(#[doc = $doc:literal]) { #[doc = ${attr.doc}] }}
+                  ${for attr in f.attrs(#[opt($($args:tt)*)]) { #[clap(${attr.args})] }}
+                  pub struct Main_options_type {
+                      ${when any { for verbose in args.entries((verbose), (verbose = true)) } {
+                          #[clap(short, long, parse(from_occurrences), global = true)]
+                          pub verbose: usize,
+                      }}
+                      #[clap(subcommand)]
+                      pub commands: Main_commands,
+                  }
+
+                  #[derive(clap::Subcommand)]
+                  pub enum Main_commands {
+                      ${for command in choices.list.entries(($name:ident))
+                        let variant = match command.name { _ => { ${concat(Constr_, ${command.name})} }; }
+                        let source = match command.name { _ => { ${concat(__, ${command.name}, __impl)} }; }
+                        let options = match command.name { _ => { ${concat(Options_, ${command.name})} }; }
+                        {
+                            #[clap(flatten)]
+                            $variant($source::$options),
+                        }}
+                  }
+              }
+
+              ${f.vis} ${sig.asyncness} fn ${f.name}(${sig.params}) $output {
+                  ${sig.body}
+                  let options = <$module::Main_options_type as ::argopt::clap::Parser>::parse();
+                  match options.commands {
+                      ${for command in choices.list.entries(($name:ident))
+                        let variant = match command.name { _ => { ${concat(Constr_, ${command.name})} }; }
+                        { $module::Main_commands::$variant(opts) => ${command.name}(opts), }}
+                  }
+              }
+          }}
+    } reads {
+        ${for option in args.entries((verbose)) { note(${option.head}, verbose); }}
+        ${for option in args.entries((commands = [$($list:tt)*]))
+          for command in option.list.entries(($target:path)) { expr(${command.target}); }}
+    };
+}

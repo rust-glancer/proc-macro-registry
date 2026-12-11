@@ -1,0 +1,46 @@
+macro_rules! async_test {
+    attr($($args:tt)*) ($function:fn_item) => {
+        ${let timeout_arg = match args {
+            () => { 5 };
+            (timeout_sec = $seconds:literal) => { $seconds };
+            _ => {};
+        }
+        let harness = match function {
+            ($(#[$attrs:meta])* $vis:vis async fn $name:ident () $(-> $ret:ty)? $body:block) => {
+                ${let output = match ret {
+                    ($ty:ty) => { -> $ty };
+                    _ => {};
+                }
+                let wrapper = match timeout_arg {
+                    ($seconds:literal) => {
+                        #[test]
+                        ${function.outer_attrs}
+                        $vis fn $name() {
+                            async fn $name() $output $body
+                            safina::timer::start_timer_thread();
+                            let executor = safina::executor::Executor::builder()
+                                .with_async_threads(2)
+                                .with_blocking_threads(1)
+                                .with_thread_name_prefix("test_")
+                                .build()
+                                .unwrap();
+                            let result = executor.block_on(safina::timer::with_timeout(
+                                $name(),
+                                Duration::from_secs($seconds),
+                            ));
+                            if result.is_err() {
+                                panic!("async test timed out");
+                            }
+                        }
+                    };
+                    _ => { $function };
+                } { $wrapper }}
+            };
+            _ => { $function };
+        } { $harness }}
+    } reads {
+        ${for option in args.entries((timeout_sec = $seconds:literal)) {
+            note(${option.head}, timeout_sec);
+        }}
+    };
+}

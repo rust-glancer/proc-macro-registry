@@ -1,0 +1,149 @@
+macro_rules! Options {
+    derive() ($item:named_struct) => {
+        impl ${item.impl_generics} ::gumdrop::Options for ${item.name}${item.type_generics}
+            ${item.where_clause}
+        {
+            fn parse<S: ::std::convert::AsRef<str>>(
+                _: &mut ::gumdrop::Parser<S>,
+            ) -> ::std::result::Result<Self, ::gumdrop::Error> {
+                unimplemented!()
+            }
+
+            fn parse_command<S: ::std::convert::AsRef<str>>(
+                _: &str, _: &mut ::gumdrop::Parser<S>,
+            ) -> ::std::result::Result<Self, ::gumdrop::Error> {
+                unimplemented!()
+            }
+
+            fn command(&self) -> ::std::option::Option<&dyn ::gumdrop::Options> { unimplemented!() }
+            fn command_name(&self) -> ::std::option::Option<&'static str> { unimplemented!() }
+            fn help_requested(&self) -> bool { unimplemented!() }
+            fn usage() -> &'static str { unimplemented!() }
+            fn self_usage(&self) -> &'static str { unimplemented!() }
+            fn command_list() -> ::std::option::Option<&'static str> { unimplemented!() }
+            fn self_command_list(&self) -> ::std::option::Option<&'static str> { unimplemented!() }
+            fn command_usage(_: &str) -> ::std::option::Option<&'static str> { unimplemented!() }
+        }
+    } reads {
+        ${for field in item.fields
+          for opt in field.options(options, parse, ($key:ident = $parser:literal))
+          let detail = match opt.key {
+            (from_str) => { note(${opt.key}, parse); path_in_string(${opt.parser}, value); };
+            (try_from_str) => { note(${opt.key}, parse); path_in_string(${opt.parser}, value); };
+            _ => {};
+          } { $detail }}
+        ${for field in item.fields
+          for opt in field.options(options, ($key:ident = $value:literal))
+          let detail = match opt.key {
+            (short) => { note(${opt.key}, short); };
+            (long) => { note(${opt.key}, long); };
+            (default) => { note(${opt.key}, default); };
+            _ => {};
+          } { $detail }}
+        ${for field in item.fields
+          for opt in field.options(options, ($key:ident))
+          let detail = match opt.key {
+            (required) => { note(${opt.key}, required); };
+            (free) => { note(${opt.key}, free); };
+            (command) => { note(${opt.key}, command); };
+            (count) => { note(${opt.key}, count); };
+            (help) => { note(${opt.key}, help); };
+            (no_short) => { note(${opt.key}, no_short); };
+            _ => {};
+          } { $detail }}
+    };
+
+    derive() ($item:enum_item) => {
+        ${when none {
+            for variant in item.variants
+            let invalid = match variant {
+                ($(#[$attr:meta])* $name:ident($(#[$field_attr:meta])* $ty:ty $(,)?)) => {};
+                _ => { invalid };
+            }
+            let [_] = invalid.entries((invalid))
+        } {
+            impl ${item.impl_generics} ::gumdrop::Options for ${item.name}${item.type_generics}
+                ${item.where_clause}
+            {
+                fn parse<__S: ::std::convert::AsRef<str>>(
+                    parser: &mut ::gumdrop::Parser<__S>,
+                ) -> ::std::result::Result<Self, ::gumdrop::Error> {
+                    let arg = parser.next_arg().ok_or_else(::gumdrop::Error::missing_command)?;
+                    Self::parse_command(arg, parser)
+                }
+
+                fn parse_command<__S: ::std::convert::AsRef<str>>(
+                    _: &str, _: &mut ::gumdrop::Parser<__S>,
+                ) -> ::std::result::Result<Self, ::gumdrop::Error> {
+                    unimplemented!()
+                }
+
+                fn command(&self) -> ::std::option::Option<&dyn ::gumdrop::Options> {
+                    match self {
+                        ${for variant in item.variants {
+                            Self::${variant.name}(command) => ::gumdrop::Options::command(command),
+                        }}
+                    }
+                }
+
+                fn command_name(&self) -> ::std::option::Option<&'static str> {
+                    match self {
+                        ${for variant in item.variants {
+                            Self::${variant.name}(_) => {
+                                ${let [name] = variant.options(options, (name = $value:literal)) {
+                                    ::std::option::Option::Some(${name.value})
+                                }}
+                                ${when none {
+                                    let [_] = variant.options(options, (name = $value:literal))
+                                } {
+                                    unimplemented!()
+                                }}
+                            },
+                        }}
+                    }
+                }
+
+                fn help_requested(&self) -> bool {
+                    match self {
+                        ${for variant in item.variants {
+                            Self::${variant.name}(command) => ::gumdrop::Options::help_requested(command),
+                        }}
+                    }
+                }
+
+                fn usage() -> &'static str { unimplemented!() }
+
+                fn self_usage(&self) -> &'static str {
+                    match self {
+                        ${for variant in item.variants {
+                            Self::${variant.name}(command) => ::gumdrop::Options::self_usage(command),
+                        }}
+                    }
+                }
+
+                fn command_list() -> ::std::option::Option<&'static str> {
+                    ::std::option::Option::Some(<Self as ::gumdrop::Options>::usage())
+                }
+
+                fn self_command_list(&self) -> ::std::option::Option<&'static str> {
+                    match self {
+                        ${for variant in item.variants {
+                            Self::${variant.name}(command) => ::gumdrop::Options::self_command_list(command),
+                        }}
+                    }
+                }
+
+                fn command_usage(_: &str) -> ::std::option::Option<&'static str> { unimplemented!() }
+            }
+        }}
+    } reads {
+        ${for variant in item.variants
+          for attr in variant.attrs(#[options($($args:tt)*)])
+          for option in attr.args.entries((name = $name:literal), (help = $help:literal))
+          let detail = match option.head {
+              (name) => { note(${option.head}, command_name); };
+              (help) => { note(${option.head}, command_help); };
+              _ => {};
+          } { $detail }}
+    };
+}

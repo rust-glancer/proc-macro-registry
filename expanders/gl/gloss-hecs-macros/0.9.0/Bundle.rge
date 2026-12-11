@@ -1,0 +1,109 @@
+macro_rules! Bundle {
+    derive() ($d:named_struct) => {
+        ${let parameters = match d.impl_generics {
+              () => { (()) };
+              (<$ty:ident>) => { ((<$ty: ::gloss_hecs::Component>)) };
+              (<$ty:ident: $bound:path>) => { ((<$ty: $bound + ::gloss_hecs::Component>)) };
+              _ => {};
+          }
+          let [g] = parameters.entries(((($($impl:tt)*))))
+          {
+              unsafe impl ${g.impl} ::gloss_hecs::DynamicBundle for ${d.name}${d.type_generics} ${d.where_clause} {
+                  fn key(&self) -> Option<::gloss_hecs::StableTypeId> {
+                      Some(::gloss_hecs::StableTypeId::of::<Self>())
+                  }
+
+                  fn with_ids<__HecsResult>(&self, f: impl FnOnce(&[::gloss_hecs::StableTypeId]) -> __HecsResult) -> __HecsResult {
+                      <Self as ::gloss_hecs::Bundle>::with_static_ids(f)
+                  }
+
+                  fn type_info(&self) -> ::std::vec::Vec<::gloss_hecs::TypeInfo> {
+                      <Self as ::gloss_hecs::Bundle>::with_static_type_info(|info| info.to_vec())
+                  }
+
+                  unsafe fn put(mut self, mut f: impl FnMut(*mut u8, ::gloss_hecs::TypeInfo)) {
+                      ${for field in d.fields {
+                          f((&mut self.${field.name} as *mut ${field.ty}).cast::<u8>(), ::gloss_hecs::TypeInfo::of::<${field.ty}>());
+                          ::std::mem::forget(self.${field.name});
+                      }}
+                  }
+              }
+
+              unsafe impl ${g.impl} ::gloss_hecs::Bundle for ${d.name}${d.type_generics} ${d.where_clause} {
+                  fn with_static_ids<__HecsResult>(f: impl FnOnce(&[::gloss_hecs::StableTypeId]) -> __HecsResult) -> __HecsResult {
+                      let mut fields: ::std::vec::Vec<(usize, ::gloss_hecs::StableTypeId)> = vec![
+                          ${for field in d.fields {
+                              (::std::mem::align_of::<${field.ty}>(), ::gloss_hecs::StableTypeId::of::<${field.ty}>()),
+                          }}
+                      ];
+                      fields.sort_unstable_by(|x, y| y.0.cmp(&x.0).then(x.1.cmp(&y.1)));
+                      let ids: ::std::vec::Vec<_> = fields.into_iter().map(|(_, id)| id).collect();
+                      f(&ids)
+                  }
+
+                  fn with_static_type_info<__HecsResult>(f: impl FnOnce(&[::gloss_hecs::TypeInfo]) -> __HecsResult) -> __HecsResult {
+                      let mut info: ::std::vec::Vec<::gloss_hecs::TypeInfo> = vec![
+                          ${for field in d.fields { ::gloss_hecs::TypeInfo::of::<${field.ty}>(), }}
+                      ];
+                      info.sort_unstable();
+                      f(&info)
+                  }
+
+                  unsafe fn get(
+                      mut f: impl FnMut(::gloss_hecs::TypeInfo) -> Option<::std::ptr::NonNull<u8>>,
+                  ) -> Result<Self, ::gloss_hecs::MissingComponent> {
+                      ${for field in d.fields {
+                          let ${field.name} = f(::gloss_hecs::TypeInfo::of::<${field.ty}>())
+                              .ok_or_else(::gloss_hecs::MissingComponent::new::<${field.ty}>)?
+                              .cast::<${field.ty}>()
+                              .as_ptr();
+                      }}
+                      Ok(Self { ${for field in d.fields { ${field.name}: unsafe { ${field.name}.read() }, }} })
+                  }
+              }
+          }}
+    };
+    derive() ($d:unit_struct) => {
+        ${let parameters = match d.impl_generics {
+              () => { (()) };
+              (<$ty:ident>) => { ((<$ty: ::gloss_hecs::Component>)) };
+              (<$ty:ident: $bound:path>) => { ((<$ty: $bound + ::gloss_hecs::Component>)) };
+              _ => {};
+          }
+          let [g] = parameters.entries(((($($impl:tt)*))))
+          {
+              unsafe impl ${g.impl} ::gloss_hecs::DynamicBundle for ${d.name}${d.type_generics} ${d.where_clause} {
+                  fn key(&self) -> Option<::gloss_hecs::StableTypeId> {
+                      Some(::gloss_hecs::StableTypeId::of::<Self>())
+                  }
+
+                  fn with_ids<__HecsResult>(&self, f: impl FnOnce(&[::gloss_hecs::StableTypeId]) -> __HecsResult) -> __HecsResult {
+                      <Self as ::gloss_hecs::Bundle>::with_static_ids(f)
+                  }
+
+                  fn type_info(&self) -> ::std::vec::Vec<::gloss_hecs::TypeInfo> {
+                      <Self as ::gloss_hecs::Bundle>::with_static_type_info(|info| info.to_vec())
+                  }
+
+                  unsafe fn put(mut self, mut f: impl FnMut(*mut u8, ::gloss_hecs::TypeInfo)) {
+                  }
+              }
+
+              unsafe impl ${g.impl} ::gloss_hecs::Bundle for ${d.name}${d.type_generics} ${d.where_clause} {
+                  fn with_static_ids<__HecsResult>(f: impl FnOnce(&[::gloss_hecs::StableTypeId]) -> __HecsResult) -> __HecsResult {
+                      f(&[])
+                  }
+
+                  fn with_static_type_info<__HecsResult>(f: impl FnOnce(&[::gloss_hecs::TypeInfo]) -> __HecsResult) -> __HecsResult {
+                      f(&[])
+                  }
+
+                  unsafe fn get(
+                      mut f: impl FnMut(::gloss_hecs::TypeInfo) -> Option<::std::ptr::NonNull<u8>>,
+                  ) -> Result<Self, ::gloss_hecs::MissingComponent> {
+                      Ok(Self)
+                  }
+              }
+          }}
+    };
+}

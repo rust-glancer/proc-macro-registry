@@ -1,0 +1,50 @@
+macro_rules! Hash32 {
+    derive() ($d:struct_or_enum) => {
+        ${let kind = match d {
+            ($(#[$attr:meta])* $vis:vis struct $name:ident $($rest:tt)*) => { (struct) };
+            _ => {};
+        }
+        let [_] = kind.entries(((struct)))
+        let params = match d.impl_generics {
+            () => { () };
+            (<$t:ident>) => { (<$t: hash32::Hash>) };
+            (<$t:ident : $bound:path>) => { (<$t: $bound + hash32::Hash>) };
+            (<$a:lifetime>) => { (<$a>) };
+            (<$a:lifetime, $t:ident>) => { (<$a, $t: hash32::Hash>) };
+            (<$t:ident, $u:ident>) => { (<$t: hash32::Hash, $u: hash32::Hash>) };
+            _ => {};
+        }
+        let [impl_header] = params.entries((($($params:tt)*)))
+        {
+            #[allow(non_upper_case_globals)]
+            const ${concat(__IMPL_HASH32_FOR_, ${d.name})}: () = {
+                extern crate hash32;
+
+                impl ${impl_header.params} hash32::Hash for ${d.name}${d.type_generics}
+                    ${d.where_clause}
+                {
+                    fn hash<H: hash32::Hasher>(&self, hasher: &mut H) -> () {
+                        ${for field in d.fields
+                          let statement = match field {
+                              ($(#[$attr:meta])* $vis:vis $name:ident : $ty:ty) => {
+                                  hash32::Hash::hash(&self.$name, hasher);
+                              };
+                              _ => {};
+                          } { $statement }}
+
+                        ${let tuple = match d {
+                            ($(#[$attr:meta])* $vis:vis struct $name:ident $(<$t:ident>)? ($($fields:tt)*) ;) => {
+                                ${let [_] = d.fields { hash32::Hash::hash(&self.0, hasher); }}
+                                ${let [_, _] = d.fields {
+                                    hash32::Hash::hash(&self.0, hasher);
+                                    hash32::Hash::hash(&self.1, hasher);
+                                }}
+                            };
+                            _ => {};
+                        } { $tuple }}
+                    }
+                }
+            };
+        }}
+    };
+}

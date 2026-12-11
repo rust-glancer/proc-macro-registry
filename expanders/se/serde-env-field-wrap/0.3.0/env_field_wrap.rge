@@ -1,0 +1,427 @@
+macro_rules! env_field_wrap {
+    attr() ($d:named_struct) => {
+        ${d.outer_attrs}
+        ${d.vis} struct ${d.name}${d.impl_generics} ${d.where_clause} {
+            ${for field in d.fields
+              let mode = match field.ty {
+                  _ => {
+                      ${when any { for flag in field.options(env_field_wrap, (skip)) } { skip }}
+                      ${when any { for flag in field.options(env_field_wrap, (generics_only)) } { generic }}
+                  };
+              }
+              let standard = match field.ty {
+                  (Option<$inner:ty>) => { (Option) ($inner) };
+                  (std::option::Option<$inner:ty>) => { (std::option::Option) ($inner) };
+                  (::std::option::Option<$inner:ty>) => { (::std::option::Option) ($inner) };
+                  (core::option::Option<$inner:ty>) => { (core::option::Option) ($inner) };
+                  (::core::option::Option<$inner:ty>) => { (::core::option::Option) ($inner) };
+                  (Vec<$inner:ty>) => { (Vec) ($inner) };
+                  (std::vec::Vec<$inner:ty>) => { (std::vec::Vec) ($inner) };
+                  (::std::vec::Vec<$inner:ty>) => { (::std::vec::Vec) ($inner) };
+                  (alloc::vec::Vec<$inner:ty>) => { (alloc::vec::Vec) ($inner) };
+                  (::alloc::vec::Vec<$inner:ty>) => { (::alloc::vec::Vec) ($inner) };
+                  _ => {};
+              }
+              let written = match field.ty {
+                  (EnvField<$inner:ty $(,)?>) => { ${field.ty} };
+                  (EnvField<$inner:ty, $style:ty $(,)?>) => { ${field.ty} };
+                  (serde_env_field::EnvField<$inner:ty $(,)?>) => { ${field.ty} };
+                  (serde_env_field::EnvField<$inner:ty, $style:ty $(,)?>) => { ${field.ty} };
+                  (::serde_env_field::EnvField<$inner:ty $(,)?>) => { ${field.ty} };
+                  (::serde_env_field::EnvField<$inner:ty, $style:ty $(,)?>) => { ${field.ty} };
+                  _ => {
+                      ${let [] = standard.entries((($($root:tt)*) ($ty:ty))) {
+                          ::serde_env_field::EnvField<${field.ty}>
+                      }}
+                      ${let [row] = standard.entries((($($root:tt)*) ($ty:ty)))
+                        let wrapped = match row.ty {
+                            (EnvField<$inner:ty $(,)?>) => { ${row.ty} };
+                            (EnvField<$inner:ty, $style:ty $(,)?>) => { ${row.ty} };
+                            (serde_env_field::EnvField<$inner:ty $(,)?>) => { ${row.ty} };
+                            (serde_env_field::EnvField<$inner:ty, $style:ty $(,)?>) => { ${row.ty} };
+                            (::serde_env_field::EnvField<$inner:ty $(,)?>) => { ${row.ty} };
+                            (::serde_env_field::EnvField<$inner:ty, $style:ty $(,)?>) => { ${row.ty} };
+                            _ => { ::serde_env_field::EnvField<${row.ty}> };
+                        } {
+                          ${row.root}<${wrapped}>
+                      }}
+                  };
+              }
+              let layout = match field.ty {
+                  ($name:ident<$one:ty $(,)?>) => { ($name) ($one) () };
+                  ($name:ident<$one:ty, $two:ty $(,)?>) => { ($name) ($one) ($two) };
+                  ($module:ident::$name:ident<$one:ty $(,)?>) => { ($module::$name) ($one) () };
+                  ($module:ident::$name:ident<$one:ty, $two:ty $(,)?>) => { ($module::$name) ($one) ($two) };
+                  _ => {};
+              }
+              let transformed = match mode {
+                  (skip) => { ${field.ty} };
+                  (generic) => {
+                      ${let [parts] = layout.entries((($($root:tt)*) ($one:ty) ($($two:tt)*)))
+                      let first = match parts.one {
+                          (EnvField<$inner:ty $(,)?>) => { ${parts.one} };
+                          (EnvField<$inner:ty, $style:ty $(,)?>) => { ${parts.one} };
+                          (serde_env_field::EnvField<$inner:ty $(,)?>) => { ${parts.one} };
+                          (serde_env_field::EnvField<$inner:ty, $style:ty $(,)?>) => { ${parts.one} };
+                          (::serde_env_field::EnvField<$inner:ty $(,)?>) => { ${parts.one} };
+                          (::serde_env_field::EnvField<$inner:ty, $style:ty $(,)?>) => { ${parts.one} };
+                          _ => { ::serde_env_field::EnvField<${parts.one}> };
+                      }
+                      let second = match parts.two {
+                          () => {};
+                          (EnvField<$inner:ty $(,)?>) => { , ${parts.two} };
+                          (EnvField<$inner:ty, $style:ty $(,)?>) => { , ${parts.two} };
+                          (serde_env_field::EnvField<$inner:ty $(,)?>) => { , ${parts.two} };
+                          (serde_env_field::EnvField<$inner:ty, $style:ty $(,)?>) => { , ${parts.two} };
+                          (::serde_env_field::EnvField<$inner:ty $(,)?>) => { , ${parts.two} };
+                          (::serde_env_field::EnvField<$inner:ty, $style:ty $(,)?>) => { , ${parts.two} };
+                          _ => { , ::serde_env_field::EnvField<${parts.two}> };
+                      }
+                      { ${parts.root}<${first}${second}> }}
+                      ${let [] = layout.entries((($($root:tt)*) ($one:ty) ($($two:tt)*))) { ${written} }}
+                  };
+                  _ => { ${written} };
+              }
+              {
+                ${for attr in field.attrs(#[$($meta:tt)*])
+                  let preserved = match attr.meta {
+                      (env_field_wrap($($opts:tt)*)) => {};
+                      _ => { #[${attr.meta}] };
+                  } { ${preserved} }}
+                ${field.vis} ${field.name}: ${transformed},
+            }}
+        }
+    } reads {
+        ${for field in d.all_fields for attr in field.attrs(#[env_field_wrap($($args:tt)*)]) {
+            ${for option in attr.args.entries((skip)) { note(${option.head}, skip); }}
+            ${for option in attr.args.entries((generics_only)) { note(${option.head}, generics_only); }}
+        }}
+    };
+    attr() ($d:tuple_struct) => {
+        ${d.outer_attrs}
+        ${d.vis} struct ${d.name}${d.impl_generics}(
+            ${for field in d.fields
+              let mode = match field.ty {
+                  _ => {
+                      ${when any { for flag in field.options(env_field_wrap, (skip)) } { skip }}
+                      ${when any { for flag in field.options(env_field_wrap, (generics_only)) } { generic }}
+                  };
+              }
+              let standard = match field.ty {
+                  (Option<$inner:ty>) => { (Option) ($inner) };
+                  (std::option::Option<$inner:ty>) => { (std::option::Option) ($inner) };
+                  (::std::option::Option<$inner:ty>) => { (::std::option::Option) ($inner) };
+                  (core::option::Option<$inner:ty>) => { (core::option::Option) ($inner) };
+                  (::core::option::Option<$inner:ty>) => { (::core::option::Option) ($inner) };
+                  (Vec<$inner:ty>) => { (Vec) ($inner) };
+                  (std::vec::Vec<$inner:ty>) => { (std::vec::Vec) ($inner) };
+                  (::std::vec::Vec<$inner:ty>) => { (::std::vec::Vec) ($inner) };
+                  (alloc::vec::Vec<$inner:ty>) => { (alloc::vec::Vec) ($inner) };
+                  (::alloc::vec::Vec<$inner:ty>) => { (::alloc::vec::Vec) ($inner) };
+                  _ => {};
+              }
+              let written = match field.ty {
+                  (EnvField<$inner:ty $(,)?>) => { ${field.ty} };
+                  (EnvField<$inner:ty, $style:ty $(,)?>) => { ${field.ty} };
+                  (serde_env_field::EnvField<$inner:ty $(,)?>) => { ${field.ty} };
+                  (serde_env_field::EnvField<$inner:ty, $style:ty $(,)?>) => { ${field.ty} };
+                  (::serde_env_field::EnvField<$inner:ty $(,)?>) => { ${field.ty} };
+                  (::serde_env_field::EnvField<$inner:ty, $style:ty $(,)?>) => { ${field.ty} };
+                  _ => {
+                      ${let [] = standard.entries((($($root:tt)*) ($ty:ty))) {
+                          ::serde_env_field::EnvField<${field.ty}>
+                      }}
+                      ${let [row] = standard.entries((($($root:tt)*) ($ty:ty)))
+                        let wrapped = match row.ty {
+                            (EnvField<$inner:ty $(,)?>) => { ${row.ty} };
+                            (EnvField<$inner:ty, $style:ty $(,)?>) => { ${row.ty} };
+                            (serde_env_field::EnvField<$inner:ty $(,)?>) => { ${row.ty} };
+                            (serde_env_field::EnvField<$inner:ty, $style:ty $(,)?>) => { ${row.ty} };
+                            (::serde_env_field::EnvField<$inner:ty $(,)?>) => { ${row.ty} };
+                            (::serde_env_field::EnvField<$inner:ty, $style:ty $(,)?>) => { ${row.ty} };
+                            _ => { ::serde_env_field::EnvField<${row.ty}> };
+                        } {
+                          ${row.root}<${wrapped}>
+                      }}
+                  };
+              }
+              let layout = match field.ty {
+                  ($name:ident<$one:ty $(,)?>) => { ($name) ($one) () };
+                  ($name:ident<$one:ty, $two:ty $(,)?>) => { ($name) ($one) ($two) };
+                  ($module:ident::$name:ident<$one:ty $(,)?>) => { ($module::$name) ($one) () };
+                  ($module:ident::$name:ident<$one:ty, $two:ty $(,)?>) => { ($module::$name) ($one) ($two) };
+                  _ => {};
+              }
+              let transformed = match mode {
+                  (skip) => { ${field.ty} };
+                  (generic) => {
+                      ${let [parts] = layout.entries((($($root:tt)*) ($one:ty) ($($two:tt)*)))
+                      let first = match parts.one {
+                          (EnvField<$inner:ty $(,)?>) => { ${parts.one} };
+                          (EnvField<$inner:ty, $style:ty $(,)?>) => { ${parts.one} };
+                          (serde_env_field::EnvField<$inner:ty $(,)?>) => { ${parts.one} };
+                          (serde_env_field::EnvField<$inner:ty, $style:ty $(,)?>) => { ${parts.one} };
+                          (::serde_env_field::EnvField<$inner:ty $(,)?>) => { ${parts.one} };
+                          (::serde_env_field::EnvField<$inner:ty, $style:ty $(,)?>) => { ${parts.one} };
+                          _ => { ::serde_env_field::EnvField<${parts.one}> };
+                      }
+                      let second = match parts.two {
+                          () => {};
+                          (EnvField<$inner:ty $(,)?>) => { , ${parts.two} };
+                          (EnvField<$inner:ty, $style:ty $(,)?>) => { , ${parts.two} };
+                          (serde_env_field::EnvField<$inner:ty $(,)?>) => { , ${parts.two} };
+                          (serde_env_field::EnvField<$inner:ty, $style:ty $(,)?>) => { , ${parts.two} };
+                          (::serde_env_field::EnvField<$inner:ty $(,)?>) => { , ${parts.two} };
+                          (::serde_env_field::EnvField<$inner:ty, $style:ty $(,)?>) => { , ${parts.two} };
+                          _ => { , ::serde_env_field::EnvField<${parts.two}> };
+                      }
+                      { ${parts.root}<${first}${second}> }}
+                      ${let [] = layout.entries((($($root:tt)*) ($one:ty) ($($two:tt)*))) { ${written} }}
+                  };
+                  _ => { ${written} };
+              }
+              {
+                ${for attr in field.attrs(#[$($meta:tt)*])
+                  let preserved = match attr.meta {
+                      (env_field_wrap($($opts:tt)*)) => {};
+                      _ => { #[${attr.meta}] };
+                  } { ${preserved} }}
+                ${field.vis} ${transformed},
+            }}
+        ) ${d.where_clause};
+    } reads {
+        ${for field in d.all_fields for attr in field.attrs(#[env_field_wrap($($args:tt)*)]) {
+            ${for option in attr.args.entries((skip)) { note(${option.head}, skip); }}
+            ${for option in attr.args.entries((generics_only)) { note(${option.head}, generics_only); }}
+        }}
+    };
+    attr() ($d:unit_struct) => {
+        ${d.outer_attrs}
+        ${d.vis} struct ${d.name} ${d.where_clause};
+    };
+    attr() ($d:enum_item) => {
+        ${d.outer_attrs}
+        ${d.vis} enum ${d.name}${d.impl_generics} ${d.where_clause} {
+            ${for v in d.variants
+              let [] = v.options(env_field_wrap, (generics_only))
+              let shape = match v {
+                  ($(#[$attrs:meta])* $name:ident { $($fields:tt)* } $(= $disc:expr)?) => { named };
+                  ($(#[$attrs:meta])* $name:ident ($($fields:tt)*) $(= $disc:expr)?) => { tuple };
+                  _ => { unit };
+              }
+              let payload = match shape {
+                  (named) => {
+                      {
+                          ${for field in v.fields
+                            let mode = match field.ty {
+                                _ => {
+                                    ${when any { for flag in field.options(env_field_wrap, (skip)) } { skip }}
+                                    ${when any { for flag in field.options(env_field_wrap, (generics_only)) } { generic }}
+                                };
+                            }
+                            let standard = match field.ty {
+                                (Option<$inner:ty>) => { (Option) ($inner) };
+                                (std::option::Option<$inner:ty>) => { (std::option::Option) ($inner) };
+                                (::std::option::Option<$inner:ty>) => { (::std::option::Option) ($inner) };
+                                (core::option::Option<$inner:ty>) => { (core::option::Option) ($inner) };
+                                (::core::option::Option<$inner:ty>) => { (::core::option::Option) ($inner) };
+                                (Vec<$inner:ty>) => { (Vec) ($inner) };
+                                (std::vec::Vec<$inner:ty>) => { (std::vec::Vec) ($inner) };
+                                (::std::vec::Vec<$inner:ty>) => { (::std::vec::Vec) ($inner) };
+                                (alloc::vec::Vec<$inner:ty>) => { (alloc::vec::Vec) ($inner) };
+                                (::alloc::vec::Vec<$inner:ty>) => { (::alloc::vec::Vec) ($inner) };
+                                _ => {};
+                            }
+                            let written = match field.ty {
+                                (EnvField<$inner:ty $(,)?>) => { ${field.ty} };
+                                (EnvField<$inner:ty, $style:ty $(,)?>) => { ${field.ty} };
+                                (serde_env_field::EnvField<$inner:ty $(,)?>) => { ${field.ty} };
+                                (serde_env_field::EnvField<$inner:ty, $style:ty $(,)?>) => { ${field.ty} };
+                                (::serde_env_field::EnvField<$inner:ty $(,)?>) => { ${field.ty} };
+                                (::serde_env_field::EnvField<$inner:ty, $style:ty $(,)?>) => { ${field.ty} };
+                                _ => {
+                                    ${let [] = standard.entries((($($root:tt)*) ($ty:ty))) {
+                                        ::serde_env_field::EnvField<${field.ty}>
+                                    }}
+                                    ${let [row] = standard.entries((($($root:tt)*) ($ty:ty)))
+                                      let wrapped = match row.ty {
+                                          (EnvField<$inner:ty $(,)?>) => { ${row.ty} };
+                                          (EnvField<$inner:ty, $style:ty $(,)?>) => { ${row.ty} };
+                                          (serde_env_field::EnvField<$inner:ty $(,)?>) => { ${row.ty} };
+                                          (serde_env_field::EnvField<$inner:ty, $style:ty $(,)?>) => { ${row.ty} };
+                                          (::serde_env_field::EnvField<$inner:ty $(,)?>) => { ${row.ty} };
+                                          (::serde_env_field::EnvField<$inner:ty, $style:ty $(,)?>) => { ${row.ty} };
+                                          _ => { ::serde_env_field::EnvField<${row.ty}> };
+                                      } {
+                                        ${row.root}<${wrapped}>
+                                    }}
+                                };
+                            }
+                            let layout = match field.ty {
+                                ($name:ident<$one:ty $(,)?>) => { ($name) ($one) () };
+                                ($name:ident<$one:ty, $two:ty $(,)?>) => { ($name) ($one) ($two) };
+                                ($module:ident::$name:ident<$one:ty $(,)?>) => { ($module::$name) ($one) () };
+                                ($module:ident::$name:ident<$one:ty, $two:ty $(,)?>) => { ($module::$name) ($one) ($two) };
+                                _ => {};
+                            }
+                            let transformed = match mode {
+                                (skip) => { ${field.ty} };
+                                (generic) => {
+                                    ${let [parts] = layout.entries((($($root:tt)*) ($one:ty) ($($two:tt)*)))
+                                    let first = match parts.one {
+                                        (EnvField<$inner:ty $(,)?>) => { ${parts.one} };
+                                        (EnvField<$inner:ty, $style:ty $(,)?>) => { ${parts.one} };
+                                        (serde_env_field::EnvField<$inner:ty $(,)?>) => { ${parts.one} };
+                                        (serde_env_field::EnvField<$inner:ty, $style:ty $(,)?>) => { ${parts.one} };
+                                        (::serde_env_field::EnvField<$inner:ty $(,)?>) => { ${parts.one} };
+                                        (::serde_env_field::EnvField<$inner:ty, $style:ty $(,)?>) => { ${parts.one} };
+                                        _ => { ::serde_env_field::EnvField<${parts.one}> };
+                                    }
+                                    let second = match parts.two {
+                                        () => {};
+                                        (EnvField<$inner:ty $(,)?>) => { , ${parts.two} };
+                                        (EnvField<$inner:ty, $style:ty $(,)?>) => { , ${parts.two} };
+                                        (serde_env_field::EnvField<$inner:ty $(,)?>) => { , ${parts.two} };
+                                        (serde_env_field::EnvField<$inner:ty, $style:ty $(,)?>) => { , ${parts.two} };
+                                        (::serde_env_field::EnvField<$inner:ty $(,)?>) => { , ${parts.two} };
+                                        (::serde_env_field::EnvField<$inner:ty, $style:ty $(,)?>) => { , ${parts.two} };
+                                        _ => { , ::serde_env_field::EnvField<${parts.two}> };
+                                    }
+                                    { ${parts.root}<${first}${second}> }}
+                                    ${let [] = layout.entries((($($root:tt)*) ($one:ty) ($($two:tt)*))) { ${written} }}
+                                };
+                                _ => { ${written} };
+                            }
+                            {
+                              ${for attr in field.attrs(#[$($meta:tt)*])
+                                let preserved = match attr.meta {
+                                    (env_field_wrap($($opts:tt)*)) => {};
+                                    _ => { #[${attr.meta}] };
+                                } { ${preserved} }}
+                              ${let kind = match shape {
+                                  (named) => { ${field.name}: };
+                                  _ => {};
+                              } { ${kind} }}
+                              ${when any { for flag in v.options(env_field_wrap, (skip)) } { ${field.ty} }}
+                              ${let [] = v.options(env_field_wrap, (skip)) { ${transformed} }},
+                          }}
+                       }
+                  };
+                  (tuple) => {
+                      (
+                          ${for field in v.fields
+                            let mode = match field.ty {
+                                _ => {
+                                    ${when any { for flag in field.options(env_field_wrap, (skip)) } { skip }}
+                                    ${when any { for flag in field.options(env_field_wrap, (generics_only)) } { generic }}
+                                };
+                            }
+                            let standard = match field.ty {
+                                (Option<$inner:ty>) => { (Option) ($inner) };
+                                (std::option::Option<$inner:ty>) => { (std::option::Option) ($inner) };
+                                (::std::option::Option<$inner:ty>) => { (::std::option::Option) ($inner) };
+                                (core::option::Option<$inner:ty>) => { (core::option::Option) ($inner) };
+                                (::core::option::Option<$inner:ty>) => { (::core::option::Option) ($inner) };
+                                (Vec<$inner:ty>) => { (Vec) ($inner) };
+                                (std::vec::Vec<$inner:ty>) => { (std::vec::Vec) ($inner) };
+                                (::std::vec::Vec<$inner:ty>) => { (::std::vec::Vec) ($inner) };
+                                (alloc::vec::Vec<$inner:ty>) => { (alloc::vec::Vec) ($inner) };
+                                (::alloc::vec::Vec<$inner:ty>) => { (::alloc::vec::Vec) ($inner) };
+                                _ => {};
+                            }
+                            let written = match field.ty {
+                                (EnvField<$inner:ty $(,)?>) => { ${field.ty} };
+                                (EnvField<$inner:ty, $style:ty $(,)?>) => { ${field.ty} };
+                                (serde_env_field::EnvField<$inner:ty $(,)?>) => { ${field.ty} };
+                                (serde_env_field::EnvField<$inner:ty, $style:ty $(,)?>) => { ${field.ty} };
+                                (::serde_env_field::EnvField<$inner:ty $(,)?>) => { ${field.ty} };
+                                (::serde_env_field::EnvField<$inner:ty, $style:ty $(,)?>) => { ${field.ty} };
+                                _ => {
+                                    ${let [] = standard.entries((($($root:tt)*) ($ty:ty))) {
+                                        ::serde_env_field::EnvField<${field.ty}>
+                                    }}
+                                    ${let [row] = standard.entries((($($root:tt)*) ($ty:ty)))
+                                      let wrapped = match row.ty {
+                                          (EnvField<$inner:ty $(,)?>) => { ${row.ty} };
+                                          (EnvField<$inner:ty, $style:ty $(,)?>) => { ${row.ty} };
+                                          (serde_env_field::EnvField<$inner:ty $(,)?>) => { ${row.ty} };
+                                          (serde_env_field::EnvField<$inner:ty, $style:ty $(,)?>) => { ${row.ty} };
+                                          (::serde_env_field::EnvField<$inner:ty $(,)?>) => { ${row.ty} };
+                                          (::serde_env_field::EnvField<$inner:ty, $style:ty $(,)?>) => { ${row.ty} };
+                                          _ => { ::serde_env_field::EnvField<${row.ty}> };
+                                      } {
+                                        ${row.root}<${wrapped}>
+                                    }}
+                                };
+                            }
+                            let layout = match field.ty {
+                                ($name:ident<$one:ty $(,)?>) => { ($name) ($one) () };
+                                ($name:ident<$one:ty, $two:ty $(,)?>) => { ($name) ($one) ($two) };
+                                ($module:ident::$name:ident<$one:ty $(,)?>) => { ($module::$name) ($one) () };
+                                ($module:ident::$name:ident<$one:ty, $two:ty $(,)?>) => { ($module::$name) ($one) ($two) };
+                                _ => {};
+                            }
+                            let transformed = match mode {
+                                (skip) => { ${field.ty} };
+                                (generic) => {
+                                    ${let [parts] = layout.entries((($($root:tt)*) ($one:ty) ($($two:tt)*)))
+                                    let first = match parts.one {
+                                        (EnvField<$inner:ty $(,)?>) => { ${parts.one} };
+                                        (EnvField<$inner:ty, $style:ty $(,)?>) => { ${parts.one} };
+                                        (serde_env_field::EnvField<$inner:ty $(,)?>) => { ${parts.one} };
+                                        (serde_env_field::EnvField<$inner:ty, $style:ty $(,)?>) => { ${parts.one} };
+                                        (::serde_env_field::EnvField<$inner:ty $(,)?>) => { ${parts.one} };
+                                        (::serde_env_field::EnvField<$inner:ty, $style:ty $(,)?>) => { ${parts.one} };
+                                        _ => { ::serde_env_field::EnvField<${parts.one}> };
+                                    }
+                                    let second = match parts.two {
+                                        () => {};
+                                        (EnvField<$inner:ty $(,)?>) => { , ${parts.two} };
+                                        (EnvField<$inner:ty, $style:ty $(,)?>) => { , ${parts.two} };
+                                        (serde_env_field::EnvField<$inner:ty $(,)?>) => { , ${parts.two} };
+                                        (serde_env_field::EnvField<$inner:ty, $style:ty $(,)?>) => { , ${parts.two} };
+                                        (::serde_env_field::EnvField<$inner:ty $(,)?>) => { , ${parts.two} };
+                                        (::serde_env_field::EnvField<$inner:ty, $style:ty $(,)?>) => { , ${parts.two} };
+                                        _ => { , ::serde_env_field::EnvField<${parts.two}> };
+                                    }
+                                    { ${parts.root}<${first}${second}> }}
+                                    ${let [] = layout.entries((($($root:tt)*) ($one:ty) ($($two:tt)*))) { ${written} }}
+                                };
+                                _ => { ${written} };
+                            }
+                            {
+                              ${for attr in field.attrs(#[$($meta:tt)*])
+                                let preserved = match attr.meta {
+                                    (env_field_wrap($($opts:tt)*)) => {};
+                                    _ => { #[${attr.meta}] };
+                                } { ${preserved} }}
+                              ${let kind = match shape {
+                                  (named) => { ${field.name}: };
+                                  _ => {};
+                              } { ${kind} }}
+                              ${when any { for flag in v.options(env_field_wrap, (skip)) } { ${field.ty} }}
+                              ${let [] = v.options(env_field_wrap, (skip)) { ${transformed} }},
+                          }}
+                       )
+                  };
+                  _ => {};
+              }
+              {
+                ${for attr in v.attrs(#[$($meta:tt)*])
+                  let preserved = match attr.meta {
+                      (env_field_wrap($($opts:tt)*)) => {};
+                      _ => { #[${attr.meta}] };
+                  } { ${preserved} }}
+                ${v.name} ${payload},
+              }}
+        }
+    } reads {
+        ${for v in d.variants for attr in v.attrs(#[env_field_wrap($($args:tt)*)]) {
+            ${for option in attr.args.entries((skip)) { note(${option.head}, skip); }}
+        }}
+        ${for field in d.all_fields for attr in field.attrs(#[env_field_wrap($($args:tt)*)]) {
+            ${for option in attr.args.entries((skip)) { note(${option.head}, skip); }}
+            ${for option in attr.args.entries((generics_only)) { note(${option.head}, generics_only); }}
+        }}
+    };
+}

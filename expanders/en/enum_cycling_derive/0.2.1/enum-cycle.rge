@@ -1,0 +1,118 @@
+macro_rules! EnumCycle {
+    derive() ($owner:enum_item) => {
+        ${when any {
+            for variant in owner.variants
+            let [] = variant.attrs(skip)
+        } {
+            ${let cycles = match owner.name {
+                ($name:ident) => {
+                    ${for attr in owner.attrs(#[cycle($($args:tt)*)])
+                      for member in attr.args.entries(($variant:ident)) {
+                          stringify!(${member.variant}),
+                      }}
+                    ${when none { for attr in owner.attrs(#[cycle($($args:tt)*)]) } {
+                        ${for variant in owner.variants
+                          let [] = variant.attrs(skip) {
+                              stringify!(${variant.name}),
+                          }}
+                    }}
+                };
+                _ => {};
+            }
+            let patterns = match owner.name {
+                ($name:ident) => {
+                    ${for variant in owner.variants
+                      let [] = variant.attrs(skip)
+                      let pattern = match variant {
+                          ($(#[$attribute:meta])* $name:ident($($fields:tt)*) $(= $value:expr)?) => { (..) };
+                          ($(#[$attribute:meta])* $name:ident{$($fields:tt)*} $(= $value:expr)?) => { { .. } };
+                          _ => {};
+                      } {
+                          Self::${variant.name} $pattern => stringify!(${variant.name}),
+                      }}
+                };
+                _ => {};
+            }
+            let constructors = match owner.name {
+                ($name:ident) => {
+                    ${for variant in owner.variants
+                      let [] = variant.attrs(skip)
+                      let fields = match variant {
+                          ($(#[$attribute:meta])* $name:ident($($fields:tt)*) $(= $value:expr)?) => {
+                              (${for field in variant.fields { ::std::default::Default::default(), }})
+                          };
+                          ($(#[$attribute:meta])* $name:ident{$($fields:tt)*} $(= $value:expr)?) => {
+                              { ${for field in variant.fields { ${field.name}: ::std::default::Default::default(), }} }
+                          };
+                          _ => {};
+                      } {
+                          stringify!(${variant.name}) => Self::${variant.name} $fields,
+                      }}
+                };
+                _ => {};
+            }
+            let support = match owner.name {
+                ($name:ident) => {
+                    ${when none { for attr in owner.attrs(#[cycle($($args:tt)*)]) } { enabled }}
+                    ${when any { for attr in owner.attrs(#[cycle($($args:tt)*)]) } {
+                        ${when none {
+                            for variant in owner.variants
+                            let [] = variant.attrs(skip)
+                            for field in variant.fields
+                        } { enabled }}
+                    }}
+                };
+                _ => {};
+            }
+            let directions = match owner.name {
+                ($name:ident) => { up, down };
+                _ => {};
+            } {
+                impl ${owner.impl_generics} ::enum_cycling::EnumCycle for ${owner.name}${owner.type_generics} ${owner.where_clause} {
+                    ${for direction in directions.entries(($method:ident))
+                      let offset = match direction.method {
+                          (up) => { cycle.len() - 1 };
+                          _ => { 1 };
+                      }
+                      let step = match support {
+                          (enabled) => {
+                              let current = match *self {
+                                  $patterns
+                                  _ => panic!("Unable to call \"{}\" fn on a skipped variant", stringify!(${direction.method})),
+                              };
+
+                              let cycle: &[&str] = &[$cycles];
+                              let index = cycle.iter().position(|name| *name == current)
+                                  .unwrap_or_else(|| panic!(
+                                      "Unable to call \"{}\" fn on a skipped variant", stringify!(${direction.method})
+                                  ));
+                              let destination = cycle[(index + $offset) % cycle.len()];
+
+                              match destination {
+                                  $constructors
+                                  _ => unreachable!(),
+                              }
+                          };
+                          _ => { unimplemented!() };
+                      } {
+                          fn ${direction.method}(&self) -> Self {
+                              $step
+                          }
+                      }}
+                }
+            }}
+        }}
+    } reads {
+        ${for attr in owner.attrs(#[cycle($($args:tt)*)])
+          for member in attr.args.entries(($variant:ident)) {
+              note(${member.variant}, cycle);
+              expr(${owner.name}::${member.variant});
+          }}
+        ${for variant in owner.variants
+          for attr in variant.attrs(#[$skip:ident])
+          let read = match attr.skip {
+              (skip) => { note(${attr.skip}, skip); };
+              _ => {};
+          } { $read }}
+    };
+}

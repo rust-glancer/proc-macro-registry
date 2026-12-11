@@ -1,0 +1,124 @@
+macro_rules! Abomonation {
+    derive() ($record:named_struct) => {
+        ${let normal = match record.impl_generics {
+            () => { () };
+            (<$t:ident>) => { (where $t: abomonation::Abomonation) };
+            (<$t:ident, $u:ident>) => { (where $t: abomonation::Abomonation, $u: abomonation::Abomonation) };
+            _ => {};
+        }
+        let chosen = match record.where_clause {
+            () => { (supported) };
+            _ => {};
+        }
+        let [_] = chosen.entries(((supported)))
+        let [bound] = normal.entries((($($predicates:tt)*))) {
+            impl ${record.impl_generics} abomonation::Abomonation for ${record.name}${record.type_generics}
+            ${when none { for opt in record.attrs(abomonation_omit_bounds) }
+                when none { for opt in record.attrs(abomonation_bounds) } { ${bound.predicates} }}
+            ${for opt in record.attrs(#[abomonation_bounds(where $($predicates:tt)+)]) {
+                where ${opt.predicates}
+            }}
+            {
+                #[inline]
+                unsafe fn entomb<W: std::io::Write>(&self, bytes: &mut W) -> std::io::Result<()> {
+                    ${for field in record.fields {
+                        ${for codec in field.attrs(#[abomonate_with($t:ty)]) {
+                            let __this = &self.${field.name} as *const _ as *const ${codec.t};
+                            (*__this).entomb(bytes)?;
+                        }}
+                        ${when none { for codec in field.attrs(abomonate_with) }
+                            when none { for skip in field.attrs(abomonation_skip) } {
+                                self.${field.name}.entomb(bytes)?;
+                            }}
+                    }}
+                    Ok(())
+                }
+
+                #[inline]
+                unsafe fn exhume<'a, 'b>(&'a mut self, mut bytes: &'b mut [u8]) -> Option<&'b mut [u8]> {
+                    ${for field in record.fields {
+                        ${for codec in field.attrs(#[abomonate_with($t:ty)]) {
+                            let __this = &mut self.${field.name} as *mut _ as *mut ${codec.t};
+                            bytes = (&mut *__this).exhume(bytes)?;
+                        }}
+                        ${when none { for codec in field.attrs(abomonate_with) }
+                            when none { for skip in field.attrs(abomonation_skip) } {
+                                bytes = self.${field.name}.exhume(bytes)?;
+                            }}
+                    }}
+                    Some(bytes)
+                }
+
+                #[inline]
+                fn extent(&self) -> usize {
+                    let mut size = 0;
+                    ${for field in record.fields {
+                        ${for codec in field.attrs(#[abomonate_with($t:ty)]) {
+                            let __this = &self.${field.name} as *const _ as *const ${codec.t};
+                            size += unsafe { (*__this).extent() };
+                        }}
+                        ${when none { for codec in field.attrs(abomonate_with) }
+                            when none { for skip in field.attrs(abomonation_skip) } {
+                                size += self.${field.name}.extent();
+                            }}
+                    }}
+                    size
+                }
+            }
+        }}
+    } reads {
+        ${for field in record.fields
+          for codec in field.attrs(#[abomonate_with($t:ty)]) {
+            ty(${codec.t});
+        }}
+    };
+
+    derive() ($record:tuple_struct) => {
+        ${let plain = match record.impl_generics { () => { yes }; _ => {}; }
+          let [_] = plain.entries((yes))
+          let [field] = record.fields
+          when none { for attr in field.attrs(abomonate_with) }
+          when none { for attr in field.attrs(abomonation_skip) }
+          {
+              impl abomonation::Abomonation for ${record.name} ${record.where_clause} {
+                  unsafe fn entomb<W: std::io::Write>(&self, bytes: &mut W) -> std::io::Result<()> {
+                      self.0.entomb(bytes)?;
+                      Ok(())
+                  }
+
+                  unsafe fn exhume<'a, 'b>(&'a mut self, bytes: &'b mut [u8]) -> Option<&'b mut [u8]> {
+                      self.0.exhume(bytes)
+                  }
+
+                  fn extent(&self) -> usize {
+                      self.0.extent()
+                  }
+              }
+          }}
+    };
+
+    derive() ($record:unit_struct) => {
+        ${let params = match record.impl_generics {
+            () => { (plain) };
+            _ => {};
+        }
+        let [_] = params.entries(((plain))) {
+            impl abomonation::Abomonation for ${record.name} {
+                #[inline]
+                unsafe fn entomb<W: std::io::Write>(&self, bytes: &mut W) -> std::io::Result<()> {
+                    Ok(())
+                }
+
+                #[inline]
+                unsafe fn exhume<'a, 'b>(&'a mut self, bytes: &'b mut [u8]) -> Option<&'b mut [u8]> {
+                    Some(bytes)
+                }
+
+                #[inline]
+                fn extent(&self) -> usize {
+                    0
+                }
+            }
+        }}
+    };
+}

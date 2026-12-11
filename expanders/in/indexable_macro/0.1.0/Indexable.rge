@@ -1,0 +1,58 @@
+macro_rules! Indexable {
+    derive() (#[indexable(id_field = $id:literal, collection_field = $collection:literal, embed_field = $embed:literal $(,)?)]
+        $vis:vis struct $name:ident { $($fields:tt)* }
+    ) => {
+        impl Indexable for $name {
+            fn as_map(&self) -> ::std::collections::HashMap<String, ::vevtor::qdrant_client::qdrant::Value> {
+                let value: serde_json::Value = serde_json::to_value(self).expect("Serialization failed");
+                if let serde_json::Value::Object(map) = value {
+                    map.into_iter().map(|(key, value)| (key, value.into())).collect()
+                } else {
+                    ::std::collections::HashMap::new()
+                }
+            }
+
+            fn get_id(&self) -> u64 {
+                let _ = &self.${concat($id, "")};
+                ::core::unimplemented!()
+            }
+
+            fn embed_label(&self) -> &str {
+                &self.${concat($embed, "")}
+            }
+
+            fn collection(&self) -> String {
+                self.${concat($collection, "")}.to_string()
+            }
+
+            fn from_qdrant_payload(
+                payload: &::std::collections::HashMap<String, ::vevtor::qdrant_client::qdrant::Value>,
+            ) -> Result<Self, String> {
+                let value = serde_json::to_value(payload)
+                    .map_err(|error| format!("Failed to convert payload to json {}", error))?;
+                serde_json::from_value(value)
+                    .map_err(|error| format!("Failed to convert JSON to Indexable {}", error))
+            }
+        }
+
+        impl From<$name> for ::vevtor::qdrant_client::Payload {
+            fn from(value: $name) -> Self {
+                Self::from(value.as_map())
+            }
+        }
+
+        impl From<::vevtor::qdrant_client::Payload> for $name {
+            fn from(value: ::vevtor::qdrant_client::Payload) -> Self {
+                let json = serde_json::to_value(value).expect("Failed to convert payload to JSON");
+                serde_json::from_value(json).expect("Failed to convert JSON to Indexable")
+            }
+        }
+
+        impl From<::std::collections::HashMap<String, ::vevtor::qdrant_client::qdrant::Value>> for $name {
+            fn from(value: ::std::collections::HashMap<String, ::vevtor::qdrant_client::qdrant::Value>) -> Self {
+                let json = serde_json::to_value(value).expect("Failed to convert payload to JSON");
+                serde_json::from_value(json).expect("Failed to convert JSON to Indexable")
+            }
+        }
+    };
+}

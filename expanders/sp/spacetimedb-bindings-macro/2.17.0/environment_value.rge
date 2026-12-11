@@ -1,0 +1,59 @@
+macro_rules! EnvironmentValue {
+    derive() ($d:enum_item) => {
+        ${
+          let generics = match d.impl_generics { () => { plain }; _ => {}; }
+          let [_] = generics.entries((plain))
+          let bounds = match d.where_clause { () => { plain }; _ => {}; }
+          let [_] = bounds.entries((plain))
+          let [] = d.attrs(env)
+          when any { for variant in d.variants }
+          when none {
+              for v in d.variants
+              for attr in v.attrs(env)
+              let [] = v.attrs(#[env(value = $value:literal $(,)?)])
+          }
+          when none {
+              for variant in d.variants
+              let valid = match variant {
+                  ($(#[$attr:meta])* $name:ident $(= $discrim:expr)?) => { unit_variant };
+                  _ => {};
+              }
+              let [] = valid.entries((unit_variant))
+          }
+          {
+              impl ::spacetimedb::rt::EnvironmentValue for ${d.name} {
+                  const OPTIONAL: bool = false;
+
+                  fn constraint() -> ::spacetimedb::spacetimedb_lib::db::raw_def::v10::RawEnvVarTypeV10 {
+                      unimplemented!()
+                  }
+
+                  fn from_environment(value: ::std::option::Option<::std::string::String>, key: &str) -> Self {
+                      match value.as_deref() {
+                          ${for v in d.variants
+                            let explicit = match v.name {
+                                _ => {
+                                    ${for opt in v.options(env, (value = $value:literal)) { ${opt.value} }}
+                                };
+                            }
+                            let text = match explicit {
+                                () => { stringify!(${v.name}) };
+                                _ => { $explicit };
+                            }
+                            { ::std::option::Option::Some($text) => Self::${v.name}, }}
+                          ::std::option::Option::Some(_) => ::core::panic!("environment value does not match its declared enum: {}", key),
+                          ::std::option::Option::None => ::core::panic!("required environment key is missing: {}", key),
+                      }
+                  }
+              }
+
+              impl ::spacetimedb::rt::RequiredEnvironmentValue for ${d.name} {}
+          }}
+    } reads {
+        ${for v in d.variants
+          for attr in v.attrs(#[env($($args:tt)*)])
+          for opt in attr.args.entries((value = $value:literal)) {
+              note(${opt.head}, value);
+          }}
+    };
+}

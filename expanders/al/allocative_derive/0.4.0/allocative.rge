@@ -1,0 +1,66 @@
+macro_rules! Allocative {
+    derive() ($d:struct_or_enum) => {
+        ${let bounds = match d.name {
+              _ => {
+                  ${for a in d.attrs(#[allocative($($args:tt)*)])
+                    for opt in a.args.entries((bound = $spec:literal)) { ${opt.spec}, }}
+              };
+          }
+          let settings = match bounds {
+              () => {
+                  ${when any { for opt in d.options(allocative, (skip)) } { keep }}
+                  ${when none { for opt in d.options(allocative, (skip)) } { add }}
+              };
+              ("",) => { keep };
+              _ => {};
+          }
+          let header = match settings {
+              (keep) => { (${d.impl_generics}) };
+              (add) => {
+                  ${let impl_generics = match d.impl_generics {
+                      () => { () };
+                      (<$ty:ident $(,)?>) => { (<$ty: allocative::Allocative>) };
+                      (<$ty:ident : $bound:path $(,)?>) => { (<$ty: $bound + allocative::Allocative>) };
+                      (<$($l:lifetime),+ $(,)?>) => { (${d.impl_generics}) };
+                      (<$(const $n:ident : $t:ty),+ $(,)?>) => { (${d.impl_generics}) };
+                      _ => {};
+                  } { $impl_generics }}
+              };
+              _ => {};
+          }
+          let [generics] = header.entries((($($params:tt)*)))
+          {
+            impl ${generics.params} allocative::Allocative for ${d.name}${d.type_generics} ${d.where_clause} {
+                fn visit<'allocative_a, 'allocative_b: 'allocative_a>(
+                    &self,
+                    visitor: &'allocative_a mut allocative::Visitor<'allocative_b>,
+                ) {
+                    unimplemented!()
+                }
+            }
+          }}
+    } reads {
+        ${for a in d.attrs(#[allocative($($args:tt)*)]) {
+            ${for opt in a.args.entries((skip)) { note(${opt.head}, skip_members); }}
+            ${for opt in a.args.entries((bound = $spec:literal)) { note(${opt.head}, custom_bound); }}
+        }}
+        ${for f in d.all_fields
+          for a in f.attrs(#[allocative($($args:tt)*)]) {
+              ${for opt in a.args.entries((skip)) { note(${opt.head}, skip_field); }}
+              ${let [] = f.options(allocative, (skip))
+                let [] = d.options(allocative, (skip))
+                for opt in a.args.entries((visit = $function:path)) {
+                    expr(${opt.function});
+                    note(${opt.head}, visitor);
+              }}
+          }}
+        ${let kind = match d {
+              ($(#[$attr:meta])* $vis:vis enum $name:ident $($body:tt)*) => { enum_item };
+              _ => {};
+          }
+          let [_] = kind.entries((enum_item))
+          for v in d.variants
+          for a in v.attrs(#[allocative($($args:tt)*)])
+          for opt in a.args.entries((skip)) { note(${opt.head}, skip_members); }}
+    };
+}

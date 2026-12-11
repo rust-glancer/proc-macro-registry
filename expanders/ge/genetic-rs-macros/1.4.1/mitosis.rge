@@ -1,0 +1,93 @@
+macro_rules! Mitosis {
+    derive() (#[mitosis(use_randmut = true)] $vis:vis struct $name:ident($($field:tt)*);) => {
+        #[automatically_derived]
+        impl ::genetic_rs_common::prelude::Mitosis for $name {
+            type Context = <Self as ::genetic_rs_common::prelude::RandomlyMutable>::Context;
+
+            fn divide(&self, ctx: &Self::Context, rate: f32, rng: &mut impl ::rand::Rng) -> Self {
+                let mut child = self.clone();
+                <Self as ::genetic_rs_common::prelude::RandomlyMutable>::mutate(&mut child, ctx, rate, rng);
+                child
+            }
+        }
+    };
+    derive() ($d:named_struct) => {
+        ${let concrete = match d.impl_generics { () => { yes }; _ => {}; }
+          let [_] = concrete.entries(($present:ident))
+          let [] = d.options(mitosis, (use_randmut = true))
+          let created = match d.name {
+              _ => {
+                  ${for opt in d.options(mitosis, (create_context(name = $name:ident))) { ${opt.name} }}
+                  ${for opt in d.options(mitosis, (create_context(name = $name:ident, derive($($traits:tt)*)))) { ${opt.name} }}
+              };
+          }
+          let provided = match d.name {
+              _ => { ${for opt in d.options(mitosis, (with_context = $path:path)) { ${opt.path} }} };
+          }
+          let types = match d.name {
+              _ => { ${for field in d.fields { ${field.ty}, }} };
+          }
+          let context = match created {
+              () => {
+                  ${let selected = match provided {
+                      () => {
+                          ${let projected = match types {
+                              ($first:ty, $($rest:tt)*) => { <$first as ::genetic_rs_common::prelude::Mitosis>::Context };
+                              _ => { () };
+                          } { $projected }}
+                      };
+                      ($path:path) => { $path };
+                      _ => {};
+                  } { $selected }}
+              };
+              ($name:ident) => { $name };
+              _ => {};
+          }
+          {
+              ${let generated = match created {
+                  ($name:ident) => {
+                      ${for opt in d.options(mitosis, (create_context(name = $name:ident, derive($($traits:tt)*)))) {
+                          #[derive(${opt.traits})]
+                      }}
+                      ${d.vis} struct $name {
+                          ${for field in d.fields {
+                              ${d.vis} ${field.name}: <${field.ty} as ::genetic_rs_common::prelude::Mitosis>::Context,
+                          }}
+                      }
+                  };
+                  _ => {};
+              } { $generated }}
+
+              #[automatically_derived]
+              impl ::genetic_rs_common::prelude::Mitosis for ${d.name} {
+                  type Context = $context;
+
+                  fn divide(&self, ctx: &Self::Context, rate: f32, rng: &mut impl ::rand::Rng) -> Self {
+                      Self { ${for field in d.fields
+                        let context_arg = match created {
+                            ($name:ident) => { &ctx.${field.name} };
+                            () => {
+                                ${let selected = match provided {
+                                    ($path:path) => { &ctx.${field.name} };
+                                    _ => { ctx };
+                                } { $selected }}
+                            };
+                            _ => {};
+                        }
+                        { ${field.name}: <${field.ty} as ::genetic_rs_common::prelude::Mitosis>::divide(&self.${field.name}, $context_arg, rate, rng), }} }
+                  }
+              }
+          }}
+    } reads {
+        ${for opt in d.options(mitosis, ($key:ident = $path:path))
+          let details = match opt.key {
+              (with_context) => { ty(${opt.path}); note(${opt.key}, with_context); };
+              _ => {};
+          } { $details }}
+        ${for opt in d.options(mitosis, ($key:ident($($tokens:tt)*)))
+          let details = match opt.key {
+              (create_context) => { note(${opt.key}, create_context); };
+              _ => {};
+          } { $details }}
+    };
+}

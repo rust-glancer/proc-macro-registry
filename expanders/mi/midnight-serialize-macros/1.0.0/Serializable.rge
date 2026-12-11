@@ -1,0 +1,91 @@
+macro_rules! Serializable {
+    derive() ($d:struct_or_enum) => {
+        ${
+            let phantom = match d.name {
+                _ => {
+                    ${for a in d.attrs(#[phantom($($args:tt)*)])
+                      for opt in a.args.entries(($name:ident)) { ${opt.name}, }}
+                };
+            }
+            let tags = match d.name {
+                _ => {
+                    ${for attr in d.attrs(#[tag = $tag:expr]) { (${attr.tag}), }}
+                };
+            }
+            let header = match d.impl_generics {
+                () => { ()()()() };
+                (<$lt:lifetime>) => { (<$lt>)(<$lt>)(<$lt>)() };
+                (<const $n:ident : $ty:ty>) => { (<const $n: $ty>)(<const $n: $ty>)(<const $n: $ty>)() };
+                (<$t:ident>) => {
+                    ${let [] = phantom.entries(($name:ident)) {
+                        (<$t: Serializable>)(<$t: Deserializable>)(<$t: Tagged>)($t)
+                    }}
+                    ${let [_] = phantom.entries(($name:ident)) { (<$t>)(<$t>)(<$t>)() }}
+                };
+                (<$t:ident : $bound:path>) => {
+                    ${let [] = phantom.entries(($name:ident)) {
+                        (<$t: $bound + Serializable>)(<$t: $bound + Deserializable>)(<$t: $bound + Tagged>)($t)
+                    }}
+                    ${let [_] = phantom.entries(($name:ident)) {
+                        (<$t: $bound>)(<$t: $bound>)(<$t: $bound>)()
+                    }}
+                };
+                (<$t:ident, $u:ident>) => {
+                    ${let [] = phantom.entries(($name:ident)) {
+                        (<$t: Serializable, $u: Serializable>)
+                        (<$t: Deserializable, $u: Deserializable>)
+                        (<$t: Tagged, $u: Tagged>)
+                        ($t, $u)
+                    }}
+                };
+                _ => {};
+            }
+            let [params] = header.entries((($($encode:tt)*)($($decode:tt)*)($($tagged:tt)*)($($tag_types:tt)*)))
+            {
+                impl ${params.encode} Serializable for ${d.name}${d.type_generics} ${d.where_clause} {
+                    fn serialize(&self, writer: &mut impl ::std::io::Write) -> ::std::io::Result<()> {
+                        unimplemented!()
+                    }
+
+                    fn serialized_size(&self) -> usize {
+                        unimplemented!()
+                    }
+                }
+
+                impl ${params.decode} Deserializable for ${d.name}${d.type_generics} ${d.where_clause} {
+                    fn deserialize(reader: &mut impl ::std::io::Read, recursion_depth: u32) -> ::std::io::Result<Self> {
+                        unimplemented!()
+                    }
+                }
+
+                ${let [option] = tags.entries((($tag:expr)))
+                  let tag = match params.tag_types {
+                      () => { ::std::borrow::Cow::Borrowed(${option.tag}) };
+                      ($type:ident) => {
+                          ::std::borrow::Cow::Owned(::std::format!("{}({})", ${option.tag}, <$type as Tagged>::tag()))
+                      };
+                      ($one:ident, $two:ident) => {
+                          ::std::borrow::Cow::Owned(::std::format!("{}({},{})", ${option.tag}, <$one as Tagged>::tag(), <$two as Tagged>::tag()))
+                      };
+                      _ => {};
+                  }
+                  {
+                      impl ${params.tagged} Tagged for ${d.name}${d.type_generics} ${d.where_clause} {
+                          fn tag() -> ::std::borrow::Cow<'static, ::core::primitive::str> { ${tag} }
+                          fn tag_unique_factor() -> ::std::string::String { unimplemented!() }
+                      }
+                  }}
+            }
+        }
+    } reads {
+        ${for attr in d.attrs(#[$name:ident = $value:expr])
+          for key in attr.name.entries((tag)) {
+              note(${key.head}, tag);
+          }}
+        ${for attr in d.attrs(#[phantom($($args:tt)*)])
+          for opt in attr.args.entries(($name:ident)) {
+              note(${opt.head}, phantom);
+              ty(${opt.name});
+          }}
+    };
+}

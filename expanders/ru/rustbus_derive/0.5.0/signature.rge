@@ -1,0 +1,40 @@
+macro_rules! Signature {
+    derive() ($e:enum_item) => {
+        impl ${e.impl_generics} ::rustbus::Signature for ${e.name}${e.type_generics} ${e.where_clause} {
+            fn signature() -> ::rustbus::signature::Type {
+                ::rustbus::signature::Type::Container(::rustbus::signature::Container::Variant)
+            }
+
+            fn alignment() -> usize { 1 }
+
+            fn has_sig(sig: &str) -> bool { sig.starts_with('v') }
+        }
+    };
+
+    derive() ($s:struct_or_enum) => {
+        ${when any { for _ in s.fields } {
+            impl ${s.impl_generics} ::rustbus::Signature for ${s.name}${s.type_generics} ${s.where_clause} {
+                fn signature() -> ::rustbus::signature::Type {
+                    let fields = vec![
+                        ${for f in s.fields { <${f.ty} as ::rustbus::Signature>::signature(), }}
+                    ];
+                    ::rustbus::signature::Type::Container(::rustbus::signature::Container::Struct(
+                        ::rustbus::signature::StructTypes::new(fields).unwrap()
+                    ))
+                }
+
+                fn alignment() -> usize { 8 }
+
+                fn has_sig(sig: &str) -> bool {
+                    let Some(inner) = sig.strip_prefix('(').and_then(|sig| sig.strip_suffix(')')) else {
+                        return false;
+                    };
+                    let mut signatures = ::rustbus::signature::SignatureIter::new(inner);
+                    true ${for f in s.fields {
+                        && signatures.next().map_or(false, <${f.ty} as ::rustbus::Signature>::has_sig)
+                    }} && signatures.next().is_none()
+                }
+            }
+        }}
+    };
+}

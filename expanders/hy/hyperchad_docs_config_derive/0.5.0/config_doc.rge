@@ -1,0 +1,151 @@
+macro_rules! ConfigDoc {
+    derive() ($owner:named_struct) => {
+        ${let supported = match owner.impl_generics { () => { yes }; _ => {}; }
+          let [_] = supported.entries((yes)) {
+            impl ::hyperchad_docs_config::ConfigDocSchema for ${owner.name} {
+                fn section_name() -> &'static str {
+                    ${let section = match owner.name {
+                          _ => {
+                              ${for attr in owner.attrs(#[config_doc($($args:tt)*)])
+          for option in attr.args.entries((section = $name:literal)) {
+                                  ${option.name},
+                              }}
+                          };
+                      }
+                      let result = match section {
+                          ($name:literal, $($rest:tt)*) => { $name };
+                          _ => { unimplemented!() };
+                      } { $result }}
+                }
+
+                fn section_description() -> &'static str {
+                    concat!(
+                        ${for attr in owner.attrs(#[doc = $text:literal]) { ${attr.text}, " ", }}
+                        ""
+                    ).trim()
+                }
+
+                fn field_docs() -> ::std::vec::Vec<::hyperchad_docs_config::FieldDoc> {
+                    ::std::vec![
+                        ${for field in owner.fields
+                          let visible = match field.vis { (pub) => { yes }; _ => {}; }
+                          let [_] = visible.entries((yes))
+                          let [] = field.options(config_doc, (skip))
+                          let category = match field.ty.last_segment {
+                              (Vec<$item:ty>) => { [list] [$item] };
+                              (HashMap<$key:ty, $item:ty>) => { [map] [$item] };
+                              (BTreeMap<$key:ty, $item:ty>) => { [map] [$item] };
+                              (Option<$item:ty>) => { [inline] [$item] };
+                              _ => { [inline] [${field.ty}] };
+                          }
+                          let [child] = category.entries(([$kind:ident] [$ty:ty]))
+                          let setting = match field.name {
+                              _ => {
+                                  ${for flag in field.options(config_doc, (nested)) { nested, }}
+                              };
+                          }
+                          {
+                            ::hyperchad_docs_config::FieldDoc {
+                                toml_key: stringify!(${field.name}),
+                                type_display: ${let type_name = match field.ty {
+                                    (bool) => { "bool" };
+                                    (String) => { "string" };
+                                    (u32) => { "integer" };
+                                    (u64) => { "integer" };
+                                    (f32) => { "number" };
+                                    (f64) => { "number" };
+                                    _ => { unimplemented!() };
+                                } { $type_name }},
+                                description: concat!(
+                                    ${for doc in field.attrs(#[doc = $text:literal]) { ${doc.text}, " ", }}
+                                    ""
+                                ).trim(),
+                                enum_values: ${let explicit = match setting {
+                                      () => {
+                                          ${for option in field.options(config_doc, (values $items:tt)) {
+                                              ${option.items},
+                                          }}
+                                      };
+                                      _ => {};
+                                  }
+                                  let values = match explicit {
+                                      (($($item:tt)*), $($rest:tt)*) => { $item };
+                                      _ => {};
+                                  }
+                                  let result = match setting {
+                                      (nested, $($rest:tt)*) => { None };
+                                      _ => {
+                                          ${let result = match values {
+                                              () => { unimplemented!() };
+                                              _ => {
+                                                  Some(&[${for item in values.entries(($value:literal)) {
+                                                      ${item.value},
+                                                  }}] as &'static [&'static str])
+                                              };
+                                          } { $result }}
+                                      };
+                                  } { $result }},
+                                nested: ${let result = match setting {
+                                    (nested, $($rest:tt)*) => {
+                                        ${let entry = match child.kind {
+                                            (inline) => {
+                                                Some(::hyperchad_docs_config::NestedFieldDoc::Inline {
+                                                    fields: <${child.ty} as ::hyperchad_docs_config::ConfigDocSchema>::field_docs(),
+                                                    defaults: <${child.ty} as ::hyperchad_docs_config::ConfigDocSchema>::default_values(),
+                                                })
+                                            };
+                                            _ => { unimplemented!() };
+                                        } { $entry }}
+                                    };
+                                    _ => { unimplemented!() };
+                                } { $result }},
+                            },
+                          }}
+                    ]
+                }
+
+                fn default_values() -> ::std::collections::BTreeMap<String, String> {
+                    let defaults = <Self as ::std::default::Default>::default();
+                    let mut values = ::std::collections::BTreeMap::new();
+                    ${for field in owner.fields
+                      let visible = match field.vis { (pub) => { yes }; _ => {}; }
+                      let [_] = visible.entries((yes))
+                      let [] = field.options(config_doc, (skip))
+                      {
+                        let serialized = match ::toml::Value::try_from(&defaults.${field.name}) {
+                            Ok(::toml::Value::Table(table)) if table.is_empty() => "{}".to_owned(),
+                            Ok(::toml::Value::Array(items)) if items.is_empty() => "[]".to_owned(),
+                            Ok(value) if value.is_table() => ::toml::to_string_pretty(&value)
+                                .unwrap_or_default().trim().to_owned(),
+                            Ok(value) => value.to_string().trim_matches('"').to_owned(),
+                            Err(_) => "—".to_owned(),
+                        };
+                        values.insert(stringify!(${field.name}).to_owned(), serialized);
+                      }}
+                    values
+                }
+            }
+        }}
+    } reads {
+        ${for attr in owner.attrs(#[config_doc($($args:tt)*)])
+          for option in attr.args.entries((section = $name:literal)) {
+            note(${option.head}, section);
+        }}
+        ${for field in owner.fields
+          for attr in field.attrs(#[config_doc($($args:tt)*)])
+          for option in attr.args.entries(
+              (skip), (nested), (values($($value:literal),* $(,)?)),
+              (map_key = $value:literal), (list_index = $value:literal),
+              (value_type = $value:literal), (value_description = $value:literal)
+          )
+          let note = match option.head {
+              (skip) => { note(${option.head}, skip); };
+              (nested) => { note(${option.head}, nested); };
+              (values) => { note(${option.head}, values); };
+              (map_key) => { note(${option.head}, map_key); };
+              (list_index) => { note(${option.head}, list_index); };
+              (value_type) => { note(${option.head}, value_type); };
+              _ => { note(${option.head}, value_description); };
+          } { $note }}
+    };
+}

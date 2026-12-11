@@ -1,0 +1,66 @@
+macro_rules! MultihashDigest {
+    derive() ($item:enum_item) => {
+        ${let [size] = item.options(mh, (alloc_size = $number:literal))
+          when none { for variant in item.variants for field in variant.fields }
+          when none { for variant in item.variants when none { let [_] = variant.options(mh, (code = $code:expr)) } }
+          when none { for variant in item.variants when none { let [_] = variant.options(mh, (hasher = $ty:ty)) } } {
+              pub type Multihash = ::multihash_derive::Multihash<${size.number}>;
+
+              impl ::multihash_derive::MultihashDigest<${size.number}> for ${item.name} {
+                  fn digest(&self, input: &[u8]) -> Multihash {
+                      use ::multihash_derive::Hasher;
+                      match self {
+                          ${for variant in item.variants
+                            let [code] = variant.options(mh, (code = $number:expr))
+                            let [hash] = variant.options(mh, (hasher = $ty:ty)) {
+                                Self::${variant.name} => {
+                                    let mut hasher = <${hash.ty}>::default();
+                                    hasher.update(input);
+                                    Multihash::wrap(${code.number}, hasher.finalize()).unwrap()
+                                },
+                            }}
+                          _ => ::core::unreachable!(),
+                      }
+                  }
+
+                  fn wrap(&self, digest: &[u8]) -> Result<Multihash, ::multihash_derive::Error> {
+                      Multihash::wrap((*self).into(), digest)
+                  }
+              }
+
+              impl From<${item.name}> for u64 {
+                  fn from(code: ${item.name}) -> Self {
+                      match code {
+                          ${for variant in item.variants
+                            let [code] = variant.options(mh, (code = $number:expr)) {
+                                ${item.name}::${variant.name} => ${code.number},
+                            }}
+                          _ => ::core::unreachable!(),
+                      }
+                  }
+              }
+
+              impl ::core::convert::TryFrom<u64> for ${item.name} {
+                  type Error = ::multihash_derive::UnsupportedCode;
+
+                  fn try_from(code: u64) -> Result<Self, Self::Error> {
+                      match code {
+                          ${for variant in item.variants
+                            let [code] = variant.options(mh, (code = $number:expr)) {
+                                ${code.number} => Ok(Self::${variant.name}),
+                            }}
+                          _ => Err(::multihash_derive::UnsupportedCode(code)),
+                      }
+                  }
+              }
+          }}
+    } reads {
+        ${for attr in item.attrs(#[mh($($opts:tt)*)]) for opt in attr.opts.entries((alloc_size = $size:literal)) {
+            note(${opt.head}, alloc_size);
+        }}
+        ${for variant in item.variants for attr in variant.attrs(#[mh($($opts:tt)*)]) {
+            ${for opt in attr.opts.entries((code = $value:expr)) { note(${opt.head}, code); }}
+            ${for opt in attr.opts.entries((hasher = $ty:ty)) { note(${opt.head}, hasher); }}
+        }}
+    };
+}

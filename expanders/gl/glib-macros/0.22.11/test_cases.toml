@@ -1,0 +1,173 @@
+version = "0.22.11"
+
+[[case]]
+export = "ErrorDomain"
+name = "registered enum has a GLib error domain"
+input = '#[error_domain(name = "app-error")] enum AppError { Invalid }'
+contains = ["impl::glib::error::ErrorDomainforAppError", "fncode(self)->i32"]
+notes = ["domain_name name"]
+
+[[case]]
+export = "ErrorDomain"
+name = "the required domain name is missing"
+input = "enum AppError { Invalid }"
+excludes = ["impl"]
+
+[[case]]
+export = "Enum"
+name = "GLib enum conversions and registered value names"
+input = '''
+#[enum_type(name = "AppMode")]
+enum Mode { #[enum_value(name = "Text", nick = "text")] PlainText }
+'''
+contains = ["impl::glib::prelude::StaticTypeforMode", "impl::glib::translate::IntoGlibforMode"]
+notes = ["type_name name", "variant_name name", "variant_nick nick"]
+
+[[case]]
+export = "Boxed"
+name = "nullable boxed value supports optional conversions"
+input = '#[boxed_type(name = "AppData", nullable)] struct Data(String);'
+contains = ["impl::glib::subclass::boxed::BoxedTypeforData", "impl::glib::value::ToValueOptionalforData"]
+notes = ["type_name name", "nullable_value nullable"]
+
+[[case]]
+export = "SharedBoxed"
+name = "ref-counted boxed implementation preserves the field type"
+input = '#[shared_boxed_type(name = "AppShared")] struct Shared(std::rc::Rc<String>);'
+contains = ["impl::glib::subclass::shared::SharedTypeforShared", "typeRefCountedType=std::rc::Rc<String>"]
+excludes = ["ToValueOptional"]
+notes = ["type_name name"]
+
+[[case]]
+export = "Variant"
+name = "a struct supports conversion to and from GLib Variant"
+input = "struct Snapshot { visible: bool }"
+contains = [
+    "impl::glib::variant::ToVariantforSnapshot",
+    "impl::glib::variant::FromVariantforSnapshot",
+    "impl::glib::variant::StaticVariantTypeforSnapshot",
+]
+
+[[case]]
+export = "ValueDelegate"
+name = "newtype shares its field's value checker"
+input = "struct Title(String);"
+contains = ["impl::glib::value::ToValueforTitle", "typeChecker=<Stringas::glib::value::FromValue<'a>>::Checker"]
+
+[[case]]
+export = "ValueDelegate"
+name = "alternate delegated type is a Rust reference"
+input = "#[value_delegate(from = crate::TitleValue)] struct Title(String);"
+excludes = ["impl"]
+reads = ["ty crate::TitleValue"]
+notes = ["delegated_value from"]
+
+[[case]]
+export = "Properties"
+name = "read-write property exposes accessors on the object wrapper"
+input = "#[properties(wrapper_type = super::Object)] struct Fields { #[property(get, set)] count: std::cell::Cell<i32> }"
+contains = ["implsuper::Object", "pubfncount(&self)-><std::cell::Cell<i32>as::glib::property::Property>::Value", "pubfnset_count", "pubfnconnect_count_notify"]
+reads = ["ty super::Object"]
+notes = ["wrapper_type wrapper_type"]
+
+[[case]]
+export = "Properties"
+name = "construct-only property omits the setter"
+input = "#[properties(wrapper_type = super::Object)] struct Fields { #[property(get, set, construct_only)] count: std::cell::Cell<i32> }"
+contains = ["pubfncount", "pubfnconnect_count_notify"]
+excludes = ["pubfnset_count"]
+reads = ["ty super::Object"]
+notes = ["wrapper_type wrapper_type"]
+
+[[case]]
+export = "derived_properties"
+name = "empty ObjectImpl receives property forwarding methods"
+input = "impl ObjectImpl for Fields {}"
+contains = ["fnproperties()->&'static[::glib::ParamSpec]", "Self::derived_set_property(self,id,value,pspec)"]
+
+[[case]]
+export = "async_test"
+name = "async test remains written inside a synchronous test body"
+input = "async fn works() -> Result<(), E> { check().await }"
+contains = ["fnworks()->Result<(),E>", "block_on(async{check().await})"]
+excludes = ["asyncfnworks"]
+
+[[case]]
+export = "clone"
+name = "strong capture clones a Rust value for the move closure"
+input = "#[strong] name, move || { name.len() }"
+contains = ["letname=name.clone();", "move||{name.len()}"]
+
+[[case]]
+export = "closure"
+name = "strong capture is a read, and the returned closure has a GLib type"
+input = "#[strong] name, move || { name.len() }"
+contains = ["::glib::closure::RustClosure"]
+reads = ["expr name", "expr { } name.len()"]
+
+[[case]]
+export = "closure_local"
+name = "local GLib closure has the same RustClosure type"
+input = "|name: String| { name.len() }"
+contains = ["::glib::closure::RustClosure"]
+reads = ["expr name String { } name.len()"]
+
+[[case]]
+export = "cstr_bytes"
+name = "the string contributes its UTF-8 length plus one byte"
+input = '"name"'
+contains = ['[u8;{"name".len()+1}]']
+
+[[case]]
+export = "Downgrade"
+name = "a named weak struct refers to each field's associated Weak type"
+input = "pub struct Pair { handle: Rc<Data> }"
+contains = [
+    "pubstructPairWeak{handle:<Rc<Data>as::glib::clone::Downgrade>::Weak,}",
+    "typeWeak=PairWeak",
+    "impl::glib::clone::UpgradeforPairWeak",
+]
+
+[[case]]
+export = "Downgrade"
+name = "a tuple keeps its weak field positional"
+input = "struct Handle(std::rc::Rc<Data>);"
+contains = ["pubstructHandleWeak(<std::rc::Rc<Data>as::glib::clone::Downgrade>::Weak,);"]
+
+[[case]]
+export = "flags"
+name = "flag enum turns into a struct with bitflags definitions"
+input = "pub enum Mode { Read = 1, Write = 2 }"
+args = 'name = "AppFlags"'
+contains = ["::glib::bitflags::bitflags!", "pubstructMode:u32{constRead=1;constWrite=2;}", "impl::glib::prelude::StaticTypeforMode"]
+notes = ['type_name "AppFlags"']
+
+[[case]]
+export = "object_subclass"
+name = "default subclass types plus inherent downgrade"
+input = '''
+impl ObjectSubclass for Fields {
+    const NAME: &'static str = "WitnessObject";
+    type Type = super::Object;
+}
+'''
+contains = ["typeParentType=::glib::Object", "typeInterfaces=()", "typeType=super::Object", "pubfndowngrade"]
+
+[[case]]
+export = "object_interface"
+name = "interface adds prerequisites, instance, and type registration signature"
+input = '''
+impl ObjectInterface for InterfaceImpl {
+    const NAME: &'static str = "WitnessInterface";
+    type Interface = InterfaceStruct;
+}
+'''
+contains = ["typePrerequisites=()", "typeInstance=::std::ffi::c_void", "ObjectInterfaceTypeforInterfaceImpl"]
+
+[[case]]
+export = "Properties"
+name = "nullable setter accepts an optional borrowed value"
+input = "#[properties(wrapper_type = super::Object)] struct Fields { #[property(get, set, nullable)] nickname: std::cell::RefCell<Option<String>> }"
+contains = ["pubfnnickname", "pubfnset_nickname<'a>(&self,value:::core::option::Option<impl::std::borrow::Borrow<", "pubfnconnect_nickname_notify"]
+reads = ["ty super::Object"]
+notes = ["wrapper_type wrapper_type", "property_nullable nullable"]

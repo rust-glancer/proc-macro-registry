@@ -1,0 +1,128 @@
+macro_rules! EnumVariantType {
+    derive() (#[evt(module = $module:literal)] $vis:vis enum $name:ident { $($variant:ident),* $(,)? }) => {
+        $vis mod ${concat($module, "")} {
+            use super::*;
+
+            $(
+                $vis struct $variant;
+
+                impl ::core::convert::From<$variant> for $name {
+                    fn from(value: $variant) -> Self {
+                        let $variant = value;
+                        Self::$variant
+                    }
+                }
+
+                impl ::core::convert::TryFrom<$name> for $variant {
+                    type Error = $name;
+
+                    fn try_from(value: $name) -> Result<Self, Self::Error> {
+                        match value {
+                            $name::$variant => Ok(Self),
+                            other => Err(other),
+                        }
+                    }
+                }
+            )*
+        }
+    } reads {
+        note($module, module);
+    };
+    derive() ($e:enum_item) => {
+        ${let [] = e.options(evt, (module = $name:literal))
+          for v in e.variants let [] = v.options(evt, (skip))
+          let fields = match v {
+              ($(#[$a:meta])* $name:ident { $($fields:tt)* } $(= $disc:expr)?) => {
+                  shape((${e.impl_generics} ${e.where_clause} {
+                      ${for f in v.fields { ${f.outer_attrs} ${e.vis} ${f.name}: ${f.ty}, }}
+                  }), ({ ${for f in v.fields { ${f.name}, }} }))
+              };
+              ($(#[$a:meta])* $name:ident ($($fields:tt)*) $(= $disc:expr)?) => {
+                  shape(
+                      (${e.impl_generics} (${for f in v.fields { ${f.outer_attrs} ${e.vis} ${f.ty}, }}) ${e.where_clause};),
+                      (${let [] = v.fields { () }}
+                       ${let [_] = v.fields { (first) }}
+                       ${let [_, _] = v.fields { (first, second) }}
+                       ${let [_, _, _] = v.fields { (first, second, third) }}
+                       ${let [_, _, _, _] = v.fields { (first, second, third, fourth) }})
+                  )
+              };
+              _ => { shape((;), ()) };
+          }
+          let [form] = fields.entries((shape(($($structure:tt)*), ($($pattern:tt)*)))) {
+            ${for a in v.attrs(#[$attr:ident $($rest:tt)*])
+              let copied = match a.attr {
+                  (doc) => { yes };
+                  (cfg) => { yes };
+                  (allow) => { yes };
+                  (deny) => { yes };
+                  _ => {};
+              }
+              let [_] = copied.entries((yes)) { #[${a.attr} ${a.rest}] }}
+            ${for a in e.options(evt, (derive($($traits:tt)*))) { #[derive(${a.traits})] }}
+            ${for a in v.attrs(#[evt($($opts:tt)*)]) for opt in a.opts.entries(($attribute:meta)) {
+                #[${opt.attribute}]
+            }}
+            ${when any { for _ in e.options(repr, (C)) } { #[repr(C)] }}
+            ${e.vis} struct ${v.name} ${form.structure}
+
+            ${let shape = match form.pattern {
+                  () => { unit };
+                  _ => { fields };
+              }
+              let convert = match shape {
+                  (fields) => { yes };
+                  _ => {
+                      ${when none { for _ in v.fields } { yes }}
+                  };
+              }
+              let [_] = convert.entries((yes)) {
+                impl ${e.impl_generics} ::core::convert::From<${v.name}${e.type_generics}>
+                    for ${e.name}${e.type_generics} ${e.where_clause}
+                {
+                    fn from(value: ${v.name}${e.type_generics}) -> Self {
+                        let ${v.name}${form.pattern} = value;
+                        Self::${v.name}${form.pattern}
+                    }
+                }
+
+                impl ${e.impl_generics} ::core::convert::TryFrom<${e.name}${e.type_generics}>
+                    for ${v.name}${e.type_generics} ${e.where_clause}
+                {
+                    type Error = ${e.name}${e.type_generics};
+
+                    fn try_from(value: Self::Error) -> Result<Self, Self::Error> {
+                        match value {
+                            ${e.name}::${v.name}${form.pattern} => Ok(Self ${form.pattern}),
+                            other => Err(other),
+                        }
+                    }
+                }
+            }}
+
+            ${for a in e.options(evt, (implement_marker_traits($($paths:tt)*)))
+              for marker in a.paths.entries(($path:path)) {
+                impl ${e.impl_generics} ${marker.path} for ${v.name}${e.type_generics} ${e.where_clause} {}
+            }}
+        }}
+    } reads {
+        ${for a in e.attrs(#[evt($($opts:tt)*)])
+          for opt in a.opts.entries((derive($($traits:tt)*)), (implement_marker_traits($($paths:tt)*)), (module = $name:literal))
+          let help = match opt.head {
+              (derive) => { note(${opt.head}, derive); };
+              (implement_marker_traits) => {
+                  note(${opt.head}, implement_marker_traits);
+                  ${for marker in opt.paths.entries(($path:path)) { ty(${marker.path}); }}
+              };
+              (module) => { note(${opt.head}, module); };
+              _ => {};
+          } { $help }}
+        ${for v in e.variants for a in v.attrs(#[evt($($opts:tt)*)])
+          for opt in a.opts.entries((skip), (derive($($traits:tt)*)))
+          let help = match opt.head {
+              (skip) => { note(${opt.head}, skip); };
+              (derive) => { note(${opt.head}, derive); };
+              _ => {};
+          } { $help }}
+    };
+}

@@ -1,0 +1,148 @@
+macro_rules! ArrowDeserialize {
+    derive() ($s:tuple_struct) => {
+        ${let [_] = s.options(arrow_field, (transparent))
+          let [f] = s.fields
+          let [] = f.options(arrow_field, (type = $target:literal)) {
+            impl ::arrow2_convert::deserialize::ArrowDeserialize for ${s.name} {
+                type ArrayType = <${f.ty} as ::arrow2_convert::deserialize::ArrowDeserialize>::ArrayType;
+
+                fn arrow_deserialize(value: <&Self::ArrayType as IntoIterator>::Item) -> Option<Self> {
+                    <${f.ty} as ::arrow2_convert::deserialize::ArrowDeserialize>::arrow_deserialize(value).map(Self)
+                }
+            }
+        }}
+    };
+
+    derive() ($s:named_struct) => {
+        ${let [_] = s.options(arrow_field, (transparent))
+          let [f] = s.fields
+          let [] = f.options(arrow_field, (type = $target:literal)) {
+            impl ::arrow2_convert::deserialize::ArrowDeserialize for ${s.name} {
+                type ArrayType = <${f.ty} as ::arrow2_convert::deserialize::ArrowDeserialize>::ArrayType;
+
+                fn arrow_deserialize(value: <&Self::ArrayType as IntoIterator>::Item) -> Option<Self> {
+                    <${f.ty} as ::arrow2_convert::deserialize::ArrowDeserialize>::arrow_deserialize(value).map(|value| Self { ${f.name}: value })
+                }
+            }
+        }}
+
+        ${let [] = s.options(arrow_field, (transparent))
+          when any { for f in s.fields let [] = f.options(arrow_field, (skip)) }
+          when none { for f in s.fields for _ in f.options(arrow_field, (type = $target:literal)) } {
+            ${s.vis} struct ${concat(${s.name}, Array)} {}
+            ${s.vis} struct ${concat(${s.name}, ArrayIterator)}<'a> {
+                ${for f in s.fields let [] = f.options(arrow_field, (skip)) {
+                    ${concat(field_, ${f.name})}: <&'a <${f.ty} as ::arrow2_convert::deserialize::ArrowDeserialize>::ArrayType as IntoIterator>::IntoIter,
+                }}
+                validity_iter: ::arrow2::bitmap::utils::BitmapIter<'a>,
+                has_validity: bool,
+            }
+
+            impl<'a> IntoIterator for &'a ${concat(${s.name}, Array)} {
+                type Item = Option<${s.name}>;
+                type IntoIter = ${concat(${s.name}, ArrayIterator)}<'a>;
+
+                fn into_iter(self) -> Self::IntoIter { unimplemented!("Use iter_from_array_ref") }
+            }
+
+            impl ::arrow2_convert::deserialize::ArrowArray for ${concat(${s.name}, Array)} {
+                type BaseArrayType = ::arrow2::array::StructArray;
+
+                fn iter_from_array_ref<'a>(array: &'a dyn ::arrow2::array::Array) -> <&'a Self as IntoIterator>::IntoIter {
+                    let array = array.as_any().downcast_ref::<::arrow2::array::StructArray>().unwrap();
+                    let mut fields = array.values().iter();
+                    let validity = array.validity();
+                    ${concat(${s.name}, ArrayIterator)} {
+                        ${for f in s.fields let [] = f.options(arrow_field, (skip)) {
+                            ${concat(field_, ${f.name})}:
+                                <<${f.ty} as ::arrow2_convert::deserialize::ArrowDeserialize>::ArrayType
+                                  as ::arrow2_convert::deserialize::ArrowArray>::iter_from_array_ref(fields.next().unwrap().as_ref()),
+                        }}
+                        has_validity: validity.is_some(),
+                        validity_iter: validity.map(|v| v.iter()).unwrap_or_else(|| ::arrow2::bitmap::utils::BitmapIter::new(&[], 0, 0)),
+                    }
+                }
+            }
+
+            impl<'a> Iterator for ${concat(${s.name}, ArrayIterator)}<'a> {
+                type Item = Option<${s.name}>;
+
+                fn next(&mut self) -> Option<Self::Item> {
+                    if self.has_validity && !self.validity_iter.next()? {
+                        ${for f in s.fields let [] = f.options(arrow_field, (skip)) { let _ = self.${concat(field_, ${f.name})}.next(); }}
+                        return Some(None);
+                    }
+                    Some(Some(${s.name} {
+                        ${for f in s.fields let [] = f.options(arrow_field, (skip)) {
+                            ${f.name}: <${f.ty} as ::arrow2_convert::deserialize::ArrowDeserialize>::arrow_deserialize_internal(
+                                self.${concat(field_, ${f.name})}.next()?,
+                            ),
+                        }}
+                        ${for f in s.fields for _ in f.options(arrow_field, (skip)) {
+                            ${f.name}: ::core::default::Default::default(),
+                        }}
+                    }))
+                }
+            }
+
+            impl ::arrow2_convert::deserialize::ArrowDeserialize for ${s.name} {
+                type ArrayType = ${concat(${s.name}, Array)};
+
+                fn arrow_deserialize(value: Option<Self>) -> Option<Self> { value }
+            }
+        }}
+    };
+
+    derive() ($e:enum_item) => {
+        ${let [] = e.impl_generics.entries(($($generic:tt)+))
+          let [option] = e.attrs(#[arrow_field(type = $mode:literal)])
+          let [_] = option.mode.entries(("dense"), ("sparse"))
+          when any { for _ in e.variants }
+          when none {
+              for v in e.variants
+              let shape = match v {
+                  ($(#[$attr:meta])* $name:ident ($field:path $(,)?)) => { supported };
+                  ($(#[$attr:meta])* $name:ident) => { supported };
+                  _ => {};
+              }
+              let [] = shape.entries((supported))
+          }
+          when none { for v in e.variants for _ in v.options(arrow_field, (type = $target:literal)) }
+          {
+              ${e.vis} struct ${concat(${e.name}, Array)} {}
+
+              ${e.vis} struct ${concat(${e.name}, ArrayIterator)}<'a> {
+                  arr: &'a ::arrow2::array::UnionArray,
+                  index_iter: ::std::ops::Range<usize>,
+              }
+
+              impl ::arrow2_convert::deserialize::ArrowArray for ${concat(${e.name}, Array)} {
+                  type BaseArrayType = ::arrow2::array::UnionArray;
+
+                  fn iter_from_array_ref<'a>(array: &'a dyn ::arrow2::array::Array) -> <&'a Self as IntoIterator>::IntoIter {
+                      let arr = array.as_any().downcast_ref::<::arrow2::array::UnionArray>().unwrap();
+                      ${concat(${e.name}, ArrayIterator)} { arr, index_iter: 0..arr.len() }
+                  }
+              }
+
+              impl<'a> IntoIterator for &'a ${concat(${e.name}, Array)} {
+                  type Item = Option<${e.name}>;
+                  type IntoIter = ${concat(${e.name}, ArrayIterator)}<'a>;
+
+                  fn into_iter(self) -> Self::IntoIter { unimplemented!("Use iter_from_array_ref") }
+              }
+
+              impl<'a> Iterator for ${concat(${e.name}, ArrayIterator)}<'a> {
+                  type Item = Option<${e.name}>;
+
+                  fn next(&mut self) -> Option<Self::Item> { unimplemented!() }
+              }
+
+              impl ::arrow2_convert::deserialize::ArrowDeserialize for ${e.name} {
+                  type ArrayType = ${concat(${e.name}, Array)};
+
+                  fn arrow_deserialize(value: Option<Self>) -> Option<Self> { value }
+              }
+          }}
+    };
+}

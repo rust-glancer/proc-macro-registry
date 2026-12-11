@@ -1,0 +1,73 @@
+macro_rules! Visit {
+    derive() ($d:named_struct) => {
+        ${let lifetime = match d.type_generics {
+            () => { 'i };
+            (<$lifetime:lifetime>) => { $lifetime };
+            _ => {};
+          }
+          let [] = d.attrs(visit)
+          let [] = d.attrs(visit_types)
+          let implementation = match lifetime {
+            ($lt:lifetime) => {
+                ${let fields = match d.name {
+                    _ => {
+                        ${for field in d.fields
+                          let [] = field.attrs(skip_visit)
+                          let public = match field.vis {
+                              (pub) => { visible };
+                              _ => {};
+                          }
+                          let visit = match field.ty {
+                              (&$($inner:tt)*) => {};
+                              _ => { ${public} };
+                          }
+                          let row = match visit {
+                              (visible) => {
+                                  (${field.name} [${field.ty}] [${when none { for attr in field.attrs(skip_type) } { include }}]),
+                              };
+                              _ => {};
+                          } { $row }}
+                    };
+                } {
+                    impl<$lt, __T: crate::visitor::Visit<$lt, __T, __V>, __V: ?Sized + crate::visitor::Visitor<$lt, __T>>
+                        Visit<$lt, __T, __V> for ${d.name}${d.type_generics} ${d.where_clause}
+                    {
+                        const CHILD_TYPES: crate::visitor::VisitTypes = crate::visitor::VisitTypes::from_bits_retain(
+                            0 ${for field in fields.entries((($name:ident [$ty:ty] [$($flags:tt)*])))
+                              let contribution = match field.flags {
+                                  (include) => { | <${field.ty} as Visit<$lt, __T, __V>>::CHILD_TYPES.bits() };
+                                  _ => {};
+                              } { $contribution }}
+                        );
+
+                        fn visit_children(&mut self, visitor: &mut __V) -> Result<(), __V::Error> {
+                            if !<Self as Visit<$lt, __T, __V>>::CHILD_TYPES.intersects(visitor.visit_types()) {
+                                return Ok(());
+                            }
+
+                            ${for field in fields.entries((($name:ident [$ty:ty] [$($flags:tt)*]))) {
+                                self.${field.name}.visit(visitor)?;
+                            }}
+                            Ok(())
+                        }
+                    }
+                }}
+            };
+            _ => {};
+          } { $implementation }}
+    } reads {
+        ${for attr in d.attrs(#[$name:ident($($args:tt)*)])
+          let message = match attr.name {
+              (visit) => { note(${attr.name}, visit); };
+              (visit_types) => { note(${attr.name}, visit_types); };
+              _ => {};
+          } { $message }}
+        ${for field in d.fields
+          for attr in field.attrs(#[$name:ident])
+          let message = match attr.name {
+              (skip_visit) => { note(${attr.name}, skip_visit); };
+              (skip_type) => { note(${attr.name}, skip_type); };
+              _ => {};
+          } { $message }}
+    };
+}

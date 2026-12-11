@@ -1,0 +1,108 @@
+macro_rules! Component {
+    derive() ($d:struct_or_enum) => {
+        // Cover type and const parameters, plus lifetime-only lists with explicit 'static bounds.
+        ${let type_or_const = match d.type_generics {
+              () => { supported };
+              (<$($param:ident),+>) => { supported };
+              _ => {};
+          }
+          let supported_generics = match d.impl_generics {
+              (<$($lifetime:lifetime : 'static),+>) => { supported };
+              _ => { ${type_or_const} };
+          }
+          when any { for marker in supported_generics.entries((supported)) }
+          let [] = d.attrs(relationship)
+          let [] = d.attrs(relationship_target)
+          let [] = d.attrs(#[component])
+          let [] = d.attrs(#[component = $invalid:expr])
+          when none {
+              for opt in d.options(component, ($written:meta))
+              let [] = opt.written.entries(
+                  (immutable),
+                  (on_add), (on_add = $p:path), (on_add = $($part:ident)::+($($args:tt)*)),
+                  (on_insert), (on_insert = $p:path), (on_insert = $($part:ident)::+($($args:tt)*)),
+                  (on_discard), (on_discard = $p:path), (on_discard = $($part:ident)::+($($args:tt)*)),
+                  (on_remove), (on_remove = $p:path), (on_remove = $($part:ident)::+($($args:tt)*)),
+                  (on_despawn), (on_despawn = $p:path), (on_despawn = $($part:ident)::+($($args:tt)*)),
+                  (clone_behavior = Default), (clone_behavior = Ignore),
+                  (clone_behavior = Custom($handler:expr)),
+                  (clone_behavior = clone::<$owner:ty>()), (clone_behavior = reflect()),
+                  (map_entities), (map_entities = $p:path),
+                  (storage = "Table"), (storage = "SparseSet")
+              )
+          }
+          when none {
+              for table in d.options(component, (storage = "Table"))
+              for sparse in d.options(component, (storage = "SparseSet"))
+          }
+          let bounds = match d.where_clause {
+              (where $($predicates:tt)*) => {
+                  where Self: ::core::marker::Send + ::core::marker::Sync + 'static, $predicates
+              };
+              _ => { where Self: ::core::marker::Send + ::core::marker::Sync + 'static };
+          }
+          {
+              impl ${d.impl_generics} bevy_ecs::component::Component
+                  for ${d.name}${d.type_generics} ${bounds} {
+                  type Mutability = bevy_ecs::component::
+                      ${when any { for option in d.options(component, (immutable)) } { Immutable }}
+                      ${when none { for option in d.options(component, (immutable)) } { Mutable }};
+                  const STORAGE_TYPE: bevy_ecs::component::StorageType = bevy_ecs::component::StorageType::
+                      ${when any { for option in d.options(component, (storage = "SparseSet")) } { SparseSet }}
+                      ${when none { for option in d.options(component, (storage = "SparseSet")) } { Table }};
+              }
+          }}
+    } reads {
+        ${for attr in d.attrs(#[component($($args:tt)*)]) {
+            ${for opt in attr.args.entries((immutable)) {
+                note(${opt.head}, immutable, bevy_ecs::component::Immutable);
+            }}
+            ${for opt in attr.args.entries((storage = $value:literal)) {
+                note(${opt.head}, storage, bevy_ecs::component::StorageType);
+                ${let storage_note = match opt.value {
+                      ("Table") => { note(${opt.value}, table, bevy_ecs::component::StorageType::Table); };
+                      ("SparseSet") => { note(${opt.value}, sparse_set, bevy_ecs::component::StorageType::SparseSet); };
+                      _ => {};
+                  } { ${storage_note} }}
+            }}
+            ${for opt in attr.args.entries((on_add), (on_add = $hook:expr)) {
+                note(${opt.head}, on_add, bevy_ecs::component::Component::on_add);
+            }}
+            ${for opt in attr.args.entries((on_insert), (on_insert = $hook:expr)) {
+                note(${opt.head}, on_insert, bevy_ecs::component::Component::on_insert);
+            }}
+            ${for opt in attr.args.entries((on_discard), (on_discard = $hook:expr)) {
+                note(${opt.head}, on_discard, bevy_ecs::component::Component::on_discard);
+            }}
+            ${for opt in attr.args.entries((on_remove), (on_remove = $hook:expr)) {
+                note(${opt.head}, on_remove, bevy_ecs::component::Component::on_remove);
+            }}
+            ${for opt in attr.args.entries((on_despawn), (on_despawn = $hook:expr)) {
+                note(${opt.head}, on_despawn, bevy_ecs::component::Component::on_despawn);
+            }}
+            ${for opt in attr.args.entries(
+                (on_add = $value:expr), (on_insert = $value:expr), (on_discard = $value:expr),
+                (on_remove = $value:expr), (on_despawn = $value:expr), (map_entities = $value:path)
+            ) { expr(${opt.value}); }}
+            ${for opt in attr.args.entries((clone_behavior = $value:expr)) {
+                note(${opt.head}, clone_behavior, bevy_ecs::component::ComponentCloneBehavior);
+                expr(bevy_ecs::component::ComponentCloneBehavior::${opt.value});
+            }}
+            ${for opt in attr.args.entries((map_entities), (map_entities = $value:path)) {
+                note(${opt.head}, map_entities, bevy_ecs::component::Component::map_entities);
+            }}
+        }}
+        ${for attr in d.attrs(#[require($($args:tt)*)]) {
+            // Unqualified names avoid the ambiguity between paths to types and enum variants.
+            ${for opt in attr.args.entries(($name:ident), ($name:ident = $value:expr)) { ty(${opt.name}); }}
+            ${for opt in attr.args.entries(($name:ident = $value:expr)) { expr(${opt.value}); }}
+        }}
+        ${for f in d.all_fields
+          for attr in f.attrs(#[$key:ident])
+          let entity_note = match attr.key {
+              (entities) => { note(${attr.key}, entities, bevy_ecs::entity::MapEntities); };
+              _ => {};
+          }
+          { ${entity_note} }}
+    };
+}

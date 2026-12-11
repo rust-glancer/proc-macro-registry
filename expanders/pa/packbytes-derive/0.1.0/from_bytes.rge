@@ -1,0 +1,52 @@
+macro_rules! FromBytes {
+    derive() ($s:struct_or_enum) => {
+        ${let plain = match s.impl_generics { () => { yes }; _ => {}; }
+          let [_] = plain.entries((yes))
+          let shape = match s {
+              ($(#[$($attrs:tt)*])* $vis:vis struct $name:ident $($rest:tt)*) => { record };
+              ($(#[$($attrs:tt)*])* $vis:vis enum $name:ident $($rest:tt)*) => { choice };
+              _ => {};
+          }
+          let selected = match s.name {
+              _ => {
+                  ${for attr in s.attrs(#[packbytes($order:ident)]) { ${attr.order} }}
+              };
+          }
+          let valid_order = match selected {
+              () => { yes };
+              (be) => { yes };
+              (le) => { yes };
+              (ne) => { yes };
+              _ => {};
+          }
+          let [_] = valid_order.entries((yes))
+          let little = match selected {
+              (be) => { false };
+              (ne) => { cfg!(target_endian = "little") };
+              _ => { true };
+          }
+          {
+              ${let [_] = shape.entries((record)) {
+                  impl ::packbytes::FromBytes for ${s.name} {
+                      type Bytes = [u8;
+                          ${for f in s.fields
+                            let size = match f.ty {
+                                ([$item:ty; $length:expr]) => {
+                                    ($length) * <<$item as ::packbytes::FromBytes>::Bytes as ::packbytes::ByteArray>::SIZE
+                                };
+                                _ => { <<${f.ty} as ::packbytes::FromBytes>::Bytes as ::packbytes::ByteArray>::SIZE };
+                            } { $size + }}
+                          0
+                      ];
+                      const PREFERS_LE: bool = $little;
+
+                      fn from_le_bytes(bytes: Self::Bytes) -> Self { unimplemented!() }
+                      fn from_be_bytes(bytes: Self::Bytes) -> Self { unimplemented!() }
+                  }
+              }}
+          }}
+    } reads {
+        ${for attr in s.attrs(#[$key:ident($value:ident)])
+          for opt in attr.key.entries((packbytes)) { note(${opt.head}, byte_order); }}
+    };
+}

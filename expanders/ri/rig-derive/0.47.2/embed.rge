@@ -1,0 +1,60 @@
+macro_rules! Embed {
+    derive() ($s:enum_item) => {};
+    derive() ($s:struct_or_enum) => {
+        ${when none {
+            for field in s.fields
+            let [_] = field.attrs(#[embed])
+            for custom in field.attrs(#[embed($($args:tt)*)])
+        }
+        when none {
+            for field in s.fields
+            when any { for custom in field.attrs(#[embed($($args:tt)*)]) }
+            when none { let [_] = field.attrs(#[embed($($args:tt)*)]) }
+        } {
+            ${when any {
+                for f in s.fields
+                when any { for _ in f.attrs(#[embed]) }
+            } {
+                impl ${s.impl_generics} ::rig_core::embeddings::embed::Embed for ${s.name}${s.type_generics}
+                    where
+                        ${for f in s.fields let [_] = f.attrs(#[embed]) {
+                            ${f.ty}: ::rig_core::embeddings::embed::Embed,
+                        }}
+                        ${let predicates = match s.where_clause {
+                            (where $($args:tt)*) => { $args };
+                            _ => {};
+                        } { $predicates }}
+                {
+                    fn embed(&self, embedder: &mut ::rig_core::embeddings::embed::TextEmbedder)
+                        -> ::core::result::Result<(), ::rig_core::embeddings::embed::EmbedError>
+                    {
+                        unimplemented!()
+                    }
+                }
+            }}
+            ${when none { for f in s.fields let [_] = f.attrs(#[embed]) }
+              when any { for f in s.fields let [_] = f.options(embed, (embed_with = $p:literal)) } {
+                impl ${s.impl_generics} ::rig_core::embeddings::embed::Embed for ${s.name}${s.type_generics}
+                    ${s.where_clause}
+                {
+                    fn embed(&self, embedder: &mut ::rig_core::embeddings::embed::TextEmbedder)
+                        -> ::core::result::Result<(), ::rig_core::embeddings::embed::EmbedError>
+                    {
+                        unimplemented!()
+                    }
+                }
+            }}
+        }}
+    } reads {
+        ${for f in s.fields for a in f.attrs(#[$key:ident])
+          let note = match a.key {
+              (embed) => { note(${a.key}, embed); };
+              _ => {};
+          } { $note }}
+        ${for f in s.fields for a in f.attrs(#[embed($($args:tt)*)])
+          for opt in a.args.entries((embed_with = $p:literal)) {
+            note(${opt.head}, embed_with);
+            path_in_string(${opt.p}, value);
+        }}
+    };
+}

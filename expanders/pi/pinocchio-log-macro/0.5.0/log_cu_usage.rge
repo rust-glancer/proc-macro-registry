@@ -1,0 +1,41 @@
+macro_rules! log_cu_usage {
+    attr($($ignored:tt)*) ($f:fn_item) => {
+        ${let declaration = match f {
+            ($(#[$attr:meta])* $vis:vis fn $name:ident<$param:ident : $bound:path>($($params:tt)*) -> $ret:ty $body:block) => {
+                ((<$param: $bound>) ($params) (-> $ret) $body)
+            };
+            ($(#[$attr:meta])* $vis:vis fn $name:ident<$param:ident>($($params:tt)*) -> $ret:ty $body:block) => {
+                ((<$param>) ($params) (-> $ret) $body)
+            };
+            ($(#[$attr:meta])* $vis:vis fn $name:ident($($params:tt)*) -> $ret:ty $body:block) => {
+                (() ($params) (-> $ret) $body)
+            };
+            ($(#[$attr:meta])* $vis:vis fn $name:ident($($params:tt)*) $body:block) => {
+                (() ($params) () $body)
+            };
+            _ => {};
+        }
+        let generated = match declaration {
+            ((($($generics:tt)*) ($($params:tt)*) ($($ret:tt)*) $body:block)) => {
+                ${f.outer_attrs}
+                ${f.vis} fn ${f.name}$generics($params) $ret {
+                    let cu_before = unsafe { ::pinocchio_log::logger::remaining_compute_units() };
+
+                    let __result = (|| $body)();
+
+                    let cu_after = unsafe { ::pinocchio_log::logger::remaining_compute_units() };
+                    let introspection_cost = 102;
+                    let consumed = cu_before - cu_after - introspection_cost;
+
+                    ::pinocchio_log::log!(
+                        "Function {} consumed {} compute units",
+                        stringify!(${f.name}),
+                        consumed,
+                    );
+                    __result
+                }
+            };
+            _ => { $f };
+        } { $generated }}
+    };
+}

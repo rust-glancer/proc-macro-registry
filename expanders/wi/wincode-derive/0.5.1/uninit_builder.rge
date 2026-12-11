@@ -1,0 +1,92 @@
+macro_rules! UninitBuilder {
+    derive() ($d:named_struct) => {
+        ${let overrides = match d.name {
+            _ => {
+                ${for opt in d.options(wincode, (crate $($rest:tt)*)) { (crate ${opt.rest}) }}
+            };
+        }
+        let runtime = match overrides {
+            () => {
+                ${let [] = d.options(wincode, (internal))
+                  let [] = d.options(wincode, (internal = true))
+                  { ::wincode }}
+                ${when any { for opt in d.options(wincode, (internal)) } { crate }}
+                ${when any { for opt in d.options(wincode, (internal = true)) }
+                  let [] = d.options(wincode, (internal))
+                  { crate }}
+            };
+            ((crate = $path:path)) => { $path };
+            _ => {};
+        }
+        let owner = match d.type_generics { () => { $runtime }; _ => {}; }
+        let generated = match owner {
+            ($r:path) => {
+                ${when any { for field in d.fields }
+                  let [] = d.options(wincode, (context $($rest:tt)*)) {
+                    ${d.vis} struct ${concat(${d.name}, UninitBuilder)}<'a, Config: $r::config::Config> {
+                        inner: &'a mut ::core::mem::MaybeUninit<${d.name}>,
+                        config: ::core::marker::PhantomData<Config>,
+                    }
+                    impl<'a, Config: $r::config::Config> ${concat(${d.name}, UninitBuilder)}<'a, Config> {
+                        ${d.vis} const fn from_maybe_uninit_mut(inner: &'a mut ::core::mem::MaybeUninit<${d.name}>) -> Self {
+                            unimplemented!()
+                        }
+                        ${d.vis} const fn is_init(&self) -> bool { unimplemented!() }
+                        ${d.vis} const fn finish(self) { unimplemented!() }
+                        ${d.vis} unsafe fn into_assume_init_mut(self) -> &'a mut ${d.name} { unimplemented!() }
+                        ${for field in d.fields {
+                            ${d.vis} const fn ${concat(uninit_, ${field.name}, _mut)}(&mut self)
+                                -> &mut ::core::mem::MaybeUninit<${field.ty}> { unimplemented!() }
+                            ${d.vis} const fn ${concat(uninit_, ${field.name}, _ref)}(&self)
+                                -> &::core::mem::MaybeUninit<${field.ty}> { unimplemented!() }
+                            ${d.vis} fn ${concat(write_, ${field.name})}(&mut self, value: ${field.ty}) -> &mut Self {
+                                unimplemented!()
+                            }
+                            ${d.vis} const unsafe fn ${concat(assume_init_, ${field.name})}(&mut self)
+                                -> &mut Self { unimplemented!() }
+                        }}
+                    }
+                }}
+            };
+            _ => {};
+        }
+        { $generated }}
+    } reads {
+        ${for attr in d.attrs(#[wincode($($args:tt)*)])
+          for opt in attr.args.entries(
+              (crate = $value:path), (crate = $value:literal),
+              ($key:ident = $value:literal), ($key:ident = $ty:ty),
+              (assert_zero_copy($config:path)), (assert_zero_copy)
+          )
+          let help = match opt.head {
+              (crate) => {
+                  note(${opt.head}, crate);
+                  ${let reference = match opt.value {
+                      ($path:literal) => { path_in_string($path, module); };
+                      _ => {};
+                  } { $reference }}
+              };
+              (context) => { note(${opt.head}, context); };
+              (tag_encoding) => { note(${opt.head}, tag_encoding); };
+              (assert_zero_copy) => { note(${opt.head}, assert_zero_copy); };
+              _ => {};
+          }
+          { $help }}
+        ${for field in d.all_fields
+          for attr in field.attrs(#[wincode($($args:tt)*)])
+          for opt in attr.args.entries((with = $value:literal), (with = $value:ty), ($key:ident))
+          let help = match opt.head {
+              (with) => {
+                  note(${opt.head}, with);
+                  ${let reference = match opt.value {
+                      ($path:literal) => { path_in_string($path, type); };
+                      _ => { ty(${opt.value}); };
+                  } { $reference }}
+              };
+              (skip) => { note(${opt.head}, skip); };
+              (context) => { note(${opt.head}, context); };
+              _ => {};
+          }
+          { $help }}
+    };
+}

@@ -1,0 +1,44 @@
+macro_rules! Job {
+    derive() ($e:enum_item) => {
+        ${when none { for v in e.variants for f in v.fields } {
+            pub mod jobs {
+                use super::*;
+                pub fn lookup_job(name: &JobName) -> Option<Box<dyn Job + Send>> {
+                    match name.0.as_ref() {
+                        ${for v in e.variants {
+                            stringify!(${e.name}::${v.name}) => Some(Box::new(${e.name}::${v.name})),
+                        }}
+                        _ => None,
+                    }
+                }
+            }
+
+            impl Job for ${e.name} {
+                fn name(&self) -> JobName {
+                    match *self {
+                        ${for v in e.variants {
+                            Self::${v.name} => JobName::from(stringify!(${e.name}::${v.name})),
+                        }}
+                    }
+                }
+
+                fn perform(&self, args: &Args, con: &WorkerConnection) -> JobResult {
+                    match *self {
+                        ${for v in e.variants {
+                            ${let [handler] = v.attrs(#[perform_with($perform:path)]) {
+                                Self::${v.name} => (${handler.perform})(args.deserialize()?, con),
+                            }}
+                            ${when none { for handler in v.attrs(perform_with) } {
+                                Self::${v.name} => ${v.name}::perform(args.deserialize()?, con),
+                            }}
+                        }}
+                    }
+                }
+            }
+        }}
+    } reads {
+        ${for v in e.variants for handler in v.attrs(#[perform_with($perform:path)]) {
+            expr(${handler.perform});
+        }}
+    };
+}

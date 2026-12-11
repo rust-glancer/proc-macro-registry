@@ -1,0 +1,79 @@
+macro_rules! Parse {
+    derive() ($item:named_struct) => {
+        ${let parameters = match item.impl_generics {
+              () => { () };
+              (<$parameter:ident $(,)?>) => { (<$parameter: ::syn::parse::Parse>) };
+              (<$parameter:ident : $bound:path $(,)?>) => { (<$parameter: $bound + ::syn::parse::Parse>) };
+              _ => {};
+          }
+          let [implementation] = parameters.entries((($($generics:tt)*))) {
+                  impl ${implementation.generics} ::syn::parse::Parse for ${item.name}${item.type_generics} ${item.where_clause} {
+                      fn parse(__parse_input: ::syn::parse::ParseStream) -> ::syn::Result<Self> {
+                          ${when any { for field in item.fields for attrs in field.attrs(#[$($tokens:tt)*])
+                                for opt in attrs.tokens.entries((prefix($($args:tt)*)), (postfix($($args:tt)*)),
+                                    (peek($($args:tt)*)), (peek_with($($args:tt)*)), (parse_if($($args:tt)*)),
+                                    (parse_terminated($($args:tt)*)))
+                            } { ::core::unimplemented!() }}
+                          ${when none { for field in item.fields for attrs in field.attrs(#[$($tokens:tt)*])
+                                for opt in attrs.tokens.entries((prefix($($args:tt)*)), (postfix($($args:tt)*)),
+                                    (peek($($args:tt)*)), (peek_with($($args:tt)*)), (parse_if($($args:tt)*)),
+                                    (parse_terminated($($args:tt)*)))
+                            } {
+                              ${for field in item.fields {
+                                  ${for attr in field.attrs(#[$($tokens:tt)*])
+                                    for delimiter in attr.tokens.entries((paren), (bracket), (brace)) {
+                                      let ${concat(__, ${field.name}, _backing_token_stream)};
+                                  }}
+
+                                  let ${field.name}: ${field.ty} = {
+                                      let __field_input = ${when none { for attr in field.attrs(inside) } { __parse_input }}
+                                          ${for attr in field.attrs(#[inside($container:ident)]) {
+                                              &${concat(__, ${attr.container}, _backing_token_stream)}
+                                          }};
+                                      ${for attr in field.attrs(#[paren]) {
+                                          ::syn::parenthesized!(${concat(__, ${field.name}, _backing_token_stream)} in __field_input)
+                                      }}
+                                      ${for attr in field.attrs(#[bracket]) {
+                                          ::syn::bracketed!(${concat(__, ${field.name}, _backing_token_stream)} in __field_input)
+                                      }}
+                                      ${for attr in field.attrs(#[brace]) {
+                                          ::syn::braced!(${concat(__, ${field.name}, _backing_token_stream)} in __field_input)
+                                      }}
+                                      ${for attr in field.attrs(#[call($parser:expr)]) { __field_input.call(${attr.parser})? }}
+                                      ${when none {
+                                          for attrs in field.attrs(#[$($tokens:tt)*])
+                                          for opt in attrs.tokens.entries((paren), (bracket), (brace), (call($parser:expr)))
+                                      } { __field_input.parse()? }}
+                                  };
+                              }}
+
+                              Ok(Self { ${for field in item.fields sep(,) { ${field.name} }} })
+                          }}
+                      }
+                  }
+          }}
+    } reads {
+        ${for field in item.fields for attrs in field.attrs(#[$($tokens:tt)*]) {
+              ${for option in attrs.tokens.entries((paren)) { note(${option.head}, paren); }}
+              ${for option in attrs.tokens.entries((bracket)) { note(${option.head}, bracket); }}
+              ${for option in attrs.tokens.entries((brace)) { note(${option.head}, brace); }}
+              ${for option in attrs.tokens.entries((inside($container:ident))) { note(${option.head}, inside); }}
+              ${for option in attrs.tokens.entries((call($parser:expr))) { note(${option.head}, call); }}
+          }}
+    };
+
+    derive() ($item:struct_or_enum) => {
+        // The owner still implements Parse when its body depends on peeking or tuple field indices.
+        ${let parameters = match item.impl_generics {
+              () => { () };
+              (<$parameter:ident $(,)?>) => { (<$parameter: ::syn::parse::Parse>) };
+              (<$parameter:ident : $bound:path $(,)?>) => { (<$parameter: $bound + ::syn::parse::Parse>) };
+              _ => {};
+          }
+          let [implementation] = parameters.entries((($($generics:tt)*))) {
+                  impl ${implementation.generics} ::syn::parse::Parse for ${item.name}${item.type_generics} ${item.where_clause} {
+                      fn parse(input: ::syn::parse::ParseStream) -> ::syn::Result<Self> { ::core::unimplemented!() }
+                  }
+          }}
+    };
+}

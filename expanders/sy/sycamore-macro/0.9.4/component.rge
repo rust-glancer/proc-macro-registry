@@ -1,0 +1,69 @@
+macro_rules! component {
+    attr($($args:tt)*) ($f:fn_item) => {
+        ${let generated = match args {
+            () => {
+                ${let transformed = match f {
+                    ($(#[$attr:meta])* $vis:vis async fn $name:ident(
+                        $($inputs:tt)*
+                    ) -> $ret:ty $body:block) => {
+                        ${let call_args = match inputs {
+                            () => { () };
+                            ($param:ident: $ty:ty $(,)?) => { ($param) };
+                            _ => {};
+                        }
+                        let transformed = match call_args {
+                            (($($args:tt)*)) => {
+                                ${f.outer_attrs}
+                                #[allow(non_snake_case)]
+                                $vis fn $name($inputs) -> $ret {
+                                    #[allow(non_snake_case)]
+                                    async fn ${concat(${f.name}, _inner)}($inputs) -> $ret $body
+
+                                    ::sycamore::rt::WrapAsync(move || ${concat(${f.name}, _inner)}($args))
+                                }
+                            };
+                            _ => { $f };
+                        } { $transformed }}
+                    };
+                    _ => { $f };
+                } { $transformed }}
+            };
+            (inline_props $(,)?) => {
+                ${let transformed = match f {
+                    ($(#[$attr:meta])* $vis:vis fn $name:ident($($inputs:tt)*) -> $ret:ty $body:block) => {
+                        ${let ordinary = match inputs {
+                            ($($param:ident: $ty:ty),* $(,)?) => { ordinary };
+                            _ => {};
+                        }
+                        let props = match ordinary {
+                            (ordinary) => {
+                                #[allow(non_camel_case_types)]
+                                #[derive(::sycamore::rt::Props)]
+                                $vis struct ${concat(${f.name}, _Props)} {
+                                    ${for field in inputs.entries(($name:ident: $ty:ty)) {
+                                        pub ${field.name}: ${field.ty},
+                                    }}
+                                }
+
+                                ${f.outer_attrs}
+                                #[allow(non_snake_case)]
+                                $vis fn $name(__props: ${concat(${f.name}, _Props)}) -> $ret {
+                                    let ${concat(${f.name}, _Props)} {
+                                        ${for field in inputs.entries(($name:ident: $ty:ty)) { ${field.name}, }}
+                                        ..
+                                    } = __props;
+                                    $body
+                                }
+                            };
+                            _ => { $f };
+                        } { $props }}
+                    };
+                    _ => { $f };
+                } { $transformed }}
+            };
+            _ => { $f };
+        } { $generated }}
+    } reads {
+        ${for opt in args.entries((inline_props)) { note(${opt.head}, inline_props); }}
+    };
+}

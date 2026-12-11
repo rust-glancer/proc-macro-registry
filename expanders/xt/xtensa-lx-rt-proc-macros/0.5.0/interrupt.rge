@@ -1,0 +1,66 @@
+macro_rules! interrupt {
+    attr($($args:tt)*) ($f:fn_item) => {
+        ${let declaration = match f {
+              ($(#[$attr:meta])* fn $name:ident $params:tt $body:tt) => { ($name plain $params () $body) };
+              ($(#[$attr:meta])* fn $name:ident $params:tt -> () $body:tt) => { ($name plain $params (unit) $body) };
+              ($(#[$attr:meta])* fn $name:ident $params:tt -> ! $body:tt) => { ($name plain $params (never) $body) };
+              ($(#[$attr:meta])* unsafe fn $name:ident $params:tt $body:tt) => { ($name marked $params () $body) };
+              ($(#[$attr:meta])* unsafe fn $name:ident $params:tt -> () $body:tt) => { ($name marked $params (unit) $body) };
+              ($(#[$attr:meta])* unsafe fn $name:ident $params:tt -> ! $body:tt) => { ($name marked $params (never) $body) };
+              _ => {};
+          }
+          let [decl] = declaration.entries((($name:ident $flavor:ident $params:tt $ret:tt $body:tt)))
+          let has_resources = match decl.body {
+              ({ $(#[$attr:meta])* static $($rest:tt)* }) => { present };
+              _ => {};
+          }
+          let [] = has_resources.entries((present))
+          let safety = match decl.flavor {
+              (marked) => { unsafe };
+              _ => {};
+          }
+          let output = match decl.ret {
+              (()) => {};
+              ((unit)) => { -> () };
+              ((never)) => { -> ! };
+              _ => {};
+          }
+
+          let [] = f.attrs(naked)
+          let level = match args {
+              () => { (1, "__level_1_interrupt") };
+              (1 $(,)?) => { (1, "__level_1_interrupt") };
+              (2 $(,)?) => { (2, "__level_2_interrupt") };
+              (3 $(,)?) => { (3, "__level_3_interrupt") };
+              (4 $(,)?) => { (4, "__level_4_interrupt") };
+              (5 $(,)?) => { (5, "__level_5_interrupt") };
+              (6 $(,)?) => { (6, "__level_6_interrupt") };
+              (7 $(,)?) => { (7, "__level_7_interrupt") };
+              _ => {};
+          }
+          let [selected] = level.entries((($number:literal, $symbol:literal)))
+          let forwarding = match decl.params {
+              (()) => { (()) };
+              ((level: u32 $(,)?)) => { ((level)) };
+              ((level: u32, frame: $context:ty $(,)?)) => { ((level, frame)) };
+              _ => {};
+          }
+          let [call] = forwarding.entries((($args:tt)))
+          {
+              ${f.outer_attrs}
+              #[doc(hidden)]
+              #[unsafe(export_name = ${selected.symbol})]
+              pub unsafe extern "C" fn ${concat(__xtensa_lx_6_, ${decl.name}, _trampoline)}(
+                  level: u32,
+                  frame: xtensa_lx_rt::exception::Context,
+              ) {
+                  unsafe { ${concat(__xtensa_lx_6_, ${decl.name})} ${call.args}; }
+              }
+
+              ${f.outer_attrs}
+              #[doc(hidden)]
+              #[inline(always)]
+              ${safety} fn ${concat(__xtensa_lx_6_, ${decl.name})} ${decl.params} ${output} ${decl.body}
+          }}
+    };
+}

@@ -1,0 +1,63 @@
+macro_rules! EnumVariants {
+    derive() ($s:enum_item) => {
+        ${let plain = match s.impl_generics { () => { yes }; _ => {}; }
+          let [_] = plain.entries((yes))
+          let tag = match s.name { _ => { ${concat(${s.name}, Variant)} }; }
+          let tuple_variants = match s.name {
+              _ => {
+                  ${for v in s.variants
+                    let tuple = match v {
+                        ($(#[$attrs:meta])* $name:ident($($fields:tt)*)) => { yes };
+                        _ => {};
+                    }
+                    let [_] = tuple.entries((yes))
+                    sep(,) { ${v.name} }}
+              };
+          }
+          {
+              #[derive(${let [attr] = s.attrs(#[variant_derive($($derives:tt)*)]) { ${attr.derives} }})]
+              ${for attr in s.attrs(#[variant_attr($($tokens:tt)*)]) { #[${attr.tokens}] }}
+              ${s.vis} enum $tag {
+                  ${for v in s.variants sep(,) { ${v.name} }}
+              }
+
+              impl derive_variants::ExtractVariant<$tag> for ${s.name} {
+                  fn extract_variant(&self) -> $tag {
+                      match self {
+                          ${for v in s.variants
+                            let shape = match v {
+                                ($(#[$attrs:meta])* $name:ident($($fields:tt)*)) => { (..) };
+                                ($(#[$attrs:meta])* $name:ident { $($fields:tt)* }) => { { .. } };
+                                _ => {};
+                            }
+                            {
+                                Self::${v.name} $shape => $tag::${v.name},
+                            }}
+                      }
+                  }
+              }
+
+              ${let [_] = tuple_variants.entries(($name:ident))
+                for v in s.variants
+                let shape = match v {
+                    ($(#[$attrs:meta])* $name:ident($ty:ty $(,)?)) => { yes };
+                    _ => {};
+                }
+                let [_] = shape.entries((yes))
+                let [field] = v.fields
+                {
+                    impl derive_variants::ExtractData<$tag, ${field.ty}> for ${s.name} {
+                        fn extract_data(self, variant: &$tag) -> Result<${field.ty}, derive_variants::Error> {
+                            match variant {
+                                $tag::${v.name} => match self {
+                                    Self::${v.name}(value) => Ok(value),
+                                    _ => Err(derive_variants::Error::VariantMismatch),
+                                },
+                                _ => Err(derive_variants::Error::WrongVariantForData),
+                            }
+                        }
+                    }
+                }}
+          }}
+    };
+}

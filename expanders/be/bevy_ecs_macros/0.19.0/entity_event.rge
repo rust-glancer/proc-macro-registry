@@ -1,0 +1,133 @@
+macro_rules! EntityEvent {
+    derive() ($d:struct_or_enum) => {
+        ${let shape = match d {
+              ($(#[$attr:meta])* $vis:vis struct $name:ident $($rest:tt)*) => { structure };
+              _ => {};
+          }
+          let [_] = shape.entries((structure))
+          let [] = d.attrs(#[entity_event])
+          let [] = d.attrs(#[entity_event = $invalid:expr])
+          let written = match d.name {
+              _ => { ${for attr in d.attrs(#[entity_event($($args:tt)*)]) { (${attr.args}) }} };
+          }
+          let valid = match written {
+              () => { valid };
+              (($($opts:tt)*)) => { valid };
+              _ => {};
+          }
+          let [_] = valid.entries((valid))
+          let options = match written {
+              (($($opts:tt)*)) => { $opts };
+              _ => {};
+          }
+          let known = match options {
+              () => { valid };
+              (trigger = $t:ty $(,)?) => { valid };
+              (propagate $(= $t:ty)? $(,)?) => { valid };
+              (auto_propagate $(,)?) => { valid };
+              (propagate $(= $t:ty)?, auto_propagate $(,)?) => { valid };
+              (auto_propagate, propagate $(= $t:ty)? $(,)?) => { valid };
+              _ => {};
+          }
+          let [_] = known.entries((valid))
+          // Named fields use the first target in source order. A tuple with one
+          // field uses that field whether or not it is marked.
+          let candidates = match d.name {
+              _ => {
+                  ${for f in d.fields
+                    let name = match f {
+                        ($(#[$attr:meta])* $vis:vis $name:ident : $ty:ty) => { $name };
+                        _ => {};
+                    }
+                    let conventional = match name { (entity) => { target }; _ => {}; }
+                    let eligible = match conventional {
+                        (target) => { target };
+                        _ => { ${when any { for attr in f.attrs(event_target) } { target }} };
+                    }
+                    let [_] = eligible.entries((target))
+                    sep(,) { $name }}
+              };
+          }
+          let selected = match candidates {
+              ($first:ident $(, $rest:ident)*) => { $first };
+              _ => {
+                  ${let [f] = d.fields
+                    let unnamed = match f {
+                        ($(#[$attr:meta])* $vis:vis $ty:ty) => { unnamed };
+                        _ => {};
+                    }
+                    let [_] = unnamed.entries((unnamed)) { 0 }}
+              };
+          }
+          let [target] = selected.entries(($member:tt))
+          let propagation = match d.name {
+              _ => {
+                  ${let [_] = options.entries((auto_propagate)) { true }}
+                  ${let [] = options.entries((auto_propagate))
+                    let [_] = options.entries((propagate $(= $t:ty)?)) { false }}
+              };
+          }
+          let trigger = match propagation {
+              () => {
+                  ${let [] = options.entries((trigger = $t:ty)) { bevy_ecs::event::EntityTrigger }}
+                  ${let [opt] = options.entries((trigger = $t:ty)) { ${opt.t} }}
+              };
+              ($auto:ident) => {
+                  ${let [] = options.entries((trigger = $t:ty))
+                    let traversal = match d.name {
+                        _ => {
+                            ${let [] = options.entries((propagate = $t:ty)) { &'static bevy_ecs::hierarchy::ChildOf }}
+                            ${let [opt] = options.entries((propagate = $t:ty)) { ${opt.t} }}
+                        };
+                    }
+                    let [_] = traversal.entries(($ty:ty))
+                    { bevy_ecs::event::PropagateEntityTrigger<$auto, Self, $traversal> }}
+              };
+              _ => {};
+          }
+          let [_] = trigger.entries(($ty:ty))
+          let bounds = match d.where_clause {
+              (where $($predicates:tt)*) => {
+                  where Self: ::core::marker::Send + ::core::marker::Sync + 'static, $predicates
+              };
+              _ => { where Self: ::core::marker::Send + ::core::marker::Sync + 'static };
+          }
+          {
+              impl ${d.impl_generics} bevy_ecs::event::Event for ${d.name}${d.type_generics} $bounds {
+                  type Trigger<'a> = $trigger;
+              }
+              impl ${d.impl_generics} bevy_ecs::event::EntityEvent for ${d.name}${d.type_generics} $bounds {
+                  fn event_target(&self) -> bevy_ecs::entity::Entity {
+                      bevy_ecs::entity::ContainsEntity::entity(&self.${target.member})
+                  }
+              }
+              ${when any { for mode in propagation.entries((true), (false)) } {
+                  impl ${d.impl_generics} bevy_ecs::event::SetEntityEventTarget for ${d.name}${d.type_generics} $bounds {
+                      fn set_event_target(&mut self, entity: bevy_ecs::entity::Entity) {
+                          self.${target.member} = ::core::convert::Into::into(entity);
+                      }
+                  }
+              }}
+          }}
+    } reads {
+        ${for attr in d.attrs(#[entity_event($($args:tt)*)]) {
+            ${for opt in attr.args.entries((propagate), (propagate = $traversal:ty)) {
+                note(${opt.head}, entity_event_propagate, bevy_ecs::event::PropagateEntityTrigger);
+            }}
+            ${for opt in attr.args.entries((propagate = $traversal:ty)) { ty(${opt.traversal}); }}
+            ${for opt in attr.args.entries((auto_propagate)) {
+                note(${opt.head}, entity_event_auto_propagate, bevy_ecs::event::PropagateEntityTrigger);
+            }}
+            ${for opt in attr.args.entries((trigger = $trigger:ty)) {
+                ty(${opt.trigger});
+                note(${opt.head}, entity_event_trigger, bevy_ecs::event::Event::Trigger);
+            }}
+        }}
+        ${for f in d.all_fields for attr in f.attrs(#[$head:ident])
+          let help = match attr.head {
+              (event_target) => { note(${attr.head}, entity_event_target, bevy_ecs::event::EntityEvent::event_target); };
+              _ => {};
+          }
+          { $help }}
+    };
+}

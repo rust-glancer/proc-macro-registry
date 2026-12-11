@@ -1,0 +1,162 @@
+macro_rules! bitfield {
+    attr($base:ident $(, $($options:tt)*)?) ($s:named_struct) => {
+        ${let rendered = match s.name {
+              _ => {
+                  ${let [_] = base.entries((u8), (u16), (u32), (u64), (u128))
+                    let generic = match s.impl_generics {
+                        () => { supported };
+                        (< const $name:ident : $ty:ty >) => { supported };
+                        _ => {};
+                    }
+                    let [_] = generic.entries((supported))
+                    let repr = match options.entry(ty, (repr = $ty:ty)) {
+                        () => { $base };
+                        ($ty:ty) => {
+                            ${let [_] = options.entries((from = $f:path))
+                              let [_] = options.entries((into = $f:path)) { $ty }}
+                        };
+                        _ => {};
+                    }
+                    let [repr] = repr.entries(($ty:ty))
+                    let clone_attr = match options.entry(flag, (clone = $flag:expr)) {
+                        (false) => {};
+                        (cfg($($condition:tt)*)) => { #[cfg_attr($condition, derive(Copy, Clone))] };
+                        () => { #[derive(Copy, Clone)] };
+                        (true) => { #[derive(Copy, Clone)] };
+                        _ => {};
+                    }
+                    let constructor = match options.entry(flag, (new = $flag:expr)) {
+                        (false) => {};
+                        (cfg($($condition:tt)*)) => { #[cfg($condition)] ${s.vis} const fn new() -> Self { unimplemented!() } };
+                        () => { ${s.vis} const fn new() -> Self { unimplemented!() } };
+                        (true) => { ${s.vis} const fn new() -> Self { unimplemented!() } };
+                        _ => {};
+                    }
+                    let conversion = match options.entry(flag, (conversion = $flag:expr)) {
+                        (false) => {};
+                        _ => {
+                            ${s.vis} const fn from_bits(bits: ${repr.ty}) -> Self { unimplemented!() }
+                            ${s.vis} const fn into_bits(self) -> ${repr.ty} { unimplemented!() }
+                        };
+                    }
+                    let default = match options.entry(flag, (default = $flag:expr)) {
+                        (false) => {};
+                        (cfg($($condition:tt)*)) => { #[cfg($condition)] impl ${s.impl_generics} ::core::default::Default for ${s.name}${s.type_generics} ${s.where_clause} { fn default() -> Self { unimplemented!() } } };
+                        () => { impl ${s.impl_generics} ::core::default::Default for ${s.name}${s.type_generics} ${s.where_clause} { fn default() -> Self { unimplemented!() } } };
+                        (true) => { impl ${s.impl_generics} ::core::default::Default for ${s.name}${s.type_generics} ${s.where_clause} { fn default() -> Self { unimplemented!() } } };
+                        _ => {};
+                    }
+                    let debug = match options.entry(flag, (debug = $flag:expr)) {
+                        () => { yes };
+                        (true) => { yes };
+                        _ => {
+                            ${for opt in options.entries((debug = cfg($($condition:tt)*))) {
+                                yes #[cfg(${opt.condition})]
+                            }}
+                        };
+                    }
+                    let hash = match options.entry(flag, (hash = $flag:expr)) {
+                        () => { no };
+                        (true) => { yes };
+                        _ => {
+                            ${for opt in options.entries((hash = cfg($($condition:tt)*))) {
+                                yes #[cfg(${opt.condition})]
+                            }}
+                        };
+                    }
+                    {
+                        ${s.outer_attrs} $clone_attr #[repr(transparent)]
+                        ${s.vis} struct ${s.name}${s.impl_generics}(${repr.ty}) ${s.where_clause};
+
+                        impl ${s.impl_generics} ${s.name}${s.type_generics} ${s.where_clause} {
+                            $constructor
+                            $conversion
+
+                            // A written access mode identifies a non-padding field.
+                            ${for f in s.fields
+                              let [bits] = f.attrs(#[bits($($values:tt)*)])
+                              let arguments = match bits.values {
+                                  ($width:literal, $($rest:tt)*) => { $rest };
+                                  ($width:literal) => {};
+                                  _ => { ${bits.values} };
+                              }
+                              let [access] = arguments.entries((access = $mode:ident))
+                              let [_] = access.mode.entries((RO), (RW), (WO))
+                              {
+                                  ${f.vis} const fn ${f.name}(&self) -> ${f.ty} { unimplemented!() }
+                                  ${let [] = access.mode.entries((RO)) {
+                                      ${f.vis} const fn ${concat(set_, ${f.name})}(&mut self, value: ${f.ty}) { unimplemented!() }
+                                      ${f.vis} const fn ${concat(set_, ${f.name}, _checked)}(&mut self, value: ${f.ty})
+                                          -> ::core::result::Result<(), ()> { unimplemented!() }
+                                      ${f.vis} const fn ${concat(with_, ${f.name})}(self, value: ${f.ty}) -> Self { unimplemented!() }
+                                      ${f.vis} const fn ${concat(with_, ${f.name}, _checked)}(self, value: ${f.ty})
+                                          -> ::core::result::Result<Self, ()> { unimplemented!() }
+                                  }}
+                              }}
+                        }
+
+                        $default
+
+                        ${let enabled = match hash {
+                            (yes $($cfg:tt)*) => { enabled ($cfg) };
+                            _ => {};
+                        }
+                        let [mode] = enabled.entries((enabled ($($attr:tt)*)))
+                        {
+                            ${mode.attr}
+                            impl ${s.impl_generics} ::core::hash::Hash for ${s.name}${s.type_generics} ${s.where_clause} {
+                                fn hash<H: ::core::hash::Hasher>(&self, state: &mut H) {
+                                unimplemented!()
+                            }
+                            }
+                        }}
+
+                        ${let enabled = match debug {
+                            (yes $($cfg:tt)*) => { enabled ($cfg) };
+                            _ => {};
+                        }
+                        let [mode] = enabled.entries((enabled ($($attr:tt)*)))
+                        {
+                            ${mode.attr}
+                            impl ${s.impl_generics} ::core::fmt::Debug for ${s.name}${s.type_generics} ${s.where_clause} {
+                                fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+                                unimplemented!()
+                            }
+                            }
+                        }}
+
+                        impl ${s.impl_generics} ::core::convert::From<${repr.ty}> for ${s.name}${s.type_generics} ${s.where_clause} {
+                            fn from(value: ${repr.ty}) -> Self { unimplemented!() }
+                        }
+                        impl ${s.impl_generics} ::core::convert::From<${s.name}${s.type_generics}> for ${repr.ty} ${s.where_clause} {
+                            fn from(value: ${s.name}${s.type_generics}) -> Self { unimplemented!() }
+                        }
+                    }}
+              };
+          }
+          let output = match rendered { () => { $s }; _ => { $rendered }; }
+          { $output }}
+    } reads {
+        ${for opt in options.entries(($key:ident = $expr:expr))
+          for key in opt.key.entries((new), (default), (clone), (debug), (defmt), (hash), (binread), (binwrite), (binrw)) {
+            note(${key.head}, enable);
+          }}
+        ${for opt in options.entries(($key:ident = $path:path))
+          for key in opt.key.entries((from), (into)) { expr(${opt.path}); }}
+        ${for opt in options.entries((repr = $ty:ty)) { note(${opt.head}, representation); }}
+        ${for opt in options.entries((conversion = $flag:literal)) { note(${opt.head}, conversion); }}
+        ${for f in s.fields
+          for bits in f.attrs(#[bits($($values:tt)*)])
+          let fields = match bits.values {
+              ($width:literal, $($rest:tt)*) => { $rest };
+              ($width:literal) => {};
+              _ => { ${bits.values} };
+          } {
+              ${for opt in bits.values.entries(($width:literal)) { note(${opt.width}, width); }}
+              ${for opt in fields.entries((access = $mode:ident)) { note(${opt.head}, access); }}
+              ${for opt in fields.entries((default = $expr:expr)) { note(${opt.head}, default); expr(${opt.expr}); }}
+              ${for opt in fields.entries(($key:ident = $path:path))
+                for key in opt.key.entries((from), (into)) { note(${key.head}, field_conversion); expr(${opt.path}); }}
+          }}
+    };
+}

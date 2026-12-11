@@ -1,0 +1,43 @@
+macro_rules! Merge {
+    derive() ($e:enum_item) => {
+        ${let supported = match e {
+              ($(#[$outer:meta])* $vis:vis enum $name:ident {
+                  $($(#[$attr:meta])* $variant:ident ($ty:path $(,)?)),+ $(,)?
+              }) => { yes };
+              _ => {};
+          }
+          let [_] = supported.entries((yes))
+          {
+              impl ::for_event_bus::Merge for ${e.name} {
+                  fn merge(event: ::for_event_bus::BusEvent) -> Result<Self, BusError> {
+                      let actual = event.type_name();
+                      let payload = event.as_any();
+                      ${for variant in e.variants
+                        let [field] = variant.fields
+                        {
+                            if let Ok(event) = payload.clone().downcast::<${field.ty}>() {
+                                return Ok(Self::${variant.name}(event.as_ref().clone()));
+                            }
+                        }}
+                      Err(BusError::downcast_failed(::core::stringify!(${e.name}), actual))
+                  }
+
+                  fn subscribe_types() -> Vec<(::std::any::TypeId, &'static str)> {
+                      vec![
+                          ${for variant in e.variants
+                            let [field] = variant.fields
+                            let [] = variant.options(merge, (skip))
+                            {
+                                (::std::any::TypeId::of::<${field.ty}>(), ::core::stringify!(${field.ty})),
+                            }}
+                      ]
+                  }
+              }
+          }}
+    } reads {
+        ${for variant in e.variants
+          for option in variant.options(merge, ($key:ident))
+          for name in option.key.entries((skip))
+          { note(${name.head}, skip); }}
+    };
+}

@@ -1,0 +1,70 @@
+macro_rules! HumanByteSerde {
+    derive() ($item:tuple_struct) => {
+        ${let shape = match item {
+              ($(#[$attr:meta])* $vis:vis struct $name:ident ($fvis:vis u64 $(,)?) ;) => { supported };
+              _ => {};
+          }
+          let [_] = shape.entries((supported)) {
+            impl<'de> ::humanbyte::serde_crate::Deserialize<'de> for ${item.name} {
+                fn deserialize<D>(deserializer: D) -> core::result::Result<Self, D::Error>
+                where
+                    D: ::humanbyte::serde_crate::Deserializer<'de>,
+                {
+                    struct ByteSizeVisitor;
+
+                    impl<'de> ::humanbyte::serde_crate::de::Visitor<'de> for ByteSizeVisitor {
+                        type Value = ${item.name};
+
+                        fn expecting(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                            formatter.write_str("an integer or string")
+                        }
+
+                        fn visit_i64<E: ::humanbyte::serde_crate::de::Error>(self, value: i64) -> core::result::Result<Self::Value, E> {
+                            if let Ok(val) = u64::try_from(value) {
+                                Ok(${item.name}(val))
+                            } else {
+                                Err(E::invalid_value(
+                                    ::humanbyte::serde_crate::de::Unexpected::Signed(value),
+                                    &"integer overflow",
+                                ))
+                            }
+                        }
+
+                        fn visit_u64<E: ::humanbyte::serde_crate::de::Error>(self, value: u64) -> core::result::Result<Self::Value, E> {
+                            Ok(${item.name}(value))
+                        }
+
+                        fn visit_str<E: ::humanbyte::serde_crate::de::Error>(self, value: &str) -> core::result::Result<Self::Value, E> {
+                            if let Ok(val) = value.parse() {
+                                Ok(val)
+                            } else {
+                                Err(E::invalid_value(
+                                    ::humanbyte::serde_crate::de::Unexpected::Str(value),
+                                    &"parsable string",
+                                ))
+                            }
+                        }
+                    }
+
+                    if deserializer.is_human_readable() {
+                        deserializer.deserialize_any(ByteSizeVisitor)
+                    } else {
+                        deserializer.deserialize_u64(ByteSizeVisitor)
+                    }
+                }
+            }
+            impl ::humanbyte::serde_crate::Serialize for ${item.name} {
+                fn serialize<S>(&self, serializer: S) -> core::result::Result<S::Ok, S::Error>
+                where
+                    S: ::humanbyte::serde_crate::Serializer,
+                {
+                    if serializer.is_human_readable() {
+                        <str>::serialize(self.to_string().as_str(), serializer)
+                    } else {
+                        self.0.serialize(serializer)
+                    }
+                }
+            }
+        }}
+    };
+}

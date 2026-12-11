@@ -1,0 +1,68 @@
+macro_rules! SchemaRead {
+    derive() ($d:struct_or_enum) => {
+        ${when none { for option in d.options(wincode, (from $($rest:tt)*)) }
+          let runtime = match d.name {
+              _ => {
+                  ${when any { for attr in d.attrs(#[wincode($($options:tt)*)]) for option in attr.options.entries((internal), (internal = true)) } { crate }}
+                  ${when none { for attr in d.attrs(#[wincode($($options:tt)*)]) for option in attr.options.entries((internal), (internal = true)) } { ::wincode }}
+              };
+          }
+          let lifetime = match d.impl_generics {
+              () => { (<'de>) };
+              (<$t:ident>) => { (<'de, $t>) };
+              (<$t:ident, $u:ident>) => { (<'de, $t, $u>) };
+              (<$lt:lifetime>) => { (<$lt, 'de: $lt>) };
+              (<$lt:lifetime, $t:ident>) => { (<$lt, 'de: $lt, $t>) };
+              _ => {};
+          }
+          let [impl_params] = lifetime.entries((($($parts:tt)*)))
+          let generated = match runtime {
+              ($r:path) => {
+                  impl ${impl_params.parts} $r::SchemaRead<'de> for
+                      ${d.name} ${d.type_generics} ${d.where_clause}
+                  {
+                      type Dst = Self;
+                      const TYPE_META: $r::TypeMeta = $r::TypeMeta::Dynamic;
+
+                      fn read(reader: &mut impl $r::io::Reader<'de>, dst: &mut ::core::mem::MaybeUninit<Self::Dst>) -> $r::ReadResult<()> {
+                          ::core::unimplemented!()
+                      }
+                  }
+              };
+              _ => {};
+          } { $generated }}
+    } reads {
+        ${for attr in d.attrs(#[wincode($($options:tt)*)])
+          for opt in attr.options.entries(
+              (from = $value:literal), (tag_encoding = $value:literal),
+              (internal), (internal = $value:literal),
+              (assert_zero_copy), (assert_zero_copy = $value:literal),
+              (struct_extensions), (struct_extensions = $value:literal),
+              (no_suppress_unused), (no_suppress_unused = $value:literal)
+          )
+          let hint = match opt.head {
+              (from) => { note(${opt.head}, from); path_in_string(${opt.value}, type); };
+              (tag_encoding) => { note(${opt.head}, tag_encoding); path_in_string(${opt.value}, type); };
+              (internal) => { note(${opt.head}, internal); };
+              (assert_zero_copy) => { note(${opt.head}, assert_zero_copy); };
+              (struct_extensions) => { note(${opt.head}, struct_extensions); };
+              (no_suppress_unused) => { note(${opt.head}, no_suppress_unused); };
+              _ => {};
+          } { $hint }}
+
+        ${for field in d.all_fields
+          for attr in field.attrs(#[wincode($($options:tt)*)])
+          for opt in attr.options.entries((with = $value:literal))
+          { note(${opt.head}, with); path_in_string(${opt.value}, type); }}
+
+        ${let tags = match d {
+              ($(#[$attrs:meta])* $vis:vis enum $name:ident $($body:tt)*) => {
+                ${for variant in d.variants
+                  for attr in variant.attrs(#[wincode($($options:tt)*)])
+                  for opt in attr.options.entries((tag = $value:expr))
+                  { note(${opt.head}, tag); expr(${opt.value}); }}
+              };
+              _ => {};
+          } { $tags }}
+    };
+}

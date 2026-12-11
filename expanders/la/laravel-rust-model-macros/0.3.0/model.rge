@@ -1,0 +1,104 @@
+macro_rules! model {
+    attr($($args:tt)*) ($d:named_struct) => {
+        // Derive a plain column model. Relations and embedded fields need their own types.
+        ${let simple = match d.impl_generics {
+              () => { supported };
+              _ => {};
+          }
+          let opts = match args {
+              () => { supported };
+              (table = $table:literal $(,)?) => { supported };
+              _ => {};
+          }
+          let target = match d.name {
+              _ => {
+                  ${for plain in simple.entries((supported))
+                    for options in opts.entries((supported))
+                    when none {
+                        for f in d.fields
+                        for attr in f.attrs(#[$key:ident $($rest:tt)*])
+                        let invalid = match attr.key {
+                            (key) => {};
+                            (column) => {};
+                            (default) => {};
+                            (doc) => {};
+                            (serde) => {};
+                            (cfg) => {};
+                            _ => { omitted };
+                        }
+                        for invalid in invalid.entries((omitted))
+                    }
+                    {
+                        ${for f in d.fields for flag in f.attrs(#[key]) sep(,) { (key ${f.ty}) }}
+                        ${when none { for f in d.fields for flag in f.attrs(key) }
+                          for f in d.fields
+                          let key = match f.name { (id) => { (key ${f.ty}) }; _ => {}; }
+                          { $key }}
+                    }}
+              };
+          }
+          {
+              ${let [key] = target.entries(((key $ty:ty)))
+                {
+                    #[derive(Clone, Debug, ::laravel::model::__serde::Serialize)]
+                    #[serde(crate = "::laravel::model::__serde")]
+                    ${d.outer_attrs}
+                    ${d.vis} struct ${d.name} {
+                        ${for f in d.fields {
+                            ${for attr in f.attrs(#[$key:ident $($rest:tt)*])
+                              let kept = match attr.key {
+                                  (key) => {};
+                                  (column) => {};
+                                  (default) => {};
+                                  _ => { #[${attr.key} ${attr.rest}] };
+                              }
+                              { $kept }}
+                            ${f.vis} ${f.name}: ${f.ty},
+                        }}
+                        #[doc(hidden)]
+                        #[serde(skip)]
+                        pub __connection: ::laravel::model::__Connection,
+                    }
+
+                    ${d.vis} struct ${concat(${d.name}, Create)}(::laravel::model::CreateBuilder<${d.name}>);
+                    ${d.vis} struct ${concat(${d.name}, MassUpdate)}(::laravel::model::MassUpdateBuilder<${d.name}>);
+
+                    impl ${concat(${d.name}, Create)} {
+                        ${for f in d.fields {
+                            ${d.vis} fn ${f.name}(self, value: impl ::laravel::model::FillValue<${f.ty}>) -> Self {
+                                unimplemented!()
+                            }
+                        }}
+                    }
+
+                    impl ::laravel::model::FillTarget for ${d.name} {
+                        type Values = ::laravel::model::Assignments<Self>;
+                    }
+
+                    impl ::laravel::model::Model for ${d.name} {
+                        type Key = ${key.ty};
+                        type Create = ${concat(${d.name}, Create)};
+                        type MassUpdate = ${concat(${d.name}, MassUpdate)};
+                    }
+
+                    impl ${d.name} {
+                        ${for f in d.fields {
+                            ${d.vis} const ${f.name}: ::laravel::model::Column<Self, ${f.ty}> = unimplemented!();
+                        }}
+                        ${d.vis} fn query() -> ::laravel::db::Builder<Self> { unimplemented!() }
+                        ${d.vis} fn create() -> ${concat(${d.name}, Create)} { unimplemented!() }
+                    }
+                }}
+              ${when none { let [_] = target.entries(((key $ty:ty))) } { $d }}
+          }}
+    } reads {
+        ${for opt in args.entries((table = $table:literal)) { note(${opt.head}, table); }}
+        ${for f in d.fields
+          for attr in f.attrs(#[$key:ident])
+          let hover = match attr.key {
+              (key) => { note(${attr.key}, key); };
+              _ => {};
+          }
+          { $hover }}
+    };
+}

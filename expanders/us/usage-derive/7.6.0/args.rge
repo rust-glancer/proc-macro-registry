@@ -1,0 +1,105 @@
+macro_rules! Args {
+    derive() ($owner:struct_or_enum) => {
+        ${let crate_path = match owner.name {
+            _ => { ${for option in owner.options(usage, (crate = $path:path)) { ${option.path} }} };
+        }
+        let runtime = match crate_path {
+            ($path:path) => { $path };
+            _ => { ::usage_rs };
+        }
+        let shape = match owner {
+            ($(#[$attr:meta])* $vis:vis enum $name:ident $($rest:tt)*) => {};
+            ($(#[$attr:meta])* $vis:vis struct $name:ident ($($fields:tt)*) $(where $($rest:tt)+)?) => {};
+            ($(#[$attr:meta])* $vis:vis struct $name:ident ($($fields:tt)*);) => {};
+            _ => { supported };
+        }
+        let generated = match shape {
+            (supported) => {
+                ${let item = match owner.type_generics {
+                    () => {
+                        const _: () = {
+                            pub struct Partial {
+                                pub __usage_view: ::std::option::Option<&'static $runtime::argv::spec::ViewMeta<'static>>,
+                                pub __usage_omit_own: bool,
+                                ${for field in owner.fields
+                                  let [] = field.options(usage, (skip))
+                                  let [] = field.options(usage, (subcommand))
+                                  let [] = field.options(usage, (clause($($args:tt)*)))
+                                  let unwrapped = match field.ty.last_segment {
+                                      (Option<$inner:ty>) => { $inner };
+                                      (Vec<$inner:ty>) => { $inner };
+                                      _ => { ${field.ty} };
+                                  }
+                                  let nested = match field.name {
+                                      _ => {
+                                          ${for _flag in field.options(usage, (flatten)) { flattened }}
+                                          ${for _flag in field.options(usage, (arg_group)) { grouped }}
+                                          ${for _flag in field.options(usage, (count)) { counted }}
+                                      };
+                                  }
+                                  let ty = match nested {
+                                      (flattened) => { <${field.ty} as $runtime::argv::spec::CommandArgs>::Partial };
+                                      (grouped) => { <$unwrapped as $runtime::argv::spec::ArgGroup>::Partial };
+                                      (counted) => { ${field.ty} };
+                                      _ => {
+                                          ${let data = match field.ty.last_segment {
+                                              (bool) => { bool };
+                                              (Option<$inner:ty>) => { ::std::option::Option<::std::vec::Vec<u8>> };
+                                              (Vec<$inner:ty>) => { ::std::vec::Vec<::std::vec::Vec<u8>> };
+                                              _ => { ::std::vec::Vec<u8> };
+                                          } { $data }}
+                                      };
+                                  } {
+                                      pub ${field.name}: $ty,
+                                  }}
+                            }
+
+                            impl $runtime::argv::spec::CommandArgs for ${owner.name} {
+                                type Partial = Partial;
+                                const COMMAND: &'static $runtime::argv::Command<'static> = panic!();
+                                const META: &'static $runtime::argv::spec::CommandMeta<'static> = panic!();
+
+                                fn start() -> Self::Partial { unimplemented!() }
+                                fn apply(partial: &mut Self::Partial, event: &$runtime::argv::Event<'_, '_, '_>) -> bool { unimplemented!() }
+                                fn build<'t, 'v>(partial: Self::Partial) -> ::std::result::Result<Self, $runtime::argv::Error<'t, 'v>> { unimplemented!() }
+                            }
+                        };
+                    };
+                    _ => {};
+                } { $item }}
+            };
+            _ => {};
+        } { $generated }}
+    } reads {
+        ${
+          for attr in owner.attrs(#[usage($($args:tt)*)])
+          for option in attr.args.entries(($name:ident $(= $value:expr)?), ($name:ident($($args:tt)*)))
+          let read = match option.name {
+              (crate) => { note(${option.name}, crate_path); };
+              (name) => { note(${option.name}, name); };
+              (version) => { note(${option.name}, version); };
+              _ => {};
+          } { $read }}
+        ${for field in owner.fields
+          for attr in field.attrs(#[usage($($args:tt)*)])
+          for option in attr.args.entries(($name:ident $(= $value:expr)?), ($name:ident($($args:tt)*)))
+          let read = match option.name {
+              (arg_group) => { note(${option.name}, arg_group); };
+              (default_fn) => { note(${option.name}, default_fn); };
+              (default_value_t) => { note(${option.name}, default_value_t); };
+              (env) => { note(${option.name}, env); };
+              (flatten) => { note(${option.name}, flatten); };
+              (subcommand) => { note(${option.name}, subcommand); };
+              (value_enum) => { note(${option.name}, value_enum); };
+              _ => {};
+          } { $read }}
+        ${for field in owner.fields
+          for attr in field.attrs(#[usage($($args:tt)*)])
+          for option in attr.args.entries((default_fn = $value:expr), (default_value_t = $value:expr))
+          let read = match option.head {
+              (default_fn) => { expr(${option.value}); };
+              (default_value_t) => { expr(${option.value}); };
+              _ => {};
+          } { $read }}
+    };
+}

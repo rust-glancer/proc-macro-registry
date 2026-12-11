@@ -1,0 +1,53 @@
+macro_rules! InstructionsAccount {
+    derive() ($item:named_struct) => {
+        ${let [_] = item.name.entries((Accounts)) {
+            use solana_program::instruction::{AccountMeta, Instruction};
+            impl<'a> InstructionsAccount for Accounts<'a, Pubkey> {
+                fn get_accounts_vec(&self) -> Vec<AccountMeta> {
+                    let mut accounts = Vec::new();
+                    ${for field in item.fields
+                      let constructor = match field.name {
+                          _ => {
+                              ${when any { for option in field.options(cons, (writable)) } { AccountMeta::new }}
+                              ${when none { for option in field.options(cons, (writable)) } { AccountMeta::new_readonly }}
+                          };
+                      }
+                      let signer = match field.name {
+                          _ => {
+                              ${when any { for option in field.options(cons, (signer)) } { true }}
+                              ${when none { for option in field.options(cons, (signer)) } { false }}
+                          };
+                      }
+                      let push = match field.ty {
+                          (&$($l:lifetime)? [$element:ty]) => {
+                              for key in self.${field.name} {
+                                  accounts.push($constructor(*key, $signer));
+                              }
+                          };
+                          (&$($l:lifetime)? $(mut)? $key:ty) => {
+                              accounts.push($constructor(*self.${field.name}, $signer));
+                          };
+                          (Option<$key:ty $(,)?>) => {
+                              if let Some(key) = self.${field.name} {
+                                  accounts.push($constructor(*key, $signer));
+                              }
+                          };
+                          (Vec<$key:ty $(,)?>) => {
+                              ${when none { for option in field.options(cons, (writable)) } {
+                                  accounts.extend(self.${field.name}.iter().map(|key| AccountMeta::new_readonly(**key, $signer)));
+                              }}
+                              ${when any { for option in field.options(cons, (writable)) } { ::core::unimplemented!(); }}
+                          };
+                          _ => { ::core::unimplemented!(); };
+                      } { $push }}
+                    accounts
+                }
+            }
+        }}
+    } reads {
+        ${for field in item.fields for attr in field.attrs(#[cons($($options:tt)*)]) {
+            ${for option in attr.options.entries((writable)) { note(${option.head}, writable); }}
+            ${for option in attr.options.entries((signer)) { note(${option.head}, signer); }}
+        }}
+    };
+}

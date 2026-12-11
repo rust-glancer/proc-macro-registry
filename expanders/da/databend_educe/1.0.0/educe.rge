@@ -1,0 +1,305 @@
+macro_rules! Educe {
+    derive() ($s:struct_or_enum) => {
+        ${let shape = match s {
+              ($(#[$attrs:meta])* $vis:vis enum $name:ident $($tail:tt)*) => {};
+              ($(#[$attrs:meta])* $vis:vis struct $name:ident $($rest:tt)*) => {
+                  ${let layout = match s {
+                      ($(#[$attr:meta])* $vis:vis struct $name:ident;) => { unit };
+                      ($(#[$attr:meta])* $vis:vis struct $name:ident ($($tail:tt)*) $($end:tt)*) => { tuple };
+                      ($(#[$attr:meta])* $vis:vis struct $name:ident { $($tail:tt)* }) => { named };
+                      ($(#[$attr:meta])* $vis:vis struct $name:ident <$parameter:ident> ($($tail:tt)*) $($end:tt)*) => { tuple };
+                      ($(#[$attr:meta])* $vis:vis struct $name:ident <$parameter:ident> { $($tail:tt)* }) => { named };
+                      _ => {};
+                  } { $layout }}
+              };
+              _ => {};
+          }
+          let [_] = shape.entries((named), (tuple), (unit))
+          for attr in s.attrs(#[educe($($options:tt)*)])
+          for flag in attr.options.entries(($trait:ident $(($($args:tt)*))?))
+          let eligible = match flag.trait {
+              (Deref) => { yes };
+              (DerefMut) => { yes };
+              _ => {
+                  ${when any { for opt in flag.args.entries((bound(false)), (bound = false)) } { yes }}
+                  ${when none { for opt in flag.args.entries((bound($($arg:tt)*)), (bound = $value:expr)) }
+                    let plain = match s.type_generics { () => { yes }; _ => {}; }
+                    { $plain }}
+              };
+          }
+          let [_] = eligible.entries((yes))
+          let implementation = match flag.trait {
+              (Clone) => {
+                  ${let [_] = shape.entries((named)) {
+                  impl ${s.impl_generics} ::core::clone::Clone for ${s.name} ${s.type_generics} ${s.where_clause} {
+                      fn clone(&self) -> Self {
+                          Self {
+                              ${for f in s.fields {
+                                  ${f.name}: {
+                                      let clone = ${let [opt] = f.options(educe, Clone, (method($method:path))) { ${opt.method} }}
+                                ${let [] = f.options(educe, Clone, (method($method:path))) {
+                                    ${let [opt] = f.options(educe, Clone, (method = $method:path)) { ${opt.method} }}
+                                    ${let [] = f.options(educe, Clone, (method = $method:path)) { ::core::clone::Clone::clone }}
+                                }};
+                                      clone(&self.${f.name})
+                                  },
+                              }}
+                          }
+                      }
+                  }
+              }}
+              };
+              (Copy) => {
+                  impl ${s.impl_generics} ::core::marker::Copy for ${s.name} ${s.type_generics} ${s.where_clause} {}
+              };
+              (Debug) => {
+                  ${let [_] = shape.entries((named)) {
+                  impl ${s.impl_generics} ::core::fmt::Debug for ${s.name} ${s.type_generics} ${s.where_clause} {
+                      fn fmt(&self, formatter: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+                          ${when any {
+                              for f in s.fields
+                              for entry in f.attrs(#[educe($($arguments:tt)*)])
+                              for debug in entry.arguments.entries((Debug($($options:tt)*)))
+                              for option in debug.options.entries((method($path:path)), (method = $path:path))
+                          } {
+                              struct DebugWith<F>(F);
+                              impl<F> ::core::fmt::Debug for DebugWith<F>
+                              where F: Fn(&mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result
+                              {
+                                  fn fmt(&self, formatter: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+                                      (self.0)(formatter)
+                                  }
+                              }
+                          }}
+                          let name = ${let [name] = flag.args.entries((name = $value:literal), (name($value:literal))) { ${name.value} }}
+                              ${let [] = flag.args.entries((name = $value:literal), (name($value:literal))) { stringify!(${s.name}) }};
+                          let mut output = formatter.debug_struct(name);
+                          ${for f in s.fields let [] = f.options(educe, Debug, (ignore))
+                            let [] = f.options(educe, (Debug = false)) {
+                              let label = ${let [name] = f.options(educe, Debug, (name = $value:literal)) { ${name.value} }}
+                                  ${let [] = f.options(educe, Debug, (name = $value:literal)) { stringify!(${f.name}) }};
+                              ${let [method] = f.options(educe, Debug, (method($path:path))) {
+                                  output.field(label, &DebugWith(|f: &mut ::core::fmt::Formatter<'_>| ${method.path}(&self.${f.name}, f)));
+                              }}
+                              ${let [] = f.options(educe, Debug, (method($path:path))) {
+                                  ${let [method] = f.options(educe, Debug, (method = $path:path)) {
+                                      output.field(label, &DebugWith(|f: &mut ::core::fmt::Formatter<'_>| ${method.path}(&self.${f.name}, f)));
+                                  }}
+                                  ${let [] = f.options(educe, Debug, (method = $path:path)) { output.field(label, &&self.${f.name}); }}
+                              }}
+                          }}
+                          output.finish()
+                      }
+                  }
+              }}
+              };
+              (Default) => {
+                  ${let default_value = match shape {
+                      (named) => {
+                          Self {
+                              ${for f in s.fields { ${f.name}: ${let [opt] = f.options(educe, Default, (expression = $value:expr)) { ${opt.value} }}
+                                ${let [] = f.options(educe, Default, (expression = $value:expr)) {
+                                    ${let [opt] = f.options(educe, (Default = $value:literal))
+                                      let literal = match f.ty.last_segment {
+                                          (String) => { ::core::convert::Into::into(${opt.value}) };
+                                          _ => { ${opt.value} };
+                                      } { $literal }}
+                                    ${let [] = f.options(educe, (Default = $value:literal)) { ::core::default::Default::default() }}
+                                }}, }}
+                          }
+                      };
+                      (tuple) => {
+                          Self(${for f in s.fields sep(,) { ${let [opt] = f.options(educe, Default, (expression = $value:expr)) { ${opt.value} }}
+                                ${let [] = f.options(educe, Default, (expression = $value:expr)) {
+                                    ${let [opt] = f.options(educe, (Default = $value:literal))
+                                      let literal = match f.ty.last_segment {
+                                          (String) => { ::core::convert::Into::into(${opt.value}) };
+                                          _ => { ${opt.value} };
+                                      } { $literal }}
+                                    ${let [] = f.options(educe, (Default = $value:literal)) { ::core::default::Default::default() }}
+                                }} }})
+                      };
+                      (unit) => { Self };
+                      _ => {};
+                  }
+                  let value = match flag.args {
+                      _ => {
+                          ${let [opt] = flag.args.entries((expression = $value:expr)) { ${opt.value} }}
+                          ${let [] = flag.args.entries((expression = $value:expr)) { $default_value }}
+                      };
+                  } {
+                    impl ${s.impl_generics} ::core::default::Default for ${s.name} ${s.type_generics} ${s.where_clause} {
+                      fn default() -> Self { $value }
+                  }
+                    ${when any { for opt in flag.args.entries((new), (new = true)) } {
+                        impl ${s.impl_generics} ${s.name} ${s.type_generics} ${s.where_clause} {
+                            pub fn new() -> Self { <Self as ::core::default::Default>::default() }
+                        }
+                    }}
+                  }}
+              };
+              (Deref) => {
+                  ${let fields = match shape {
+                      (named) => {
+                          ${let [f] = s.fields { (${f.ty}, ${f.name}), }}
+                          ${when none { let [_] = s.fields } for f in s.fields let [_] = f.options(educe, (Deref)) { (${f.ty}, ${f.name}), }}
+                      };
+                      (tuple) => { ${let [f] = s.fields { (${f.ty}, 0), }} };
+                      _ => {};
+                  }
+                  let [f] = fields.entries((($ty:ty, $member:tt)))
+                  let target = match f.ty {
+                      (& $($life:lifetime)? mut $pointee:ty) => { $pointee };
+                      (& $($life:lifetime)? $pointee:ty) => { $pointee };
+                      _ => { ${f.ty} };
+                  } {
+                      impl ${s.impl_generics} ::core::ops::Deref for ${s.name} ${s.type_generics} ${s.where_clause} {
+                      type Target = $target;
+                      fn deref(&self) -> &Self::Target {
+                          &self.${f.member}
+                      }
+                  }
+                  }}
+              };
+              (DerefMut) => {
+                  ${let fields = match shape {
+                      (named) => {
+                          ${let [f] = s.fields { (${f.ty}, ${f.name}), }}
+                          ${when none { let [_] = s.fields } for f in s.fields let [_] = f.options(educe, (DerefMut)) { (${f.ty}, ${f.name}), }}
+                      };
+                      (tuple) => { ${let [f] = s.fields { (${f.ty}, 0), }} };
+                      _ => {};
+                  }
+                  let [f] = fields.entries((($ty:ty, $member:tt)))
+                  let target = match f.ty {
+                      (& $($life:lifetime)? mut $pointee:ty) => { $pointee };
+                      (& $($life:lifetime)? $pointee:ty) => { $pointee };
+                      _ => { ${f.ty} };
+                  } {
+                      impl ${s.impl_generics} ::core::ops::DerefMut for ${s.name} ${s.type_generics} ${s.where_clause} {
+                      fn deref_mut(&mut self) -> &mut Self::Target {
+                          &mut self.${f.member}
+                      }
+                  }
+                  }}
+              };
+              (Eq) => {
+                  impl ${s.impl_generics} ::core::cmp::Eq for ${s.name} ${s.type_generics} ${s.where_clause} {}
+              };
+              (Hash) => {
+                  ${let [_] = shape.entries((named)) {
+                  impl ${s.impl_generics} ::core::hash::Hash for ${s.name} ${s.type_generics} ${s.where_clause} {
+                      fn hash<H: ::core::hash::Hasher>(&self, state: &mut H) {
+                          ${for f in s.fields let [] = f.options(educe, Hash, (ignore))
+                            let [] = f.options(educe, (Hash = false)) {
+                              let hash = ${let [opt] = f.options(educe, Hash, (method($method:path))) { ${opt.method} }}
+                                ${let [] = f.options(educe, Hash, (method($method:path))) {
+                                    ${let [opt] = f.options(educe, Hash, (method = $method:path)) { ${opt.method} }}
+                                    ${let [] = f.options(educe, Hash, (method = $method:path)) { ::core::hash::Hash::hash }}
+                                }};
+                              hash(&self.${f.name}, state);
+                          }}
+                      }
+                  }
+              }}
+              };
+              (Into) => {
+                  ${let [_] = shape.entries((tuple)) let [_] = s.fields
+                  let mode = match flag.args {
+                      ($target:ty, into $(,)?) => { (direct ($target)) };
+                      ($target:ty) => { (from ($target)) };
+                      _ => {};
+                  }
+                  let [selected] = mode.entries((($type:ident ($target:ty))))
+                  let implementation = match selected.type {
+                      (direct) => {
+                          impl ${s.impl_generics} ::core::convert::Into<${selected.target}> for ${s.name} ${s.type_generics} ${s.where_clause} {
+                      fn into(self) -> ${selected.target} { ::core::convert::Into::into(self.0) }
+                  }
+                      };
+                      _ => {
+                          impl ${s.impl_generics} ::core::convert::From<${s.name} ${s.type_generics}> for ${selected.target} ${s.where_clause} {
+                              fn from(value: ${s.name} ${s.type_generics}) -> Self { ::core::convert::Into::into(value.0) }
+                          }
+                      };
+                  } { $implementation }}
+              };
+              (Ord) => {
+                  ${let [_] = shape.entries((named))
+                    when none { for f in s.fields let [_] = f.options(educe, Ord, (rank = $rank:expr)) }
+                    when none { for f in s.fields let [_] = f.options(educe, Ord, (rank($rank:expr))) } {
+                      impl ${s.impl_generics} ::core::cmp::Ord for ${s.name} ${s.type_generics} ${s.where_clause} {
+                      fn cmp(&self, other: &Self) -> ::core::cmp::Ordering {
+                          ${for f in s.fields let [] = f.options(educe, Ord, (ignore))
+                            let [] = f.options(educe, (Ord = false)) {
+                              let compare = ${let [opt] = f.options(educe, Ord, (method($method:path))) { ${opt.method} }}
+                                ${let [] = f.options(educe, Ord, (method($method:path))) {
+                                    ${let [opt] = f.options(educe, Ord, (method = $method:path)) { ${opt.method} }}
+                                    ${let [] = f.options(educe, Ord, (method = $method:path)) { ::core::cmp::Ord::cmp }}
+                                }};
+                              let result = compare(&self.${f.name}, &other.${f.name});
+                              if result != ::core::cmp::Ordering::Equal { return result; }
+                          }}
+                          ::core::cmp::Ordering::Equal
+                      }
+                  }
+                  }}
+              };
+              (PartialEq) => {
+                  ${let [_] = shape.entries((named)) {
+                  impl ${s.impl_generics} ::core::cmp::PartialEq for ${s.name} ${s.type_generics} ${s.where_clause} {
+                      fn eq(&self, other: &Self) -> bool {
+                          true ${for f in s.fields let [] = f.options(educe, PartialEq, (ignore))
+                            let [] = f.options(educe, (PartialEq = false)) {
+                              && {
+                                  let compare = ${let [opt] = f.options(educe, PartialEq, (method($method:path))) { ${opt.method} }}
+                                ${let [] = f.options(educe, PartialEq, (method($method:path))) {
+                                    ${let [opt] = f.options(educe, PartialEq, (method = $method:path)) { ${opt.method} }}
+                                    ${let [] = f.options(educe, PartialEq, (method = $method:path)) { ::core::cmp::PartialEq::eq }}
+                                }};
+                                  compare(&self.${f.name}, &other.${f.name})
+                              }
+                          }}
+                      }
+                  }
+              }}
+              };
+              (PartialOrd) => {
+                  ${let [_] = shape.entries((named))
+                    when none { for f in s.fields let [_] = f.options(educe, PartialOrd, (rank = $rank:expr)) }
+                    when none { for f in s.fields let [_] = f.options(educe, PartialOrd, (rank($rank:expr))) } {
+                      impl ${s.impl_generics} ::core::cmp::PartialOrd for ${s.name} ${s.type_generics} ${s.where_clause} {
+                      fn partial_cmp(&self, other: &Self) -> ::core::option::Option<::core::cmp::Ordering> {
+                          ${for f in s.fields let [] = f.options(educe, PartialOrd, (ignore))
+                            let [] = f.options(educe, (PartialOrd = false)) {
+                              let compare = ${let [opt] = f.options(educe, PartialOrd, (method($method:path))) { ${opt.method} }}
+                                ${let [] = f.options(educe, PartialOrd, (method($method:path))) {
+                                    ${let [opt] = f.options(educe, PartialOrd, (method = $method:path)) { ${opt.method} }}
+                                    ${let [] = f.options(educe, PartialOrd, (method = $method:path)) { ::core::cmp::PartialOrd::partial_cmp }}
+                                }};
+                              let result = compare(&self.${f.name}, &other.${f.name})?;
+                              if result != ::core::cmp::Ordering::Equal { return Some(result); }
+                          }}
+                          Some(::core::cmp::Ordering::Equal)
+                      }
+                  }
+                  }}
+              };
+              _ => {};
+          } { $implementation }}
+    } reads {
+        ${let options = match s {
+              _ => {
+                  ${for a in s.attrs(#[educe($($opts:tt)*)]) { (${a.opts}), }}
+                  ${for f in s.all_fields for a in f.attrs(#[educe($($opts:tt)*)]) { (${a.opts}), }}
+              };
+          }
+          for a in options.entries((($($opts:tt)*)))
+          for flag in a.opts.entries(($name:ident $(($($args:tt)*))?)) {
+            ${for opt in flag.args.entries((method($path:path)), (method = $path:path)) { expr(${opt.path}); }}
+            ${for opt in flag.args.entries((expression = $value:expr), (expression($value:expr))) { expr(${opt.value}); }}
+        }}
+    };
+
+    derive() ($item:item) => {};
+}

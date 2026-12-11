@@ -1,0 +1,104 @@
+macro_rules! Shrinkwrap {
+    derive() ($d:struct_or_enum) => {
+        ${let marked = match d.name {
+              _ => {
+                  ${for field in d.fields
+                    when any { for option in field.options(shrinkwrap, (main_field)) }
+                    sep(,) { marked }}
+              };
+          }
+          {
+              ${for field in d.fields
+                let chosen = match marked {
+                    () => { ${let [_] = d.fields { selected }} };
+                    (marked) => {
+                        ${when any { for option in field.options(shrinkwrap, (main_field)) } { selected }}
+                    };
+                    _ => {};
+                }
+                when any { for marker in chosen.entries((selected)) }
+                {
+                    impl ${d.impl_generics} ::core::ops::Deref
+                        for ${d.name}${d.type_generics} ${d.where_clause} {
+                        type Target = ${field.ty};
+                        fn deref(&self) -> &Self::Target { unimplemented!() }
+                    }
+
+                    impl ${d.impl_generics} ::core::borrow::Borrow<${field.ty}>
+                        for ${d.name}${d.type_generics} ${d.where_clause} {
+                        fn borrow(&self) -> &${field.ty} { self }
+                    }
+
+                    impl ${d.impl_generics} ::core::convert::AsRef<${field.ty}>
+                        for ${d.name}${d.type_generics} ${d.where_clause} {
+                        fn as_ref(&self) -> &${field.ty} { self }
+                    }
+
+                    ${when any { for option in d.options(shrinkwrap, (transformers)) } {
+                        impl ${d.impl_generics} ${d.name}${d.type_generics} ${d.where_clause} {
+                            pub fn siphon<__SHRINKWRAP_T, __SHRINKWRAP_F: FnMut(${field.ty}) -> __SHRINKWRAP_T>(
+                                self, f: __SHRINKWRAP_F,
+                            ) -> __SHRINKWRAP_T { unimplemented!() }
+
+                            ${field.vis} fn transform<__SHRINKWRAP_F>(&mut self, f: __SHRINKWRAP_F) -> &mut Self
+                            where
+                                __SHRINKWRAP_F: FnMut(&mut ${field.ty}),
+                            {
+                                unimplemented!()
+                            }
+                        }
+                    }}
+
+                    ${when any { for option in d.options(shrinkwrap, (mutable)) }
+                      let visibility = match d.vis {
+                          () => { allowed };
+                          (pub(self)) => { allowed };
+                          _ => {
+                              ${let public = match field.vis {
+                                    (pub) => { allowed, };
+                                    _ => {};
+                                }
+                                {
+                                    ${public}
+                                    ${when any { for option in d.options(shrinkwrap, (unsafe_ignore_visibility)) }
+                                      { allowed, }}
+                                }}
+                          };
+                      }
+                      when any { for marker in visibility.entries((allowed)) }
+                      {
+                          impl ${d.impl_generics} ::core::ops::DerefMut
+                              for ${d.name}${d.type_generics} ${d.where_clause} {
+                              fn deref_mut(&mut self) -> &mut Self::Target { unimplemented!() }
+                          }
+
+                          impl ${d.impl_generics} ::core::borrow::BorrowMut<${field.ty}>
+                              for ${d.name}${d.type_generics} ${d.where_clause} {
+                              fn borrow_mut(&mut self) -> &mut ${field.ty} { self }
+                          }
+
+                          impl ${d.impl_generics} ::core::convert::AsMut<${field.ty}>
+                              for ${d.name}${d.type_generics} ${d.where_clause} {
+                              fn as_mut(&mut self) -> &mut ${field.ty} { self }
+                          }
+                      }}
+                }}
+          }}
+    } reads {
+        ${for attr in d.attrs(#[shrinkwrap($($args:tt)*)])
+          for option in attr.args.entries((mutable), (transformers), (unsafe_ignore_visibility)) {
+              ${let hover = match option.head {
+                    (mutable) => { note(${option.head}, mutable, ::core::ops::DerefMut); };
+                    (transformers) => { note(${option.head}, transformers); };
+                    (unsafe_ignore_visibility) => { note(${option.head}, unsafe_ignore_visibility); };
+                    _ => {};
+                }
+                { ${hover} }}
+          }}
+        ${for f in d.fields
+          for attr in f.attrs(#[shrinkwrap($($args:tt)*)])
+          for option in attr.args.entries((main_field)) {
+              note(${option.head}, main_field, ::core::ops::Deref::Target);
+          }}
+    };
+}

@@ -1,0 +1,61 @@
+macro_rules! Command {
+    derive() ($s:named_struct) => {
+        ${for program in s.options(command, (program = $name:literal)) {
+            #[automatically_derived]
+            impl ${s.impl_generics} ::clapback::ToArgs for ${s.name}${s.type_generics} ${s.where_clause} {
+                fn append_args(&self, out: &mut Vec<::std::ffi::OsString>) {
+                    ${for prefix in s.options(command, (arg = $value:literal)) {
+                        out.push(::std::ffi::OsString::from(${prefix.value}));
+                    }}
+                    ${for prefix in s.options(command, (args = [$($value:tt)*]))
+                      for value in prefix.value.entries(($value:literal)) {
+                        out.push(::std::ffi::OsString::from(${value.value}));
+                    }}
+                    ${for field in s.fields {
+                        ${let [] = field.attrs(command) let [] = field.attrs(env) {
+                            ${let [] = field.attrs(arg) {
+                                ::clapback::ArgValue::append_positional(&self.${field.name}, out);
+                            }}
+                            ${let [_] = field.attrs(#[arg(long)]) {
+                                let flag = format!("--{}", stringify!(${field.name}).replace('_', "-"));
+                                ::clapback::ArgValue::append_named(&self.${field.name}, out, &::clapback::NamedArgSpec::new(&flag));
+                            }}
+                            ${for opt in field.attrs(#[arg(long = $name:literal)]) {
+                                let name = ${opt.name};
+                                let flag = format!("--{}", name.trim_start_matches('-'));
+                                ::clapback::ArgValue::append_named(&self.${field.name}, out, &::clapback::NamedArgSpec::new(&flag));
+                            }}
+                        }}
+                        ${let [_] = field.options(command, (flatten)) {
+                            ::clapback::ToArgs::append_args(&self.${field.name}, out);
+                        }}
+                        ${let [_] = field.options(command, (subcommand)) {
+                            ::clapback::ToArgs::append_args(&self.${field.name}, out);
+                        }}
+                    }}
+                }
+            }
+
+            #[automatically_derived]
+            impl ${s.impl_generics} ::clapback::Command for ${s.name}${s.type_generics} ${s.where_clause} {
+                fn program(&self) -> &::std::ffi::OsStr {
+                    ::std::ffi::OsStr::new(${program.name})
+                }
+
+                fn current_dir_path(&self) -> Option<&::std::path::Path> {
+                    ${for field in s.fields let [_] = field.options(command, (current_dir)) {
+                        ::clapback::AsOptionalPath::as_optional_path(&self.${field.name})
+                    }}
+                    ${when none { for field in s.fields let [_] = field.options(command, (current_dir)) } { None }}
+                }
+            }
+
+            #[automatically_derived]
+            impl ${s.impl_generics} ::std::fmt::Display for ${s.name}${s.type_generics} ${s.where_clause} {
+                fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+                    ::std::fmt::Display::fmt(&::clapback::CommandExt::display(self), f)
+                }
+            }
+        }}
+    };
+}

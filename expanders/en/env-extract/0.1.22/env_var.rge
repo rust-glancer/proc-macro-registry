@@ -1,0 +1,94 @@
+macro_rules! EnvVar {
+    derive() ($e:enum_item) => {
+        ${let supported = match e.impl_generics { () => { yes }; _ => {}; }
+          let [_] = supported.entries((yes))
+          let configured = match e {
+              _ => { ${for a in e.attrs(#[var_name = $name:literal]) { ${a.name} }} };
+          }
+          let key = match configured {
+              () => { stringify!(${e.name}).to_uppercase() };
+              ($name:literal) => { $name };
+              _ => {};
+          }
+          let defaults = match e {
+              _ => {
+                  ${for v in e.variants let [_] = v.attrs(#[default]) let [] = v.attrs(#[ignore_variant])
+                    let shape = match v {
+                        ($(#[$attr:meta])* $name:ident $(= $disc:expr)?) => { unit };
+                        _ => {};
+                    }
+                    let [_] = shape.entries((unit)) {
+                      ${v.name},
+                  }}
+              };
+          }
+          let backup = match e {
+              _ => {
+                  ${for v in e.variants
+                    let invalid = match v.name { (Invalid) => { yes }; _ => {}; }
+                    let [_] = invalid.entries((yes)) { Self::Invalid }}
+              };
+          }
+          let fallback = match e {
+              _ => {
+                  ${when any { for a in e.attrs(#[panic_on_invalid]) } {
+                      panic!("Invalid environment variable value")
+                  }}
+                  ${let [] = e.attrs(#[panic_on_invalid])
+                    let value = match defaults.entry(name, ($name:ident)) {
+                        ($name:ident) => { Self::$name };
+                        _ => { $backup };
+                    } { $value }}
+              };
+          }
+          when any { for _ in fallback.entries(($expr:expr)) }
+          let case = match e {
+              _ => { ${for a in e.options(case, (convert = $mode:literal)) { ${a.mode} }} };
+          } {
+            impl ${e.name} {
+                fn get() -> Self {
+                    Self::get_result().unwrap_or_else(|_| Self::default())
+                }
+
+                fn get_result() -> Result<Self, String> {
+                    ${for v in e.variants let [] = v.attrs(#[ignore_variant])
+                      let shape = match v {
+                          ($(#[$attr:meta])* $name:ident $(= $disc:expr)?) => { unit };
+                          _ => {};
+                      }
+                      let [_] = shape.entries((unit))
+                      let local = match v {
+                          _ => { ${for a in v.options(case, (convert = $mode:literal)) { ${a.mode} }} };
+                      }
+                      let mode = match local {
+                          () => { $case };
+                          _ => { $local };
+                      }
+                      let expected = match mode {
+                          ("uppercase") => { stringify!(${v.name}).to_uppercase() };
+                          ("lowercase") => { stringify!(${v.name}).to_lowercase() };
+                          ("any") => { stringify!(${v.name}).to_lowercase() };
+                          _ => { stringify!(${v.name}) };
+                      }
+                      let text = match local {
+                          ("any") => { value.to_lowercase() };
+                          _ => { value };
+                      } {
+                        if let Ok(value) = std::env::var($key) {
+                            if $text == $expected {
+                                return Ok(Self::${v.name});
+                            }
+                        }
+                    }}
+                    Err("Invalid environment variable value".to_string())
+                }
+
+                fn default() -> Self {
+                    $fallback
+                }
+            }
+        }}
+    } reads {
+        ${for a in e.attrs(#[var_name = $name:literal]) { note(${a.name}, name); }}
+    };
+}

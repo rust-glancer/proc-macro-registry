@@ -1,0 +1,107 @@
+macro_rules! freezable {
+    attr($($args:tt)*)
+    ($vis:vis struct $name:ident {
+        $($field_vis:vis $field:ident : $ty:ty = $value:expr),+ $(,)?
+    }) => {
+        #[derive(::freezable_trait::_serde::Serialize, ::freezable_trait::_serde::Deserialize, Clone)]
+        #[serde(crate = "freezable_trait::_serde", default)]
+        $vis struct $name {
+            $($field_vis $field: $ty,)+
+            #[serde(flatten)]
+            _unknown_fields: ::freezable_trait::_HashMap<String, ::freezable_trait::_serde_json::Value>,
+        }
+
+        impl ::core::default::Default for $name {
+            fn default() -> Self {
+                Self {
+                    $($field: ($value).into(),)+
+                    _unknown_fields: ::core::default::Default::default(),
+                }
+            }
+        }
+    } reads {
+        $(expr($value);)+
+    };
+
+    attr($($args:tt)*) ($d:named_struct) => {
+        ${let supported = match d.type_generics { () => { plain }; _ => {}; }
+          let [allowed] = supported.entries((plain))
+          when none {
+              for f in d.fields
+              when any { for attr in f.attrs(cfg) }
+              let [] = f.attrs(#[default($value:expr)])
+          } {
+            ${d.outer_attrs}
+            ${when none {
+                for attr in d.attrs(#[derive($($traits:tt)*)])
+                for found in attr.traits.entries(
+                    (Clone), (std::clone::Clone), (::std::clone::Clone), (core::clone::Clone), (::core::clone::Clone)
+                )
+            } { #[derive(Clone)] }}
+            ${when none {
+                for attr in d.attrs(#[derive($($traits:tt)*)])
+                for found in attr.traits.entries(
+                    (Serialize), (serde::Serialize), (::serde::Serialize),
+                    (serde_derive::Serialize), (::serde_derive::Serialize),
+                    (freezable_trait::_serde::Serialize), (::freezable_trait::_serde::Serialize)
+                )
+            } { #[derive(::freezable_trait::_serde::Serialize)] }}
+            ${when none {
+                for attr in d.attrs(#[derive($($traits:tt)*)])
+                for found in attr.traits.entries(
+                    (Deserialize), (serde::Deserialize), (::serde::Deserialize),
+                    (serde_derive::Deserialize), (::serde_derive::Deserialize),
+                    (freezable_trait::_serde::Deserialize), (::freezable_trait::_serde::Deserialize)
+                )
+            } { #[derive(::freezable_trait::_serde::Deserialize)] }}
+            ${when none {
+                for attr in d.attrs(#[serde($($serde:tt)*)])
+                for entry in attr.serde.entries((crate = $path:literal))
+            } { #[serde(crate = "freezable_trait::_serde")] }}
+            ${when none {
+                for attr in d.attrs(#[serde($($serde:tt)*)])
+                for entry in attr.serde.entries((default), (default = $value:literal))
+            } { #[serde(default)] }}
+            ${d.vis} struct ${d.name} {
+                ${for f in d.fields {
+                    ${for attr in f.attrs(#[$key:ident $($tail:tt)*])
+                      let retained = match attr.key {
+                          (default) => {};
+                          _ => { #[${attr.key} ${attr.tail}] };
+                      } { $retained }}
+                    ${f.vis} ${f.name}: ${f.ty},
+                }}
+                #[serde(flatten)]
+                _unknown_fields: ::freezable_trait::_HashMap<String, ::freezable_trait::_serde_json::Value>,
+            }
+
+            ${for attr in d.attrs(#[cfg($($predicate:tt)*)]) { #[cfg(${attr.predicate})] }}
+            impl ::core::default::Default for ${d.name} {
+                fn default() -> Self {
+                    Self {
+                        ${for f in d.fields {
+                            ${for attr in f.attrs(#[cfg($($predicate:tt)*)]) { #[cfg(${attr.predicate})] }}
+                            ${f.name}:
+                            ${for attr in f.attrs(#[default($value:expr)]) { (${attr.value}).into() }}
+                            ${when none { for attr in f.attrs(#[default($value:expr)]) } {
+                                ::core::default::Default::default()
+                            }},
+                        }}
+                        _unknown_fields: ::core::default::Default::default(),
+                    }
+                }
+            }
+        }}
+    } reads {
+        ${for f in d.fields
+          for attr in f.attrs(#[default($value:expr)]) {
+              expr(${attr.value});
+          }}
+        ${for f in d.fields
+          for attr in f.attrs(#[$name:ident($($args:tt)*)])
+          let hint = match attr.name {
+              (default) => { note(${attr.name}, default); };
+              _ => {};
+          } { $hint }}
+    };
+}

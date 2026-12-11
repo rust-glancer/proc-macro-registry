@@ -1,0 +1,64 @@
+macro_rules! system {
+    attr(ctor = $constructor:literal $(,)?)
+    ($vis:vis fn $name:ident() $body:block) => {
+        $vis fn $name() $body
+
+        $vis fn ${concat($constructor, "")}() -> impl ::legion::systems::Runnable {
+            unimplemented!()
+        }
+    } reads { note($constructor, ctor); };
+
+    attr($($args:tt)*) ($f:fn_item) => {
+        $f
+
+        ${let default_name = match args {
+              () => { yes }; (simple) => { yes }; (for_each) => { yes }; (par_for_each) => { yes };
+              _ => {};
+          }
+          let [_] = default_name.entries((yes))
+          let signature = match f {
+              ($(#[$attr:meta])* $vis:vis fn $name:ident ($($params:tt)*) $(-> $ret:ty)? $body:block) => { ($params) };
+              _ => {};
+          }
+          let [wrapped] = signature.entries((($($params:tt)*)))
+          {
+              ${f.vis} fn ${concat(${f.name}, _system)}(
+                  ${for arg in wrapped.params.entries(
+                        (#[$role:ident] $name:ident : $ty:ty),
+                        ($name:ident : $ty:ty)
+                    )
+                    let is_attribute = match arg.head { (#) => { yes }; _ => {}; }
+                    let [_] = is_attribute.entries((yes))
+                    let state_type = match arg.role {
+                        (state) => {
+                            ${let state = match arg.ty {
+                                  (&mut $ty:ty) => { $ty };
+                                  (&$ty:ty) => { $ty };
+                                  _ => {};
+                              } { $state }}
+                        };
+                        _ => {};
+                    }
+                    let [_] = state_type.entries(($ty:ty))
+                    { ${arg.name}: $state_type, }}
+              ) -> impl ::legion::systems::Runnable { unimplemented!() }
+          }}
+    } reads {
+        ${for opt in args.entries((for_each), (par_for_each), (simple), (ctor = $name:literal))
+          let help = match opt.head {
+              (for_each) => { note(${opt.head}, for_each); };
+              (par_for_each) => { note(${opt.head}, par_for_each); };
+              (simple) => { note(${opt.head}, simple); };
+              (ctor) => { note(${opt.head}, ctor); };
+              _ => {};
+          } { $help }}
+        ${for attr in f.attrs(#[$key:ident($predicate:expr)])
+          for key in attr.key.entries((filter)) { note(${key.head}, filter); expr(${attr.predicate}); }}
+        ${for attr in f.attrs(#[$key:ident($component:ty)])
+          let help = match attr.key {
+              (read_component) => { note(${attr.key}, read_component); ty(${attr.component}); };
+              (write_component) => { note(${attr.key}, write_component); ty(${attr.component}); };
+              _ => {};
+          } { $help }}
+    };
+}

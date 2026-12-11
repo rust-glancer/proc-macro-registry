@@ -1,0 +1,161 @@
+macro_rules! config_type {
+    attr($($args:tt)*) ($owner:enum_item) => {
+        #[allow(non_snake_case)]
+        mod ${concat(__define_config_type_on_enum_, ${owner.name})} {
+            #[derive(Debug, Copy, Clone, Eq, PartialEq)]
+            pub enum ${owner.name} {
+                ${for variant in owner.variants {
+                    ${for attr in variant.attrs(#[$name:ident $($contents:tt)*])
+                      let rendered = match attr.name {
+                          (doc_hint) => {};
+                          (config_value) => {};
+                          _ => { #[${attr.name} ${attr.contents}] };
+                      } { $rendered }}
+                    ${variant.name}
+                    ${let payload = match variant {
+                        ($(#[$attrs:meta])* $name:ident ($($fields:tt)*)) => { ($fields) };
+                        ($(#[$attrs:meta])* $name:ident { $($fields:tt)* }) => { { $fields } };
+                        _ => {};
+                    } { $payload }},
+                }}
+            }
+
+            ${for variant in owner.variants
+              let explicit = match variant.name {
+                  _ => {
+                      ${for attr in variant.attrs(#[config_value = $value:literal]) { ${attr.value} }}
+                  };
+              }
+              let value = match explicit {
+                  ($value:literal) => { $value };
+                  _ => { stringify!(${variant.name}) };
+              } {
+                const ${concat(__VALUE_, ${variant.name})}: &str = $value;
+            }}
+
+            impl crate::config::ConfigType for ${owner.name} {
+                fn doc_hint() -> String {
+                    const HINTS: &[&str] = &[
+                        ${for variant in owner.variants
+                          let explicit = match variant.name {
+                              _ => {
+                                  ${for attr in variant.attrs(#[doc_hint = $value:literal]) { ${attr.value} }}
+                              };
+                          }
+                          let hint = match explicit {
+                              ($value:literal) => { $value };
+                              _ => { stringify!(${variant.name}) };
+                          } { $hint, }}
+                    ];
+                    format!("[{}]", HINTS.join("|"))
+                }
+            }
+
+            impl ::std::fmt::Display for ${owner.name} {
+                fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+                    match self {
+                        ${for variant in owner.variants
+                          let shape = match variant {
+                              ($(#[$attrs:meta])* $name:ident $(= $disc:expr)?) => { unit };
+                              _ => {};
+                          }
+                          let [_] = shape.entries((unit)) {
+                            Self::${variant.name} => f.write_str(${concat(__VALUE_, ${variant.name})}),
+                        }}
+                        _ => unimplemented!(),
+                    }
+                }
+            }
+
+            impl ::std::str::FromStr for ${owner.name} {
+                type Err = &'static str;
+
+                fn from_str(text: &str) -> Result<Self, Self::Err> {
+                    ${for variant in owner.variants
+                      let shape = match variant {
+                          ($(#[$attrs:meta])* $name:ident $(= $disc:expr)?) => { unit };
+                          _ => {};
+                      }
+                      let [_] = shape.entries((unit)) {
+                        if ${concat(__VALUE_, ${variant.name})}.eq_ignore_ascii_case(text) {
+                            return Ok(Self::${variant.name});
+                        }
+                    }}
+                    Err(concat!(
+                        "Bad variant, expected one of:",
+                        ${for variant in owner.variants
+                          let shape = match variant {
+                              ($(#[$attrs:meta])* $name:ident $(= $disc:expr)?) => { unit };
+                              _ => {};
+                          }
+                          let [_] = shape.entries((unit)) {
+                            " `", stringify!(${variant.name}), "`",
+                        }}
+                    ))
+                }
+            }
+
+            impl ::serde::ser::Serialize for ${owner.name} {
+                fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+                where
+                    S: ::serde::ser::Serializer,
+                {
+                    match self {
+                        ${for variant in owner.variants
+                          let pattern = match variant {
+                              ($(#[$attrs:meta])* $name:ident $(= $disc:expr)?) => { Self::${variant.name} };
+                              ($(#[$attrs:meta])* $name:ident ($($parts:tt)*)) => { Self::${variant.name}(..) };
+                              _ => {};
+                          }
+                          let [arm] = pattern.entries(($pattern:pat)) {
+                            ${arm.pattern} => serializer.serialize_str(${concat(__VALUE_, ${variant.name})}),
+                        }}
+                        _ => Err(::serde::ser::Error::custom(format!("Cannot serialize {:?}", self))),
+                    }
+                }
+            }
+
+            impl<'de> ::serde::de::Deserialize<'de> for ${owner.name} {
+                fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+                where
+                    D: ::serde::Deserializer<'de>,
+                {
+                    struct StringOnly;
+                    impl<'de> ::serde::de::Visitor<'de> for StringOnly {
+                        type Value = String;
+
+                        fn expecting(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+                            formatter.write_str("string")
+                        }
+
+                        fn visit_str<E>(self, value: &str) -> Result<Self::Value, E> {
+                            Ok(String::from(value))
+                        }
+                    }
+
+                    let text = deserializer.deserialize_string(StringOnly)?;
+                    let allowed: &'static [&'static str] = &[
+                        ${for variant in owner.variants
+                          let shape = match variant {
+                              ($(#[$attrs:meta])* $name:ident $(= $disc:expr)?) => { unit };
+                              _ => {};
+                          }
+                          let [_] = shape.entries((unit)) {
+                            ${concat(__VALUE_, ${variant.name})},
+                        }}
+                    ];
+                    text.parse().map_err(|_| ::serde::de::Error::unknown_variant(&text, allowed))
+                }
+            }
+        }
+        ${owner.vis} use ${concat(__define_config_type_on_enum_, ${owner.name})}::${owner.name};
+    } reads {
+        ${for variant in owner.variants
+          for attr in variant.attrs(#[$name:ident = $value:literal])
+          let read = match attr.name {
+              (doc_hint) => { note(${attr.name}, doc_hint); };
+              (config_value) => { note(${attr.name}, config_value); };
+              _ => {};
+          } { $read }}
+    };
+}

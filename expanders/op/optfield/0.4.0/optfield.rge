@@ -1,0 +1,217 @@
+macro_rules! optfield {
+    attr($($args:tt)*) ($d:named_struct) => {
+        ${let projection = match args {
+            ($vis:vis $name:ident $(, $($options:tt)*)?) => {
+                ${let tail = match args {
+                    ($vis:vis $name:ident, $($tail:tt)*) => { $tail };
+                    _ => {};
+                }
+                let options = match tail {
+                    _ => {
+                        ${for entry in tail.entries(
+                            (merge_fn = $merge_vis:vis $merge:ident),
+                            (merge_fn = $merge_vis:vis),
+                            ($meta:meta)
+                        )
+                        let entry = match entry.head {
+                            (merge_fn) => { merge_fn, };
+                            _ => { ${entry.meta}, };
+                        } { $entry }}
+                    };
+                } {
+                    $d
+
+                    ${for option in options.entries((doc = $text:literal)) { #[doc = ${option.text}] }}
+                    ${when any { for option in options.entries((doc)) }
+                      for doc in d.attrs(#[doc = $text:literal]) { #[doc = ${doc.text}] }}
+                    ${for group in options.entries((attrs = $(add)? ($($attrs:tt)*)))
+                      for attr in group.attrs.entries(($meta:meta)) { #[${attr.meta}] }}
+
+                    $vis struct $name ${d.impl_generics} ${d.where_clause} {
+                        ${for field in d.fields
+                          let ty = match field.ty {
+                              ($(::)? Option $($rest:tt)*) => {
+                                  ${when any { for option in options.entries((rewrap)) } { Option<${field.ty}> }}
+                                  ${when none { for option in options.entries((rewrap)) } { ${field.ty} }}
+                              };
+                              _ => { Option<${field.ty}> };
+                          } {
+                            ${when any { for option in options.entries((field_doc)) }
+                              for doc in field.attrs(#[doc = $text:literal]) { #[doc = ${doc.text}] }}
+                            ${for group in options.entries((field_attrs = $(add)? ($($attrs:tt)*)))
+                              for attr in group.attrs.entries(($meta:meta)) { #[${attr.meta}] }}
+                            ${field.vis} ${field.name}: $ty,
+                        }}
+                    }
+
+                    ${for option in options.entries((from)) {
+                        impl ${d.impl_generics} ::core::convert::From<${d.name}${d.type_generics}>
+                            for $name${d.type_generics} ${d.where_clause}
+                        {
+                            fn from(value: ${d.name}${d.type_generics}) -> Self {
+                                Self {
+                                    ${for field in d.fields
+                                      let mapping = match field.ty {
+                                          ($(::)? Option $($rest:tt)*) => {
+                                              ${when any { for flag in options.entries((rewrap)) } { Some(value.${field.name}) }}
+                                              ${when none { for flag in options.entries((rewrap)) } { value.${field.name} }}
+                                          };
+                                          _ => { Some(value.${field.name}) };
+                                      }
+                                      {
+                                          ${for attr in field.attrs(#[cfg($($condition:tt)*)]) { #[cfg(${attr.condition})] }}
+                                          ${field.name}: ${mapping},
+                                      }}
+                                }
+                            }
+                        }
+                    }}
+
+                    ${for option in options.entries((merge_fn))
+                      let merge_name = match tail.entry(merge, (merge_fn = $merge_vis:vis $merge:ident)) {
+                          ($merge:ident) => { $merge };
+                          _ => { merge_opt };
+                      }
+                      let merge_vis = match tail.entry(merge_vis, (merge_fn = $merge_vis:vis $($merge:ident)?)) {
+                          ($merge_vis:vis) => { $merge_vis };
+                          _ => {};
+                      } {
+                        impl ${d.impl_generics} ${d.name}${d.type_generics} ${d.where_clause} {
+                            $merge_vis fn $merge_name(&mut self, opt: $name${d.type_generics}) {
+                                ${for field in d.fields
+                                  let optional = match field.ty {
+                                      ($(::)? Option $($rest:tt)*) => {
+                                          ${let [] = options.entries((rewrap)) { yes }}
+                                      };
+                                      _ => {};
+                                  } {
+                                      ${for attr in field.attrs(#[cfg($($condition:tt)*)]) { #[cfg(${attr.condition})] }}
+                                      ${let [] = optional.entries((yes)) {
+                                          if let Some(value) = opt.${field.name} {
+                                              self.${field.name} = value;
+                                          }
+                                      }}
+                                      ${let [_] = optional.entries((yes)) {
+                                          if opt.${field.name}.is_some() {
+                                              self.${field.name} = opt.${field.name};
+                                          }
+                                      }}
+                                  }}
+                            }
+                        }
+                    }}
+                }}
+            };
+            _ => { $d };
+        } { $projection }}
+    } reads {
+        ${let tail = match args {
+            ($vis:vis $name:ident, $($tail:tt)*) => { $tail };
+            _ => {};
+        } for option in tail.entries(
+            (merge_fn $(= $vis:vis $($name:ident)?)?),
+            ($meta:meta)
+        )
+        let help = match option.head {
+            (rewrap) => { note(${option.head}, rewrap); };
+            (from) => { note(${option.head}, from); };
+            (merge_fn) => { note(${option.head}, merge_fn); };
+            (doc) => { note(${option.head}, doc); };
+            (attrs) => { note(${option.head}, attrs); };
+            (field_doc) => { note(${option.head}, field_doc); };
+            (field_attrs) => { note(${option.head}, field_attrs); };
+            _ => {};
+        } { $help }}
+    };
+
+    attr($($args:tt)*) ($d:tuple_struct) => {
+        ${let projection = match args {
+            ($vis:vis $name:ident $(, $($options:tt)*)?) => {
+                ${let tail = match args {
+                    ($vis:vis $name:ident, $($tail:tt)*) => { $tail };
+                    _ => {};
+                }
+                let options = match tail {
+                    _ => {
+                        ${for entry in tail.entries(
+                            (merge_fn = $merge_vis:vis $merge:ident),
+                            (merge_fn = $merge_vis:vis),
+                            ($meta:meta)
+                        )
+                        let entry = match entry.head {
+                            (merge_fn) => { merge_fn, };
+                            _ => { ${entry.meta}, };
+                        } { $entry }}
+                    };
+                } {
+                    $d
+
+                    ${for option in options.entries((doc = $text:literal)) { #[doc = ${option.text}] }}
+                    ${when any { for option in options.entries((doc)) }
+                      for doc in d.attrs(#[doc = $text:literal]) { #[doc = ${doc.text}] }}
+                    ${for group in options.entries((attrs = $(add)? ($($attrs:tt)*)))
+                      for attr in group.attrs.entries(($meta:meta)) { #[${attr.meta}] }}
+
+                    $vis struct $name ${d.impl_generics} (
+                        ${for field in d.fields
+                          let ty = match field.ty {
+                              ($(::)? Option $($rest:tt)*) => {
+                                  ${when any { for option in options.entries((rewrap)) } { Option<${field.ty}> }}
+                                  ${when none { for option in options.entries((rewrap)) } { ${field.ty} }}
+                              };
+                              _ => { Option<${field.ty}> };
+                          } {
+                            ${when any { for option in options.entries((field_doc)) }
+                              for doc in field.attrs(#[doc = $text:literal]) { #[doc = ${doc.text}] }}
+                            ${for group in options.entries((field_attrs = $(add)? ($($attrs:tt)*)))
+                              for attr in group.attrs.entries(($meta:meta)) { #[${attr.meta}] }}
+                            ${field.vis} $ty,
+                        }}
+                    ) ${d.where_clause};
+
+                    ${for option in options.entries((from)) {
+                        impl ${d.impl_generics} ::core::convert::From<${d.name}${d.type_generics}>
+                            for $name${d.type_generics} ${d.where_clause}
+                        {
+                            fn from(value: ${d.name}${d.type_generics}) -> Self { unimplemented!() }
+                        }
+                    }}
+
+                    ${for option in options.entries((merge_fn))
+                      let merge_name = match tail.entry(merge, (merge_fn = $merge_vis:vis $merge:ident)) {
+                          ($merge:ident) => { $merge };
+                          _ => { merge_opt };
+                      }
+                      let merge_vis = match tail.entry(merge_vis, (merge_fn = $merge_vis:vis $($merge:ident)?)) {
+                          ($merge_vis:vis) => { $merge_vis };
+                          _ => {};
+                      } {
+                        impl ${d.impl_generics} ${d.name}${d.type_generics} ${d.where_clause} {
+                            $merge_vis fn $merge_name(&mut self, opt: $name${d.type_generics}) { unimplemented!() }
+                        }
+                    }}
+                }}
+            };
+            _ => { $d };
+        } { $projection }}
+    } reads {
+        ${let tail = match args {
+            ($vis:vis $name:ident, $($tail:tt)*) => { $tail };
+            _ => {};
+        } for option in tail.entries(
+            (merge_fn $(= $vis:vis $($name:ident)?)?),
+            ($meta:meta)
+        )
+        let help = match option.head {
+            (rewrap) => { note(${option.head}, rewrap); };
+            (from) => { note(${option.head}, from); };
+            (merge_fn) => { note(${option.head}, merge_fn); };
+            (doc) => { note(${option.head}, doc); };
+            (attrs) => { note(${option.head}, attrs); };
+            (field_doc) => { note(${option.head}, field_doc); };
+            (field_attrs) => { note(${option.head}, field_attrs); };
+            _ => {};
+        } { $help }}
+    };
+
+}

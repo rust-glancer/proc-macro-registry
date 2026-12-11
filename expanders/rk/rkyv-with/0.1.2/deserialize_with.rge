@@ -1,0 +1,123 @@
+macro_rules! DeserializeWith {
+    derive() ($d:struct_or_enum) => {
+        ${let plain = match d.impl_generics {
+            () => { () };
+            (<$one:ident $(,)?>) => { ($one) };
+            (<$one:ident, $two:ident $(,)?>) => { ($one, $two) };
+            _ => {};
+        }
+        let [params] = plain.entries((($($generics:tt)*)))
+        let [] = d.where_clause.entries(($($where:tt)+))
+        let remotes = match d.name {
+            _ => {
+                ${for attr in d.attrs(#[archive_with($($args:tt)*)])
+                  for opt in attr.args.entries((from($($types:tt)*)))
+                  for remote in opt.types.entries(($ty:ty)) { (${remote.ty}), }}
+            };
+        }
+        let kind = match d {
+            ($(#[$attr:meta])* $vis:vis struct $name:ident $(<$($params:ident),* $(,)?>)? { $($fields:tt)* }) => { named };
+            _ => {};
+        }
+        let field_types = match d.name {
+            _ => {
+                ${for field in d.all_fields
+                  let source = match field.ty {
+                      _ => {
+                          ${let [] = field.options(archive_with, (from($ty:ty))) { ${field.ty} }}
+                          ${let [from] = field.options(archive_with, (from($ty:ty))) { ${from.ty} }}
+                      };
+                  }
+                  let wrappers = match field.ty {
+                      _ => {
+                          ${let [via] = field.options(archive_with, (via($($types:tt)*))) { (${via.types}) }}
+                          ${let [] = field.options(archive_with, (via($($types:tt)*)))
+                            let [from] = field.options(archive_with, (from($ty:ty))) { (${field.ty}) }}
+                          ${let [] = field.options(archive_with, (via($($types:tt)*)))
+                            let [] = field.options(archive_with, (from($ty:ty)))
+                            for attr in field.attrs(#[with($($types:tt)*)]) { (${attr.types}) }}
+                      };
+                  }
+                  let layout = match wrappers {
+                      () => { ${source} };
+                      (($one:ty)) => { ::rkyv::with::With<${source}, $one> };
+                      (($one:ty, $two:ty)) => { ::rkyv::with::With<::rkyv::with::With<${source}, $two>, $one> };
+                      _ => {};
+                  }
+                  let row = match layout {
+                      () => { unsupported };
+                      _ => { (known ${layout}) };
+                  } { ${row}, }}
+            };
+        }
+        when none {
+            for field in field_types.entries((unsupported), ((known $ty:ty)))
+            let unsupported = match field.head { (unsupported) => { yes }; _ => {}; }
+            for marker in unsupported.entries((yes))
+        }
+        let opaque = match d.name {
+            _ => {
+                ${for field in d.all_fields for attr in field.attrs(archive_with) { yes, }}
+                ${for field in d.all_fields for attr in field.attrs(with) { yes, }}
+            };
+        }
+        for remote in remotes.entries((($ty:ty)))
+        {
+            impl<__D: ::rkyv::Fallible + ?Sized ${for args in params.generics.entries(($($tokens:tt)+)) { , ${args.tokens} }}>
+                ::rkyv::with::DeserializeWith<<Self as ::rkyv::Archive>::Archived, ${remote.ty}, __D>
+                for ${d.name}${d.type_generics}
+            where
+                Self: ::rkyv::Archive,
+                ${for field in field_types.entries(((known $ty:ty))) {
+                    ${field.ty}: ::rkyv::Archive,
+                    ::rkyv::Archived<${field.ty}>: ::rkyv::Deserialize<${field.ty}, __D>,
+                }}
+            {
+                fn deserialize_with(
+                    field: &<Self as ::rkyv::Archive>::Archived,
+                    deserializer: &mut __D,
+                ) -> Result<${remote.ty}, __D::Error> {
+                    ${let [_] = kind.entries((named))
+                      let [] = opaque.entries((yes))
+                      let direct = match remote.ty {
+                          ($path:path) => { $path };
+                          _ => {};
+                      }
+                      let [constructor] = direct.entries(($path:path)) {
+                        Ok(${constructor.path} {
+                            ${for member in d.fields {
+                                ${member.name}: ::rkyv::Deserialize::<${member.ty}, __D>::deserialize(
+                                    &field.${member.name}, deserializer,
+                                )?,
+                            }}
+                        })
+                    }}
+                    ${when any { for field in opaque.entries((yes)) } { unimplemented!() }}
+                    ${let [] = kind.entries((named))
+                      let [] = opaque.entries((yes)) { unimplemented!() }}
+                }
+            }
+        }}
+    } reads {
+        ${for attr in d.attrs(#[archive_with($($args:tt)*)])
+          for opt in attr.args.entries((from($($types:tt)*))) {
+            note(${opt.head}, from);
+            ${for remote in opt.types.entries(($ty:ty)) { ty(${remote.ty}); }}
+        }}
+        ${for field in d.all_fields for attr in field.attrs(#[archive_with($($args:tt)*)]) {
+            ${for opt in attr.args.entries((from($ty:ty))) {
+                note(${opt.head}, from);
+                ty(${opt.ty});
+            }}
+            ${for opt in attr.args.entries((via($($types:tt)*))) {
+                note(${opt.head}, via);
+                ${for wrapper in opt.types.entries(($ty:ty)) { ty(${wrapper.ty}); }}
+            }}
+            ${for opt in attr.args.entries((getter = $path:literal)) {
+                note(${opt.head}, getter);
+                path_in_string(${opt.path}, value);
+            }}
+            ${for opt in attr.args.entries((getter_owned)) { note(${opt.head}, getter_owned); }}
+        }}
+    };
+}

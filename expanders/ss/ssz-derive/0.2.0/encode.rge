@@ -1,0 +1,48 @@
+macro_rules! Encode {
+    derive() ($d:named_struct) => {
+        ${
+          let explicit_where = match d.where_clause { () => {}; _ => { unsupported }; }
+          let [] = explicit_where.entries((unsupported))
+          when any { for f in d.fields }
+          {
+              impl ${d.impl_generics} ssz::Encode for ${d.name}${d.type_generics}
+              where
+                  ${for f in d.fields {
+                      ${when any { for opt in f.options(bm, (compact)) } {
+                          for<'a> ssz::CompactRef<'a, ${f.ty}>: ssz::Encode,
+                      }}
+                      ${when none { for opt in f.options(bm, (compact)) } {
+                          ${f.ty}: ssz::Encode,
+                      }}
+                  }}
+              {
+                  fn using_encoded<R, F: FnOnce(&[u8]) -> R>(&self, f: F) -> R {
+                      let mut series = ssz::Series::default();
+                      ${for field in d.fields {
+                          ${let encoded = match field.name {
+                                _ => {
+                                    ${when any { for opt in field.options(bm, (compact)) } {
+                                        ssz::Encode::encode(&ssz::CompactRef(&self.${field.name}))
+                                    }}
+                                    ${when none { for opt in field.options(bm, (compact)) } {
+                                        ssz::Encode::encode(&self.${field.name})
+                                    }}
+                                };
+                            }
+                            {
+                                if <<${field.ty} as ssz::Codec>::Size as ssz::Size>::is_fixed() {
+                                    series.0.push(ssz::SeriesItem::Fixed(${encoded}));
+                                } else {
+                                    series.0.push(ssz::SeriesItem::Variable(${encoded}));
+                                }
+                            }}
+                      }}
+                      f(&series.encode())
+                  }
+              }
+          }}
+    } reads {
+        ${for f in d.fields for a in f.attrs(#[bm($($args:tt)*)])
+          for opt in a.args.entries((compact)) { note(${opt.head}, compact); }}
+    };
+}

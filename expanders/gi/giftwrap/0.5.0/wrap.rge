@@ -1,0 +1,90 @@
+macro_rules! Wrap {
+    derive() ($owner:struct_or_enum) => {
+        ${for field in owner.all_fields
+          let [_] = field.parent.fields
+          let target = match field.parent {
+              ($(#[$attr:meta])* $name:ident ($($member:tt)*) $(= $discriminant:expr)?) => { Self::$name };
+              ($(#[$attr:meta])* $name:ident { $($member:tt)* } $(= $discriminant:expr)?) => { Self::$name };
+              _ => { Self };
+          }
+          let variant = match target { (Self) => {}; _ => { variant }; }
+          when none {
+              let [_] = variant.entries((variant))
+              for attr in field.parent.attrs(#[giftwrap($($args:tt)*)])
+              for flag in attr.args.entries((noWrap = true), (no_wrap = true))
+          }
+          let depth = match target {
+              (Self) => {
+                  ${for attr in field.attrs(#[giftwrap($($args:tt)*)])
+                    for option in attr.args.entries((wrapDepth = $depth:literal), (wrap_depth = $depth:literal))
+                    { ${option.depth} }}
+              };
+              _ => {
+                  ${for attr in field.parent.attrs(#[giftwrap($($args:tt)*)])
+                    for option in attr.args.entries((wrapDepth = $depth:literal), (wrap_depth = $depth:literal))
+                    { ${option.depth} }}
+              };
+          }
+          let limit = match depth {
+              () => {};
+              (0) => {};
+              (2) => { two };
+              (3) => {};
+              _ => { outer_only };
+          }
+          let generic = match owner.impl_generics { () => {}; _ => { generic }; }
+          let nested = match field.ty {
+              ($outer:ident<$inner:ident<$value:ty>>) => {
+                  [$inner<$value> => $outer::<_>::from(f)],
+                  ${let [] = limit.entries((two)) {
+                      [$value => $outer::<_>::from($inner::<_>::from(f))],
+                  }}
+              };
+              ($outer:ident<$value:ty>) => { [$value => $outer::<_>::from(f)], };
+              _ => {};
+          }
+          let candidates = match field.ty {
+              _ => {
+                  [${field.ty} => f],
+                  ${let [] = generic.entries((generic))
+                    let [] = limit.entries((outer_only)) { $nested }}
+              };
+          }
+          for candidate in candidates.entries(([$input:ty => $value:expr]))
+          let body = match field {
+              ($(#[$attr:meta])* $vis:vis $member:ident : $t:ty) => {
+                  $target { $member: ${candidate.value} }
+              };
+              _ => { $target(${candidate.value}) };
+          } {
+            impl ${owner.impl_generics} ::std::convert::From<${candidate.input}>
+                for ${owner.name}${owner.type_generics} ${owner.where_clause}
+            {
+                fn from(f: ${candidate.input}) -> Self { $body }
+            }
+        }}
+    } reads {
+        ${let descriptions = match owner {
+              ($(#[$attr:meta])* $vis:vis enum $name:ident $($rest:tt)*) => {
+                  ${for variant in owner.variants
+                    for attr in variant.attrs(#[giftwrap($($args:tt)*)])
+                    for option in attr.args.entries(
+                        (noWrap = $value:literal), (no_wrap = $value:literal),
+                        (wrapDepth = $value:literal), (wrap_depth = $value:literal)
+                    )
+                    let note = match option.head {
+                        (noWrap) => { note(${option.head}, no_wrap); };
+                        (no_wrap) => { note(${option.head}, no_wrap); };
+                        _ => { note(${option.head}, depth); };
+                    } { $note }}
+              };
+              _ => {
+                  ${for field in owner.fields
+                    for attr in field.attrs(#[giftwrap($($args:tt)*)])
+                    for option in attr.args.entries((wrapDepth = $depth:literal), (wrap_depth = $depth:literal)) {
+                      note(${option.head}, depth);
+                  }}
+              };
+          } { $descriptions }}
+    };
+}

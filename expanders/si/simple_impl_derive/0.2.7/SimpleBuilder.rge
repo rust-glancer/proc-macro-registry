@@ -1,0 +1,113 @@
+macro_rules! SimpleBuilder {
+    derive() ($d:named_struct) => {
+        impl ${d.impl_generics} ${d.name}${d.type_generics} ${d.where_clause} {
+            pub fn new(
+                ${for field in d.fields
+                  when any {
+                      for attr in field.attrs(#[builder($($args:tt)*)])
+                      for option in attr.args.entries((required), (not_in_default), (init_required),
+                                                      (required = true), (not_in_default = true), (init_required = true))
+                  }
+                  let use_into = match field.ty.last_segment {
+                      (String) => { yes };
+                      _ => {
+                          ${when any { for attribute in field.attrs(#[builder($($options:tt)*)])
+                                             for opt in attribute.options.entries((into), (into = true)) } { yes }}
+                      };
+                  }
+                  {
+                      ${field.name}:
+                          ${let [_] = use_into.entries((yes)) { impl Into<${field.ty}> }}
+                          ${let [] = use_into.entries((yes)) { ${field.ty} }},
+                  }}
+            ) -> Self { unimplemented!() }
+
+            ${for field in d.fields
+              when none {
+                  for attr in field.attrs(#[builder($($args:tt)*)])
+                  for option in attr.args.entries((method = $name:literal),
+                                                  (skip), (init_only), (init_required),
+                                                  (skip = true), (init_only = true), (init_required = true))
+              }
+              let wrap = match field.name {
+                  _ => { ${when any { for attribute in field.attrs(#[builder($($options:tt)*)])
+                                                 for opt in attribute.options.entries((into), (into = true)) } { yes }} };
+              }
+              let inferred = match field.ty.last_segment {
+                  (bool) => {};
+                  (String) => { , _: impl Into<${field.ty}> };
+                  (Vec<$inner:ty>) => { , _: impl IntoIterator<Item = $inner> };
+                  (Option<String>) => { , _: impl Into<String> };
+                  (Option<$inner:ty>) => {
+                      ${let [_] = wrap.entries((yes)) { , _: impl Into<$inner> }}
+                      ${let [] = wrap.entries((yes)) { , _: $inner }}
+                  };
+                  _ => {
+                      ${let [_] = wrap.entries((yes)) { , _: impl Into<${field.ty}> }}
+                      ${let [] = wrap.entries((yes)) { , _: ${field.ty} }}
+                  };
+              }
+              let mode = match field.name {
+                  _ => {
+                      ${for attr in field.attrs(#[builder($($args:tt)*)])
+                        for opt in attr.args.entries(
+                            (flag), (opt), (opt_into), (set), (set_into), (vec_into), (vec_iter), (push),
+                            (flag = true), (opt = true), (opt_into = true), (set = true), (set_into = true),
+                            (vec_into = true), (vec_iter = true), (push = true)
+                        ) { ${opt.head} }}
+                  };
+              }
+              let args = match mode {
+                  (flag) => {};
+                  (set) => { , value: ${field.ty} };
+                  (set_into) => { , value: impl Into<${field.ty}> };
+                  (opt) => {
+                      ${let inner = match field.ty.last_segment {
+                          (Option<$ty:ty>) => { , value: $ty };
+                          _ => {};
+                      } { ${inner} }}
+                  };
+                  (opt_into) => {
+                      ${let inner = match field.ty.last_segment {
+                          (Option<$ty:ty>) => { , value: impl Into<$ty> };
+                          _ => {};
+                      } { ${inner} }}
+                  };
+                  (vec_into) => {
+                      ${let inner = match field.ty.last_segment {
+                          (Vec<$ty:ty>) => { , list: impl Into<::std::vec::Vec<$ty>> };
+                          _ => {};
+                      } { ${inner} }}
+                  };
+                  (vec_iter) => {
+                      ${let inner = match field.ty.last_segment {
+                          (Vec<$ty:ty>) => { , iter: impl IntoIterator<Item = $ty> };
+                          _ => {};
+                      } { ${inner} }}
+                  };
+                  (push) => {
+                      ${let inner = match field.ty.last_segment {
+                          (Vec<$ty:ty>) => { , value: impl Into<$ty> };
+                          _ => {};
+                      } { ${inner} }}
+                  };
+                  _ => { ${inferred} };
+              }
+              { pub fn ${field.name}(self $args) -> Self { unimplemented!() } }}
+        }
+    } reads {
+        ${for field in d.fields
+          for attr in field.attrs(#[builder($($args:tt)*)])
+          for option in attr.args.entries((required), (not_in_default), (init_required), (skip),
+                                          (method = $name:literal), (default_expr = $value:expr))
+          let read = match option.head {
+              (required) => { note(${option.head}, required); };
+              (not_in_default) => { note(${option.head}, required); };
+              (init_required) => { note(${option.head}, required); };
+              (method) => { note(${option.name}, method); };
+              (skip) => { note(${option.head}, skip); };
+              (default_expr) => { note(${option.head}, default_expr); expr(${option.value}); };
+              _ => {};
+          } { $read }}
+    };
+}

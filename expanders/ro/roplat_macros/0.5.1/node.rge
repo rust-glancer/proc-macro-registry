@@ -1,0 +1,89 @@
+macro_rules! node {
+    attr() ($s:struct_or_enum) => {
+        ${let [] = s.type_generics.entries(($($params:tt)+))
+          let shape = match s {
+              ($(#[$attrs:meta])* $vis:vis struct $node:ident { $($fields:tt)* }) => { structure };
+              ($(#[$attrs:meta])* $vis:vis struct $node:ident ;) => { structure };
+              _ => {};
+          }
+          let [_] = shape.entries((structure))
+          let params = match s.name { _ => { ${concat(__, ${s.name}, Params)} }; }
+          let record = match s.name { _ => { ${concat(__, ${s.name}, Record)} }; }
+          {
+              ${s.vis} struct ${s.name} {
+                  ${for f in s.fields {
+                      ${for a in f.attrs(#[$($tokens:tt)*])
+                        let kept = match a.tokens {
+                            (param) => {};
+                            (resource) => {};
+                            (state) => {};
+                            (state ($($options:tt)*)) => {};
+                            _ => { #[${a.tokens}] };
+                        }
+                        { $kept }}
+                      ${f.vis} ${f.name}: ${f.ty},
+                  }}
+              }
+
+              #[derive(roplat::serde::Deserialize, Debug, Clone)]
+              #[serde(crate = "roplat::serde")]
+              pub struct $params {
+                  ${for f in s.fields let [_] = f.attrs(param) { pub ${f.name}: ${f.ty}, }}
+              }
+
+              #[derive(roplat::serde::Serialize)]
+              #[serde(crate = "roplat::serde")]
+              pub struct $record {
+                  ${for f in s.fields let [_] = f.options(state, (record)) { pub ${f.name}: ${f.ty}, }}
+              }
+
+              impl roplat::recoder::Recordable for ${s.name} {
+                  type Record = $record;
+
+                  fn record(&self) -> String {
+                      let value = $record {
+                          ${for f in s.fields let [_] = f.options(state, (record)) { ${f.name}: self.${f.name}.clone(), }}
+                      };
+                      roplat::serde_json::to_string(&value).unwrap_or_default()
+                  }
+              }
+
+              impl ${s.name} {
+                  pub async fn __system_new(
+                      ${for f in s.fields
+                        let [] = f.attrs(param)
+                        let [] = f.attrs(resource)
+                        let [] = f.attrs(state)
+                        { ${f.name}: ${f.ty}, }}
+                      ${for f in s.fields let [_] = f.attrs(resource) { ${f.name}: ${f.ty}, }}
+                      params: $params,
+                  ) -> roplat::RoplatResult<Self> {
+                      ::core::unimplemented!()
+                  }
+
+                  pub async fn __system_new_from_launch(
+                      __yaml_params: &roplat::serde_yaml::Value,
+                      __registry: &roplat::roplat_launch::ResourceRegistry,
+                      __refs: &[(&str, &str)],
+                  ) -> roplat::RoplatResult<Self> {
+                      ::core::unimplemented!()
+                  }
+              }
+          }}
+    } reads {
+        ${for f in s.all_fields for a in f.attrs(#[$key:ident])
+          let help = match a.key {
+              (param) => { note(${a.key}, param); };
+              (resource) => { note(${a.key}, resource); };
+              (state) => { note(${a.key}, state); };
+              _ => {};
+          }
+          { $help }}
+        ${for f in s.all_fields for a in f.attrs(#[$key:ident($($options:tt)*)])
+          let help = match a.key {
+              (state) => { note(${a.key}, state); };
+              _ => {};
+          }
+          { $help }}
+    };
+}

@@ -1,0 +1,54 @@
+macro_rules! ExperimentalApi {
+    derive() ($item:enum_item) => {
+        ${let generics = match item.impl_generics { () => { supported }; _ => {}; }
+          let [_] = generics.entries((supported)) {
+            impl crate::experimental_api::ExperimentalApi for ${item.name} {
+                fn experimental_reason(&self) -> Option<&'static str> {
+                    match self {
+                        ${for variant in item.variants {
+                            Self::${variant.name} { .. } =>
+                                ${let [tag] = variant.attrs(#[experimental($reason:literal)]) { Some(${tag.reason}) }}
+                                ${let [] = variant.attrs(#[experimental($reason:literal)]) { None }},
+                        }}
+                    }
+                }
+            }
+        }}
+    };
+    derive() ($item:named_struct) => {
+        ${let generics = match item.impl_generics { () => { supported }; _ => {}; }
+          let [_] = generics.entries((supported)) {
+            impl ${item.name} {
+                pub(crate) const EXPERIMENTAL_FIELDS: &'static [crate::experimental_api::ExperimentalField] =
+                    ::core::unimplemented!();
+            }
+
+            impl crate::experimental_api::ExperimentalApi for ${item.name} {
+                fn experimental_reason(&self) -> Option<&'static str> {
+                    ${for field in item.fields {
+                      ${let [tag] = field.attrs(#[experimental($reason:literal)]) {
+                        if ${let presence = match field.ty.last_segment {
+                            (Option<$t:ty>) => { self.${field.name}.is_some() };
+                            (Vec<$t:ty>) => { !self.${field.name}.is_empty() };
+                            (HashMap<$k:ty, $v:ty>) => { !self.${field.name}.is_empty() };
+                            (BTreeMap<$k:ty, $v:ty>) => { !self.${field.name}.is_empty() };
+                            (bool) => { self.${field.name} };
+                            _ => { true };
+                        } { ${presence} }} {
+                            return Some(${tag.reason});
+                        }
+                      }}
+                      ${let [] = field.attrs(#[experimental($reason:literal)])
+                      let [_] = field.attrs(#[experimental(nested)]) {
+                        if let Some(reason) =
+                            crate::experimental_api::ExperimentalApi::experimental_reason(&self.${field.name}) {
+                            return Some(reason);
+                        }
+                      }}
+                    }}
+                    None
+                }
+            }
+        }}
+    };
+}

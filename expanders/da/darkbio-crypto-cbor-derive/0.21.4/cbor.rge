@@ -1,0 +1,112 @@
+macro_rules! Cbor {
+    derive() ($record:named_struct) => {
+        ${let simple = match record.impl_generics {
+            () => { (supported) };
+            _ => {};
+        }
+        let [_] = simple.entries(((supported))) {
+            ${when any { for opt in record.options(cbor, (array)) }
+              when none { for field in record.fields for attr in field.attrs(cbor) } {
+                impl darkbio_crypto::cbor::Encode for ${record.name} {
+                    fn encode_cbor_to(&self, buf: &mut Vec<u8>) -> Result<(), darkbio_crypto::cbor::Error> {
+                        let fields: &[&str] = &[${for field in record.fields sep(,) { stringify!(${field.name}) }}];
+                        darkbio_crypto::cbor::encode_array_header_to(buf, fields.len());
+                        ${for field in record.fields { self.${field.name}.encode_cbor_to(buf)?; }}
+                        Ok(())
+                    }
+                }
+
+                impl darkbio_crypto::cbor::Decode for ${record.name} {
+                    fn decode_cbor_notrail(dec: &mut darkbio_crypto::cbor::Decoder) -> Result<Self, darkbio_crypto::cbor::Error> {
+                        let fields: &[&str] = &[${for field in record.fields sep(,) { stringify!(${field.name}) }}];
+                        let len = dec.decode_array_header()?;
+                        if len != fields.len() as u64 {
+                            return Err(darkbio_crypto::cbor::Error::UnexpectedItemCount(len, fields.len()));
+                        }
+                        ${for field in record.fields {
+                            let ${field.name} = <${field.ty} as darkbio_crypto::cbor::Decode>::decode_cbor_notrail(dec)?;
+                        }}
+                        Ok(Self { ${for field in record.fields sep(,) { ${field.name} }} })
+                    }
+                }
+            }}
+
+            ${when none { for opt in record.options(cbor, (array)) }
+              when none { for field in record.fields
+                          when none { for opt in field.options(cbor, (key = $key:expr)) }
+                          when none { for opt in field.options(cbor, (embed)) } }
+              when none { for field in record.fields
+                          when any { for opt in field.options(cbor, (key = $key:expr)) }
+                          when any { for opt in field.options(cbor, (embed)) } }
+              when none { for field in record.fields
+                          when any { for opt in field.options(cbor, (embed)) }
+                          let nested = match field.ty.last_segment {
+                              (Option<Option<$inner:ty>>) => { forbidden };
+                              _ => {};
+                          }
+                          let [_] = nested.entries((forbidden)) } {
+                impl darkbio_crypto::cbor::Encode for ${record.name} {
+                    fn encode_cbor_to(&self, buf: &mut Vec<u8>) -> Result<(), darkbio_crypto::cbor::Error> {
+                        unimplemented!()
+                    }
+                }
+
+                impl darkbio_crypto::cbor::Decode for ${record.name} {
+                    fn decode_cbor_notrail(dec: &mut darkbio_crypto::cbor::Decoder) -> Result<Self, darkbio_crypto::cbor::Error> {
+                        unimplemented!()
+                    }
+                }
+
+                impl darkbio_crypto::cbor::MapEncode for ${record.name} {
+                    fn encode_map(&self, enc: &mut darkbio_crypto::cbor::MapEncodeBuffer) -> Result<(), darkbio_crypto::cbor::Error> {
+                        ${for field in record.fields
+                          for opt in field.options(cbor, (key = $key:expr))
+                          let push = match field.ty.last_segment {
+                              (Option<Option<$inner:ty>>) => { push };
+                              (Option<$inner:ty>) => { push_optional };
+                              _ => { push };
+                          } {
+                            enc.$push(${opt.key}, &self.${field.name})?;
+                        }}
+                        ${for field in record.fields
+                          when any { for opt in field.options(cbor, (embed)) }
+                          let encode = match field.ty.last_segment {
+                              (Option<$inner:ty>) => {
+                                  if let Some(ref value) = self.${field.name} {
+                                      <$inner as darkbio_crypto::cbor::MapEncode>::encode_map(value, enc)?;
+                                  }
+                              };
+                              _ => {
+                                  <${field.ty} as darkbio_crypto::cbor::MapEncode>::encode_map(&self.${field.name}, enc)?;
+                              };
+                          } { $encode }}
+                        Ok(())
+                    }
+                }
+
+                impl darkbio_crypto::cbor::MapDecode for ${record.name} {
+                    fn cbor_map_keys() -> &'static [i64] {
+                        unimplemented!()
+                    }
+
+                    fn decode_map<'a, E: darkbio_crypto::cbor::MapEntryAccess<'a>>(entries: &mut E) -> Result<Self, darkbio_crypto::cbor::Error> {
+                        unimplemented!()
+                    }
+                }
+            }}
+        }}
+    } reads {
+        ${for attr in record.attrs(#[cbor($($args:tt)*)])
+          for opt in attr.args.entries((array)) {
+            note(${opt.head}, array);
+        }}
+        ${for field in record.fields
+          for attr in field.attrs(#[cbor($($args:tt)*)])
+          for opt in attr.args.entries((key = $key:expr), (embed))
+          let help = match opt.head {
+              (key) => { note(${opt.head}, key); };
+              (embed) => { note(${opt.head}, embed); };
+              _ => {};
+          } { $help }}
+    };
+}

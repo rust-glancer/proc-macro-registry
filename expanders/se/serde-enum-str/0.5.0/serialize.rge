@@ -1,0 +1,100 @@
+macro_rules! Serialize_enum_str {
+    derive() ($e:enum_item) => {
+        ${let generic = match e.impl_generics { () => { yes }; _ => {}; }
+          let [_] = generic.entries((yes))
+          let where_clause = match e.where_clause { () => { yes }; _ => {}; }
+          let [_] = where_clause.entries((yes))
+          let [] = e.options(serde, (crate = $path:literal))
+          when any { for _ in e.variants }
+          when none {
+              for v in e.variants
+              let shape = match v {
+                  ($(#[$a:meta])* $name:ident $(= $value:expr)?) => { unit };
+                  ($(#[$a:meta])* $name:ident($ty:ty $(,)?) $(= $value:expr)?) => { tuple };
+                  _ => {};
+              }
+              when none { let [_] = shape.entries((unit)) }
+              when none {
+                  let [_] = shape.entries((tuple))
+                  let [_] = v.options(serde, (other))
+              }
+          }
+          let order = match e {
+              _ => {
+                  ${for v in e.variants {
+                      ${let [_] = v.options(serde, (other)) { other, }}
+                      ${let [] = v.options(serde, (other)) { known, }}
+                  }}
+              };
+          }
+          let valid = match order {
+              ($(known,)* $(other,)?) => { yes };
+              _ => {};
+          }
+          let [_] = valid.entries((yes))
+          let helper = match e.name { _ => { ${concat(__, ${e.name}, Ser)} }; }
+          when none {
+              for v in e.variants
+              let [_] = v.options(serde, (other))
+              let [] = v.fields
+              when any { for _ in e.options(serde, (rename_all = $style:literal)) }
+          }
+          when none {
+              for v in e.variants
+              let [_] = v.options(serde, (other))
+              let [] = v.fields
+              when any { for _ in e.options(serde, rename_all, (serialize = $style:literal)) }
+          } {
+            #[derive(::serde::Serialize)]
+            ${for opt in e.options(serde, (rename_all = $style:literal)) { #[serde(rename_all = ${opt.style})] }}
+            ${for opt in e.options(serde, (rename_all($($args:tt)*))) { #[serde(rename_all(${opt.args}))] }}
+            enum $helper {
+                ${for v in e.variants let [] = v.options(serde, (other)) {
+                        ${for opt in v.options(serde, (rename = $name:literal)) { #[serde(rename = ${opt.name})] }}
+                        ${for opt in v.options(serde, (rename($($args:tt)*))) { #[serde(rename(${opt.args}))] }}
+                        ${when any { for _ in v.options(serde, (skip_serializing)) } { #[serde(skip_serializing)] }}
+                        ${when any { for _ in v.options(serde, (skip_serializing = true)) } { #[serde(skip_serializing)] }}
+                        ${when none { for _ in v.options(serde, (skip_serializing $(= $v:literal)?)) }
+                          when any { for _ in v.options(serde, (skip)) } { #[serde(skip_serializing)] }}
+                        ${when none { for _ in v.options(serde, (skip_serializing $(= $v:literal)?)) }
+                          when any { for _ in v.options(serde, (skip = true)) } { #[serde(skip_serializing)] }}
+                    ${v.name},
+                }}
+            }
+                impl ::serde::Serialize for ${e.name} {
+                    fn serialize<S>(&self, serializer: S) -> ::core::result::Result<S::Ok, S::Error>
+                    where S: ::serde::Serializer
+                    {
+                        let value = match self {
+                            ${for v in e.variants let [] = v.options(serde, (other)) {
+                                Self::${v.name} => $helper::${v.name},
+                            }}
+                            ${for v in e.variants let [_] = v.options(serde, (other)) {
+                                ${let [_] = v.fields {
+                                    Self::${v.name}(value) => return ::serde::Serialize::serialize(value, serializer),
+                                }}
+                                ${let [] = v.fields {
+                                    Self::${v.name} => return ::serde::Serializer::serialize_str(serializer, stringify!(${v.name})),
+                                }}
+                            }}
+                        };
+                        ::serde::Serialize::serialize(&value, serializer)
+                    }
+                }
+
+                impl ::core::fmt::Display for ${e.name} {
+                    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+                        unimplemented!()
+                    }
+                }
+        }}
+    } reads {
+        ${for a in e.attrs(#[serde($($args:tt)*)])
+          for opt in a.args.entries((crate = $path:literal)) {
+            note(${opt.head}, crate_path);
+            path_in_string(${opt.path}, module);
+        }}
+        ${for v in e.variants for a in v.attrs(#[serde($($args:tt)*)])
+          for opt in a.args.entries((other)) { note(${opt.head}, other); }}
+    };
+}

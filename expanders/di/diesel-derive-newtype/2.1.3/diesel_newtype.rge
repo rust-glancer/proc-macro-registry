@@ -1,0 +1,110 @@
+macro_rules! DieselNewType {
+    derive() ($s:tuple_struct) => {
+        ${let nongeneric = match s.impl_generics { () => { accepted }; _ => {}; }
+          let [_] = nongeneric.entries((accepted))
+          let valid = match s.name {
+              _ => {
+                  ${let [] = s.attrs(diesel_newtype) { valid }}
+                  ${let [_] = s.attrs(diesel_newtype)
+                    let [attr] = s.attrs(#[diesel_newtype($($options:tt)*)])
+                    let parsed = match attr.options {
+                        (try_from $(,)?) => { valid };
+                        (try_from = $ty:ty $(,)?) => { valid };
+                        _ => {};
+                    } { $parsed }}
+              };
+          }
+          let [_] = valid.entries((valid))
+          let item = match s.name {
+              _ => { ${for f in s.fields { (${f.ty}), }} };
+          }
+          let [field] = item.entries((($inner:ty)))
+          let from = match field.inner {
+              _ => {
+                  ${for attr in s.options(diesel_newtype, (try_from = $ty:ty)) { (${attr.ty}) }}
+                  ${let [] = s.options(diesel_newtype, (try_from = $ty:ty)) { (${field.inner}) }}
+              };
+          }
+          let [row] = from.entries((($ty:ty)))
+          let build = match s.name {
+              _ => {
+                  ${let [] = s.attrs(diesel_newtype) { Ok(Self(inner)) }}
+                  ${for attr in s.attrs(diesel_newtype) {
+                      ::std::convert::TryInto::try_into(inner).map_err(::std::convert::Into::into)
+                  }}
+              };
+          }
+          let shapes = match s.name { _ => { owned, ref1, ref2 }; }
+          {
+              impl<ST, DB> diesel::serialize::ToSql<ST, DB> for ${s.name}
+              where
+                  ${field.inner}: diesel::serialize::ToSql<ST, DB>,
+                  DB: diesel::backend::Backend + diesel::sql_types::HasSqlType<ST>,
+              {
+                  fn to_sql<'b>(&'b self, out: &mut diesel::serialize::Output<'b, '_, DB>)
+                      -> diesel::serialize::Result
+                  {
+                      self.0.to_sql(out)
+                  }
+              }
+
+              ${for shape in shapes.entries(($form:ident))
+                let lifetimes = match shape.form {
+                    (owned) => {};
+                    (ref1) => { 'expr, };
+                    _ => { 'expr2, 'expr, };
+                }
+                let target = match shape.form {
+                    (owned) => { ${s.name} };
+                    (ref1) => { &'expr ${s.name} };
+                    _ => { &'expr2 &'expr ${s.name} };
+                }
+                {
+                    impl<$lifetimes ST> diesel::expression::AsExpression<ST> for $target
+                    where
+                        diesel::internal::derives::as_expression::Bound<ST, ${field.inner}>:
+                            diesel::expression::Expression<SqlType = ST>,
+                        ST: diesel::sql_types::SingleValue,
+                    {
+                        type Expression = diesel::internal::derives::as_expression::Bound<ST, Self>;
+
+                        fn as_expression(self) -> Self::Expression {
+                            diesel::internal::derives::as_expression::Bound::new(self)
+                        }
+                    }
+                }}
+
+              impl<ST, DB> diesel::deserialize::FromSql<ST, DB> for ${s.name}
+              where
+                  ${row.ty}: diesel::deserialize::FromSql<ST, DB>,
+                  DB: diesel::backend::Backend + diesel::sql_types::HasSqlType<ST>,
+              {
+                  fn from_sql(raw: DB::RawValue<'_>) -> diesel::deserialize::Result<Self> {
+                      let inner: ${row.ty} = diesel::deserialize::FromSql::<ST, DB>::from_sql(raw)?;
+                      $build
+                  }
+              }
+
+              impl<ST, DB> diesel::deserialize::Queryable<ST, DB> for ${s.name}
+              where
+                  ${row.ty}: diesel::deserialize::FromStaticSqlRow<ST, DB>,
+                  DB: diesel::backend::Backend + diesel::sql_types::HasSqlType<ST>,
+              {
+                  type Row = ${row.ty};
+
+                  fn build(inner: Self::Row) -> diesel::deserialize::Result<Self> {
+                      $build
+                  }
+              }
+
+              impl diesel::query_builder::QueryId for ${s.name} {
+                  type QueryId = Self;
+              }
+          }}
+    } reads {
+        ${for attr in s.attrs(#[diesel_newtype($($args:tt)*)])
+          for option in attr.args.entries((try_from = $ty:ty), (try_from)) {
+              note(${option.head}, try_from);
+          }}
+    };
+}

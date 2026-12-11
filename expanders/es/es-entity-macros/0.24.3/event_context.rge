@@ -1,0 +1,59 @@
+macro_rules! es_event_context {
+    attr($first:ident $(, $argument:ident)* $(,)?) (
+        $(#[$attrs:meta])* $vis:vis async fn $name:ident($($params:tt)*)
+        $(-> $out:ty)? $body:block
+    ) => {
+        $(#[$attrs])*
+        $vis async fn $name($($params)*) $(-> $out)? {
+            use es_entity::context::WithEventContext;
+            let data = es_entity::context::EventContext::current().data();
+            async {
+                {
+                    let mut ctx = es_entity::context::EventContext::current();
+                    let _ = ctx.insert(stringify!($first), &$first);
+                    $(let _ = ctx.insert(stringify!($argument), &$argument);)*
+                }
+                $body
+            }.with_event_context(data).await
+        }
+    } reads { parameter($first); $(parameter($argument);)* };
+
+    attr($first:ident $(, $argument:ident)* $(,)?) (
+        $(#[$attrs:meta])* $vis:vis fn $name:ident($($params:tt)*)
+        $(-> $out:ty)? $body:block
+    ) => {
+        $(#[$attrs])*
+        $vis fn $name($($params)*) $(-> $out)? {
+            let __es_event_context_guard = es_entity::context::EventContext::fork();
+            {
+                let mut ctx = es_entity::context::EventContext::current();
+                let _ = ctx.insert(stringify!($first), &$first);
+                $(let _ = ctx.insert(stringify!($argument), &$argument);)*
+            }
+            $body
+        }
+    } reads { parameter($first); $(parameter($argument);)* };
+
+    attr() (
+        $(#[$attrs:meta])* $vis:vis async fn $name:ident($($params:tt)*)
+        $(-> $out:ty)? $body:block
+    ) => {
+        $(#[$attrs])*
+        $vis async fn $name($($params)*) $(-> $out)? {
+            use es_entity::context::WithEventContext;
+            let data = es_entity::context::EventContext::current().data();
+            async { $body }.with_event_context(data).await
+        }
+    };
+
+    attr() (
+        $(#[$attrs:meta])* $vis:vis fn $name:ident($($params:tt)*)
+        $(-> $out:ty)? $body:block
+    ) => {
+        $(#[$attrs])*
+        $vis fn $name($($params)*) $(-> $out)? {
+            let __es_event_context_guard = es_entity::context::EventContext::fork();
+            $body
+        }
+    };
+}

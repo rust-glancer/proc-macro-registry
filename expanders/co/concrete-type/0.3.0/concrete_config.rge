@@ -1,0 +1,44 @@
+macro_rules! ConcreteConfig {
+    derive() ($e:enum_item) => {
+        ${let variants = match e {
+            _ => {
+                ${for v in e.variants
+                  let layout = match v {
+                      ($(#[$attr:meta])* $name:ident($(#[$field_attr:meta])* $ty:ty $(,)?)) => { tuple };
+                      ($(#[$attr:meta])* $name:ident $(= $disc:expr)?) => { unit };
+                      _ => { unsupported };
+                  }
+                  let value = match layout {
+                      (tuple) => { (branch (Self::${v.name}(config) => config)) };
+                      (unit) => { (branch (Self::${v.name} => &())) };
+                      _ => { (invalid) };
+                  }
+                  let [option] = v.attrs(#[concrete = $path:literal])
+                  { $value, }}
+            };
+        }
+        when none {
+            for entry in variants.entries((($kind:ident $(($($arm:tt)*))?)))
+            let invalid = match entry.kind {
+                (invalid) => { yes };
+                _ => {};
+            }
+            let [_] = invalid.entries((yes))
+        }
+        when none { for v in e.variants when none { for option in v.attrs(#[concrete = $path:literal]) } } {
+            impl ${e.name} {
+                /// Returns the variant's configuration, or unit for a variant without configuration.
+                pub fn config(&self) -> &dyn ::std::any::Any {
+                    match self {
+                        ${for entry in variants.entries(((branch ($($arm:tt)*)))) { ${entry.arm}, }}
+                    }
+                }
+            }
+        }}
+    } reads {
+        ${for variant in e.variants
+          for option in variant.attrs(#[concrete = $path:literal]) {
+            path_in_string(${option.path}, type);
+        }}
+    };
+}

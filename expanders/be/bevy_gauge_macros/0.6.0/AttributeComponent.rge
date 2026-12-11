@@ -1,0 +1,279 @@
+macro_rules! AttributeComponent {
+    derive() ($d:named_struct) => {
+        ${let generics = match d.impl_generics { () => { supported }; _ => {}; }
+          let [_] = generics.entries((supported))
+          when none {
+              for field in d.fields
+              for _ in field.attrs(init_to)
+              when none { for _ in field.attrs(read) }
+          }
+          let bindings = match d.name {
+              ($name:ident) => {
+                  ${for field in d.fields
+                    let primitive = match field.ty {
+                        ($ty:ident) => { $ty };
+                        (std::primitive::$ty:ident) => { $ty };
+                        (core::primitive::$ty:ident) => { $ty };
+                        (::std::primitive::$ty:ident) => { $ty };
+                        (::core::primitive::$ty:ident) => { $ty };
+                        _ => {};
+                    }
+                    let kind = match primitive {
+                        (f32) => { float };
+                        (f64) => { float };
+                        (u8) => { integer };
+                        (u16) => { integer };
+                        (u32) => { integer };
+                        (u64) => { integer };
+                        (u128) => { integer };
+                        (usize) => { integer };
+                        (i8) => { integer };
+                        (i16) => { integer };
+                        (i32) => { integer };
+                        (i64) => { integer };
+                        (i128) => { integer };
+                        (isize) => { integer };
+                        (bool) => { boolean };
+                        _ => { composite };
+                    }
+                    {
+                        ${for opt in field.attrs(#[read]) {
+                            (read, ${field.name}, ${kind}, (${field.ty}), (concat!(stringify!(${d.name}), ".", stringify!(${field.name}))), ()),
+                            ${for _ in field.attrs(init_to) {
+                                (init_to, ${field.name}, ${kind}, (${field.ty}), (concat!(stringify!(${d.name}), ".", stringify!(${field.name}))), ()),
+                            }}
+                        }}
+                        ${for opt in field.attrs(#[read($path:literal)]) {
+                            (read, ${field.name}, ${kind}, (${field.ty}), (${opt.path}), ()),
+                            ${for _ in field.attrs(init_to) {
+                                (init_to, ${field.name}, ${kind}, (${field.ty}), (${opt.path}), ()),
+                            }}
+                        }}
+                        ${for opt in field.attrs(#[read($path:literal, $tags:expr)]) {
+                            (read, ${field.name}, ${kind}, (${field.ty}), (${opt.path}), (${opt.tags})),
+                            ${for _ in field.attrs(init_to) {
+                                (init_to, ${field.name}, ${kind}, (${field.ty}), (${opt.path}), ()),
+                            }}
+                        }}
+                        ${for opt in field.attrs(#[write]) {
+                            (write, ${field.name}, ${kind}, (${field.ty}), (concat!(stringify!(${d.name}), ".", stringify!(${field.name}))), ()),
+                        }}
+                        ${for opt in field.attrs(#[write($path:literal)]) {
+                            (write, ${field.name}, ${kind}, (${field.ty}), (${opt.path}), ()),
+                        }}
+                        ${for opt in field.attrs(#[write($path:literal, $tags:expr)]) {
+                            (write, ${field.name}, ${kind}, (${field.ty}), (${opt.path}), (${opt.tags})),
+                        }}
+                        ${for opt in field.attrs(#[init_from($path:literal)]) {
+                            (init_from, ${field.name}, ${kind}, (${field.ty}), (${opt.path}), ()),
+                        }}
+                    }}
+              };
+              _ => {};
+          }
+          when none {
+              for item in bindings.entries((($role:ident, $field:ident, $kind:ident, ($ty:ty), ($path:expr), ($($tags:tt)*))))
+              let forbidden = match item.role {
+                  (write) => { yes };
+                  (init_to) => { yes };
+                  _ => {};
+              }
+              let [_] = forbidden.entries((yes))
+              let composite = match item.kind { (composite) => { yes }; _ => {}; }
+              let [_] = composite.entries((yes))
+          }
+          {
+              ${when any { for field in d.fields for _ in field.attrs(read) } {
+                  impl ::bevy_gauge::derived::AttributeDerived for ${d.name} {
+                      fn should_update(&self, attrs: &::bevy_gauge::attributes::Attributes) -> bool {
+                          ${for item in bindings.entries((($role:ident, $name:ident, $kind:ident, ($ty:ty), ($path:expr), ($($tags:tt)*))))
+                            let role = match item.role { (read) => { yes }; _ => {}; }
+                            let [_] = role.entries((yes))
+                            let value = match item.tags {
+                                () => { attrs.value(${item.path}) };
+                                ($tags:expr) => { attrs.value_tagged(${item.path}, $tags) };
+                                _ => {};
+                            }
+                            let code = match item.kind {
+                                (float) => { if ::bevy_gauge::resolvable::float_differs(self.${item.name} as f32, ${value}) { return true; } };
+                                (integer) => { if self.${item.name} != (${value}).round() as ${item.ty} { return true; } };
+                                (boolean) => { if self.${item.name} != ((${value}) != 0.0) { return true; } };
+                                (composite) => { if ::bevy_gauge::resolvable::AttributeResolvable::should_resolve(&self.${item.name}, ${item.path}, attrs) { return true; } };
+                                _ => {};
+                            }
+                            { $code }}
+                          false
+                      }
+
+                      fn update_from_attributes(&mut self, attrs: &::bevy_gauge::attributes::Attributes) {
+                          ${for item in bindings.entries((($role:ident, $name:ident, $kind:ident, ($ty:ty), ($path:expr), ($($tags:tt)*))))
+                            let role = match item.role { (read) => { yes }; _ => {}; }
+                            let [_] = role.entries((yes))
+                            let value = match item.tags {
+                                () => { attrs.value(${item.path}) };
+                                ($tags:expr) => { attrs.value_tagged(${item.path}, $tags) };
+                                _ => {};
+                            }
+                            let code = match item.kind {
+                                (float) => { self.${item.name} = (${value}) as ${item.ty}; };
+                                (integer) => { self.${item.name} = (${value}).round() as ${item.ty}; };
+                                (boolean) => { self.${item.name} = (${value}) != 0.0; };
+                                (composite) => { ::bevy_gauge::resolvable::AttributeResolvable::resolve(&mut self.${item.name}, ${item.path}, attrs); };
+                                _ => {};
+                            }
+                            { $code }}
+                      }
+                  }
+
+                  ::bevy_gauge::_register_attribute!(attribute_derived, ${d.name});
+              }}
+
+              ${when any { for field in d.fields for _ in field.attrs(write) } {
+                  impl ::bevy_gauge::derived::WriteBack for ${d.name} {
+                      fn should_write_back(&self, attrs: &::bevy_gauge::attributes::Attributes) -> bool {
+                          ${for item in bindings.entries((($role:ident, $name:ident, $kind:ident, ($ty:ty), ($path:expr), ($($tags:tt)*))))
+                            let role = match item.role { (write) => { yes }; _ => {}; }
+                            let [_] = role.entries((yes))
+                            let value = match item.tags {
+                                () => { attrs.value(${item.path}) };
+                                ($tags:expr) => { attrs.value_tagged(${item.path}, $tags) };
+                                _ => {};
+                            }
+                            let code = match item.kind {
+                                (float) => { if ::bevy_gauge::resolvable::float_differs(self.${item.name} as f32, ${value}) { return true; } };
+                                (integer) => { if self.${item.name} != (${value}).round() as ${item.ty} { return true; } };
+                                (boolean) => { if self.${item.name} != ((${value}) != 0.0) { return true; } };
+                                _ => {};
+                            }
+                            { $code }}
+                          false
+                      }
+
+                      fn write_back<F: ::bevy::ecs::query::QueryFilter>(
+                          &self,
+                          entity: ::bevy::prelude::Entity,
+                          attributes: &mut ::bevy_gauge::attributes_mut::AttributesMut<'_, '_, F>,
+                      ) {
+                          ${for item in bindings.entries((($role:ident, $name:ident, $kind:ident, ($ty:ty), ($path:expr), ($($tags:tt)*))))
+                            let role = match item.role { (write) => { yes }; _ => {}; }
+                            let [_] = role.entries((yes))
+                            let code = match item.kind {
+                                (float) => { attributes.set_base(entity, ${item.path}, self.${item.name} as f32); };
+                                (integer) => { attributes.set_base(entity, ${item.path}, self.${item.name} as f32); };
+                                (boolean) => { attributes.set_base(entity, ${item.path}, if self.${item.name} { 1.0 } else { 0.0 }); };
+                                _ => {};
+                            }
+                            { $code }}
+                      }
+                  }
+
+                  ::bevy_gauge::_register_attribute!(write_back, ${d.name});
+              }}
+
+              ${when any { for field in d.fields for _ in field.attrs(init_to) } {
+                  impl ::bevy_gauge::derived::InitTo for ${d.name} {
+                      fn init_to_attributes<F: ::bevy::ecs::query::QueryFilter>(
+                          &self,
+                          entity: ::bevy::prelude::Entity,
+                          attributes: &mut ::bevy_gauge::attributes_mut::AttributesMut<'_, '_, F>,
+                      ) {
+                          ${for item in bindings.entries((($role:ident, $name:ident, $kind:ident, ($ty:ty), ($path:expr), ($($tags:tt)*))))
+                            let role = match item.role { (init_to) => { yes }; _ => {}; }
+                            let [_] = role.entries((yes))
+                            let code = match item.kind {
+                                (float) => { attributes.set_base(entity, ${item.path}, self.${item.name} as f32); };
+                                (integer) => { attributes.set_base(entity, ${item.path}, self.${item.name} as f32); };
+                                (boolean) => { attributes.set_base(entity, ${item.path}, if self.${item.name} { 1.0 } else { 0.0 }); };
+                                _ => {};
+                            }
+                            { $code }}
+                      }
+                  }
+
+                  ::bevy_gauge::_register_attribute!(init_to, ${d.name});
+              }}
+
+              ${when any { for field in d.fields for _ in field.attrs(init_from) } {
+                  impl ::bevy_gauge::derived::InitFrom for ${d.name} {
+                      fn init_from_attributes(&mut self, attrs: &::bevy_gauge::attributes::Attributes) {
+                          ${for item in bindings.entries((($role:ident, $name:ident, $kind:ident, ($ty:ty), ($path:expr), ($($tags:tt)*))))
+                            let role = match item.role { (init_from) => { yes }; _ => {}; }
+                            let [_] = role.entries((yes))
+                            let value = match item.tags {
+                                () => { attrs.value(${item.path}) };
+                                ($tags:expr) => { attrs.value_tagged(${item.path}, $tags) };
+                                _ => {};
+                            }
+                            let code = match item.kind {
+                                (float) => { self.${item.name} = (${value}) as ${item.ty}; };
+                                (integer) => { self.${item.name} = (${value}).round() as ${item.ty}; };
+                                (boolean) => { self.${item.name} = (${value}) != 0.0; };
+                                (composite) => { ::bevy_gauge::resolvable::AttributeResolvable::resolve(&mut self.${item.name}, ${item.path}, attrs); };
+                                _ => {};
+                            }
+                            { $code }}
+                      }
+                  }
+
+                  ::bevy_gauge::_register_attribute!(init_from, ${d.name});
+              }}
+          }}
+    } reads {
+        ${for field in d.fields
+          for option in field.attrs(#[$($token:tt)*])
+          let detail = match option.token {
+              (read($path:literal, $tags:expr)) => { note($path, read); expr($tags); };
+              _ => {};
+          }
+          { $detail }}
+        ${for field in d.fields
+          for option in field.attrs(#[$($token:tt)*])
+          let detail = match option.token {
+              (read($path:literal)) => { note($path, read); };
+              _ => {};
+          }
+          { $detail }}
+        ${for field in d.fields
+          for option in field.attrs(#[$attribute:ident])
+          let detail = match option.attribute {
+              (read) => { note(${option.attribute}, read); };
+              _ => {};
+          }
+          { $detail }}
+        ${for field in d.fields
+          for option in field.attrs(#[$($token:tt)*])
+          let detail = match option.token {
+              (write($path:literal, $tags:expr)) => { note($path, write); expr($tags); };
+              _ => {};
+          }
+          { $detail }}
+        ${for field in d.fields
+          for option in field.attrs(#[$($token:tt)*])
+          let detail = match option.token {
+              (write($path:literal)) => { note($path, write); };
+              _ => {};
+          }
+          { $detail }}
+        ${for field in d.fields
+          for option in field.attrs(#[$attribute:ident])
+          let detail = match option.attribute {
+              (write) => { note(${option.attribute}, write); };
+              _ => {};
+          }
+          { $detail }}
+        ${for field in d.fields
+          for option in field.attrs(#[$($token:tt)*])
+          let detail = match option.token {
+              (init_from($path:literal)) => { note($path, init_from); };
+              _ => {};
+          }
+          { $detail }}
+        ${for field in d.fields
+          for option in field.attrs(#[$attribute:ident])
+          let detail = match option.attribute {
+              (init_to) => { note(${option.attribute}, init_to); };
+              _ => {};
+          }
+          { $detail }}
+    };
+}

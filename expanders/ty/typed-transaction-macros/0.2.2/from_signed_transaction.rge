@@ -1,0 +1,58 @@
+macro_rules! FromSignedTransaction {
+    derive() ($s:named_struct) => {
+        ${let nongeneric = match s.type_generics { () => { yes }; _ => {}; }
+          let [_] = nongeneric.entries((yes))
+          {
+              impl Clone for ${s.name} {
+                  fn clone(&self) -> Self {
+                      Self { ${for field in s.fields { ${field.name}: self.${field.name}.clone(), }} }
+                  }
+              }
+
+              impl Discriminator for ${s.name} {
+                  const DISCRIMINATOR: [u8; 8] = [0u8; 8];
+              }
+
+              impl TryFrom<SignedTransaction> for ${s.name} {
+                  type Error = anchor_lang::error::Error;
+
+                  fn try_from(value: SignedTransaction) -> Result<Self> {
+                      let mut instructions = value.instructions.iter();
+                      Ok(Self {
+                          header: value.header,
+                          recent_blockhash: value.recent_blockhash,
+                          ${for field in s.fields
+                            let item = match field.name {
+                                (header) => {};
+                                (recent_blockhash) => {};
+                                _ => { ${field.name}: TypedInstruction::try_from(instructions.next().unwrap())?, };
+                            }
+                            { $item }}
+                      })
+                  }
+              }
+
+              impl Owner for ${s.name} {
+                  fn owner() -> Pubkey {
+                      anchor_lang::solana_program::sysvar::ID
+                  }
+              }
+
+              impl AccountDeserialize for ${s.name} {
+                  fn try_deserialize(buf: &mut &[u8]) -> Result<Self> {
+                      Self::try_deserialize_unchecked(buf)
+                  }
+
+                  fn try_deserialize_unchecked(buf: &mut &[u8]) -> Result<Self> {
+                      Self::try_from(SignedTransaction::try_deserialize_transaction(buf)
+                          .map_err(|_| ProgramError::InvalidInstructionData)?)
+                  }
+              }
+
+              impl AccountSerialize for ${s.name} {}
+
+              #[cfg(feature = "idl-build")]
+              impl anchor_lang::IdlBuild for ${s.name} {}
+          }}
+    };
+}

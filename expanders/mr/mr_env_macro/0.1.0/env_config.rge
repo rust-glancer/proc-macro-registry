@@ -1,0 +1,47 @@
+macro_rules! EnvConfig {
+    derive() ($s:named_struct) => {
+        ${let nongeneric = match s.type_generics { () => { yes }; _ => {}; }
+          let [_] = nongeneric.entries((yes))
+          when none {
+              for field in s.fields
+              let [] = field.options(env, (name = $value:literal))
+          }
+          {
+              impl ${s.name} {
+                  pub fn from_env() -> Self {
+                      Self {
+                          ${for field in s.fields
+                            let [name] = field.options(env, (name = $value:literal))
+                            let missing = match field.name {
+                                _ => {
+                                    ${let [default] = field.options(env, (default = $value:literal))
+                                      { ${default.value}.to_string().parse().expect(&format!("Failed to parse default value for {}", ${name.value})) }}
+                                    ${let [] = field.options(env, (default = $value:literal))
+                                      let [_] = field.options(env, (required = true))
+                                      { panic!("Environment variable {} is required", ${name.value}) }}
+                                    ${let [] = field.options(env, (default = $value:literal))
+                                      let [] = field.options(env, (required = true))
+                                      { Default::default() }}
+                                };
+                            }
+                            {
+                                ${field.name}: match ::std::env::var(${name.value}) {
+                                    Ok(value) => value.parse().expect(&format!("Failed to parse {}", ${name.value})),
+                                    Err(_) => $missing,
+                                },
+                            }}
+                      }
+                  }
+              }
+          }}
+    } reads {
+        ${for field in s.fields
+          for option in field.options(env, ($key:ident = $value:literal))
+          let help = match option.key {
+              (name) => { note(${option.key}, name); };
+              (required) => { note(${option.key}, required); };
+              (default) => { note(${option.key}, default); };
+              _ => {};
+          } { $help }}
+    };
+}

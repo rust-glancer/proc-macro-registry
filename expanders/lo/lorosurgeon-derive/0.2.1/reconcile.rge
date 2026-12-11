@@ -1,0 +1,65 @@
+macro_rules! Reconcile {
+    derive() ($s:named_struct) => {
+        ${let marked = match s.name {
+            _ => { ${for f in s.fields for mark in f.attrs(key) { (${f.name}: ${f.ty}), }} };
+          }
+          let key_type = match s.name {
+              _ => {
+                  ${let [field] = marked.entries((($name:ident : $ty:ty))) { ${field.ty} }}
+                  ${let [] = marked.entries((($name:ident : $ty:ty))) { ::lorosurgeon::NoKey }}
+              };
+          } {
+            impl ${s.impl_generics} ::lorosurgeon::Reconcile for ${s.name}${s.type_generics} ${s.where_clause} {
+                type Key = $key_type;
+
+                fn reconcile<R: ::lorosurgeon::Reconciler>(&self, r: R) -> Result<(), ::lorosurgeon::ReconcileError> {
+                    let mut m = ::lorosurgeon::Reconciler::map(r)?;
+                    ${for f in s.fields
+
+                          let special = match f.name {
+                              _ => {
+                                  ${for attr in f.attrs(#[loro($($args:tt)*)])
+                                    for opt in attr.args.entries(
+                                        (with = $path:literal), (hydrate = $path:literal),
+                                        (reconcile = $path:literal), (default = $path:literal),
+                                        (movable), (json), (text), (flatten)
+                                    ) { special, }}
+                              };
+                          }
+                          let key = match f.name {
+                              _ => {
+                                  ${let [opt] = f.options(loro, (rename = $name:literal)) { ${opt.name} }}
+                                  ${let [] = f.options(loro, (rename = $name:literal)) { stringify!(${f.name}) }}
+                              };
+                          }
+
+                      {
+                        ${let [] = special.entries((special)) { m.entry($key, &self.${f.name})?; }}
+                        ${when any { for opt in special.entries((special)) } { ::core::unimplemented!(); }}
+                      }}
+                    Ok(())
+                }
+
+                ${let [field] = marked.entries((($name:ident : $ty:ty))) {
+                    fn key(&self) -> ::lorosurgeon::LoadKey<Self::Key> {
+                        ::lorosurgeon::LoadKey::Found(self.${field.name}.clone())
+                    }
+
+                    fn hydrate_key(source: &::loro::ValueOrContainer)
+                        -> Result<::lorosurgeon::LoadKey<Self::Key>, ::lorosurgeon::ReconcileError> {
+                        ::core::unimplemented!()
+                    }
+                }}
+            }
+
+            ${let [opt] = s.options(loro, (root = $root:literal)) {
+                impl ${s.impl_generics} ::lorosurgeon::DocSync for ${s.name}${s.type_generics} ${s.where_clause} {
+                    const ROOT_KEY: &'static str = ${opt.root};
+                }
+            }}
+        }}
+    } reads {
+        ${for f in s.fields for opt in f.options(loro, (with = $module:literal)) { path_in_string(${opt.module}, module); }}
+        ${for f in s.fields for opt in f.options(loro, (reconcile = $func:literal)) { path_in_string(${opt.func}, value); }}
+    };
+}

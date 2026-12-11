@@ -1,0 +1,89 @@
+macro_rules! Error {
+    derive() ($e:enum_item) => {
+        ${when none {
+            for variant in e.variants
+            for field in variant.fields
+            let [_] = field.attrs(from)
+            when none { let [_] = variant.fields }
+        } {
+            impl ::core::error::Error for ${e.name} {
+                fn source(&self) -> Option<&(dyn ::core::error::Error + 'static)> {
+                    match self {
+                        ${for v in e.variants
+                          let marked = match v {
+                              _ => {
+                                  ${for f in v.fields for _ in f.attrs(from) { source, }}
+                                  ${for f in v.fields for _ in f.attrs(source) { source, }}
+                              };
+                          }
+                          let [_] = marked.entries((source))
+                          let pat = match v {
+                              ($(#[$a:meta])* $name:ident ($($fields:tt)*)) => {
+                                  Self::$name(${for f in v.fields sep(,) {
+                                      ${when any { for _ in f.attrs(from) } { source }}
+                                      ${when any { for _ in f.attrs(source) } { source }}
+                                      ${when none { for _ in f.attrs(from) }
+                                        when none { for _ in f.attrs(source) } { _ }}
+                                  }})
+                              };
+                              _ => {
+                                  Self::${v.name} {
+                                      ${for f in v.fields for _ in f.attrs(from) { ${f.name}: source, }}
+                                      ${for f in v.fields for _ in f.attrs(source) { ${f.name}: source, }}
+                                      ..
+                                  }
+                              };
+                          } { $pat => Some(source), }}
+                        _ => None,
+                    }
+                }
+            }
+
+            ${when none { for _ in e.attrs(no_display) } {
+                impl ::core::fmt::Display for ${e.name} {
+                    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+                        match self {
+                            ${for v in e.variants
+                              let message = match v {
+                                  _ => {
+                                      ${let [a] = v.attrs(#[error($message:literal)]) { ${a.message} }}
+                                      ${when none { for _ in v.attrs(error) }
+                                        let [d] = v.attrs(#[doc = $message:literal]) { ${d.message}.trim() }}
+                                  };
+                              }
+                              let display = match message { () => { unimplemented!() }; _ => { f.write_str($message) }; }
+                              let pattern = match v {
+                                  ($(#[$a:meta])* $name:ident ($($fields:tt)*)) => { Self::$name(..) };
+                                  ($(#[$a:meta])* $name:ident { $($fields:tt)* }) => { Self::$name { .. } };
+                                  _ => { Self::${v.name} };
+                              } { $pattern => $display, }}
+                            _ => Ok(()),
+                        }
+                    }
+                }
+            }}
+
+            ${for v in e.variants let [f] = v.fields when any { for _ in f.attrs(from) }
+              let constructor = match f {
+                  ($(#[$a:meta])* $n:ident: $ty:ty) => { Self::${v.name} { $n: value } };
+                  _ => { Self::${v.name}(value) };
+              } {
+                impl ::core::convert::From<${f.ty}> for ${e.name} {
+                    fn from(value: ${f.ty}) -> Self { $constructor }
+                }
+            }}
+        }}
+    } reads {
+        ${for a in e.attrs(#[$name:ident]) let help = match a.name {
+            (no_display) => { note(${a.name}, no_display); }; _ => {};
+        } { $help }}
+        ${for v in e.variants for a in v.attrs(#[$name:ident($message:literal)]) let help = match a.name {
+            (error) => { note(${a.name}, error); }; _ => {};
+        } { $help }}
+        ${for v in e.variants for f in v.fields for a in f.attrs(#[$name:ident]) let help = match a.name {
+            (from) => { note(${a.name}, from); };
+            (source) => { note(${a.name}, source); };
+            _ => {};
+        } { $help }}
+    };
+}

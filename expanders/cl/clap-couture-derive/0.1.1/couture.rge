@@ -1,0 +1,98 @@
+macro_rules! Couture {
+    derive() ($s:named_struct) => {
+        ${when none {
+              for opt in s.attrs(#[couture($($items:tt)*)])
+              let unsupported = match opt.items {
+                  (messages = { $($entries:tt)* }) => {};
+                  (crate = $path:path) => {};
+                  _ => { unsupported };
+              }
+              let [_] = unsupported.entries((unsupported))
+          }
+          when none { for f in s.fields for opt in f.options(command, (flatten)) }
+          when none { for f in s.fields for opt in f.options(command, (subcommand)) }
+          let runtime = match s.name {
+            _ => {
+                ${let [opt] = s.attrs(#[couture(crate = $path:path)]) { ${opt.path} }}
+                ${let [] = s.attrs(#[couture(crate = $path:path)]) { ::clap_couture }}
+            };
+          } {
+            impl ${s.impl_generics} $runtime::Couture for ${s.name}${s.type_generics} ${s.where_clause} {
+                const CATEGORIES: $runtime::CommandCategoryMap = $runtime::CommandCategoryMap::EMPTY;
+
+                ${let [messages] = s.attrs(#[couture(messages = { $($items:tt)* })]) {
+                    const MESSAGES: $runtime::Messages = $runtime::Messages::DEFAULT
+                        ${for msg in messages.items.entries(($key:ident = $expr:expr))
+                          let setter = match msg.key { _ => { ${concat(with_, ${msg.key})} }; }
+                          let text = match msg.expr {
+                              ($literal:literal) => { $runtime::Text::Literal($literal) };
+                              _ => { $runtime::Text::Computed(|| ::core::convert::Into::into(${msg.expr})) };
+                          } { .$setter($text) }};
+                }}
+
+                const HELP_TREE: $runtime::__private::HelpTree = $runtime::__private::HelpTree {
+                    branches: &[],
+                    categories: Self::CATEGORIES,
+                    messages:
+                        ${let [opt] = s.attrs(#[couture(messages = { $($items:tt)* })]) { Some(Self::MESSAGES) }}
+                        ${let [] = s.attrs(#[couture(messages = { $($items:tt)* })]) { None }},
+                };
+            }
+        }}
+    };
+
+    derive() ($s:enum_item) => {
+        ${when none {
+              for opt in s.attrs(#[couture($($items:tt)*)])
+              let unsupported = match opt.items {
+                  (messages = { $($entries:tt)* }) => {};
+                  (crate = $path:path) => {};
+                  _ => { unsupported };
+              }
+              let [_] = unsupported.entries((unsupported))
+          }
+          when none {
+              for v in s.variants
+              let plain = match v {
+                  ($(#[$attrs:meta])* $name:ident) => {};
+                  _ => { payload };
+              }
+              for bad in plain.entries((payload))
+          }
+          when none {
+              for v in s.variants
+              let [] = v.options(command, (name = $name:literal))
+              let [] = v.options(command, (skip))
+          }
+          let runtime = match s.name {
+            _ => {
+                ${let [opt] = s.attrs(#[couture(crate = $path:path)]) { ${opt.path} }}
+                ${let [] = s.attrs(#[couture(crate = $path:path)]) { ::clap_couture }}
+            };
+          } {
+            impl ${s.impl_generics} $runtime::Couture for ${s.name}${s.type_generics} ${s.where_clause} {
+                const CATEGORIES: $runtime::CommandCategoryMap = $runtime::CommandCategoryMap::EMPTY;
+
+                ${let [messages] = s.attrs(#[couture(messages = { $($items:tt)* })]) {
+                    const MESSAGES: $runtime::Messages = $runtime::Messages::DEFAULT
+                        ${for msg in messages.items.entries(($key:ident = $expr:expr))
+                          let setter = match msg.key { _ => { ${concat(with_, ${msg.key})} }; }
+                          let text = match msg.expr {
+                              ($literal:literal) => { $runtime::Text::Literal($literal) };
+                              _ => { $runtime::Text::Computed(|| ::core::convert::Into::into(${msg.expr})) };
+                          } { .$setter($text) }};
+                }}
+
+                const HELP_TREE: $runtime::__private::HelpTree = $runtime::__private::HelpTree {
+                    branches: &[${for v in s.variants for opt in v.options(command, (name = $name:literal)) {
+                        $runtime::__private::HelpBranch::Subcommand(${opt.name}, &$runtime::__private::HelpTree::EMPTY),
+                    }}],
+                    categories: Self::CATEGORIES,
+                    messages:
+                        ${let [opt] = s.attrs(#[couture(messages = { $($items:tt)* })]) { Some(Self::MESSAGES) }}
+                        ${let [] = s.attrs(#[couture(messages = { $($items:tt)* })]) { None }},
+                };
+            }
+        }}
+    };
+}

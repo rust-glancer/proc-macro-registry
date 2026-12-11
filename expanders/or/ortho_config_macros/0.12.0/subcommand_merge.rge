@@ -1,0 +1,50 @@
+macro_rules! SelectedSubcommandMerge {
+    derive() ($d:enum_item) => {
+        impl ${d.impl_generics} ::ortho_config::SelectedSubcommandMerge for ${d.name}${d.type_generics} ${d.where_clause} {
+            fn load_and_merge_selected(
+                self, matches: &clap::ArgMatches,
+            ) -> Result<Self, ::ortho_config::SelectedSubcommandMergeError> {
+                match self {
+                    ${for variant in d.variants {
+                        Self::${variant.name}(args) => {
+                            ${when any { for attr in variant.attrs(#[ortho_subcommand($($args:tt)*)]) for option in attr.args.entries((with_matches)) } {
+                                let subcommand_matches = matches
+                                    .subcommand()
+                                    .map(|(_, subcommand_matches)| subcommand_matches)
+                                    .ok_or_else(|| ::ortho_config::SelectedSubcommandMergeError::MissingSubcommandMatches {
+                                        selected: ${when any { for attr in variant.attrs(#[command($($args:tt)*)]) for option in attr.args.entries((name = $name:literal)) } {
+                                            ${for attr in variant.attrs(#[command($($args:tt)*)])
+                                              for option in attr.args.entries((name = $name:literal)) { ${option.name} }}
+                                        }}${when none { for attr in variant.attrs(#[command($($args:tt)*)]) for option in attr.args.entries((name = $name:literal)) } {
+                                            stringify!(${variant.name})
+                                        }},
+                                    })?;
+                                let merged = ::ortho_config::SubcmdConfigMerge::load_and_merge_with_matches(&args, subcommand_matches)?;
+                            }}
+                            ${when none { for attr in variant.attrs(#[ortho_subcommand($($args:tt)*)]) for option in attr.args.entries((with_matches)) } {
+                                let merged = ::ortho_config::SubcmdConfigMerge::load_and_merge(&args)?;
+                            }}
+                            Ok(Self::${variant.name}(merged))
+                        },
+                    }}
+                }
+            }
+
+            fn load_and_merge_selected_with_sources(
+                self,
+                matches: &clap::ArgMatches,
+                files: ::ortho_config::SubcommandFileContext<'_>,
+                merge_source: ::ortho_config::SharedScanEnvSource,
+            ) -> Result<Self, ::ortho_config::SelectedSubcommandMergeError> { loop {} }
+        }
+    } reads {
+        ${for attr in d.attrs(#[ortho_config($($args:tt)*)])
+          for option in attr.args.entries((crate = $path:literal)) { note(${option.head}, crate); }}
+        ${for variant in d.variants
+          for attr in variant.attrs(#[ortho_subcommand($($args:tt)*)])
+          for option in attr.args.entries((with_matches)) { note(${option.head}, with_matches); }}
+        ${for variant in d.variants
+          for attr in variant.attrs(#[command($($args:tt)*)])
+          for option in attr.args.entries((name = $name:literal)) { note(${option.name}, command_name); }}
+    };
+}

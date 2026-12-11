@@ -1,0 +1,55 @@
+macro_rules! Component {
+    derive() ($d:struct_or_enum) => {
+        ${when none {
+              for attr in d.attrs(track)
+              let [] = d.attrs(#[track($($args:tt)*)])
+          }
+          when none {
+              for attr in d.attrs(#[track($($args:tt)*)])
+              for option in attr.args.entries(($name:ident))
+              let [] = option.name.entries((Insertion), (Modification), (Deletion), (Removal), (All))
+          }
+          let options = match d.name {
+              _ => {
+                  ${when any { for opt in d.options(track, (All)) } { All }}
+                  ${when none { for opt in d.options(track, (All)) } {
+                      ${when any { for opt in d.options(track, (Insertion)) } { Insertion }}
+                      ${when any { for opt in d.options(track, (Modification)) } { Modification }}
+                      ${when any { for opt in d.options(track, (Deletion)) } { Deletion }}
+                      ${when any { for opt in d.options(track, (Removal)) } { Removal }}
+                  }}
+              };
+          }
+          let tracking = match options {
+              () => { Untracked };
+              (All) => { All };
+              (Insertion) => { Insertion };
+              (Modification) => { Modification };
+              (Deletion) => { Deletion };
+              (Removal) => { Removal };
+              (Insertion Modification) => { InsertionAndModification };
+              (Insertion Deletion) => { InsertionAndDeletion };
+              (Insertion Removal) => { InsertionAndRemoval };
+              (Modification Deletion) => { ModificationAndDeletion };
+              (Modification Removal) => { ModificationAndRemoval };
+              (Deletion Removal) => { DeletionAndRemoval };
+              (Insertion Modification Deletion) => { InsertionAndModificationAndDeletion };
+              (Insertion Modification Removal) => { InsertionAndModificationAndRemoval };
+              (Insertion Deletion Removal) => { InsertionAndDeletionAndRemoval };
+              (Modification Deletion Removal) => { ModificationAndDeletionAndRemoval };
+              (Insertion Modification Deletion Removal) => { All };
+              _ => {};
+          }
+          {
+              impl ${d.impl_generics} ::shipyard::Component
+                  for ${d.name}${d.type_generics} ${d.where_clause} {
+                  type Tracking = ::shipyard::track::${tracking};
+              }
+          }}
+    } reads {
+        ${for attr in d.attrs(#[track($($args:tt)*)])
+          for opt in attr.args.entries((Insertion), (Modification), (Deletion), (Removal), (All)) {
+              note(${opt.head}, track, ::shipyard::track::${opt.head});
+          }}
+    };
+}

@@ -1,0 +1,109 @@
+macro_rules! typeshare {
+    attr($($args:tt)*) ($item:named_struct) => {
+        ${let replacement = match item.impl_generics {
+              () => {
+                  ${item.outer_attrs}
+                  ${item.vis} struct ${item.name} ${item.where_clause} {
+                      ${for field in item.fields {
+                          ${for attr in field.attrs(#[$($contents:tt)*])
+                            when none {
+                                for marker in attr.contents.entries((typeshare), (typeshare($($options:tt)*)))
+                            }
+                            when none {
+                                for wrapper in attr.contents.entries((cfg_attr($($options:tt)*)))
+                                for marker in wrapper.options.entries((typeshare($($options:tt)*)))
+                            } { #[${attr.contents}] }}
+                          ${field.vis} ${field.name}: ${field.ty},
+                      }}
+                  }
+              };
+              _ => { $item };
+          } { ${replacement} }}
+    } reads {
+        ${for field in item.fields for attr in field.attrs(#[typeshare($($options:tt)*)])
+          for option in attr.options.entries((skip)) { note(${option.head}, skip); }}
+    };
+
+    attr($($args:tt)*) ($item:tuple_struct) => {
+        ${let replacement = match item.impl_generics {
+              () => {
+                  ${item.outer_attrs}
+                  ${item.vis} struct ${item.name}(
+                      ${for field in item.fields {
+                          ${for attr in field.attrs(#[$($contents:tt)*])
+                            when none {
+                                for marker in attr.contents.entries((typeshare), (typeshare($($options:tt)*)))
+                            }
+                            when none {
+                                for wrapper in attr.contents.entries((cfg_attr($($options:tt)*)))
+                                for marker in wrapper.options.entries((typeshare($($options:tt)*)))
+                            } { #[${attr.contents}] }}
+                          ${field.vis} ${field.ty},
+                      }}
+                  ) ${item.where_clause};
+              };
+              _ => { $item };
+          } { ${replacement} }}
+    } reads {
+        ${for field in item.fields for attr in field.attrs(#[typeshare($($options:tt)*)])
+          for option in attr.options.entries((skip)) { note(${option.head}, skip); }}
+    };
+
+    attr($($args:tt)*) ($item:enum_item) => {
+        ${let replacement = match item.impl_generics {
+              () => {
+                  ${item.outer_attrs}
+                  ${item.vis} enum ${item.name} ${item.where_clause} {
+                      ${for variant in item.variants
+                        let shape = match variant {
+                            ($(#[$attrs:meta])* $name:ident { $($fields:tt)* } $(= $value:expr)?) => { named };
+                            ($(#[$attrs:meta])* $name:ident($($fields:tt)*) $(= $value:expr)?) => { tuple };
+                            _ => {};
+                        }
+                        let members = match shape {
+                            () => {};
+                            _ => {
+                                ${for field in variant.fields
+                                  let name = match shape { (named) => { ${field.name}: }; _ => {}; }
+                                  {
+                                      ${for attr in field.attrs(#[$($contents:tt)*])
+                                        when none {
+                                            for marker in attr.contents.entries((typeshare), (typeshare($($options:tt)*)))
+                                        }
+                                        when none {
+                                            for wrapper in attr.contents.entries((cfg_attr($($options:tt)*)))
+                                            for marker in wrapper.options.entries((typeshare($($options:tt)*)))
+                                        } { #[${attr.contents}] }}
+                                      $name ${field.ty},
+                                  }}
+                            };
+                        }
+                        let fields = match shape {
+                            (named) => { { $members } };
+                            (tuple) => { ($members) };
+                            _ => {};
+                        }
+                        {
+                            ${for attr in variant.attrs(#[$($contents:tt)*])
+                              when none {
+                                  for marker in attr.contents.entries((typeshare), (typeshare($($options:tt)*)))
+                              }
+                              when none {
+                                  for wrapper in attr.contents.entries((cfg_attr($($options:tt)*)))
+                                  for marker in wrapper.options.entries((typeshare($($options:tt)*)))
+                              } { #[${attr.contents}] }}
+                            ${variant.name} $fields ${variant.discriminant},
+                        }}
+                  }
+              };
+              _ => { $item };
+          } { ${replacement} }}
+    } reads {
+        ${for variant in item.variants for attr in variant.attrs(#[typeshare($($options:tt)*)])
+          for option in attr.options.entries((skip)) { note(${option.head}, skip); }}
+        ${for variant in item.variants for field in variant.fields for attr in field.attrs(#[typeshare($($options:tt)*)])
+          for option in attr.options.entries((skip)) { note(${option.head}, skip); }}
+    };
+
+    attr($($args:tt)*) ($item:item) => { $item };
+}

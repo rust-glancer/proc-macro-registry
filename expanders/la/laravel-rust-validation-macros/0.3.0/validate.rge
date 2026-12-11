@@ -1,0 +1,65 @@
+macro_rules! Validate {
+    derive() ($d:named_struct) => {
+        ${let plain = match d.impl_generics {
+              () => { supported };
+              _ => {};
+          }
+          when any { for marker in plain.entries((supported)) }
+          {
+              impl ::laravel::validation::Validate for ${d.name} ${d.where_clause} {
+                  fn declared_rules() -> ::laravel::validation::Rules { unimplemented!() }
+              }
+
+              impl ::laravel::validation::__private::Project for ${d.name} ${d.where_clause} {}
+
+              const _: () = {
+                  pub struct ${concat(${d.name}, Fields)}(
+                      ::core::marker::PhantomData<fn() -> ${d.name}>
+                  );
+
+                  impl ${concat(${d.name}, Fields)} {
+                      ${for f in d.fields
+                        let [] = f.options(serde, (skip))
+                        let [] = f.options(serde, (skip_deserializing))
+                        {
+                            pub fn ${f.name}(self, path: &mut ::laravel::validation::__private::FieldPath)
+                                -> ::laravel::validation::__private::FieldNav<${f.ty}> {
+                                unimplemented!()
+                            }
+                        }}
+                  }
+
+                  impl ::laravel::validation::__private::ValidateFields for ${d.name} ${d.where_clause} {
+                      type Fields = ${concat(${d.name}, Fields)};
+                      fn fields() -> Self::Fields { unimplemented!() }
+                  }
+              };
+          }}
+    } reads {
+        ${for f in d.fields {
+            ${for attr in f.attrs(#[validate($($args:tt)*)]) {
+                ${for rule in attr.args.entries((required)) { note(${rule.head}, required); }}
+                ${for rule in attr.args.entries((max_length($size:expr)), (min_length($size:expr)), (max_items($size:expr)))
+                  let help = match rule.head {
+                      (max_length) => { note(${rule.head}, max_length); };
+                      (min_length) => { note(${rule.head}, min_length); };
+                      (max_items) => { note(${rule.head}, max_items); };
+                      _ => {};
+                  } {
+                    $help
+                    expr(${rule.size});
+                }}
+                ${for rule in attr.args.entries((regex($pattern:literal))) { note(${rule.head}, regex); }}
+                ${for rule in attr.args.entries((not_regex($pattern:literal))) { note(${rule.head}, not_regex); }}
+
+            }}
+            ${for attr in f.attrs(#[transform($value:ident)])
+              let direction = match attr.value {
+                  (lowercase) => { note(${attr.value}, lowercase); };
+                  (uppercase) => { note(${attr.value}, uppercase); };
+                  _ => {};
+              }
+              { $direction }}
+        }}
+    };
+}

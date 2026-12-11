@@ -1,0 +1,174 @@
+macro_rules! Mmio {
+    derive() ($d:named_struct) => {
+        ${let concrete = match d.type_generics { () => { yes }; _ => {}; }
+          let [_] = concrete.entries((yes))
+          let headers = match d.name {
+              _ => {
+                  ${for attr in d.attrs(#[$key:ident($($opts:tt)*)])
+                    let entry = match attr.key {
+                        (repr) => {
+                            ${when any { for repr in attr.opts.entries((C)) } { (repr) }}
+                        };
+                        (mmio) => { (mmio ${attr.opts}) };
+                        _ => {};
+                    } { $entry }}
+              };
+          }
+          let config = match headers {
+              ((repr) $($tail:tt)*) => { () };
+              ((mmio $($opts:tt)*) (repr) $($tail:tt)*) => { ($opts) };
+              _ => {};
+          }
+          let [config] = config.entries((($($flags:tt)*)))
+          let wrapper = match d.name { _ => { ${concat(Mmio, ${d.name})} }; }
+          let owned = match d.name { _ => { ${concat(Owned, ${d.name})} }; }
+          let pointer_const = match d.name {
+              _ => {
+                  ${when any { for option in config.flags.entries((const_ptr)) } { const }}
+              };
+          }
+          {
+              #[repr(transparent)]
+              pub struct $wrapper<'a> {
+                  ptr: *mut ${d.name},
+                  phantom: ::core::marker::PhantomData<&'a ()>,
+              }
+
+              unsafe impl ::derive_mmio::_MmioMarker for $wrapper<'_> {}
+              unsafe impl ::core::marker::Send for $wrapper<'_> where ${d.name}: ::core::marker::Send {}
+
+              impl ::core::fmt::Debug for $wrapper<'_> {
+                  fn fmt(&self, _: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+                      ::core::unimplemented!()
+                  }
+              }
+
+              impl $wrapper<'_> {
+                  pub const unsafe fn clone(&self) -> Self {
+                      Self { ptr: self.ptr, phantom: ::core::marker::PhantomData }
+                  }
+
+                  ${d.vis} const unsafe fn ptr(&self) -> *mut ${d.name} { self.ptr }
+
+                  ${for field in d.fields
+                    when any { for attr in field.attrs(mmio) }
+                    let [] = field.options(mmio, (Inner))
+                    let invalid = match field.name {
+                        _ => {
+                            ${let [_] = field.options(mmio, (Modify))
+                              let [] = field.options(mmio, (Write)) { invalid, }}
+                            ${let [_] = field.options(mmio, (Modify))
+                              let [] = field.options(mmio, (Read))
+                              let [] = field.options(mmio, (PureRead)) { invalid, }}
+                        };
+                    }
+                    let [] = invalid.entries((invalid))
+                    let accessors = match field.ty {
+                        ([$element:ty; $count:expr]) => {
+                      pub $pointer_const fn ${concat(pointer_to_, ${field.name}, _start)}(&self) -> *mut $element { ::core::unimplemented!() }
+                      pub const fn ${concat(len_, ${field.name})}(&self) -> usize { $count }
+                      ${when any { for option in field.options(mmio, (Read)) }
+                        {
+                          pub fn ${concat(read_, ${field.name})}(&mut self, index: usize) -> ::core::result::Result<$element, ::derive_mmio::OutOfBoundsError> { ::core::unimplemented!() }
+                          pub unsafe fn ${concat(read_, ${field.name}, _unchecked)}(&mut self, index: usize) -> $element { ::core::unimplemented!() }
+                        }}
+                      ${when any { for option in field.options(mmio, (PureRead)) }
+                        {
+                          pub fn ${concat(read_, ${field.name})}(&self, index: usize) -> ::core::result::Result<$element, ::derive_mmio::OutOfBoundsError> { ::core::unimplemented!() }
+                          pub unsafe fn ${concat(read_, ${field.name}, _unchecked)}(&self, index: usize) -> $element { ::core::unimplemented!() }
+                        }}
+                      ${when any { for option in field.options(mmio, (Write)) }
+                        {
+                          pub fn ${concat(write_, ${field.name})}(&mut self, index: usize, value: $element) -> ::core::result::Result<(), ::derive_mmio::OutOfBoundsError> { ::core::unimplemented!() }
+                          pub unsafe fn ${concat(write_, ${field.name}, _unchecked)}(&mut self, index: usize, value: $element) { ::core::unimplemented!() }
+                        }}
+                      ${when any { for option in field.options(mmio, (Modify)) }
+                        {
+                          pub fn ${concat(modify_, ${field.name})}<F>(&mut self, index: usize, f: F) -> ::core::result::Result<(), ::derive_mmio::OutOfBoundsError>
+                      where F: ::core::ops::FnOnce($element) -> $element { ::core::unimplemented!() }
+                          pub unsafe fn ${concat(modify_, ${field.name}, _unchecked)}<F>(&mut self, index: usize, f: F)
+                          where F: ::core::ops::FnOnce($element) -> $element { ::core::unimplemented!() }
+                        }}
+                        };
+                        ($path:path) => {
+                      pub $pointer_const fn ${concat(pointer_to_, ${field.name})}(&self) -> *mut ${field.ty} { ::core::unimplemented!() }
+                      ${when any { for option in field.options(mmio, (Read)) }
+                        {
+                          pub fn ${concat(read_, ${field.name})}(&mut self) -> ${field.ty} { ::core::unimplemented!() }
+                        }}
+                      ${when any { for option in field.options(mmio, (PureRead)) }
+                        {
+                          pub fn ${concat(read_, ${field.name})}(&self) -> ${field.ty} { ::core::unimplemented!() }
+                        }}
+                      ${when any { for option in field.options(mmio, (Write)) }
+                        {
+                          pub fn ${concat(write_, ${field.name})}(&mut self, value: ${field.ty}) { ::core::unimplemented!() }
+                        }}
+                      ${when any { for option in field.options(mmio, (Modify)) }
+                        {
+                          pub fn ${concat(modify_, ${field.name})}<F>(&mut self, f: F)
+                      where F: ::core::ops::FnOnce(${field.ty}) -> ${field.ty} { ::core::unimplemented!() }
+                        }}
+                        };
+                        _ => {};
+                    }
+                    { $accessors }}
+              }
+
+              ${let [] = config.flags.entries((no_ctors))
+                {
+                    impl ${d.name} {
+                        pub const unsafe fn new_mmio(ptr: *mut ${d.name}) -> $wrapper<'static> {
+                            $wrapper { ptr, phantom: ::core::marker::PhantomData }
+                        }
+
+                        pub const unsafe fn new_mmio_at(addr: usize) -> $wrapper<'static> {
+                            unsafe { Self::new_mmio(addr as *mut ${d.name}) }
+                        }
+                    }
+                }}
+
+              ${let [] = config.flags.entries((no_owned))
+                {
+                    pub struct $owned<const BASE_ADDR: usize> { _inner: () }
+
+                    impl<const BASE_ADDR: usize> $owned<BASE_ADDR> {
+                        pub const unsafe fn new() -> Self { Self { _inner: () } }
+
+                        pub fn borrow_mut<'owner>(&'owner mut self) -> $wrapper<'owner> {
+                            ::core::unimplemented!()
+                        }
+
+                        pub fn borrow<'owner>(&'owner self) -> ::derive_mmio::SharedInner<$wrapper<'owner>> {
+                            ::core::unimplemented!()
+                        }
+                    }
+
+                    impl<const BASE_ADDR: usize> ::core::fmt::Debug for $owned<BASE_ADDR> {
+                        fn fmt(&self, _: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+                            ::core::unimplemented!()
+                        }
+                    }
+                }}
+          }}
+    } reads {
+        ${for option in d.options(mmio, ($key:ident))
+          let help = match option.key {
+              (no_ctors) => { note(${option.key}, no_ctors); };
+              (no_owned) => { note(${option.key}, no_owned); };
+              (const_ptr) => { note(${option.key}, const_ptr); };
+              (const_inner) => { note(${option.key}, const_inner); };
+              _ => {};
+          } { $help }}
+        ${for field in d.fields
+          for option in field.options(mmio, ($key:ident))
+          let help = match option.key {
+              (Read) => { note(${option.key}, read); };
+              (PureRead) => { note(${option.key}, pure_read); };
+              (Write) => { note(${option.key}, write); };
+              (Modify) => { note(${option.key}, modify); };
+              (Inner) => { note(${option.key}, inner); };
+              _ => {};
+          } { $help }}
+    };
+}

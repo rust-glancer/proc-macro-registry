@@ -1,0 +1,43 @@
+macro_rules! fourcc {
+    (true) => { compile_error!("Can not create FourCC code from bool") };
+    (false) => { compile_error!("Can not create FourCC code from bool") };
+    ($value:literal) => {
+        const {
+            let bytes = stringify!($value).as_bytes();
+            let value = match bytes {
+                [b'"', a, b, c, d, b'"'] | [b'b', b'"', a, b, c, d, b'"']
+                    if *a < 128 && *b < 128 && *c < 128 && *d < 128
+                        && *a != b'\\' && *b != b'\\' && *c != b'\\' && *d != b'\\' =>
+                {
+                    u32::from_be_bytes([*a, *b, *c, *d])
+                }
+                _ => {
+                    let (digits, radix) = match bytes {
+                        [b'0', b'x', tail @ ..] => (tail, 16),
+                        [b'0', b'o', tail @ ..] => (tail, 8),
+                        [b'0', b'b', tail @ ..] => (tail, 2),
+                        _ => (bytes, 10),
+                    };
+
+                    let mut value = 0u32;
+                    let mut index = 0;
+                    while index < digits.len() {
+                        let byte = digits[index];
+                        index += 1;
+                        let digit = match byte {
+                            b'0'..=b'9' => byte - b'0',
+                            b'a'..=b'f' => byte - b'a' + 10,
+                            b'A'..=b'F' => byte - b'A' + 10,
+                            b'_' => continue,
+                            _ => panic!("Unsupported FourCC literal"),
+                        };
+                        assert!((digit as u32) < radix, "Invalid FourCC integer digit");
+                        value = value * radix + digit as u32;
+                    }
+                    value
+                }
+            };
+            ::fourcc::FourCC::new(value)
+        }
+    };
+}

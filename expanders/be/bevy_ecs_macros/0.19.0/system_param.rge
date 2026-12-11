@@ -1,0 +1,41 @@
+macro_rules! SystemParam {
+    derive() ($d:struct_or_enum) => {
+        // The named world and state lifetimes can be copied to the derived Item.
+        // The anonymous FetchState and the optional builder need separate support.
+        ${when any { for f in d.fields }
+          let [] = d.attrs(system_param)
+          let lifetimes = match d.impl_generics {
+              () => { supported };
+              (<'w>) => { supported };
+              (<'s>) => { supported };
+              (<'w, 's>) => { supported };
+              (<'s, 'w>) => { supported };
+              _ => {};
+          }
+          when any { for marker in lifetimes.entries((supported)) }
+          {
+              unsafe impl ${d.impl_generics} bevy_ecs::system::SystemParam
+                  for ${d.name}${d.type_generics} ${d.where_clause} {
+                  type Item<'w, 's> = ${d.name}${d.type_generics};
+              }
+
+              ${let written_bounds = match d.where_clause {
+                    (where $($predicates:tt)*) => { $predicates };
+                    _ => {};
+                }
+                {
+                    unsafe impl<'w, 's> bevy_ecs::system::ReadOnlySystemParam
+                        for ${d.name}${d.type_generics}
+                        where ${for f in d.fields { ${f.ty}: bevy_ecs::system::ReadOnlySystemParam, }}
+                              ${written_bounds} {}
+                }}
+          }}
+    } reads {
+        ${for f in d.fields
+          for attr in f.attrs(#[system_param($($args:tt)*)])
+          for opt in attr.args.entries((validation_message = $message:expr)) {
+              note(${opt.head}, system_param_validation_message);
+              expr(${opt.message});
+          }}
+    };
+}

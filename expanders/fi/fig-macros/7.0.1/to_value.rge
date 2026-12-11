@@ -1,0 +1,81 @@
+macro_rules! ToValue {
+    derive() ($item:named_struct) => {
+        ${let generics = match item.impl_generics {
+            () => { () };
+            (<$name:ident>) => { (<$name: fig::ToValue>) };
+            _ => {};
+        }
+          let [bounds] = generics.entries((($($params:tt)*)))
+          let unsupported = match item.name {
+              _ => {
+                  ${for option in item.options(fig, (rename_all = $name:literal)) { rename_all, }}
+                  ${for field in item.fields for option in field.options(fig, (skip_serializing_if = $path:literal)) { predicate, }}
+              };
+          } {
+              impl ${bounds.params} fig::ToValue for ${item.name}${item.type_generics} ${item.where_clause} {
+                  fn to_value(&self) -> fig::Value {
+                      ${when any { for option in unsupported.entries(($name:ident)) } { ::core::unimplemented!() }}
+                      ${when none { for option in unsupported.entries(($name:ident)) } {
+                          let mut entries: ::std::vec::Vec<(fig::Value, fig::Value)> = ::std::vec::Vec::new();
+                          ${for field in item.fields when none { for option in field.options(fig, (skip)) } {
+                              ${when any { for option in field.options(fig, (flatten)) } {
+                                  if let fig::Value::Map(mut values) = fig::ToValue::to_value(&self.${field.name}) {
+                                      entries.append(&mut values);
+                                  }
+                              }}
+                              ${when none { for option in field.options(fig, (flatten)) }
+                                let key = match field.name {
+                                    _ => {
+                                        ${let [option] = field.options(fig, (rename = $name:literal)) { ${option.name} }}
+                                        ${when none { let [_] = field.options(fig, (rename = $name:literal)) } {
+                                            ::core::stringify!(${field.name})
+                                        }}
+                                    };
+                                } {
+                                    entries.push((fig::Value::Str(::std::string::String::from($key)), fig::ToValue::to_value(&self.${field.name})));
+                                }}
+                          }}
+                          fig::Value::Map(entries)
+                      }}
+                  }
+              }
+          }}
+    } reads {
+        ${for field in item.fields for path in field.options(fig, (skip_serializing_if = $path:literal)) {
+            path_in_string(${path.path}, value);
+        }}
+    };
+
+    derive() ($item:tuple_struct) => {
+        ${let [field] = item.fields
+          let generics = match item.impl_generics {
+              () => { () };
+              (<$name:ident>) => { (<$name: fig::ToValue>) };
+              _ => {};
+          }
+          let [bounds] = generics.entries((($($params:tt)*))) {
+              impl ${bounds.params} fig::ToValue for ${item.name}${item.type_generics} ${item.where_clause} {
+                  fn to_value(&self) -> fig::Value { fig::ToValue::to_value(&self.0) }
+              }
+          }}
+    };
+
+    derive() ($item:unit_struct) => {
+        impl fig::ToValue for ${item.name} {
+            fn to_value(&self) -> fig::Value { fig::Value::Null }
+        }
+    };
+
+    derive() ($item:enum_item) => {
+        ${let generics = match item.impl_generics {
+            () => { () };
+            (<$name:ident>) => { (<$name: fig::ToValue>) };
+            _ => {};
+        }
+          let [bounds] = generics.entries((($($params:tt)*))) {
+              impl ${bounds.params} fig::ToValue for ${item.name}${item.type_generics} ${item.where_clause} {
+                  fn to_value(&self) -> fig::Value { ::core::unimplemented!() }
+              }
+          }}
+    };
+}

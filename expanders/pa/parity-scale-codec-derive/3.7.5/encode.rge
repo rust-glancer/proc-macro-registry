@@ -1,0 +1,83 @@
+macro_rules! Encode {
+    derive() ($d:struct_or_enum) => {
+        ${
+          let override_path = match d.name {
+              _ => {
+                  ${for opt in d.attrs(#[codec(crate = $path:path)]) { (${opt.path}), }}
+              };
+          }
+          let runtime = match override_path {
+              () => { (::parity_scale_codec) };
+              (($path:path),) => { ($path) };
+              _ => {};
+          }
+          let [c] = runtime.entries((($path:path)))
+          let infer = match d.impl_generics {
+              () => { no_types };
+              (<$($l:lifetime),+ $(,)?>) => { no_types };
+              (<$(const $n:ident : $ty:ty),+ $(,)?>) => { no_types };
+              _ => {};
+          }
+          let custom = match d.name {
+              _ => {
+                  ${for opt in d.attrs(#[codec(encode_bound($($parts:tt)*))]) {
+                      (${opt.parts}),
+                  }}
+              };
+          }
+          let written = match d.where_clause {
+              () => { none };
+              (where $($rest:tt)+) => { present ($rest) };
+              _ => {};
+          }
+          // A custom predicate list replaces the inferred predicates. Keep
+          // the existing clause and join a parsed single bound with a comma.
+          let eligible = match custom {
+              () => { ${let [_] = infer.entries((no_types)) { yes }} };
+              ((skip_type_params($($params:tt)*)),) => {};
+              (($ty:ty : $bound:path $(,)?),) => { yes };
+              (($($predicates:tt)*),) => { ${let [_] = written.entries((none)) { yes }} };
+              _ => {};
+          }
+          let [_] = eligible.entries((yes))
+          let bounds = match custom {
+              () => { ${d.where_clause} };
+              (($ty:ty : $bound:path $(,)?),) => {
+                  where $ty: $bound,
+                  ${for clause in written.entries((present ($($rest:tt)+))) { ${clause.rest} }}
+              };
+              (($($predicates:tt)*),) => { where $predicates };
+              _ => {};
+          }
+          {
+              impl ${d.impl_generics} ${c.path}::Encode for ${d.name}${d.type_generics} ${bounds} {
+                  fn size_hint(&self) -> usize { unimplemented!() }
+
+                  fn encode_to<Out: ${c.path}::Output + ?Sized>(&self, dest: &mut Out) {
+                      unimplemented!()
+                  }
+              }
+
+              impl ${d.impl_generics} ${c.path}::EncodeLike for ${d.name}${d.type_generics} ${bounds} {}
+          }}
+    } reads {
+        ${for opt in d.attrs(#[codec($keyword:ident = $path:path)])
+          for name in opt.keyword.entries((crate)) {
+              ty(${opt.path});
+              note(${name.head}, crate_path);
+          }}
+        ${for f in d.all_fields
+          for attr in f.attrs(#[codec($($args:tt)*)]) {
+              ${for opt in attr.args.entries((skip)) { note(${opt.head}, skip); }}
+              ${for opt in attr.args.entries((compact)) { note(${opt.head}, compact); }}
+              ${for opt in attr.args.entries((encoded_as = $path:literal)) {
+                  path_in_string(${opt.path}, type);
+                  note(${opt.head}, encoded_as);
+              }}
+          }}
+        ${for attr in d.attrs(#[codec($($args:tt)*)])
+          for opt in attr.args.entries((encode_bound($($bounds:tt)*))) {
+              note(${opt.head}, bounds);
+          }}
+    };
+}

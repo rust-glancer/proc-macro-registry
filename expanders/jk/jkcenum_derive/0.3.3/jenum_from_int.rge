@@ -1,0 +1,49 @@
+macro_rules! JenumFromInt {
+    derive() ($e:enum_item) => {
+        ${let eligible = match e.impl_generics { () => { simple }; _ => {}; }
+          let [_] = eligible.entries((simple))
+          when none {
+              for v in e.variants
+              let shape = match v {
+                  ($(#[$attrs:meta])* $name:ident $(= $value:expr)?) => { unit };
+                  _ => {};
+              }
+              let [] = shape.entries((unit))
+          } {
+            impl jkcenum::FromInt for ${e.name} {
+                type Err = jkcenum::errors::FromIntParseError;
+
+                fn from_int(value: isize) -> Result<Self, Self::Err> {
+                    ${when any { for v in e.variants for _ in v.options(jenum, (range = $bounds:literal)) } {
+                        fn in_range(value: isize, bounds: &str) -> bool {
+                            let inclusive = bounds.split_once("..=");
+                            let pair = inclusive.or_else(|| bounds.split_once(".."));
+                            let Some((start, end)) = pair else { return false; };
+                            let start = start.trim();
+                            let end = end.trim();
+                            let after_start = start.is_empty() || start.parse::<isize>().is_ok_and(|min| value >= min);
+                            let before_end = end.is_empty() || end.parse::<isize>().is_ok_and(|max| {
+                                if inclusive.is_some() { value <= max } else { value < max }
+                            });
+                            after_start && before_end
+                        }
+                    }}
+                    ${for v in e.variants
+                      let test = match v {
+                          _ => {
+                              ${let [_] = v.options(jenum, (default)) { true }}
+                              ${let [] = v.options(jenum, (default))
+                                let [range] = v.options(jenum, (range = $bounds:literal)) { in_range(value, ${range.bounds}) }}
+                              ${let [] = v.options(jenum, (default)) let [] = v.options(jenum, (range = $bounds:literal)) {
+                                  value == Self::${v.name} as isize
+                              }}
+                          };
+                      } {
+                        if $test { return Ok(Self::${v.name}); }
+                    }}
+                    Err(Self::Err::InvalidInt(value))
+                }
+            }
+        }}
+    };
+}

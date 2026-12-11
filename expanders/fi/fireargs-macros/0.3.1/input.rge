@@ -1,0 +1,66 @@
+macro_rules! input {
+    attr() ($d:named_struct) => {
+        ${let [] = d.impl_generics.entries(($($params:tt)+))
+        {
+            #[derive(::fireargs::__private::serde::Deserialize, ::fireargs::__private::serde::Serialize,
+                ::fireargs::__private::schemars::JsonSchema)]
+            #[serde(crate = "::fireargs::__private::serde")]
+            #[schemars(crate = "::fireargs::__private::schemars")]
+            ${let [] = d.options(serde, (rename_all = $value:literal)) {
+                #[serde(rename_all = "camelCase")]
+            }}
+            ${d.outer_attrs}
+            ${d.vis} struct ${d.name} {
+                ${for field in d.fields {
+                    ${for attr in field.attrs(#[$meta:meta])
+                      let kept = match attr.meta {
+                          (fireargs($($options:tt)*)) => {};
+                          _ => { #[${attr.meta}] };
+                      } { ${kept} }}
+                    ${when any { for flag in field.options(fireargs, (flatten)) } {
+                        #[serde(flatten)]
+                    }}
+                    ${let option = match field.ty.last_segment {
+                          (Option<$inner:ty>) => { optional };
+                          _ => {};
+                      }
+                      let [_] = option.entries((optional))
+                      let [] = field.options(fireargs, (flatten))
+                      {
+                          ${let [] = field.options(serde, (default))
+                            let [] = field.options(serde, (default = $value:literal))
+                            { #[serde(default)] }}
+                          ${let [] = field.options(serde, (skip_serializing_if = $value:literal)) {
+                              #[serde(skip_serializing_if = "::core::option::Option::is_none")]
+                          }}
+                      }}
+                    ${field.vis} ${field.name}: ${field.ty},
+                }}
+            }
+            impl ::fireargs::Input for ${d.name} {
+                fn __fields() -> ::std::vec::Vec<::fireargs::__private::FieldSpec> { unimplemented!() }
+            }
+        }}
+    } reads {
+        ${for field in d.fields for attr in field.attrs(#[fireargs($($args:tt)*)]) {
+            ${for opt in attr.args.entries((parse = $value:expr), (default = $value:expr),
+                (default), (flatten), (name = $value:literal), ($key:ident $(= $other:expr)?),
+                ($key:ident($($other:tt)*)))
+              let effect = match opt.head {
+                  (parse) => { note(${opt.head}, parse); expr(${opt.value}); };
+                  (default) => { note(${opt.head}, default); };
+                  (flatten) => { note(${opt.head}, flatten); };
+                  (name) => { note(${opt.head}, name); };
+                  _ => {};
+              }
+              { ${effect} }}
+            ${for opt in attr.args.entries((default = $value:expr), (parse = $other:expr),
+                ($key:ident $(= $other:expr)?), ($key:ident($($other:tt)*)))
+              let effect = match opt.head {
+                  (default) => { expr(${opt.value}); };
+                  _ => {};
+              }
+              { ${effect} }}
+        }}
+    };
+}

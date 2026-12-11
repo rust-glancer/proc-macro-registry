@@ -1,0 +1,54 @@
+macro_rules! store {
+    attr() ($(#[$attr:meta])* $vis:vis fn $name:ident() -> $output:ty $body:block) => {
+        $(#[$attr])*
+        $vis fn $name() -> $output {
+            thread_local! {
+                static CACHE: std::cell::OnceCell<$output> = const { std::cell::OnceCell::new() };
+            }
+
+            CACHE.with(|cache| cache.get_or_init(|| $body).clone())
+        }
+    };
+
+    attr() ($(#[$attr:meta])* $vis:vis fn $name:ident($key:ident: $key_ty:path $(,)?) -> $output:ty $body:block) => {
+        $(#[$attr])*
+        $vis fn $name($key: $key_ty) -> $output {
+            thread_local! {
+                static CACHE: vertigo::dev::StoreMap<($key_ty,), $output> =
+                    const { vertigo::dev::StoreMap::new() };
+            }
+
+            let __vertigo_store_key = (&$key,);
+            CACHE.with(|store| store.get_or_create(
+                &__vertigo_store_key,
+                |stored| (&stored.0,) == __vertigo_store_key,
+                || (std::clone::Clone::clone(__vertigo_store_key.0),),
+                || $body,
+            ))
+        }
+    };
+
+    attr(all = $all:ident $(,)?)
+        ($vis:vis fn $name:ident($key:ident: $key_ty:path $(,)?) -> $output:ty $body:block) => {
+        thread_local! {
+            static ${concat(__VERTIGO_STORE_, $all)}: vertigo::dev::StoreMap<($key_ty,), $output> =
+                const { vertigo::dev::StoreMap::new() };
+        }
+
+        $vis fn $name($key: $key_ty) -> $output {
+            let __vertigo_store_key = (&$key,);
+            ${concat(__VERTIGO_STORE_, $all)}.with(|store| store.get_or_create(
+                &__vertigo_store_key,
+                |stored| (&stored.0,) == __vertigo_store_key,
+                || (std::clone::Clone::clone(__vertigo_store_key.0),),
+                || $body,
+            ))
+        }
+
+        $vis fn $all() -> std::vec::Vec<$output> {
+            ${concat(__VERTIGO_STORE_, $all)}.with(vertigo::dev::StoreMap::values)
+        }
+    } reads {
+        note($all, all);
+    };
+}

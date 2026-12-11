@@ -1,0 +1,60 @@
+macro_rules! PollToken {
+    derive() ($s:enum_item) => {
+        ${let plain = match s.impl_generics { () => { yes }; _ => {}; }
+          let [_] = plain.entries((yes))
+          when any { for v in s.variants }
+          when none {
+              for v in s.variants
+              let shape = match v {
+                  ($(#[$attrs:meta])* $name:ident($ty:ty $(,)?)) => { yes };
+                  ($(#[$attrs:meta])* $name:ident { $field:ident : $ty:ty $(,)? }) => { yes };
+                  ($(#[$attrs:meta])* $name:ident $(= $discriminant:expr)?) => { yes };
+                  _ => {};
+              }
+              let [] = shape.entries((yes))
+          }
+          {
+              impl PollToken for ${s.name} {
+                  fn as_raw_token(&self) -> u64 {
+                      enum Tag { ${for v in s.variants sep(,) { ${v.name} }} }
+                      let width = [${for v in s.variants sep(,) { () }}].len()
+                          .next_power_of_two().trailing_zeros();
+                      match *self {
+                          ${for v in s.variants
+                            let payload = match v {
+                                ($(#[$attrs:meta])* $name:ident($ty:ty $(,)?)) => { { 0: data } };
+                                ($(#[$attrs:meta])* $name:ident { $field:ident : $ty:ty $(,)? }) => { { $field: data } };
+                                _ => {};
+                            }
+                            {
+                                Self::${v.name} $payload => (Tag::${v.name} as u64)
+                                    ${let [_] = v.fields { | ((data as u64) << width) }},
+                            }}
+                      }
+                  }
+
+                  fn from_raw_token(raw: u64) -> Self {
+                      enum Tag { ${for v in s.variants sep(,) { ${v.name} }} }
+                      let width = [${for v in s.variants sep(,) { () }}].len()
+                          .next_power_of_two().trailing_zeros();
+                      let mask = (1_u64 << width) - 1;
+
+                      match raw & mask {
+                          ${for v in s.variants
+                            let payload = match v {
+                                ($(#[$attrs:meta])* $name:ident($ty:ty $(,)?)) => { { 0: (raw >> width) as $ty } };
+                                ($(#[$attrs:meta])* $name:ident { $field:ident : $ty:ty $(,)? }) => {
+                                    { $field: (raw >> width) as $ty }
+                                };
+                                _ => {};
+                            }
+                            {
+                                tag if tag == Tag::${v.name} as u64 => Self::${v.name} $payload,
+                            }}
+                          _ => unreachable!(),
+                      }
+                  }
+              }
+          }}
+    };
+}

@@ -1,0 +1,47 @@
+macro_rules! StrategyDebug {
+    derive() ($s:named_struct) => {
+        ${let shape = match s.impl_generics { () => { simple }; _ => {}; }
+          let [_] = shape.entries((simple)) {
+            impl std::fmt::Debug for ${s.name} {
+                fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                    let mut structure = f.debug_struct(stringify!(${s.name}));
+                    ${for field in s.fields
+                      let ignored = match field { _ => {
+                          ${for attr in field.attrs(#[strategy($($args:tt)*)])
+                            for opt in attr.args.entries((ignore), (ignore = $value:literal)) { yes, }}
+                      }; }
+                      let masked = match field { _ => {
+                          ${for attr in field.attrs(#[strategy($($args:tt)*)])
+                            for opt in attr.args.entries((mask), (mask = $value:literal)) { yes, }}
+                      }; } {
+                        ${let [_] = ignored.entries((yes)) {
+                            structure.field(stringify!(${field.name}), &"...");
+                        }}
+                        ${let [] = ignored.entries((yes))
+                          let [_] = masked.entries((yes))
+                          let input = match field.ty {
+                              (String) => { &self.${field.name} };
+                              _ => { &format!("{:?}", &self.${field.name}) };
+                          } {
+                            structure.field(stringify!(${field.name}), &&fusen_common::string::mask_str($input));
+                        }}
+                        ${let [] = ignored.entries((yes))
+                          let [] = masked.entries((yes))
+                          for limit in field.options(strategy, (limit = $limit:literal))
+                          let input = match field.ty {
+                              (String) => { &self.${field.name} };
+                              _ => { &format!("{:?}", &self.${field.name}) };
+                          } {
+                            let limit = stringify!(${limit.limit}).trim_matches('"').parse::<usize>().expect("numeric limit");
+                            structure.field(stringify!(${field.name}), &&fusen_common::string::limit_str($input, limit));
+                        }}
+                        ${let [] = field.attrs(strategy) {
+                            structure.field(stringify!(${field.name}), &self.${field.name});
+                        }}
+                    }}
+                    structure.finish()
+                }
+            }
+        }}
+    };
+}

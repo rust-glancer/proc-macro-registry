@@ -1,0 +1,56 @@
+macro_rules! FromEnv {
+    derive() ($d:named_struct) => {
+        ${let supported = match d.impl_generics { () => { yes }; _ => {}; }
+          let [_] = supported.entries((yes))
+          when none {
+              for field in d.fields
+              for _ in field.attrs(env_prefix)
+              when none { let [_] = field.attrs(#[env_prefix($prefix:literal)]) }
+          }
+          {
+              impl ${d.name} {
+                  pub fn from_env_with_prefix(prefix: &str) -> Self {
+                      Self {
+                          ${for f in d.fields {
+                              ${f.name}: {
+                                  let field_name = stringify!(${f.name}).to_uppercase();
+                                  let key = format!("{}{}", prefix, field_name);
+                                  ::std::env::var(&key)
+                                      .expect(&format!("Environment variable `{}` not set", key))
+                                      .parse()
+                                      .expect(&format!("Failed to parse `{}`", key))
+                              },
+                          }}
+                      }
+                  }
+
+                  pub fn from_env() -> Self {
+                      Self {
+                          ${for f in d.fields {
+                              ${f.name}: {
+                                  let field_name = stringify!(${f.name}).to_uppercase();
+                                  let key =
+                                      ${let [prefix] = f.attrs(#[env_prefix($value:literal)]) {
+                                          format!("{}{}", ${prefix.value}, field_name)
+                                      }}
+                                      ${let [] = f.attrs(env_prefix) { field_name }};
+                                  ::std::env::var(&key)
+                                      .expect(&format!("Environment variable `{}` not set", key))
+                                      .parse()
+                                      .expect(&format!("Failed to parse `{}`", key))
+                              },
+                          }}
+                      }
+                  }
+              }
+          }}
+    } reads {
+        ${for field in d.fields
+          for item in field.attrs(#[$helper:ident($value:literal)])
+          let detail = match item.helper {
+              (env_prefix) => { note(${item.helper}, env_prefix); };
+              _ => {};
+          }
+          { $detail }}
+    };
+}

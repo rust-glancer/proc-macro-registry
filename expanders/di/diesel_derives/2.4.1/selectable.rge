@@ -1,0 +1,101 @@
+macro_rules! Selectable {
+    derive() ($s:named_struct) => {
+        ${let [table] = s.options(diesel, (table_name = $path:path))
+          let params = match s.impl_generics {
+              () => { () };
+              (<__DB>) => {};
+              (<$p:lifetime>) => { ($p,) };
+              (<$p:ident>) => { ($p,) };
+              _ => {};
+          }
+          let [header] = params.entries((($($prefix:tt)*)))
+          // Diesel can infer a type from a written expression. A rule can copy a
+          // supplied type, but cannot perform that inference.
+          when none {
+              for f in s.fields
+              for helper in f.attrs(#[diesel($($args:tt)*)])
+              for expr in helper.args.entries((select_expression = $expr:expr))
+              when none {
+                  for helper in f.attrs(#[diesel($($args:tt)*)])
+                  for ty in helper.args.entries((select_expression_type = $ty:ty))
+              }
+          }
+          when none {
+              for f in s.fields
+              for opt in f.options(diesel, (column_name = $name:literal))
+          }
+          let written = match s.where_clause {
+              (where $($predicates:tt)+) => { $predicates };
+              _ => {};
+          }
+          let predicates = match s.name {
+              _ => {
+                  ${for f in s.fields when any { for opt in f.options(diesel, (embed)) } {
+                      ${f.ty}: ::diesel::expression::Selectable<__DB>,
+                  }}
+                  $written
+              };
+          }
+          let where_clause = match predicates {
+              () => {};
+              _ => { where $predicates };
+          } {
+              impl<${header.prefix} __DB: ::diesel::backend::Backend>
+                  ::diesel::expression::Selectable<__DB> for ${s.name}${s.type_generics} $where_clause
+              {
+                  type SelectExpression = (
+                      ${for f in s.fields
+                        let override = match f.ty {
+                            _ => {
+                                ${for helper in f.attrs(#[diesel($($args:tt)*)])
+                                  for opt in helper.args.entries((select_expression_type = $ty:ty)) { (${opt.ty}), }}
+                            };
+                        }
+                        {
+                            ${let [ty] = override.entries((($ty:ty))) { ${ty.ty}, }}
+                            ${let [] = override.entries((($ty:ty))) {
+                                ${when any { for opt in f.options(diesel, (embed)) } {
+                                    <${f.ty} as ::diesel::expression::Selectable<__DB>>::SelectExpression,
+                                }}
+                                ${when none { for opt in f.options(diesel, (embed)) } {
+                                    ${let [column] = f.options(diesel, (column_name = $name:ident)) {
+                                        ${table.path}::${column.name},
+                                    }}
+                                    ${let [] = f.options(diesel, (column_name = $name:ident)) {
+                                        ${table.path}::${f.name},
+                                    }}
+                                }}
+                            }}
+                        }}
+                  );
+
+                  fn construct_selection() -> Self::SelectExpression { unimplemented!() }
+              }
+          }}
+    } reads {
+        ${for helper in s.attrs(#[diesel($($args:tt)*)]) {
+            ${for opt in helper.args.entries((table_name = $path:path)) {
+                expr(${opt.path}::table);
+                note(${opt.head}, table_name);
+            }}
+            ${for opt in helper.args.entries((check_for_backend($($args:tt)*))) {
+                note(${opt.head}, check_for_backend);
+                ${for backend in opt.args.entries(($ty:ty)) { ty(${backend.ty}); }}
+            }}
+        }}
+        ${for f in s.fields for helper in f.attrs(#[diesel($($args:tt)*)]) {
+            ${for opt in helper.args.entries((column_name = $name:ident), (column_name = $name:literal)) {
+                note(${opt.head}, column_name);
+            }}
+            ${for opt in helper.args.entries((embed)) { note(${opt.head}, embed); }}
+            ${for opt in helper.args.entries((select_expression = $expr:expr)) {
+                expr(${opt.expr});
+                note(${opt.head}, select_expression);
+            }}
+            ${for opt in helper.args.entries((select_expression_type = $ty:ty)) {
+                ty(${opt.ty});
+                note(${opt.head}, select_expression_type);
+            }}
+        }}
+    };
+}

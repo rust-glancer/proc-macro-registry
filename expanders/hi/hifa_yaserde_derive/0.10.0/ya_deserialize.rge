@@ -1,0 +1,73 @@
+macro_rules! YaDeserialize {
+    derive() ($e:enum_item) => {
+        ${let generic = match e.impl_generics { () => { simple }; _ => {}; }
+          let [_] = generic.entries((simple))
+          when none { for variant in e.variants when none { let [] = variant.fields } }
+          let [] = e.attrs(yaserde) {
+            impl ::hifa_yaserde::YaDeserialize for ${e.name} {
+                fn deserialize<R: ::std::io::Read>(reader: &mut ::hifa_yaserde::de::Deserializer<R>) -> Result<Self, String> {
+                    use ::hifa_yaserde::__xml::reader::XmlEvent;
+                    let element = match reader.peek()?.to_owned() {
+                        XmlEvent::StartElement { name, .. } => name.local_name,
+                        _ => stringify!(${e.name}).to_owned(),
+                    };
+                    let start_depth = reader.depth();
+                    loop {
+                        match reader.peek()?.to_owned() {
+                            XmlEvent::StartElement { name, .. } => {
+                                match name.local_name.as_str() {
+                                    ${for variant in e.variants
+                      let name = match variant {
+                          _ => {
+                              ${for attr in variant.options(yaserde, (rename = $name:literal)) { ${attr.name} }}
+                              ${let [] = variant.options(yaserde, (rename = $name:literal)) { stringify!(${variant.name}) }}
+                          };
+                      } {
+                        $name => return Ok(Self::${variant.name}),
+                    }}
+                                    _ => { let _ = reader.next_event(); }
+                                }
+                                if let XmlEvent::Characters(text) = reader.peek()?.to_owned() {
+                                    match text.as_str() {
+                                        ${for variant in e.variants
+                      let name = match variant {
+                          _ => {
+                              ${for attr in variant.options(yaserde, (rename = $name:literal)) { ${attr.name} }}
+                              ${let [] = variant.options(yaserde, (rename = $name:literal)) { stringify!(${variant.name}) }}
+                          };
+                      } {
+                        $name => return Ok(Self::${variant.name}),
+                    }}
+                                        _ => {}
+                                    }
+                                }
+                            }
+                            XmlEvent::EndElement { name } => {
+                                if name.local_name == element && reader.depth() == start_depth + 1 {
+                                    return Ok(Self::default());
+                                }
+                                let _ = reader.next_event();
+                            }
+                            XmlEvent::Characters(_) => { let _ = reader.next_event(); }
+                            XmlEvent::EndDocument => return Err("End of document, missing some content ?".to_owned()),
+                            event => return Err(format!("unknown event {:?}", event)),
+                        }
+                    }
+                }
+            }
+        }}
+    };
+
+    derive() ($item:named_struct) => {
+        ${let generic = match item.impl_generics { () => { simple }; _ => {}; }
+          let [_] = generic.entries((simple)) {
+            impl ::hifa_yaserde::YaDeserialize for ${item.name} {
+                fn deserialize<R: ::std::io::Read>(
+                    reader: &mut ::hifa_yaserde::de::Deserializer<R>,
+                ) -> Result<Self, String> {
+                    ::core::unimplemented!()
+                }
+            }
+        }}
+    };
+}

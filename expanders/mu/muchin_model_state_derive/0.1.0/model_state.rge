@@ -1,0 +1,36 @@
+macro_rules! ModelState {
+    derive() ($s:named_struct) => {
+        impl ModelState for ${s.name} {
+            fn state<T: 'static + Any>(&self) -> &T {
+                let fields: &[&dyn Any] = &[${for f in s.fields { &self.${f.name}, }}];
+                fields.iter().copied().rev().find_map(|field| field.downcast_ref::<T>()).expect("Unsupported type")
+            }
+
+            fn state_mut<T: 'static + Any>(&mut self) -> &mut T {
+                const FIELD_NAMES: &[&str] = &[${for f in s.fields { stringify!(${f.name}), }}];
+                let fields: [&mut dyn Any; FIELD_NAMES.len()] = [${for f in s.fields { &mut self.${f.name}, }}];
+                ::core::iter::IntoIterator::into_iter(fields).rev().find_map(|field| field.downcast_mut::<T>()).expect("Unsupported type")
+            }
+        }
+    };
+
+    derive() (
+        $(#[$attrs:meta])* $vis:vis enum $name:ident {
+            $($(#[$variant_attrs:meta])* $variant:ident($ty:ty $(,)?)),+ $(,)?
+        }
+    ) => {
+        impl ModelState for $name {
+            fn state<T: 'static + Any>(&self) -> &T {
+                match self {
+                    $($(#[$variant_attrs])* Self::$variant(inner) => inner.state(),)+
+                }
+            }
+
+            fn state_mut<T: 'static + Any>(&mut self) -> &mut T {
+                match self {
+                    $($(#[$variant_attrs])* Self::$variant(inner) => inner.state_mut(),)+
+                }
+            }
+        }
+    };
+}

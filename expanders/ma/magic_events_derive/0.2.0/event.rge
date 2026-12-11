@@ -1,0 +1,122 @@
+macro_rules! Event {
+    derive() ($d:named_struct) => {
+        // Read the keys as token trees so Rust keywords such as type remain visible.
+        ${let tags = match d.name {
+              _ => {
+                  ${for opts in d.attrs(#[event($($args:tt)*)])
+                    for opt in opts.args.entries(($key:tt = $value:literal))
+                    let tag = match opt.key {
+                        (type) => { event_type(${opt.value}), };
+                        (version) => { version(${opt.value}), };
+                        (subject) => { subject, };
+                        (crate) => { unsupported, };
+                        _ => {};
+                    }
+                  { $tag }}
+              };
+          }
+          let [event_type] = tags.entries((event_type($value:literal)))
+          let [version] = tags.entries((version($value:literal)))
+          let [_] = tags.entries((subject))
+          let [] = tags.entries((unsupported))
+        {
+            impl ${d.impl_generics} ::magic_events::__private::Sealed
+                for ${d.name}${d.type_generics} ${d.where_clause}
+            {}
+
+            impl ${d.impl_generics} ::magic_events::Event
+                for ${d.name}${d.type_generics} ${d.where_clause}
+            {
+                const __TYPES: &'static [(&'static str, u32)] = &[(${event_type.value}, ${version.value})];
+                const __ENUM: bool = false;
+
+                fn __describe(&self) -> ::magic_events::__private::Described {
+                    unimplemented!()
+                }
+            }
+        }}
+    } reads {
+        ${for opts in d.attrs(#[event($($args:tt)*)])
+          for opt in opts.args.entries(($key:tt = $value:literal))
+          let tag = match opt.key {
+              (subject) => { note(${opt.value}, subject); };
+              _ => {};
+          }
+        { $tag }}
+    };
+
+    derive() ($d:enum_item) => {
+        ${let [] = d.attrs(event)
+          let events = match d.name {
+              _ => {
+                  ${for variant in d.variants
+                    let shape = match variant {
+                        ($(#[$attrs:meta])* $name:ident { $($fields:tt)* }) => { supported };
+                        ($(#[$attrs:meta])* $name:ident ($(#[$field_attrs:meta])* $ty:ty $(,)?)) => { supported };
+                        _ => {};
+                    }
+                    let tags = match variant.name {
+                        _ => {
+                            ${for opts in variant.attrs(#[event($($args:tt)*)])
+                              for opt in opts.args.entries(($key:tt = $value:literal))
+                              let tag = match opt.key {
+                                  (type) => { event_type(${opt.value}), };
+                                  (version) => { version(${opt.value}), };
+                                  (subject) => { subject, };
+                                  (crate) => { unsupported, };
+                                  _ => {};
+                              }
+                            { $tag }}
+                        };
+                    }
+                  {
+                    ${let [_] = shape.entries((supported))
+                      let [event_type] = tags.entries((event_type($value:literal)))
+                      let [version] = tags.entries((version($value:literal)))
+                      let [_] = tags.entries((subject))
+                      let [] = tags.entries((unsupported))
+                    { event(${event_type.value}, ${version.value}), }}
+                    ${when none {
+                          let [_] = shape.entries((supported))
+                          let [_] = tags.entries((event_type($value:literal)))
+                          let [_] = tags.entries((version($value:literal)))
+                          let [_] = tags.entries((subject))
+                          let [] = tags.entries((unsupported))
+                      }
+                    { unsupported, }}
+                  }}
+              };
+          }
+          let [] = events.entries((unsupported))
+          when any { for event in events.entries((event($ty:literal, $version:literal))) }
+        {
+            impl ${d.impl_generics} ::magic_events::__private::Sealed
+                for ${d.name}${d.type_generics} ${d.where_clause}
+            {}
+
+            impl ${d.impl_generics} ::magic_events::Event
+                for ${d.name}${d.type_generics} ${d.where_clause}
+            {
+                const __TYPES: &'static [(&'static str, u32)] = &[
+                    ${for event in events.entries((event($ty:literal, $version:literal))) {
+                        (${event.ty}, ${event.version}),
+                    }}
+                ];
+                const __ENUM: bool = true;
+
+                fn __describe(&self) -> ::magic_events::__private::Described {
+                    unimplemented!()
+                }
+            }
+        }}
+    } reads {
+        ${for variant in d.variants
+          for opts in variant.attrs(#[event($($args:tt)*)])
+          for opt in opts.args.entries(($key:tt = $value:literal))
+          let tag = match opt.key {
+              (subject) => { note(${opt.value}, subject); };
+              _ => {};
+          }
+        { $tag }}
+    };
+}

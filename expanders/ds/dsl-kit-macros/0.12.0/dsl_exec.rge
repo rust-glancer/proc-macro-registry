@@ -1,0 +1,53 @@
+macro_rules! DslExec {
+    derive() ($e:enum_item) => {
+        ${let literals = match e.name {
+              _ => {
+                  ${for v in e.variants
+                    let [_] = v.options(dsl_exec, (value))
+                    for f in v.fields
+                    let payload = match f.name { (id) => {}; _ => { yes }; }
+                    let [_] = payload.entries((yes))
+                    { (${v.name}, ${f.name}, ${f.ty}), }}
+              };
+          }
+          let selection = match e.name {
+              _ => {
+                  ${when none { for v in e.variants let [_] = v.options(dsl_exec, (value)) }
+                    { (()) }}
+                  ${let [row] = literals.entries((($variant:ident, $field:ident, $value_type:ty)))
+                    { (${row.value_type}) }}
+              };
+          }
+          let [kind] = selection.entries((($value_type:ty)))
+          {
+              impl ${e.impl_generics} ::dsl_kit_core::DslExec for ${e.name}${e.type_generics} ${e.where_clause} {
+                  type LitValue = ${kind.value_type};
+
+                  fn exec_kind(&self) -> ::dsl_kit_core::NodeKind {
+                      match self {
+                          ${for v in e.variants let [_] = v.options(dsl_exec, (value))
+                            { Self::${v.name} { .. } => ::dsl_kit_core::NodeKind::Lit, }}
+                          ${for v in e.variants let [read] = v.options(dsl_exec, (read($field:ident)))
+                            { Self::${v.name} { ${read.field}, .. } => ::dsl_kit_core::NodeKind::Read { name: ${read.field}.clone() }, }}
+                          _ => ::core::unimplemented!(),
+                      }
+                  }
+
+                  fn exec_literal(&self) -> Option<Self::LitValue> {
+                      match self {
+                          ${for row in literals.entries((($variant:ident, $field:ident, $value_type:ty)))
+                            { Self::${row.variant} { ${row.field}, .. } => Some(${row.field}.clone()), }}
+                          _ => None,
+                      }
+                  }
+              }
+          }}
+    } reads {
+        ${for v in e.variants for a in v.options(dsl_exec, ($key:ident))
+          let help = match a.key { (value) => { note(${a.key}, value); }; _ => {}; }
+          { $help }}
+        ${for v in e.variants for a in v.options(dsl_exec, ($key:ident($field:ident)))
+          let help = match a.key { (read) => { note(${a.key}, read); }; _ => {}; }
+          { $help }}
+    };
+}

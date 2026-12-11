@@ -1,0 +1,109 @@
+macro_rules! BamlDecode {
+    derive() ($d:named_struct) => {
+        ${let plain = match d.impl_generics { () => { supported }; _ => {}; }
+          let [_] = plain.entries((supported))
+          when none {
+              for attr in d.attrs(#[baml($($args:tt)*)])
+              for option in attr.args.entries(($written:meta))
+              let [] = option.written.entries((name = $name:literal))
+          }
+          when none {
+              for field in d.fields
+              for attr in field.attrs(#[baml($($args:tt)*)])
+              for option in attr.args.entries(($written:meta))
+              let [] = option.written.entries((name = $name:literal), (skip))
+          }
+          let name = match d.name {
+              _ => {
+                  ${let [] = d.options(baml, (name = $value:literal)) { stringify!(${d.name}) }}
+                  ${let [rename] = d.options(baml, (name = $value:literal)) { ${rename.value} }}
+              };
+          }
+          {
+              impl ::baml::BamlClass for ${d.name} {
+                  const TYPE_NAME: &'static str = ${name};
+
+                  fn from_class_value(
+                      class: &::baml::__internal::CffiValueClass,
+                  ) -> ::core::result::Result<Self, ::baml::BamlError> {
+                      Ok(Self {
+                          ${for field in d.fields
+                        let wire_name = match field.name {
+                            _ => {
+                                ${let [] = field.options(baml, (name = $value:literal)) { stringify!(${field.name}) }}
+                                ${let [rename] = field.options(baml, (name = $value:literal)) { ${rename.value} }}
+                            };
+                        }
+                            { ${field.name}: ::baml::decode_field(&class.fields, ${wire_name})?, }
+                          }
+                      })
+                  }
+              }
+
+              impl ::baml::BamlDecode for ${d.name} {
+                  fn baml_decode(
+                      holder: &::baml::__internal::CffiValueHolder,
+                  ) -> ::core::result::Result<Self, ::baml::BamlError> {
+                      ::baml::__internal::decode_class::<Self>(holder)
+                  }
+              }
+          }}
+    };
+
+    derive() ($d:enum_item) => {
+        ${let plain = match d.impl_generics { () => { supported }; _ => {}; }
+          let [_] = plain.entries((supported))
+          when none {
+              for attr in d.attrs(#[baml($($args:tt)*)])
+              for option in attr.args.entries(($written:meta))
+              let [] = option.written.entries((name = $name:literal))
+          }
+          when none {
+              for variant in d.variants
+              let layout = match variant { ($(#[$attr:meta])* $variant_name:ident $(= $value:expr)?) => { unit }; _ => {}; }
+              let [] = layout.entries((unit))
+          }
+          when none {
+              for variant in d.variants
+              for attr in variant.attrs(#[baml($($args:tt)*)])
+              for option in attr.args.entries(($written:meta))
+              let [] = option.written.entries((name = $name:literal))
+          }
+          let name = match d.name {
+              _ => {
+                  ${let [] = d.options(baml, (name = $value:literal)) { stringify!(${d.name}) }}
+                  ${let [rename] = d.options(baml, (name = $value:literal)) { ${rename.value} }}
+              };
+          }
+          {
+              impl ::baml::BamlEnum for ${d.name} {
+                  const ENUM_NAME: &'static str = ${name};
+
+                  fn from_variant_name(name: &str) -> ::core::result::Result<Self, ::baml::BamlError> {
+                      match name {
+                          ${for variant in d.variants
+                        let wire_name = match variant.name {
+                            _ => {
+                                ${let [] = variant.options(baml, (name = $value:literal)) { stringify!(${variant.name}) }}
+                                ${let [rename] = variant.options(baml, (name = $value:literal)) { ${rename.value} }}
+                            };
+                        }
+                            { ${wire_name} => Ok(Self::${variant.name}), }
+                          }
+                          other => Err(::baml::BamlError::internal(
+                              format!("unknown variant '{}' for enum {}", other, ${name})
+                          )),
+                      }
+                  }
+              }
+
+              impl ::baml::BamlDecode for ${d.name} {
+                  fn baml_decode(
+                      holder: &::baml::__internal::CffiValueHolder,
+                  ) -> ::core::result::Result<Self, ::baml::BamlError> {
+                      ::baml::decode_enum::<Self>(holder)
+                  }
+              }
+          }}
+    };
+}

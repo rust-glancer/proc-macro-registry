@@ -1,0 +1,90 @@
+version = "0.9.1"
+
+features = ["introspection", "proxy", "service"]
+
+[[case]]
+name = "inline object introspection resolves field names and skips omitted fields"
+export = "IntrospectType"
+input = '''
+struct Record {
+    #[zlink(rename = "shortName")] full_name: String,
+    #[zlink(skip)] hidden: u64,
+    count: u64,
+}
+'''
+contains = ['impl::zlink::introspect::TypeforRecord', 'constTYPE:', 'Type::Object', 'FieldName::from_static_str_unchecked("shortName")', '<Stringas::zlink::introspect::Type>::TYPE', 'stringify!(count)']
+excludes = ['stringify!(hidden)', 'stringify!(full_name)']
+
+[[case]]
+name = "inline objects flatten other inline object metadata"
+export = "IntrospectType"
+input = 'struct Record { #[zlink(flatten)] entry: Entry }'
+contains = ['flatten::object_fields(<Entryas::zlink::introspect::Type>::TYPE)', 'flatten::concat_fields::<COUNT>(GROUPS)']
+excludes = ['stringify!(entry)']
+
+[[case]]
+name = "named enums expose both public constants and rewritten variants"
+export = "IntrospectCustomType"
+input = '#[zlink(rename = "ResultStatus")] enum Status { Good, #[zlink(rename = "failed")] Broken }'
+contains = ['impl::zlink::introspect::CustomTypeforStatus', 'constCUSTOM_TYPE:', 'impl::zlink::introspect::TypeforStatus', 'CustomEnum::new', 'TypeName::from_static_str_unchecked("ResultStatus")', 'FieldName::from_static_str_unchecked("failed")']
+
+[[case]]
+name = "explicit facade path remains a navigable setting"
+export = "IntrospectCustomType"
+input = '#[zlink(crate = "crate::transport")] struct Status { code: i32 }'
+reads = ['module "crate::transport"']
+excludes = ['impl::zlink::introspect::CustomType']
+
+[[case]]
+name = "reply introspection uses unqualified error names"
+export = "IntrospectReplyError"
+input = '#[zlink(interface = "org.example.Registry")] enum Failure { #[zlink(rename = "MissingEntry")] NotFound }'
+contains = ['impl::zlink::introspect::ReplyErrorforFailure', 'constVARIANTS:', 'Error::new(::zlink::names::TypeName::from_static_str_unchecked("MissingEntry")']
+excludes = ['org.example.Registry']
+
+[[case]]
+name = "wire reply derives serde traits and uses the interface-qualified name"
+export = "ReplyError"
+input = '#[zlink(interface = "org.example.Registry")] enum Failure { #[zlink(rename = "MissingEntry")] NotFound }'
+contains = ['implserde::SerializeforFailure', "impl<'de>serde::Deserialize<'de>forFailure", 'concat!("org.example.Registry",".","MissingEntry")']
+
+[[case]]
+name = "ordinary async proxy methods expose socket, connection and chain members"
+export = "proxy"
+args = '"org.example.Registry"'
+input = 'pub trait Registry { async fn status(&mut self) -> zlink::Result<Result<Status, Failure>>; }'
+contains = ['pubtraitRegistry', 'typeSocket:::zlink::connection::socket::Socket;', 'Registryfor::zlink::Connection<S>', "fnchain_status<'c>", "pubtraitRegistryChain<'c,S:", "RegistryChain<'c,S>for::zlink::connection::chain::Chain<'c,S>"]
+
+[[case]]
+name = "unsupported proxy method options preserve the written declaration"
+export = "proxy"
+args = '"org.example.Registry"'
+input = 'pub trait Registry { #[zlink(oneway)] async fn clear(&mut self) -> zlink::Result<()>; }'
+contains = ['pubtraitRegistry', 'asyncfnclear']
+excludes = ['typeSocket', 'RegistryChain']
+
+[[case]]
+name = "interface preserves the implementation and resolves registered custom types"
+export = "interface"
+args = '"org.example.Registry", types = [crate::Entry, crate::Status]'
+input = 'impl Registry { async fn status(&self) -> Status { status() } }'
+contains = ['implRegistry', 'asyncfnstatus']
+reads = ['ty crate::Entry', 'ty crate::Status']
+
+[[case]]
+name = "legacy service keeps the metadata expression in editor scope"
+export = "service"
+args = 'interface = "org.example.Registry", vendor = crate::MAKER'
+input = 'impl Registry { async fn status(&self) -> Status { status() } }'
+contains = ['implRegistry', 'asyncfnstatus']
+reads = ['expr crate::MAKER']
+
+[[case]]
+name = "service composition keeps metadata expressions and its shared state setting"
+export = "Service"
+input = '''
+#[zlink(vendor = crate::MAKER, version = crate::VERSION)]
+struct Composite(Backend, #[zlink(state)] AppState);
+'''
+reads = ['expr crate::MAKER', 'expr crate::VERSION']
+notes = ['state state']

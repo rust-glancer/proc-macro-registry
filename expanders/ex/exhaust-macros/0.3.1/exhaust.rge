@@ -1,0 +1,48 @@
+macro_rules! Exhaust {
+    derive() ($s:struct_or_enum) => {
+        ${let plain = match s.impl_generics { () => { supported }; _ => {}; }
+          let [_] = plain.entries((supported))
+          let iterator = match s.name { _ => { ${concat(Exhaust, ${s.name}, Iter)} }; }
+          let factory = match s.name {
+              _ => {
+                  ${let [] = s.options(exhaust, (factory_is_self)) { ${concat(Exhaust, ${s.name}, Factory)} }}
+                  ${when any { for opt in s.options(exhaust, (factory_is_self)) } { ${s.name} }}
+              };
+          }
+          {
+              const _: () = {
+                  impl ::exhaust::Exhaust for ${s.name} {
+                      type Iter = $iterator;
+                      type Factory = $factory;
+
+                      fn exhaust_factories() -> Self::Iter { Self::Iter::default() }
+
+                      fn from_factory(factory: Self::Factory) -> Self {
+                          unimplemented!()
+                      }
+                  }
+
+                  ${let [] = s.options(exhaust, (factory_is_self)) {
+                      #[derive(Clone, Debug)]
+                      ${s.vis} struct $factory(());
+                  }}
+
+                  #[derive(Clone, Debug, Default)]
+                  ${s.vis} struct $iterator {
+                      _state: (),
+                  }
+
+                  impl ::core::iter::Iterator for $iterator {
+                      type Item = <${s.name} as ::exhaust::Exhaust>::Factory;
+
+                      fn next(&mut self) -> Option<Self::Item> { unimplemented!() }
+                  }
+
+                  impl ::core::iter::FusedIterator for $iterator {}
+              };
+          }}
+    } reads {
+        ${for attr in s.attrs(#[exhaust($($args:tt)*)])
+          for option in attr.args.entries((factory_is_self)) { note(${option.head}, factory_is_self); }}
+    };
+}

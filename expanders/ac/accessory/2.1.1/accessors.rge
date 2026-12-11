@@ -1,0 +1,234 @@
+macro_rules! Accessors {
+    derive() ($d:named_struct) => {
+        impl ${d.impl_generics} ${d.name}${d.type_generics} ${d.where_clause} {
+            ${for f in d.fields
+              let [] = f.options(access, (skip $(= true)?))
+              let kinds = match f { _ => { get, get_mut, set }; }
+              for kind in kinds.entries(($name:ident))
+              let local = match kind.name {
+                  (get) => {
+                      ${for setting in f.options(access, (get($($args:tt)*))) { (${setting.args}) }}
+                      ${for setting in f.options(access, (get)) { () }}
+                  };
+                  (get_mut) => {
+                      ${for setting in f.options(access, (get_mut($($args:tt)*))) { (${setting.args}) }}
+                      ${for setting in f.options(access, (get_mut)) { () }}
+                  };
+                  (set) => {
+                      ${for setting in f.options(access, (set($($args:tt)*))) { (${setting.args}) }}
+                      ${for setting in f.options(access, (set)) { () }}
+                  };
+                  _ => {};
+              }
+              let defaults = match kind.name {
+                  (get) => {
+                      ${for setting in d.options(access, defaults, (get($($args:tt)*))) { (${setting.args}), }}
+                  };
+                  (get_mut) => {
+                      ${for setting in d.options(access, defaults, (get_mut($($args:tt)*))) { (${setting.args}), }}
+                  };
+                  (set) => {
+                      ${for setting in d.options(access, defaults, (set($($args:tt)*))) { (${setting.args}), }}
+                  };
+                  _ => {};
+              }
+              let enabled = match local {
+                  (($($args:tt)*)) => { yes };
+                  _ => {
+                      ${let selected = match kind.name {
+                          (get) => {
+                              ${for setting in d.options(access, (get $(= true)?)) { yes }}
+                          };
+                          (get_mut) => {
+                              ${for setting in d.options(access, (get_mut $(= true)?)) { yes }}
+                          };
+                          (set) => {
+                              ${for setting in d.options(access, (set $(= true)?)) { yes }}
+                          };
+                          _ => {};
+                      } { $selected }}
+                  };
+              }
+              when any { for marker in enabled.entries((yes)) }
+              let all = match f {
+                  _ => { ${for setting in f.options(access, (all($($args:tt)*))) { ${setting.args} }} };
+              }
+              let base = match local {
+                  (($($args:tt)*)) => { $args };
+                  _ => { $all };
+              }
+              let inherited = match local {
+                  (($($args:tt)*)) => { $all };
+                  _ => {};
+              }
+              let raw = match f {
+                  _ => {
+                      ($base),
+                      (${for setting in inherited.entries(($option:meta))
+                        let keep = match setting.head {
+                            (skip) => {};
+                            (ty) => {};
+                            (as_ref) => {};
+                            _ => { ${setting.option}, };
+                        } { $keep }}),
+                      $defaults
+                      ${for setting in d.options(access, defaults, (all($($args:tt)*))) { (${setting.args}), }}
+                  };
+              }
+              let known = match raw {
+                  _ => {
+                      ${for group in raw.entries((($($args:tt)*)))
+                        for option in group.args.entries(($option:meta))
+                        let token = match option.option {
+                            (owned) => { owned = true };
+                            (const_fn) => { const_fn = true };
+                            (cp) => { cp = true };
+                            (skip) => { skip = true };
+                            (as_ref) => { as_ref = true };
+                            _ => { ${option.option} };
+                        } { $token, }}
+                  };
+              }
+              let [] = known.entries((ptr_deref($($args:tt)*)))
+              let skipped = match known.entry(skip, (skip = $skip:literal)) {
+                  (true) => { yes };
+                  _ => {};
+              }
+              let [] = skipped.entries((yes))
+              let visibility = match known.entry(head, (vis($vis:vis))) {
+                  (vis) => {
+                      ${let explicit = match known.entry(vis, (vis($vis:vis))) {
+                          ($vis:vis) => { $vis };
+                          _ => {};
+                      } { $explicit }}
+                  };
+                  _ => { pub };
+              }
+              let constness = match known.entry(flag, (const_fn = $flag:literal)) {
+                  (true) => { const };
+                  _ => {};
+              }
+              let default_prefix = match kind.name { (set) => { set }; _ => {}; }
+              let prefix = match known.entry(value, (prefix($value:tt))) {
+                  ("") => {};
+                  (set) => { set };
+                  ($name:ident) => { unsupported };
+                  _ => { $default_prefix };
+              }
+              let default_suffix = match kind.name { (get_mut) => { mut }; _ => {}; }
+              let suffix = match known.entry(value, (suffix($value:tt))) {
+                  ("") => {};
+                  (mut) => { mut };
+                  ($name:ident) => { unsupported };
+                  _ => { $default_suffix };
+              }
+              let prefix_ok = match prefix { (unsupported) => {}; _ => { yes }; }
+              let suffix_ok = match suffix { (unsupported) => {}; _ => { yes }; }
+              when any { for marker in prefix_ok.entries((yes)) }
+              when any { for marker in suffix_ok.entries((yes)) }
+              let prefixed = match prefix {
+                  (set) => { ${concat(set_, ${f.name})} };
+                  _ => { ${f.name} };
+              }
+              let name = match suffix {
+                  (mut) => { ${concat($prefixed, _mut)} };
+                  _ => { $prefixed };
+              }
+              let owned = match known.entry(flag, (owned = $flag:literal)) {
+                  (true) => { yes };
+                  _ => {};
+              }
+              let getter_ref = match owned {
+                  (yes) => {};
+                  _ => { & };
+              }
+              let setter_ref = match owned {
+                  (yes) => { mut };
+                  _ => { &mut };
+              }
+              let copy = match known.entry(flag, (cp = $flag:literal)) {
+                  (true) => { yes };
+                  _ => { $owned };
+              }
+              let as_ref = match known.entry(flag, (as_ref = $flag:literal)) {
+                  (true) => { yes };
+                  _ => {};
+              }
+              let val_ref = match as_ref {
+                  (yes) => {};
+                  _ => { ${let reference = match copy { (yes) => {}; _ => { & }; } { $reference }} };
+              }
+              let self_ref = match copy { (yes) => {}; _ => { &mut }; }
+              let override = match known.entry(ty, (ty($ty:ty))) {
+                  ($ty:ty) => { $ty };
+                  _ => {};
+              }
+              let bounds = match known.entry(args, (bounds($($args:tt)*))) {
+                  () => {};
+                  _ => { where ${let predicate = match known.entry(bounds, (bounds($($bounds:tt)*))) { ($($bounds:tt)*) => { $bounds }; _ => {}; } { $predicate }} };
+              }
+              let getter_ty = match override { ($ty:ty) => { $ty }; _ => { $val_ref ${f.ty} }; }
+              let getter_mut_ty = match override { ($ty:ty) => { $ty }; _ => { &mut ${f.ty} }; }
+              let setter_ty = match override { ($ty:ty) => { $ty }; _ => { ${f.ty} }; }
+              let get_body = match as_ref {
+                  (yes) => { self.${f.name}.as_ref() };
+                  _ => { $val_ref self.${f.name} };
+              }
+              let get_mut_body = match as_ref {
+                  (yes) => { self.${f.name}.as_mut() };
+                  _ => { &mut self.${f.name} };
+              }
+              let method = match kind.name {
+                  (get) => {
+                      #[inline]
+                      #[must_use]
+                      $visibility $constness fn $name($getter_ref self) -> $getter_ty $bounds { $get_body }
+                  };
+                  (get_mut) => {
+                      #[inline]
+                      #[must_use]
+                      $visibility $constness fn $name(&mut self) -> $getter_mut_ty $bounds { $get_mut_body }
+                  };
+                  (set) => {
+                      #[inline]
+                      $visibility $constness fn $name($setter_ref self, new_value: $setter_ty) -> $self_ref Self $bounds {
+                          self.${f.name} = new_value;
+                          self
+                      }
+                  };
+                  _ => {};
+              } { $method }}
+        }
+    } reads {
+        ${for f in d.fields
+          for attr in f.attrs(#[access($($args:tt)*)])
+          for mode in attr.args.entries(
+              (get($($args:tt)*)), (get_mut($($args:tt)*)), (set($($args:tt)*)), (all($($args:tt)*)),
+              (skip $(= $flag:literal)?), (get), (get_mut), (set)
+          )
+          let note = match mode.head {
+              (skip) => { note(${mode.head}, skip); };
+              _ => {};
+          } { $note }}
+        ${for f in d.fields
+          for attr in f.attrs(#[access($($args:tt)*)])
+          for mode in attr.args.entries(
+              (get($($args:tt)*)), (get_mut($($args:tt)*)), (set($($args:tt)*)), (all($($args:tt)*))
+          )
+          for option in mode.args.entries(
+              (prefix($name:ident)), (suffix($name:ident)), (prefix($value:literal)), (suffix($value:literal)),
+              (ty($ty:ty)), (vis($vis:vis)), (ptr_deref($($args:tt)*)), (bounds($($args:tt)*)),
+              (owned $(= $flag:literal)?), (const_fn $(= $flag:literal)?), (cp $(= $flag:literal)?),
+              (skip $(= $flag:literal)?), (as_ref $(= $flag:literal)?)
+          )
+          let read = match option.head {
+              (prefix) => { note(${option.head}, prefix); };
+              (suffix) => { note(${option.head}, suffix); };
+              (ty) => { ty(${option.ty}); note(${option.head}, ty); };
+              (ptr_deref) => { note(${option.head}, ptr_deref); };
+              (skip) => { note(${option.head}, skip); };
+              (as_ref) => { note(${option.head}, as_ref); };
+              _ => {};
+          } { $read }}
+    };
+}

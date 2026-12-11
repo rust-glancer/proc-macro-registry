@@ -1,0 +1,58 @@
+macro_rules! Zeroable {
+    derive() ($d:struct_or_enum) => {
+        ${let struct_item = match d {
+              ($(#[$attr:meta])* $vis:vis struct $name:ident $($rest:tt)*) => { yes };
+              _ => {};
+          }
+          let [_] = struct_item.entries((yes))
+          let [] = d.options(repr, (packed))
+          let [] = d.options(repr, (packed($($align:tt)*)))
+          let representation = match d.name {
+              _ => {
+                  ${when any { for repr in d.options(repr, (C)) } { C, }}
+                  ${when any { for repr in d.options(repr, (transparent)) } { transparent, }}
+              };
+          }
+          let [_] = representation.entries((C), (transparent))
+          when none {
+              for repr in representation.entries((transparent))
+              let [] = d.fields
+          }
+          when none {
+              for repr in representation.entries((transparent))
+              let field_count = match d.name { _ => { ${for field in d.fields { @ }} }; }
+              let many = match field_count { (@ @ $($rest:tt)*) => { yes }; _ => {}; }
+              let [_] = many.entries((yes))
+          }
+          let runtime = match d.name {
+              _ => {
+                  ${let [] = d.attrs(eunomia) { ::eunomia }}
+                  ${let [_] = d.attrs(eunomia)
+                    let [option] = d.options(eunomia, (crate_path = $path:path))
+                    when none {
+                        for opt in d.options(eunomia, ($value:meta))
+                        let [] = opt.value.entries((crate_path = $path:path))
+                    }
+                    { ${option.path} }}
+              };
+          }
+          let [_] = runtime.entries(($path:path))
+          let predicates = match d.where_clause { (where $($rest:tt)*) => { $rest }; _ => {}; }
+          let bounds = match d.name {
+              _ => {
+                  ${for f in d.fields { ${f.ty}: $runtime::Zeroable, }}
+                  $predicates
+              };
+          }
+          let where_clause = match bounds { () => {}; _ => { where $bounds }; }
+          {
+              unsafe impl ${d.impl_generics} $runtime::Zeroable for ${d.name}${d.type_generics} $where_clause {}
+          }}
+    } reads {
+        ${for opt in d.options(eunomia, ($key:ident = $path:path))
+          for key in opt.key.entries((crate_path)) {
+              note(${key.head}, crate_path);
+              ty(${opt.path}::Zeroable);
+          }}
+    };
+}

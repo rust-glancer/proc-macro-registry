@@ -1,0 +1,40 @@
+macro_rules! FromRow {
+    derive() ($d:named_struct) => {
+        ${let [] = d.attrs(db)
+          let bounds = match d.where_clause {
+              (where $($predicates:tt)*) => { $predicates };
+              _ => {};
+          }
+          {
+              impl ${d.impl_generics} ::laravel::db::FromRow for ${d.name}${d.type_generics}
+              ${let written = match d.where_clause { (where $($predicates:tt)*) => { yes }; _ => {}; }
+                when any { let [_] = written.entries((yes)) } { where }}
+              ${let written = match d.where_clause { (where $($predicates:tt)*) => { yes }; _ => {}; }
+                let [] = written.entries((yes))
+                when any { for f in d.fields } { where }}
+              ${for f in d.fields {
+                  ${when none { for flag in f.options(db, (json)) } {
+                      ${f.ty}: ::laravel::db::Decode,
+                  }}
+                  ${when any { for flag in f.options(db, (json)) }
+                    let decoded = match f.ty.last_segment {
+                        (Option<$inner:ty>) => {
+                            ::core::option::Option<::laravel::db::Json<::core::option::Option<$inner>>>
+                        };
+                        _ => { ::laravel::db::Json<${f.ty}> };
+                    }
+                    { ${decoded}: ::laravel::db::Decode, }}
+              }}
+              ${bounds}
+              {
+                  fn from_row(row: &::laravel::db::Row) -> ::laravel::Result<Self> { unimplemented!() }
+              }
+          }}
+    } reads {
+        ${for f in d.fields
+          for attr in f.attrs(#[db($($args:tt)*)]) {
+              ${for opt in attr.args.entries((rename = $column:literal)) { note(${opt.head}, rename); }}
+              ${for opt in attr.args.entries((json)) { note(${opt.head}, json); }}
+          }}
+    };
+}

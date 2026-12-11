@@ -1,0 +1,101 @@
+macro_rules! NamedItem {
+    derive() ($s:named_struct) => {
+        ${when any {
+            for field in s.fields
+            let name = match field.name { (name) => { (name) }; _ => {}; }
+            let [_] = name.entries(((name)))
+            let ty = match field.ty.last_segment { (String) => { (string) }; _ => {}; }
+            let [_] = ty.entries(((string)))
+        }
+        when none {
+            for opt in s.options(named_item, (history = "true"))
+            when none {
+                for field in s.fields
+                let name = match field.name { (name_history) => { present }; _ => {}; }
+                let [_] = name.entries((present))
+            }
+        }
+        when none {
+            for opt in s.options(named_item, (aliases = "true"))
+            when none {
+                for field in s.fields
+                let name = match field.name { (aliases) => { present }; _ => {}; }
+                let [_] = name.entries((present))
+            }
+        } {
+            impl ${s.impl_generics} Named for ${s.name}${s.type_generics} ${s.where_clause} {
+                fn name(&self) -> std::borrow::Cow<'_, str> {
+                    std::borrow::Cow::from(&self.name)
+                }
+            }
+
+            impl ${s.impl_generics} DefaultName for ${s.name}${s.type_generics} ${s.where_clause} {
+                fn default_name() -> std::borrow::Cow<'static, str> {
+                    ${let value = match s {
+                        _ => {
+                            ${let [] = s.options(named_item, (default_name = $value:literal)) { stringify!(${s.name}) }}
+                            ${let [value] = s.options(named_item, (default_name = $value:literal)) { ${value.value} }}
+                        };
+                    } { std::borrow::Cow::from($value) }}
+                }
+            }
+
+            impl ${s.impl_generics} ResetName for ${s.name}${s.type_generics} ${s.where_clause} {}
+
+            impl ${s.impl_generics} SetName for ${s.name}${s.type_generics} ${s.where_clause} {
+                fn set_name(&mut self, name: &str) -> Result<(), NameError> {
+                    ${when any { for opt in s.options(named_item, (history = "true")) } {
+                        self.name_history.push(name.to_string());
+                    }}
+                    if name.is_empty() && name != &*Self::default_name() {
+                        return Err(NameError::EmptyName);
+                    }
+                    self.name = name.to_owned();
+                    Ok(())
+                }
+            }
+
+            ${when any { for opt in s.options(named_item, (history = "true")) } {
+                impl ${s.impl_generics} NameHistory for ${s.name}${s.type_generics} ${s.where_clause} {
+                    fn add_name_to_history(&mut self, name: &str) {
+                        self.name_history.push(name.to_string());
+                    }
+
+                    fn name_history(&self) -> Vec<std::borrow::Cow<'_, str>> {
+                        self.name_history.iter().map(|value| std::borrow::Cow::from(&value[..])).collect()
+                    }
+                }
+            }}
+
+            ${when any { for opt in s.options(named_item, (aliases = "true")) } {
+                impl ${s.impl_generics} NamedAlias for ${s.name}${s.type_generics} ${s.where_clause} {
+                    fn add_alias(&mut self, alias: &str) {
+                        self.aliases.push(alias.to_string());
+                    }
+
+                    fn aliases(&self) -> Vec<std::borrow::Cow<'_, str>> {
+                        self.aliases.iter().map(|value| std::borrow::Cow::from(&value[..])).collect()
+                    }
+
+                    fn clear_aliases(&mut self) {
+                        self.aliases.clear();
+                    }
+                }
+
+                impl ${s.impl_generics} ${s.name}${s.type_generics} ${s.where_clause} {
+                    pub fn default_aliases() -> Vec<std::borrow::Cow<'static, str>> { loop {} }
+                }
+            }}
+        }}
+    } reads {
+        ${for attr in s.attrs(#[named_item($($args:tt)*)])
+          for opt in attr.args.entries(($key:ident = $value:literal))
+          let help = match opt.key {
+              (default_name) => { note(${opt.key}, default_name); };
+              (aliases) => { note(${opt.key}, aliases); };
+              (default_aliases) => { note(${opt.key}, default_aliases); };
+              (history) => { note(${opt.key}, history); };
+              _ => {};
+          } { $help }}
+    };
+}

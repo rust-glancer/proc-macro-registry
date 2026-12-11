@@ -1,0 +1,75 @@
+use serde::{Deserialize, Serialize};
+use serde_with::{
+    apply, serde_as, skip_serializing_none, DeserializeFromStr as FromText, DisplayFromStr,
+    SerializeDisplay as ToText, SerializeDisplayAlt as ToAltText,
+};
+use std::{fmt, str::FromStr};
+
+#[derive(Debug, PartialEq, ToText, FromText)]
+pub struct Quantity<T>(T)
+where
+    T: Copy;
+
+impl<T: Copy + fmt::Display> fmt::Display for Quantity<T> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
+impl<T: Copy + FromStr> FromStr for Quantity<T> {
+    type Err = T::Err;
+
+    fn from_str(text: &str) -> Result<Self, Self::Err> {
+        text.parse().map(Self)
+    }
+}
+
+#[derive(ToAltText)]
+pub struct Hex(u32);
+
+impl fmt::Display for Hex {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if f.alternate() {
+            return write!(f, "0x{:x}", self.0);
+        }
+        write!(f, "{}", self.0)
+    }
+}
+
+#[serde_as]
+#[skip_serializing_none]
+#[derive(Serialize, Deserialize)]
+pub struct Wire {
+    #[serde_as(as = "DisplayFromStr")]
+    pub numeric: u32,
+    pub optional: Option<u32>,
+    #[serialize_always]
+    pub explicit: Option<u32>,
+}
+
+#[apply(u64 => #[serde(default)])]
+#[derive(Deserialize)]
+pub struct Settings {
+    pub value: u64,
+}
+
+#[test]
+fn callers_can_use_the_serde_impls_and_attributes() {
+    assert_eq!(serde_json::to_string(&Quantity(7u32)).unwrap(), r#""7""#);
+    assert_eq!(
+        serde_json::from_str::<Quantity<u32>>(r#""7""#).unwrap(),
+        Quantity(7)
+    );
+    assert_eq!(serde_json::to_string(&Hex(31)).unwrap(), r#""0x1f""#);
+
+    let wire = Wire {
+        numeric: 1,
+        optional: None,
+        explicit: None,
+    };
+    assert_eq!(
+        serde_json::to_value(wire).unwrap(),
+        serde_json::json!({"numeric": "1", "explicit": null})
+    );
+    assert_eq!(serde_json::from_str::<Settings>("{}").unwrap().value, 0);
+}

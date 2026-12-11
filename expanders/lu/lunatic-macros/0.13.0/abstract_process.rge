@@ -1,0 +1,267 @@
+macro_rules! abstract_process {
+    attr($(visibility = $visibility:vis)? $(,)?) (
+        impl $owner:ident {
+            #[init] fn $init:ident($config:pat_param : $config_ty:ty, $arg:pat_param : $arg_ty:ty $(,)?) -> Result<Self, $err:ty> $body:block
+            #[handle_message] fn $message:ident(&mut self $(, $value:ident : $value_ty:ty)* $(,)?) $message_body:block
+            #[handle_request] fn $request:ident(&self $(, $key:ident : $key_ty:ty)* $(,)?) -> $response:ty $request_body:block
+        }
+    ) => {
+        impl $owner {
+            fn $init($config: $config_ty, $arg: $arg_ty) -> Result<Self, $err> $body
+            fn $message(&mut self $(, $value: $value_ty)*) $message_body
+            fn $request(&self $(, $key: $key_ty)*) -> $response $request_body
+        }
+
+        #[derive(serde::Serialize, serde::Deserialize)]
+        $( $visibility )? struct ${concat(__MsgWrap_, $message)}($($value_ty),*);
+
+        impl ::lunatic::ap::MessageHandler<${concat(__MsgWrap_, $message)}> for $owner {
+            fn handle(mut state: ::lunatic::ap::State<Self>, message: ${concat(__MsgWrap_, $message)}) {
+                let ${concat(__MsgWrap_, $message)}($($value),*) = message;
+                state.$message($($value),*);
+            }
+        }
+
+        #[derive(serde::Serialize, serde::Deserialize)]
+        $( $visibility )? struct ${concat(__MsgWrap_, $request)}($($key_ty),*);
+
+        impl ::lunatic::ap::RequestHandler<${concat(__MsgWrap_, $request)}> for $owner {
+            type Response = $response;
+
+            fn handle(state: ::lunatic::ap::State<Self>, request: ${concat(__MsgWrap_, $request)}) -> Self::Response {
+                let ${concat(__MsgWrap_, $request)}($($key),*) = request;
+                state.$request($($key),*)
+            }
+        }
+
+        impl ::lunatic::ap::AbstractProcess for $owner {
+            type State = $owner;
+            type Arg = $arg_ty;
+            type Serializer = ::lunatic::serializer::Bincode;
+            type Handlers = (::lunatic::ap::handlers::Message<${concat(__MsgWrap_, $message)}>, ::lunatic::ap::handlers::Request<${concat(__MsgWrap_, $request)}>,);
+            type StartupError = $err;
+
+            fn init(config: ::lunatic::ap::Config<Self>, arg: Self::Arg) -> Result<Self::State, Self::StartupError> {
+                Self::$init(config, arg)
+            }
+        }
+
+        $( $visibility )? trait ${concat($owner, Messages)} {
+            type ${concat(ReturnTy_, $message)};
+            fn $message(&self $(, $value: $value_ty)*) -> Self::${concat(ReturnTy_, $message)};
+        }
+
+        impl ${concat($owner, Messages)} for ::lunatic::ap::ProcessRef<$owner> {
+            type ${concat(ReturnTy_, $message)} = ();
+            fn $message(&self $(, $value: $value_ty)*) -> Self::${concat(ReturnTy_, $message)} {
+                unimplemented!()
+            }
+        }
+
+        impl ${concat($owner, Messages)} for ::lunatic::time::WithDelay<::lunatic::ap::ProcessRef<$owner>> {
+            type ${concat(ReturnTy_, $message)} = ::lunatic::time::TimerRef;
+            fn $message(&self $(, $value: $value_ty)*) -> Self::${concat(ReturnTy_, $message)} {
+                unimplemented!()
+            }
+        }
+        $( $visibility )? trait ${concat($owner, Requests)} {
+            type ${concat(ReturnTy_, $request)};
+            fn $request(&self $(, $key: $key_ty)*) -> Self::${concat(ReturnTy_, $request)};
+        }
+
+        impl ${concat($owner, Requests)} for ::lunatic::ap::ProcessRef<$owner> {
+            type ${concat(ReturnTy_, $request)} = $response;
+            fn $request(&self $(, $key: $key_ty)*) -> Self::${concat(ReturnTy_, $request)} {
+                unimplemented!()
+            }
+        }
+
+        impl ${concat($owner, Requests)} for ::lunatic::time::WithTimeout<::lunatic::ap::ProcessRef<$owner>> {
+            type ${concat(ReturnTy_, $request)} = Result<$response, ::lunatic::time::Timeout>;
+            fn $request(&self $(, $key: $key_ty)*) -> Self::${concat(ReturnTy_, $request)} {
+                unimplemented!()
+            }
+        }
+    };
+    attr($(visibility = $visibility:vis)? $(,)?) (
+        impl $owner:ident {
+            #[init] fn $init:ident($config:pat_param : $config_ty:ty, $arg:pat_param : $arg_ty:ty $(,)?) -> Result<Self, $err:ty> $body:block
+            #[handle_message] fn $message:ident(&mut self $(, $value:ident : $value_ty:ty)* $(,)?) $message_body:block
+        }
+    ) => {
+        impl $owner {
+            fn $init($config: $config_ty, $arg: $arg_ty) -> Result<Self, $err> $body
+            fn $message(&mut self $(, $value: $value_ty)*) $message_body
+        }
+
+        #[derive(serde::Serialize, serde::Deserialize)]
+        $( $visibility )? struct ${concat(__MsgWrap_, $message)}($($value_ty),*);
+
+        impl ::lunatic::ap::MessageHandler<${concat(__MsgWrap_, $message)}> for $owner {
+            fn handle(mut state: ::lunatic::ap::State<Self>, message: ${concat(__MsgWrap_, $message)}) {
+                let ${concat(__MsgWrap_, $message)}($($value),*) = message;
+                state.$message($($value),*);
+            }
+        }
+
+        impl ::lunatic::ap::AbstractProcess for $owner {
+            type State = $owner;
+            type Arg = $arg_ty;
+            type Serializer = ::lunatic::serializer::Bincode;
+            type Handlers = (::lunatic::ap::handlers::Message<${concat(__MsgWrap_, $message)}>,);
+            type StartupError = $err;
+
+            fn init(config: ::lunatic::ap::Config<Self>, arg: Self::Arg) -> Result<Self::State, Self::StartupError> {
+                Self::$init(config, arg)
+            }
+        }
+
+        $( $visibility )? trait ${concat($owner, Messages)} {
+            type ${concat(ReturnTy_, $message)};
+            fn $message(&self $(, $value: $value_ty)*) -> Self::${concat(ReturnTy_, $message)};
+        }
+
+        impl ${concat($owner, Messages)} for ::lunatic::ap::ProcessRef<$owner> {
+            type ${concat(ReturnTy_, $message)} = ();
+            fn $message(&self $(, $value: $value_ty)*) -> Self::${concat(ReturnTy_, $message)} {
+                unimplemented!()
+            }
+        }
+
+        impl ${concat($owner, Messages)} for ::lunatic::time::WithDelay<::lunatic::ap::ProcessRef<$owner>> {
+            type ${concat(ReturnTy_, $message)} = ::lunatic::time::TimerRef;
+            fn $message(&self $(, $value: $value_ty)*) -> Self::${concat(ReturnTy_, $message)} {
+                unimplemented!()
+            }
+        }
+        $( $visibility )? trait ${concat($owner, Requests)} {
+        }
+
+        impl ${concat($owner, Requests)} for ::lunatic::ap::ProcessRef<$owner> {
+        }
+    };
+    attr($(visibility = $visibility:vis)? $(,)?) (
+        impl $owner:ident {
+            #[init] fn $init:ident($config:pat_param : $config_ty:ty, $arg:pat_param : $arg_ty:ty $(,)?) -> Result<Self, $err:ty> $body:block
+            #[handle_request] fn $request:ident(&self $(, $key:ident : $key_ty:ty)* $(,)?) -> $response:ty $request_body:block
+        }
+    ) => {
+        impl $owner {
+            fn $init($config: $config_ty, $arg: $arg_ty) -> Result<Self, $err> $body
+            fn $request(&self $(, $key: $key_ty)*) -> $response $request_body
+        }
+
+        #[derive(serde::Serialize, serde::Deserialize)]
+        $( $visibility )? struct ${concat(__MsgWrap_, $request)}($($key_ty),*);
+
+        impl ::lunatic::ap::RequestHandler<${concat(__MsgWrap_, $request)}> for $owner {
+            type Response = $response;
+
+            fn handle(state: ::lunatic::ap::State<Self>, request: ${concat(__MsgWrap_, $request)}) -> Self::Response {
+                let ${concat(__MsgWrap_, $request)}($($key),*) = request;
+                state.$request($($key),*)
+            }
+        }
+
+        impl ::lunatic::ap::AbstractProcess for $owner {
+            type State = $owner;
+            type Arg = $arg_ty;
+            type Serializer = ::lunatic::serializer::Bincode;
+            type Handlers = (::lunatic::ap::handlers::Request<${concat(__MsgWrap_, $request)}>,);
+            type StartupError = $err;
+
+            fn init(config: ::lunatic::ap::Config<Self>, arg: Self::Arg) -> Result<Self::State, Self::StartupError> {
+                Self::$init(config, arg)
+            }
+        }
+
+        $( $visibility )? trait ${concat($owner, Messages)} {
+        }
+
+        impl ${concat($owner, Messages)} for ::lunatic::ap::ProcessRef<$owner> {
+        }
+        $( $visibility )? trait ${concat($owner, Requests)} {
+            type ${concat(ReturnTy_, $request)};
+            fn $request(&self $(, $key: $key_ty)*) -> Self::${concat(ReturnTy_, $request)};
+        }
+
+        impl ${concat($owner, Requests)} for ::lunatic::ap::ProcessRef<$owner> {
+            type ${concat(ReturnTy_, $request)} = $response;
+            fn $request(&self $(, $key: $key_ty)*) -> Self::${concat(ReturnTy_, $request)} {
+                unimplemented!()
+            }
+        }
+
+        impl ${concat($owner, Requests)} for ::lunatic::time::WithTimeout<::lunatic::ap::ProcessRef<$owner>> {
+            type ${concat(ReturnTy_, $request)} = Result<$response, ::lunatic::time::Timeout>;
+            fn $request(&self $(, $key: $key_ty)*) -> Self::${concat(ReturnTy_, $request)} {
+                unimplemented!()
+            }
+        }
+    };
+    attr($(visibility = $visibility:vis)? $(,)?) (
+        impl $owner:ident {
+            #[init] fn $init:ident($config:pat_param : $config_ty:ty, $arg:pat_param : $arg_ty:ty $(,)?) -> Result<Self, $err:ty> $body:block
+        }
+    ) => {
+        impl $owner {
+            fn $init($config: $config_ty, $arg: $arg_ty) -> Result<Self, $err> $body
+        }
+
+        impl ::lunatic::ap::AbstractProcess for $owner {
+            type State = $owner;
+            type Arg = $arg_ty;
+            type Serializer = ::lunatic::serializer::Bincode;
+            type Handlers = ();
+            type StartupError = $err;
+
+            fn init(config: ::lunatic::ap::Config<Self>, arg: Self::Arg) -> Result<Self::State, Self::StartupError> {
+                Self::$init(config, arg)
+            }
+        }
+
+        $( $visibility )? trait ${concat($owner, Messages)} {
+        }
+
+        impl ${concat($owner, Messages)} for ::lunatic::ap::ProcessRef<$owner> {
+        }
+        $( $visibility )? trait ${concat($owner, Requests)} {
+        }
+
+        impl ${concat($owner, Requests)} for ::lunatic::ap::ProcessRef<$owner> {
+        }
+    };
+    attr($setting:ident = $codec:ty $(,)?) (
+        impl $owner:ident {
+            #[init] fn $init:ident($config:pat_param : $config_ty:ty, $arg:pat_param : $arg_ty:ty $(,)?) -> Result<Self, $err:ty> $body:block
+        }
+    ) => {
+        impl $owner {
+            fn $init($config: $config_ty, $arg: $arg_ty) -> Result<Self, $err> $body
+        }
+
+        impl ::lunatic::ap::AbstractProcess for $owner {
+            type State = $owner;
+            type Arg = $arg_ty;
+            type Serializer = $codec;
+            type Handlers = ();
+            type StartupError = $err;
+
+            fn init(config: ::lunatic::ap::Config<Self>, arg: Self::Arg) -> Result<Self::State, Self::StartupError> {
+                Self::$init(config, arg)
+            }
+        }
+
+        trait ${concat($owner, Messages)} {}
+        trait ${concat($owner, Requests)} {}
+
+        impl ${concat($owner, Messages)} for ::lunatic::ap::ProcessRef<$owner> {}
+        impl ${concat($owner, Requests)} for ::lunatic::ap::ProcessRef<$owner> {}
+    } reads { ty($codec); note($setting, serializer); };
+    attr(message_trait_name = $name:literal $(,)?) ($item:item) => { $item } reads {
+        note($name, message_trait);
+    };
+    attr(request_trait_name = $name:literal $(,)?) ($item:item) => { $item } reads {
+        note($name, request_trait);
+    };
+}

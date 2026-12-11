@@ -1,0 +1,129 @@
+macro_rules! Soars {
+    derive() ($d:named_struct) => {
+        ${let form = match d.impl_generics { () => { nongeneric }; _ => {}; }
+        let [_] = form.entries((nongeneric))
+        when any { for field in d.fields }
+        let names = match d.name {
+            ($name:ident) => {
+                (${concat($name, Deref)}, ${concat($name, Ref)}, ${concat($name, RefMut)},
+                 ${concat($name, Slices)}, ${concat($name, SlicesMut)}, ${concat($name, SoaRaw)}, ${concat($name, Array)})
+            };
+            _ => {};
+        }
+        let [name] = names.entries((($deref:ident, $ref:ident, $ref_mut:ident, $slices:ident, $slices_mut:ident, $raw:ident, $array:ident)))
+        {
+            #[repr(transparent)]
+            ${d.vis} struct ${name.deref}(::soa_rs::Slice<${d.name}>);
+
+            impl ::soa_rs::SoaDeref for ${name.deref} {
+                type Item = ${d.name};
+                fn from_slice(slice: &::soa_rs::Slice<Self::Item>) -> &Self { unimplemented!() }
+                fn from_slice_mut(slice: &mut ::soa_rs::Slice<Self::Item>) -> &mut Self { unimplemented!() }
+            }
+
+            impl ${name.deref} {
+                ${for field in d.fields {
+                    ${field.vis} const fn ${field.name}(&self) -> &[${field.ty}] { unimplemented!() }
+                    ${field.vis} const fn ${concat(${field.name}, _mut)}(&mut self) -> &mut [${field.ty}] { unimplemented!() }
+                }}
+            }
+
+            #[derive(Clone, Copy)]
+            ${d.vis} struct ${name.ref}<'soa> {
+                ${for f in d.fields { ${f.vis} ${f.name}: &'soa ${f.ty}, }}
+            }
+
+            ${d.vis} struct ${name.ref_mut}<'soa> {
+                ${for f in d.fields { ${f.vis} ${f.name}: &'soa mut ${f.ty}, }}
+            }
+
+            #[derive(Clone, Copy)]
+            ${d.vis} struct ${name.slices}<'soa> {
+                ${for f in d.fields { ${f.vis} ${f.name}: &'soa [${f.ty}], }}
+            }
+
+            ${d.vis} struct ${name.slices_mut}<'soa> {
+                ${for f in d.fields { ${f.vis} ${f.name}: &'soa mut [${f.ty}], }}
+            }
+
+            #[derive(Clone, Copy)]
+            ${d.vis} struct ${name.raw} {
+                ${for f in d.fields { ${f.name}: ::core::ptr::NonNull<${f.ty}>, }}
+            }
+
+            unsafe impl ::soa_rs::Soars for ${d.name} {
+                type Raw = ${name.raw};
+                type Deref = ${name.deref};
+                type Ref<'soa> = ${name.ref}<'soa> where Self: 'soa;
+                type RefMut<'soa> = ${name.ref_mut}<'soa> where Self: 'soa;
+                type Slices<'soa> = ${name.slices}<'soa> where Self: 'soa;
+                type SlicesMut<'soa> = ${name.slices_mut}<'soa> where Self: 'soa;
+            }
+
+            impl ::soa_rs::AsSoaRef for ${d.name} {
+                type Item = Self;
+                fn as_soa_ref(&self) -> <Self::Item as ::soa_rs::Soars>::Ref<'_> {
+                    ${name.ref} { ${for f in d.fields { ${f.name}: &self.${f.name}, }} }
+                }
+            }
+
+            impl ::soa_rs::AsSoaRef for ${name.ref}<'_> {
+                type Item = ${d.name};
+                fn as_soa_ref(&self) -> <Self::Item as ::soa_rs::Soars>::Ref<'_> { *self }
+            }
+
+            impl ::soa_rs::AsSoaRef for ${name.ref_mut}<'_> {
+                type Item = ${d.name};
+                fn as_soa_ref(&self) -> <Self::Item as ::soa_rs::Soars>::Ref<'_> {
+                    ${name.ref} { ${for f in d.fields { ${f.name}: self.${f.name}, }} }
+                }
+            }
+
+            unsafe impl ::soa_rs::SoaRaw for ${name.raw} {
+                type Item = ${d.name};
+
+                fn dangling() -> Self {
+                    Self { ${for f in d.fields { ${f.name}: ::core::ptr::NonNull::dangling(), }} }
+                }
+
+                unsafe fn from_parts(ptr: ::core::ptr::NonNull<u8>, capacity: usize) -> Self { unimplemented!() }
+                fn into_parts(self) -> ::core::ptr::NonNull<u8> { unimplemented!() }
+                unsafe fn alloc(capacity: usize) -> Self { unimplemented!() }
+                unsafe fn realloc_grow(&mut self, old_capacity: usize, new_capacity: usize, length: usize) -> Self { unimplemented!() }
+                unsafe fn realloc_shrink(&mut self, old_capacity: usize, new_capacity: usize, length: usize) -> Self { unimplemented!() }
+                unsafe fn dealloc(self, old_capacity: usize) { unimplemented!() }
+                unsafe fn copy_to(self, dst: Self, count: usize) { unimplemented!() }
+                unsafe fn set(self, element: Self::Item) { unimplemented!() }
+                unsafe fn get(self) -> Self::Item { unimplemented!() }
+                unsafe fn get_ref<'soa>(self) -> ${name.ref}<'soa> { unimplemented!() }
+                unsafe fn get_mut<'soa>(self) -> ${name.ref_mut}<'soa> { unimplemented!() }
+                unsafe fn offset(self, count: usize) -> Self { unimplemented!() }
+                unsafe fn slices<'soa>(self, len: usize) -> ${name.slices}<'soa> { unimplemented!() }
+                unsafe fn slices_mut<'soa>(self, len: usize) -> ${name.slices_mut}<'soa> { unimplemented!() }
+            }
+
+            ${when any { for array_attr in d.attrs(soa_array) } {
+                ${d.vis} struct ${name.array}<const N: usize> {
+                    ${for f in d.fields { ${f.vis} ${f.name}: [${f.ty}; N], }}
+                }
+
+                impl<const N: usize> ${name.array}<N> {
+                    ${d.vis} const fn from_array(array: [${d.name}; N]) -> Self { unimplemented!() }
+                }
+
+                impl<const N: usize> ::soa_rs::AsSlice for ${name.array}<N> {
+                    type Item = ${d.name};
+                    fn as_slice(&self) -> ::soa_rs::SliceRef<'_, Self::Item> { unimplemented!() }
+                }
+
+                impl<const N: usize> ::soa_rs::AsMutSlice for ${name.array}<N> {
+                    fn as_mut_slice(&mut self) -> ::soa_rs::SliceMut<'_, Self::Item> { unimplemented!() }
+                }
+            }}
+        }}
+    } reads {
+        ${for f in d.fields for align in f.attrs(#[align($value:literal)]) {
+            note(${align.value}, align);
+        }}
+    };
+}

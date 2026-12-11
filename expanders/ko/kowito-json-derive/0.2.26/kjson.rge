@@ -1,0 +1,76 @@
+macro_rules! KJson {
+    derive() ($(#[$attrs:meta])* $vis:vis struct $name:ident;) => {
+        impl $name {
+            #[inline(always)]
+            pub fn kowito_json_schema_version() -> &'static str {
+                "1.0.0-turbo"
+            }
+
+            #[inline]
+            pub fn to_json_bytes(&self, buf: &mut Vec<u8>) {
+                buf.extend_from_slice(b"null");
+            }
+        }
+
+        impl kowito_json::serialize::Serialize for $name {
+            #[inline(always)]
+            fn serialize(&self, buf: &mut Vec<u8>) {
+                self.to_json_bytes(buf);
+            }
+        }
+
+        impl serde::Serialize for $name {
+            fn serialize<S: serde::Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> {
+                serializer.serialize_unit_struct(stringify!($name))
+            }
+        }
+    };
+
+    derive() ($s:tuple_struct) => {
+        ${let shape = match s.impl_generics { () => { ready }; _ => {}; }
+          let [_] = shape.entries((ready))
+          let [field] = s.fields {
+            impl ${s.name} {
+                #[inline(always)]
+                pub fn kowito_json_schema_version() -> &'static str {
+                    "1.0.0-turbo"
+                }
+
+                #[inline]
+                pub fn to_json_bytes(&self, buf: &mut Vec<u8>) {
+                    ${let capacity = match field.ty.last_segment {
+                          (String) => { 18 };
+                          (str) => { 18 };
+                          (Cow) => { 18 };
+                          (KString) => { 18 };
+                          (Box) => { 18 };
+                          _ => { 8 };
+                      } {
+                        buf.reserve($capacity);
+                    }}
+                    kowito_json::serialize::write_value(&self.0, buf);
+                }
+            }
+
+            impl kowito_json::serialize::Serialize for ${s.name} {
+                #[inline(always)]
+                fn serialize(&self, buf: &mut Vec<u8>) {
+                    self.to_json_bytes(buf);
+                }
+            }
+
+            impl kowito_json::serialize::SerializeRaw for ${s.name} {
+                #[inline(always)]
+                unsafe fn serialize_raw(&self, curr: *mut u8) -> *mut u8 {
+                    unsafe { kowito_json::serialize::write_value_raw(&self.0, curr) }
+                }
+            }
+
+            impl serde::Serialize for ${s.name} {
+                fn serialize<S: serde::Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> {
+                    self.0.serialize(serializer)
+                }
+            }
+        }}
+    };
+}

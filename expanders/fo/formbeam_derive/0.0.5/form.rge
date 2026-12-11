@@ -1,0 +1,72 @@
+macro_rules! Form {
+    derive() ($d:named_struct) => {
+        #[derive(Default, Debug, ::bevy_reflect::Reflect, ::serde::Deserialize)]
+        ${d.vis} struct ${concat(${d.name}, Raw)} {
+            ${for field in d.fields { ${field.name}: Option<String>, }}
+        }
+
+        #[derive(Default, Debug, ::bevy_reflect::Reflect)]
+        ${d.vis} struct ${concat(${d.name}, Validation)} {
+            form_wide: ::formbeam::FieldErrors,
+            ${for field in d.fields { ${field.name}: ::formbeam::FieldErrors, }}
+        }
+
+        impl ::formbeam::traits::FormValidation for ${concat(${d.name}, Validation)} {
+            type Partial = ${concat(${d.name}, Raw)};
+            fn is_valid(&self) -> bool {
+                self.form_wide.is_empty()
+                ${for field in d.fields { && self.${field.name}.is_empty() }}
+            }
+        }
+
+        impl ::formbeam::Form for ${d.name} {
+            type Partial = ${concat(${d.name}, Raw)};
+        }
+
+        #[::async_trait::async_trait]
+        impl ::formbeam::FormPartial for ${concat(${d.name}, Raw)} {
+            type Form = ${d.name};
+            type Validation = ${concat(${d.name}, Validation)};
+            type Error = ::core::convert::Infallible;
+
+            const INFO: &'static ::formbeam::FormPartialInfo = &::formbeam::FormPartialInfo {
+                form_validators: &[],
+                fields: &[
+                    ${for field in d.fields {
+                        ::formbeam::FieldInfo {
+                            name: stringify!(${field.name}),
+                            validators: &[
+                                ${let required = match field.ty {
+                                    (Option<$inner:ty>) => {};
+                                    (bool) => {};
+                                    _ => { ::formbeam::FieldValidatorInfo::Required, };
+                                }
+                                let [] = field.options(form, (allow_empty)) { $required }}
+                                ${for option in field.options(form, (min_chars = $count:literal)) {
+                                    ::formbeam::FieldValidatorInfo::MinLength(${option.count}),
+                                }}
+                                ${for option in field.options(form, (max_chars = $count:literal)) {
+                                    ::formbeam::FieldValidatorInfo::MaxLength(${option.count}),
+                                }}
+                                ${for option in field.options(form, (email)) {
+                                    ::formbeam::FieldValidatorInfo::Email,
+                                }}
+                                ${for option in field.options(form, (regex = $pattern:literal)) {
+                                    ::formbeam::FieldValidatorInfo::Regex(${option.pattern}),
+                                }}
+                            ],
+                        },
+                    }}
+                ],
+            };
+
+            async fn validate(&self) -> Result<Self::Validation, Self::Error> {
+                ::core::unimplemented!()
+            }
+
+            fn form(&self) -> Result<Self::Form, &'static str> {
+                ::core::unimplemented!()
+            }
+        }
+    };
+}

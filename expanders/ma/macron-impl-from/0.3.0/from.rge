@@ -1,0 +1,167 @@
+macro_rules! From {
+    derive() ($e:enum_item) => {
+        ${let params = match e.impl_generics { () => { plain }; _ => {}; }
+          let [_] = params.entries((plain)) {
+            ${for v in e.variants let [] = v.attrs(#[from(skip)]) {
+                ${let [] = v.attrs(#[from(skip)])
+                  let [f] = v.fields
+                  let shape = match f {
+                      ($(#[$attr:meta])* $vis:vis $field:ident : $ty:ty) => { named $field };
+                      _ => { tuple };
+                  }
+                  let target = match shape {
+                      (named $field:ident) => { Self::${v.name} { $field: value } };
+                      _ => { Self::${v.name}(value) };
+                  }
+                  let inner = match f.ty.last_segment {
+                      (Box<$ty:ty $(,)?>) => { $ty };
+                      _ => {};
+                  } {
+                    impl ::std::convert::From<${f.ty}> for ${e.name} {
+                        fn from(value: ${f.ty}) -> Self { $target }
+                    }
+                    ${let [] = v.attrs(from) {
+                        ${let [boxed] = inner.entries(($ty:ty))
+                          let wrapped = match shape {
+                              (named $field:ident) => { Self::${v.name} { $field: ::std::boxed::Box::new(value) } };
+                              _ => { Self::${v.name}(::std::boxed::Box::new(value)) };
+                          } {
+                            impl ::std::convert::From<${boxed.ty}> for ${e.name} {
+                                fn from(value: ${boxed.ty}) -> Self { $wrapped }
+                            }
+                        }}
+                        ${let [] = inner.entries(($ty:ty))
+                          let unwrapped = match shape {
+                              (named $field:ident) => { Self::${v.name} { $field: *value } };
+                              _ => { Self::${v.name}(*value) };
+                          } {
+                            impl ::std::convert::From<::std::boxed::Box<${f.ty}>> for ${e.name} {
+                                fn from(value: ::std::boxed::Box<${f.ty}>) -> Self { $unwrapped }
+                            }
+                        }}
+                    }}
+                }}
+
+                ${let options = match v {
+                      _ => {
+                          ${for a in v.attrs(#[from($ty:ty, with = $with:path)]) { (${a.ty}, with ${a.with}), }}
+                          ${for a in v.attrs(#[from($ty:ty, expr = $expr:expr)]) { (${a.ty}, expr ${a.expr}), }}
+                      };
+                  }
+                  for option in options.entries((($ty:ty, $kind:ident $($body:tt)*)))
+                  let converted = match option.kind {
+                      (with) => { ${option.body}(value) };
+                      (expr) => { ${option.body} };
+                      _ => {};
+                  } {
+                    ${let [] = v.fields {
+                        impl ::std::convert::From<${option.ty}> for ${e.name} {
+                            fn from(value: ${option.ty}) -> Self { Self::${v.name} }
+                        }
+                    }}
+                    ${let [f] = v.fields
+                      let body = match f {
+                          ($(#[$attr:meta])* $vis:vis $field:ident : $ty:ty) => { Self::${v.name} { $field: $converted } };
+                          _ => { Self::${v.name}($converted) };
+                      } {
+                        impl ::std::convert::From<${option.ty}> for ${e.name} {
+                            fn from(value: ${option.ty}) -> Self { $body }
+                        }
+                    }}
+                }}
+            }}
+        }}
+    } reads {
+        ${for v in e.variants {
+            ${for attr in v.attrs(#[from($tag:ident)])
+              let mark = match attr.tag { (skip) => { note(${attr.tag}, skip); }; _ => {}; }
+              { $mark }}
+            ${for attr in v.attrs(#[from($ty:ty, $tag:ident = $arg:expr)])
+              let mark = match attr.tag {
+                  (with) => { note(${attr.tag}, with); };
+                  (expr) => { note(${attr.tag}, expr); };
+                  _ => {};
+              } { $mark }}
+        }}
+    };
+
+    derive() ($s:struct_or_enum) => {
+        ${let params = match s.impl_generics { () => { plain }; _ => {}; }
+          let [_] = params.entries((plain)) {
+            ${let [] = s.attrs(#[from(skip)])
+              let [f] = s.fields
+              let shape = match f {
+                  ($(#[$attr:meta])* $vis:vis $field:ident : $ty:ty) => { named $field };
+                  _ => { tuple };
+              }
+              let target = match shape {
+                  (named $field:ident) => { Self { $field: value } };
+                  _ => { Self(value) };
+              }
+              let inner = match f.ty.last_segment {
+                  (Box<$ty:ty $(,)?>) => { $ty };
+                  _ => {};
+              } {
+                impl ::std::convert::From<${f.ty}> for ${s.name} {
+                    fn from(value: ${f.ty}) -> Self { $target }
+                }
+                ${let [boxed] = inner.entries(($ty:ty))
+                  let wrapped = match shape {
+                      (named $field:ident) => { Self { $field: ::std::boxed::Box::new(value) } };
+                      _ => { Self(::std::boxed::Box::new(value)) };
+                  } {
+                    impl ::std::convert::From<${boxed.ty}> for ${s.name} {
+                        fn from(value: ${boxed.ty}) -> Self { $wrapped }
+                    }
+                }}
+                ${let [] = inner.entries(($ty:ty))
+                  let unwrapped = match shape {
+                      (named $field:ident) => { Self { $field: *value } };
+                      _ => { Self(*value) };
+                  } {
+                    impl ::std::convert::From<::std::boxed::Box<${f.ty}>> for ${s.name} {
+                        fn from(value: ::std::boxed::Box<${f.ty}>) -> Self { $unwrapped }
+                    }
+                }}
+            }}
+
+            ${let options = match s {
+                  _ => {
+                      ${for a in s.attrs(#[from($ty:ty, with = $with:path)]) { (${a.ty}, with ${a.with}), }}
+                      ${for a in s.attrs(#[from($ty:ty, expr = $expr:expr)]) { (${a.ty}, expr ${a.expr}), }}
+                  };
+              }
+              for option in options.entries((($ty:ty, $kind:ident $($body:tt)*)))
+              let converted = match option.kind {
+                  (with) => { ${option.body}(value) };
+                  (expr) => { ${option.body} };
+                  _ => {};
+              } {
+                ${let [] = s.fields {
+                    impl ::std::convert::From<${option.ty}> for ${s.name} {
+                        fn from(value: ${option.ty}) -> Self { $converted }
+                    }
+                }}
+                ${let [f] = s.fields
+                  let body = match f {
+                      ($(#[$attr:meta])* $vis:vis $field:ident : $ty:ty) => { Self { $field: $converted } };
+                      _ => { Self($converted) };
+                  } {
+                    impl ::std::convert::From<${option.ty}> for ${s.name} {
+                        fn from(value: ${option.ty}) -> Self { $body }
+                    }
+                }}
+            }}
+        }}
+    } reads {
+        ${for attr in s.attrs(#[from($tag:ident)])
+          let mark = match attr.tag { (skip) => { note(${attr.tag}, skip); }; _ => {}; }
+          { $mark }}
+        ${for attr in s.attrs(#[from($ty:ty, $tag:ident = $arg:expr)])
+          let mark = match attr.tag {
+              (with) => { note(${attr.tag}, with); };
+              (expr) => { note(${attr.tag}, expr); };
+              _ => {};
+          } { $mark }}
+    };
+}

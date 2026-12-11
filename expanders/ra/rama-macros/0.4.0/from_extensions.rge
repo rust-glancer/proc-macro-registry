@@ -1,0 +1,131 @@
+macro_rules! FromExtensions {
+    derive() ($item:named_struct) => {
+        ${let generics = match item.impl_generics {
+              (<$lt:lifetime>) => { lifetime((), $lt) };
+              () => { lifetime((<'__from_ext>), '__from_ext) };
+              _ => {};
+          }
+          let [g] = generics.entries((lifetime(($($function:tt)*), $lt:lifetime))) {
+            impl ${item.impl_generics} ${item.name}${item.type_generics} ${item.where_clause} {
+                pub fn from_extensions ${g.function}(ext: &${g.lt} ::rama_core::extensions::Extensions) -> Self {
+                    Self {
+                        ${for f in item.fields
+                          let value = match f.ty.last_segment {
+                              (Option<& $lt:lifetime $ty:ty>) => { ext.get_ref::<$ty>() };
+                              (Option<Arc<$ty:ty>>) => { ext.get_arc::<$ty>() };
+                              (Option<$(::)? std::sync::Arc<$ty:ty>>) => { ext.get_arc::<$ty>() };
+                              (Option<(& $lt:lifetime $ty:ty, usize)>) => {
+                                  {
+                                      let mut slot = [None];
+                                      ext.get_many_erased(&[::core::any::TypeId::of::<$ty>()], &mut slot);
+                                      slot[0].and_then(|(piece, rank)| {
+                                          piece.downcast_ref::<$ty>().map(|value| (value, rank))
+                                      })
+                                  }
+                              };
+                              (Option<(Arc<$ty:ty>, usize)>) => {
+                                  {
+                                      let mut slot = [None];
+                                      ext.get_many_erased(&[::core::any::TypeId::of::<$ty>()], &mut slot);
+                                      slot[0].and_then(|(piece, rank)| {
+                                          piece.cloned_downcast::<$ty>().map(|value| (value, rank))
+                                      })
+                                  }
+                              };
+                              _ => { unimplemented!() };
+                          } { ${f.name}: $value, }}
+                    }
+                }
+            }
+        }}
+    };
+
+    derive() ($e:enum_item) => {
+        ${let generics = match e.impl_generics {
+              (<$lt:lifetime>) => { lifetime((), $lt) };
+              () => { lifetime((<'__from_ext>), '__from_ext) };
+              _ => {};
+          }
+          let [g] = generics.entries((lifetime(($($function:tt)*), $lt:lifetime)))
+          let variants = match e {
+              _ => {
+                  ${for v in e.variants
+                    let tuple = match v {
+                        ($(#[$attrs:meta])* $variant:ident ($($fields:tt)*)) => { tuple };
+                        _ => {};
+                    }
+                    let [_] = tuple.entries((tuple))
+                    let [f] = v.fields
+                    let shape = match f.ty {
+                        (& $lt:lifetime $ty:ty) => { extension(reference, plain, ($ty)) };
+                        (Arc<$ty:ty>) => { extension(owned, plain, ($ty)) };
+                        ($(::)? std::sync::Arc<$ty:ty>) => { extension(owned, plain, ($ty)) };
+                        ((& $lt:lifetime $ty:ty, usize)) => { extension(reference, ranked, ($ty)) };
+                        ((Arc<$ty:ty>, usize)) => { extension(owned, ranked, ($ty)) };
+                        _ => {};
+                    }
+                    let [piece] = shape.entries((extension($kind:ident, $rank:ident, ($ty:ty)))) {
+                      variant(${v.name}, ${piece.kind}, ${piece.rank}, (${piece.ty})),
+                  }}
+              };
+          }
+          let rows = match variants {
+              _ => {
+                  ${for _ in variants.entries((variant($name:ident, $kind:ident, $rank:ident, ($ty:ty)))) { (), }}
+              };
+          } {
+            impl<${g.lt}> ::rama_core::extensions::FromExtensionsGroup<${g.lt}>
+                for ${e.name}${e.type_generics} ${e.where_clause}
+            {
+                const TARGETS: usize = (&[$rows] as &[()]).len();
+
+                fn from_ext_targets(targets: &mut [::core::any::TypeId], offset: usize) {
+                    let mut next = offset;
+                    ${for row in variants.entries((variant($name:ident, $kind:ident, $rank:ident, ($ty:ty)))) {
+                        targets[next] = ::core::any::TypeId::of::<${row.ty}>();
+                        next += 1;
+                    }}
+                    let _ = next;
+                }
+
+                fn from_ext_slots(
+                    slots: &[Option<(&${g.lt} ::rama_core::extensions::TypeErasedExtension, usize)>],
+                    offset: usize,
+                ) -> Option<Self> {
+                    let mut next = offset;
+                    let candidates: [Option<(Self, usize)>; Self::TARGETS] = [
+                        ${for row in variants.entries((variant($name:ident, $kind:ident, $rank:ident, ($ty:ty))))
+                          let downcast = match row.kind {
+                              (reference) => { downcast_ref };
+                              _ => { cloned_downcast };
+                          }
+                          let value = match row.rank {
+                              (ranked) => { (value, rank) };
+                              _ => { value };
+                          } {
+                            {
+                                let slot = slots[next];
+                                next += 1;
+                                slot.and_then(|(piece, rank)| {
+                                    piece.$downcast::<${row.ty}>().map(|value| (Self::${row.name}($value), rank))
+                                })
+                            },
+                        }}
+                    ];
+                    let _ = next;
+                    candidates.into_iter().flatten().min_by_key(|(_, rank)| *rank).map(|(value, _)| value)
+                }
+            }
+
+            impl ${e.impl_generics} ${e.name}${e.type_generics} ${e.where_clause} {
+                pub fn from_extensions ${g.function}(ext: &${g.lt} ::rama_core::extensions::Extensions) -> Option<Self> {
+                    let mut types = [::core::any::TypeId::of::<()>(); (&[$rows] as &[()]).len()];
+                    let mut slots = [None; (&[$rows] as &[()]).len()];
+                    <Self as ::rama_core::extensions::FromExtensionsGroup<${g.lt}>>::from_ext_targets(&mut types, 0);
+                    ext.get_many_erased(&types, &mut slots);
+                    <Self as ::rama_core::extensions::FromExtensionsGroup<${g.lt}>>::from_ext_slots(&slots, 0)
+                }
+            }
+        }}
+    };
+}

@@ -1,0 +1,63 @@
+macro_rules! Builder {
+    derive() ($s:named_struct) => {
+        ${when none {
+            for field in s.fields
+            for attr in field.attrs(#[builder($($args:tt)*)])
+            for opt in attr.args.entries(
+                (rename = $name:literal),
+                (ty_override = $type:literal),
+                (optional = $flag:literal),
+                (ignore = $flag:literal),
+                (skip_setter = $flag:literal)
+            )
+        }
+        {
+            impl ${s.impl_generics} ${s.name}${s.type_generics} ${s.where_clause} {
+                pub fn new(
+                    ${for f in s.fields
+                      let [] = f.options(builder, (ignore))
+                      let [] = f.options(builder, (optional))
+                      let selected_type = match f.name {
+                          _ => { ${for opt in f.options(builder, (ty_override = $ty:path)) { (${opt.ty}) }} };
+                      }
+                      let ty = match selected_type {
+                          () => { ${f.ty} };
+                          (($ty:path)) => { $ty };
+                          _ => {};
+                      }
+                      sep(,) { ${f.name}: impl Into<$ty> }}
+                ) -> Self {
+                    unimplemented!()
+                }
+
+                ${for f in s.fields
+                  let [] = f.options(builder, (ignore))
+                  let [] = f.options(builder, (skip_setter))
+                  let [_] = f.options(builder, (optional))
+                  let [_] = f.options(builder, (default = $default:path))
+                  let selected_type = match f.name {
+                      _ => { ${for opt in f.options(builder, (ty_override = $ty:path)) { (${opt.ty}) }} };
+                  }
+                  let ty = match selected_type {
+                      () => { ${f.ty} };
+                      (($ty:path)) => { $ty };
+                      _ => {};
+                  }
+                  {
+                    pub fn ${f.name}(mut self, ${f.name}: impl Into<$ty>) -> Self {
+                        self.${f.name} = ${f.name}.into();
+                        self
+                    }
+                }}
+            }
+        }}
+    } reads {
+        ${for attr in s.attrs(#[builder($($args:tt)*)])
+          for opt in attr.args.entries((build_with = $hook:path))
+          { expr(${opt.hook}); }}
+        ${for field in s.fields
+          for attr in field.attrs(#[builder($($args:tt)*)])
+          for opt in attr.args.entries((default = $value:path))
+          { expr(${opt.value}); }}
+    };
+}

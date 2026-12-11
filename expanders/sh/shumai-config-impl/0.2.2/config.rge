@@ -1,0 +1,61 @@
+macro_rules! config {
+    attr($($args:tt)*) ($d:named_struct) => {
+        ${let file = match d.name {
+            _ => { ${for option in args.entries((path = $path:literal)) { ${option.path} }} };
+        }
+          let projection = match file {
+              ($path:literal) => {
+                  ${let matrix = match d.name { _ => { ${concat(${d.name}, Matrix)} }; }
+                    when none { for field in d.fields
+                                let [_] = field.name.entries((threads))
+                                for helper in field.attrs(matrix) }
+                    {
+                      pub struct ${matrix} {
+                          ${for field in d.fields
+                            let ty = match field.ty {
+                                (Option < $item:ty $(,)? >) => {
+                                    ::std::option::Option<::std::vec::Vec<$item>>
+                                };
+                                _ => {
+                                    ::std::vec::Vec<${field.ty}>
+                                };
+                            } {
+                                ${when any { for helper in field.attrs(#[matrix]) } {
+                                    ${field.name}: ${ty},
+                                }}
+                                ${when none { for helper in field.attrs(#[matrix]) } {
+                                    ${field.name}: ${field.ty},
+                                }}
+                          }}
+                      }
+
+                      impl ${matrix} {
+                          pub fn unfold(&self) -> ::std::vec::Vec<${d.name}> { unimplemented!() }
+                      }
+
+                      #[derive(Debug, Clone, ::shumai::ShumaiConfig, ::shumai::__dep::serde::Serialize, ::shumai::__dep::serde::Deserialize)]
+                      $d
+
+                      impl ${d.name} {
+                          pub fn load() -> ::std::option::Option<::std::vec::Vec<${d.name}>> { unimplemented!() }
+                      }
+
+                      impl ::shumai::BenchConfig for ${d.name} {
+                          fn name(&self) -> &String { &self.name }
+                          fn thread(&self) -> &[usize] { &self.threads }
+                          fn bench_sec(&self) -> usize { self.time }
+                      }
+                  }}
+              };
+              _ => {};
+          } { $projection }}
+    } reads {
+        ${for option in args.entries((path = $path:literal)) { note(${option.path}, path); }}
+        ${for field in d.fields
+          for attr in field.attrs(#[$name:ident])
+          let hint = match attr.name {
+              (matrix) => { note(${attr.name}, matrix); };
+              _ => {};
+          } { $hint }}
+    };
+}

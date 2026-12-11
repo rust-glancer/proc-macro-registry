@@ -1,0 +1,37 @@
+macro_rules! test {
+    attr($($args:tt)*) ($function:fn_item) => {
+        ${let options = match args {
+              () => { supported };
+              (num_threads = $count:literal $(,)?) => { supported };
+              (env_logger = $logger:literal $(,)?) => { supported };
+              (num_threads = $count:literal, env_logger = $logger:literal $(,)?) => { supported };
+              (env_logger = $logger:literal, num_threads = $count:literal $(,)?) => { supported };
+              _ => {};
+          }
+          let [_] = options.entries((supported))
+          let rewritten = match function {
+              ($(#[$attr:meta])* $vis:vis $(async)? fn $name:ident($($params:tt)*) $(-> $ret:ty)? $body:block) => {
+                  ${let output = match ret { () => {}; _ => { -> $ret }; }
+                    {
+                        #[::std::prelude::v1::test]
+                        ${function.outer_attrs}
+                        $vis fn $name($params) $output {
+                            ${let [_] = args.entries((env_logger = $logger:literal)) {
+                                let _ = env_logger::builder().is_test(true).try_init();
+                            }}
+                            let block = async $body;
+                            photonio::runtime::Builder::new()
+                                ${let [threads] = args.entries((num_threads = $count:literal)) {
+                                    .num_threads(${threads.count})
+                                }}
+                                .build()
+                                .expect("failed to build runtime")
+                                .block_on(block)
+                        }
+                    }}
+              };
+              _ => { $function };
+          }
+          { $rewritten }}
+    };
+}

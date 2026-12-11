@@ -1,0 +1,80 @@
+macro_rules! process_register_block {
+    attr(peripheral_name = $peripheral:literal, register_base_addr = $address:literal,
+        states = [$(($state:ident)),+ $(,)?]
+    ) ($(#[repr(C)])? $vis:vis struct $name:ident {
+        #[RegAttributes([$valid:ident $(, $other_states:ident)* $(,)?], ReadOnly)]
+        $field_vis:vis $field:ident : ReadOnly<$width:ident, $register:path> $(,)?
+    }) => {
+        use abacus_registers::{AbacusStaticRef, Reg, State, StateEnum};
+        use abacus_registers::tock_registers::{fields::Field, RegisterLongName, UIntLike};
+
+        pub struct ${concat($peripheral, Registers)}<S: State> {
+            reg: AbacusStaticRef<Block<S>>,
+        }
+
+        impl<S: State> ${concat($peripheral, Registers)}<S> {
+            pub const unsafe fn new(base_addr: usize) -> Self {
+                ::core::unimplemented!()
+            }
+        }
+
+        impl<S: State> ::core::ops::Deref for ${concat($peripheral, Registers)}<S> {
+            type Target = Block<S>;
+
+            fn deref(&self) -> &Self::Target {
+                ::core::ops::Deref::deref(&self.reg)
+            }
+        }
+
+        pub enum ${concat($peripheral, StateEnum)} {
+            $($state(${concat($peripheral, Registers)}<$state>)),+
+        }
+
+        impl StateEnum for ${concat($peripheral, StateEnum)} {
+            fn sync_state(self) -> Self { self }
+        }
+
+        $(
+            pub struct $state {}
+            impl State for $state {}
+
+            impl Reg for ${concat($peripheral, Registers)}<$state> {
+                type StateEnum = ${concat($peripheral, StateEnum)};
+            }
+
+            impl From<${concat($peripheral, Registers)}<$state>>
+                for ${concat($peripheral, StateEnum)} {
+                fn from(reg: ${concat($peripheral, Registers)}<$state>) -> Self {
+                    Self::$state(reg)
+                }
+            }
+
+            impl ::core::convert::TryFrom<${concat($peripheral, StateEnum)}>
+                for ${concat($peripheral, Registers)}<$state> {
+                type Error = ${concat($peripheral, StateEnum)};
+
+                fn try_from(reg: Self::Error) -> Result<Self, Self::Error> {
+                    match reg {
+                        ${concat($peripheral, StateEnum)}::$state(reg) => Ok(reg),
+                        other => Err(other),
+                    }
+                }
+            }
+        )+
+
+        #[repr(C)]
+        pub struct Block<S: State> {
+            pub $field: ReadOnlyRegister<$width, $register, S>,
+        }
+
+        struct ReadOnlyRegister<T: UIntLike, R: RegisterLongName, S: State> {
+            reg: ReadOnly<T, R>,
+            associated_state: ::core::marker::PhantomData<S>,
+        }
+
+        impl ReadOnlyRegister<$width, $register, $valid> {
+            pub fn get(&self) -> $width { ::core::unimplemented!() }
+            pub fn read(&self, field: Field<$width, $register>) -> $width { ::core::unimplemented!() }
+        }
+    };
+}

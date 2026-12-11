@@ -1,0 +1,94 @@
+macro_rules! struct_to_gts_schema {
+    attr($($args:tt)*) ($d:named_struct) => {
+        ${
+          let params = match d.impl_generics { () => { concrete }; _ => {}; }
+          let [_] = params.entries((concrete))
+          let [_] = args.entries((base = true))
+          let [_] = args.entries((dir_path = $path:literal))
+          let [description] = args.entries((description = $value:literal))
+          let [properties] = args.entries((properties = $value:literal))
+          when none {
+              let [_] = args.entries((gts_abstract = true))
+              let [_] = args.entries((gts_final = true))
+          }
+          let schema_id = match d.name {
+              _ => {
+                  ${for opt in args.entries((type_id = $id:literal), (schema_id = $id:literal)) { (${opt.id}) }}
+                  ${for opt in args.entries((type_id = gts_id!($suffix:literal)), (schema_id = gts_id!($suffix:literal))) {
+                      (::core::concat!("gts.", ${opt.suffix}))
+                  }}
+              };
+          }
+          let [id] = schema_id.entries((($id:expr)))
+          let abstract_flag = match d.name {
+              _ => { ${when any { for opt in args.entries((gts_abstract = true)) } { true }} };
+          }
+          let final_flag = match d.name {
+              _ => { ${when any { for opt in args.entries((gts_final = true)) } { true }} };
+          }
+          {
+              ${when none {
+                  for attr in d.attrs(#[derive($($args:tt)*)])
+                  for existing in attr.args.entries((JsonSchema), (schemars::JsonSchema), (::schemars::JsonSchema))
+              } { #[derive(schemars::JsonSchema)] }}
+              ${when none {
+                  for attr in d.attrs(#[derive($($args:tt)*)])
+                  for existing in attr.args.entries((Serialize), (serde::Serialize), (::serde::Serialize))
+              } { #[derive(serde::Serialize)] }}
+              ${when none {
+                  for attr in d.attrs(#[derive($($args:tt)*)])
+                  for existing in attr.args.entries((Deserialize), (serde::Deserialize), (::serde::Deserialize))
+              } { #[derive(serde::Deserialize)] }}
+              $d
+
+              impl ${d.name} ${d.where_clause} {
+                  const GTS_SCHEMA_DESCRIPTION: &'static str = ${description.value};
+                  const GTS_SCHEMA_PROPERTIES: &'static str = ${properties.value};
+
+                  pub fn gts_type_id() -> &'static ::gts::gts::GtsTypeId {
+                      static ID: std::sync::LazyLock<::gts::gts::GtsTypeId> =
+                          std::sync::LazyLock::new(|| ::gts::gts::GtsTypeId::new(${id.id}));
+                      &ID
+                  }
+
+                  pub fn gts_base_type_id() -> Option<&'static ::gts::gts::GtsTypeId> { None }
+
+                  #[deprecated(since = "0.10.0", note = "renamed to `gts_type_id`")]
+                  pub fn gts_schema_id() -> &'static ::gts::gts::GtsTypeId { Self::gts_type_id() }
+
+                  #[deprecated(since = "0.10.0", note = "renamed to `gts_base_type_id`")]
+                  pub fn gts_base_schema_id() -> Option<&'static ::gts::gts::GtsTypeId> { Self::gts_base_type_id() }
+
+                  pub fn gts_make_instance_id(segment: &str) -> ::gts::GtsInstanceId {
+                      ::gts::GtsInstanceId::new(${id.id}, segment)
+                  }
+
+                  pub const __GTS_SCHEMA_DECLARATION: ::gts::schema::SchemaDeclaration =
+                      ::gts::schema::SchemaDeclaration::of::<Self>();
+
+                  pub fn gts_schema_with_refs_as_string() -> String { unimplemented!() }
+
+                  pub fn gts_schema_with_refs_as_string_pretty() -> String { unimplemented!() }
+
+                  pub fn gts_instance_json(&self) -> serde_json::Value { unimplemented!() }
+
+                  pub fn gts_instance_json_as_string(&self) -> String { unimplemented!() }
+
+                  pub fn gts_instance_json_as_string_pretty(&self) -> String { unimplemented!() }
+              }
+
+              impl ::gts::GtsSchema for ${d.name} ${d.where_clause} {
+                  const TYPE_ID: &'static str = ${id.id};
+
+                  ${let [_] = abstract_flag.entries((true)) { const GTS_ABSTRACT: bool = true; }}
+                  ${let [_] = final_flag.entries((true)) { const GTS_FINAL: bool = true; }}
+
+                  fn gts_schema_with_refs() -> serde_json::Value { unimplemented!() }
+              }
+          }}
+    } reads {
+        ${for opt in args.entries((base = $path:path)) { ty(${opt.path}); note(${opt.head}, parent); }}
+        ${for opt in args.entries((type_id = $id:expr), (schema_id = $id:expr)) { note(${opt.head}, type_id); }}
+        ${for opt in args.entries((properties = $value:literal)) { note(${opt.head}, properties); }}
+    };
+}

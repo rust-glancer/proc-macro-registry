@@ -1,0 +1,38 @@
+macro_rules! endpoint {
+    attr($($args:tt)*) ($f:fn_item) => {
+        #[allow(non_camel_case_types)]
+        #[derive(Debug)]
+        ${f.vis} struct ${f.name};
+
+        impl ${f.name} { $f }
+
+        #[::salvo::async_trait]
+        impl ::salvo::Handler for ${f.name} {
+            async fn handle(
+                &self,
+                req: &mut ::salvo::Request,
+                depot: &mut ::salvo::Depot,
+                res: &mut ::salvo::Response,
+                ctrl: &mut ::salvo::FlowCtrl,
+            ) {
+                ${let dispatch = match f {
+                    ($(#[$attributes:meta])* $vis:vis async fn $name:ident() -> $ty:ty $body:block) => {
+                        ::salvo::Writer::write(Self::$name().await, req, depot, res).await;
+                    };
+                    ($(#[$attributes:meta])* $vis:vis async fn $name:ident() $body:block) => {
+                        Self::$name().await;
+                    };
+                    _ => { unimplemented!() };
+                } { $dispatch }}
+            }
+        }
+    } reads {
+        ${for option in args.entries((operation_id = $value:expr)) {
+            note(${option.head}, operation_id);
+            expr(${option.value});
+        }}
+        ${for option in args.entries((tags($($values:expr),* $(,)?))) {
+            note(${option.head}, tags);
+        }}
+    };
+}

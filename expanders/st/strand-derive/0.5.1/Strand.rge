@@ -1,0 +1,99 @@
+macro_rules! Strand {
+    derive() ($item:named_struct) => {
+        ${let plain = match item.impl_generics { () => { yes }; _ => {}; }
+          for owner in plain.entries((yes))
+          when none {
+              for field in item.fields
+              when any { for marker in field.attrs(strand) }
+              let valid = match field.name {
+                  _ => {
+                      ${let [_] = field.attrs(strand)
+                        let [_] = field.attrs(#[strand(default = $value:expr $(,)?)])
+                        { yes }}
+                  };
+              }
+              let [] = valid.entries((yes))
+          }
+        {
+            impl ::roped::strand::Strand for ${item.name} {
+                type State = <Self as ::roped::command::Command>::State;
+                type Err = <Self as ::roped::command::Command>::Err;
+
+                fn run(
+                    state: &mut Self::State,
+                    raw_input: Option<::roped::parsr::parser::trimmed::Trimmed<str>>,
+                    index: usize,
+                ) -> Result<(), ::roped::error::Error<Self::Err>> {
+                    let mut input = raw_input;
+                    let mut index = index;
+
+                    ${for field in item.fields let [] = field.attrs(strand) {
+                        let current = input.ok_or_else(|| ::roped::error::Error::Internal(
+                            ::roped::error::InternalError {
+                                index,
+                                variant: ::roped::error::ErrorType::Expected(::roped::error::ArgType::Arg),
+                            },
+                        ))?;
+                        let pair = current.parse_once();
+                        let ${field.name}: ${field.ty} =
+                            ::std::str::FromStr::from_str(pair.arg.get_internal()).map_err(|_| {
+                                ::roped::error::Error::Internal(::roped::error::InternalError {
+                                    index,
+                                    variant: ::roped::error::ErrorType::Parse(::roped::error::ParseErr {
+                                        arg: pair.arg.get_internal().to_string(),
+                                        parse_type: ::roped::error::ArgType::Arg,
+                                    }),
+                                })
+                            })?;
+                        index += 1;
+                        input = pair.trail;
+                    }}
+
+                    ${for field in item.fields
+                      let [default] = field.attrs(#[strand(default = $value:expr $(,)?)])
+                      {
+                        let ${field.name}: ${field.ty} = match input {
+                            Some(current) => {
+                                let pair = current.parse_once();
+                                let parsed = ::std::str::FromStr::from_str(pair.arg.get_internal()).map_err(|_| {
+                                    ::roped::error::Error::Internal(::roped::error::InternalError {
+                                        index,
+                                        variant: ::roped::error::ErrorType::Parse(::roped::error::ParseErr {
+                                            arg: pair.arg.get_internal().to_string(),
+                                            parse_type: ::roped::error::ArgType::Arg,
+                                        }),
+                                    })
+                                })?;
+                                input = pair.trail;
+                                parsed
+                            }
+                            None => ${default.value},
+                        };
+                        index += 1;
+                    }}
+
+                    let command = Self { ${for field in item.fields { ${field.name}, }} };
+                    if let Some(overflow) = input {
+                        return Err(::roped::error::Error::Internal(::roped::error::InternalError {
+                            index,
+                            variant: ::roped::error::ErrorType::Unexpected(
+                                overflow.parse_once().arg.get_internal().to_string(),
+                            ),
+                        }));
+                    }
+                    command.action(state).map_err(::roped::error::Error::Err)
+                }
+            }
+        }}
+    } reads {
+        ${for field in item.fields for attr in field.attrs(#[strand($($args:tt)*)])
+          for option in attr.args.entries((default = $value:expr), (flag = $name:literal), (trail))
+          let help = match option.head {
+              (default) => { note(${option.head}, default); };
+              (flag) => { note(${option.head}, flag); };
+              (trail) => { note(${option.head}, trail); };
+              _ => {};
+          }
+          { $help }}
+    };
+}

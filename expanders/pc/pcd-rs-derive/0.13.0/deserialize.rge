@@ -1,0 +1,78 @@
+macro_rules! PcdDeserialize {
+    derive() ($d:named_struct) => {
+        ${let supported = match d.type_generics { () => { plain }; _ => {}; }
+          let [allowed] = supported.entries((plain))
+          let schema = match d.name {
+              _ => {
+                  ${for f in d.fields
+                    let type_info = match f.ty {
+                      ([$kind:ident; $count:expr]) => { ($kind [Some($count)]), };
+                      (Vec<$kind:ident $(,)? >) => { ($kind [None]), };
+                      ($kind:ident) => { ($kind [Some(1)]), };
+                      _ => { (unsupported [0]), };
+                    }
+                    for item in type_info.entries((($kind:ident [$($count:tt)*])))
+                    let kind = match item.kind {
+                          (u8) => { U8 };
+                          (u16) => { U16 };
+                          (u32) => { U32 };
+                          (u64) => { U64 };
+                          (i8) => { I8 };
+                          (i16) => { I16 };
+                          (i32) => { I32 };
+                          (i64) => { I64 };
+                          (f32) => { F32 };
+                          (f64) => { F64 };
+                          (Rgb) => { F32 };
+                          (Rgba) => { F32 };
+                          _ => { unsupported };
+                    }
+                    let renamed = match f.name {
+                        _ => {
+                            ${for attr in f.attrs(#[pcd($($args:tt)*)])
+                              for opt in attr.args.entries((rename = $name:literal)) { ${opt.name} }}
+                        };
+                    }
+                    let name = match renamed {
+                        ($name:literal) => { $name };
+                        _ => { stringify!(${f.name}) };
+                    }
+                    {
+                        (${kind} [${when any { for ignored in f.options(pcd, (ignore)) } { None }}
+                                  ${when none { for ignored in f.options(pcd, (ignore)) } { Some((${name}).to_owned()) }}] [${item.count}]),
+                    }}
+              };
+          }
+          when none {
+              for field in schema.entries((($kind:ident [$($name:tt)*] [$($count:tt)*])))
+              let invalid = match field.kind { (unsupported) => { bad }; _ => {}; }
+              let [found] = invalid.entries((bad))
+          }
+
+          {
+            impl ::pcd_rs::record::PcdDeserialize for ${d.name} {
+                fn is_dynamic() -> bool { false }
+
+                fn read_spec() -> Vec<(Option<String>, ::pcd_rs::metas::ValueKind, Option<usize>)> {
+                    vec![
+                        ${for field in schema.entries((($kind:ident [$($name:tt)*] [$($count:tt)*]))) {
+                            (${field.name}, ::pcd_rs::metas::ValueKind::${field.kind}, ${field.count}),
+                        }}
+                    ]
+                }
+
+                fn read_chunk<R: std::io::BufRead>(reader: &mut R, field_defs: &::pcd_rs::metas::Schema)
+                    -> ::pcd_rs::Result<Self> { unimplemented!() }
+
+                fn read_line<R: std::io::BufRead>(reader: &mut R, field_defs: &::pcd_rs::metas::Schema)
+                    -> ::pcd_rs::Result<Self> { unimplemented!() }
+            }
+        }}
+    } reads {
+        ${for f in d.fields
+          for attr in f.attrs(#[pcd($($args:tt)*)]) {
+            ${for opt in attr.args.entries((rename = $name:literal)) { note(${opt.name}, rename); }}
+            ${for opt in attr.args.entries((ignore)) { note(${opt.head}, ignore); }}
+        }}
+    };
+}

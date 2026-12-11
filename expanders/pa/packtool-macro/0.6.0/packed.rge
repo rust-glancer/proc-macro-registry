@@ -1,0 +1,144 @@
+macro_rules! Packed {
+    derive() ($record:named_struct) => {
+        ${let generic = match record.impl_generics {
+            () => { () };
+            (<$t:ident>) => { (<$t: ::packtool::Packed>) };
+            (<$t:ident, $u:ident>) => { (<$t: ::packtool::Packed, $u: ::packtool::Packed>) };
+            _ => {};
+        }
+        let [p] = generic.entries((($($params:tt)*))) {
+            impl ${p.params} ${record.name}${record.type_generics} ${record.where_clause} {
+                ${for field in record.fields
+                  when none { for opt in field.options(packed, (accessor = false)) }
+                  when none { for opt in field.options(packed, (accessor = $name:literal))
+                      let named = match opt.name {
+                          (true) => {};
+                          (false) => {};
+                          _ => { (custom) };
+                      }
+                      let [_] = named.entries(((custom))) } {
+                    pub fn ${field.name}<'a>(view: ::packtool::View<'a, Self>) -> ::packtool::View<'a, ${field.ty}> {
+                        let mut offset = 0;
+                        ${for other in record.fields {
+                            if stringify!(${other.name}) == stringify!(${field.name}) {
+                                let end = offset + <${field.ty} as Packed>::SIZE;
+                                return ::packtool::View::unchecked_from_slice(&view.as_slice()[offset..end]);
+                            }
+                            offset += <${other.ty} as Packed>::SIZE;
+                        }}
+                        unreachable!()
+                    }
+                }}
+            }
+
+            impl ${p.params} Packed for ${record.name}${record.type_generics} ${record.where_clause} {
+                const SIZE: usize = 0 ${for field in record.fields { + <${field.ty} as Packed>::SIZE }};
+
+                fn unchecked_read_from_slice(slice: &[u8]) -> Self {
+                    let mut offset = 0;
+                    Self {
+                        ${for field in record.fields {
+                            ${field.name}: {
+                                let start = offset;
+                            offset += <${field.ty} as Packed>::SIZE;
+                            <${field.ty} as Packed>::unchecked_read_from_slice(&slice[start..offset])
+                            },
+                        }}
+                    }
+                }
+
+                fn unchecked_write_to_slice(&self, slice: &mut [u8]) {
+                    let mut offset = 0;
+                    ${for field in record.fields {
+                        let start = offset;
+                    offset += <${field.ty} as Packed>::SIZE;
+                    self.${field.name}.unchecked_write_to_slice(&mut slice[start..offset]);
+                    }}
+                }
+
+                fn check(slice: &[u8]) -> Result<(), ::packtool::Error> {
+                    use ::packtool::Context as _;
+                    let mut offset = 0;
+                    ${for field in record.fields {
+                        let start = offset;
+                    offset += <${field.ty} as Packed>::SIZE;
+                    <${field.ty} as Packed>::check(&slice[start..offset])
+                        .context(::packtool::Error::invalid_field::<${field.ty}>(stringify!(${field.name})))?;
+                    }}
+                    Ok(())
+                }
+            }
+        }}
+    };
+
+    derive() ($record:tuple_struct) => {
+        ${let generic = match record.impl_generics {
+            () => { () };
+            (<$t:ident>) => { (<$t: ::packtool::Packed>) };
+            (<$t:ident, $u:ident>) => { (<$t: ::packtool::Packed, $u: ::packtool::Packed>) };
+            _ => {};
+        }
+        let [p] = generic.entries((($($params:tt)*)))
+        let [field] = record.fields {
+            impl ${p.params} ${record.name}${record.type_generics} ${record.where_clause} {
+                ${when none { for opt in field.options(packed, (accessor = false)) }
+                  when none { for opt in field.options(packed, (accessor = $name:literal))
+                      let named = match opt.name {
+                          (true) => {};
+                          (false) => {};
+                          _ => { (custom) };
+                      }
+                      let [_] = named.entries(((custom))) } {
+                    pub fn _0<'a>(view: ::packtool::View<'a, Self>) -> ::packtool::View<'a, ${field.ty}> {
+                        ::packtool::View::unchecked_from_slice(&view.as_slice()[.. <${field.ty} as Packed>::SIZE])
+                    }
+                }}
+            }
+
+            impl ${p.params} Packed for ${record.name}${record.type_generics} ${record.where_clause} {
+                const SIZE: usize = <${field.ty} as Packed>::SIZE;
+
+                fn unchecked_read_from_slice(slice: &[u8]) -> Self {
+                    Self(<${field.ty} as Packed>::unchecked_read_from_slice(&slice[.. Self::SIZE]))
+                }
+
+                fn unchecked_write_to_slice(&self, slice: &mut [u8]) {
+                    self.0.unchecked_write_to_slice(&mut slice[.. Self::SIZE]);
+                }
+
+                fn check(slice: &[u8]) -> Result<(), ::packtool::Error> {
+                    use ::packtool::Context as _;
+                    <${field.ty} as Packed>::check(&slice[.. Self::SIZE])
+                        .context(::packtool::Error::invalid_tuple::<${field.ty}>(0))?;
+                    Ok(())
+                }
+            }
+        }}
+    };
+
+    derive() ($unit:unit_struct) => {
+        ${let [value] = unit.options(packed, (value($path:path)))
+          let [] = unit.type_generics.entries(($($args:tt)+))
+          let [] = unit.options(packed, (fallback))
+          let [] = unit.options(packed, (accessor = $option:literal))
+          let [] = unit.options(packed, (value = $literal:literal)) {
+              impl Packed for ${unit.name} {
+                  const SIZE: usize = ::std::mem::size_of_val(&${value.path});
+
+                  fn unchecked_read_from_slice(_: &[u8]) -> Self {
+                      Self
+                  }
+
+                  fn unchecked_write_to_slice(&self, slice: &mut [u8]) {
+                      ${value.path}.unchecked_write_to_slice(slice);
+                  }
+
+                  fn check(_: &[u8]) -> Result<(), ::packtool::Error> {
+                      ::core::unimplemented!()
+                  }
+              }
+          }}
+    } reads {
+        ${for value in unit.options(packed, (value($path:path))) { expr(${value.path}); }}
+    };
+}

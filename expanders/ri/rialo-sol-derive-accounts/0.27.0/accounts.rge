@@ -1,0 +1,152 @@
+macro_rules! Accounts {
+    derive() ($d:named_struct) => {
+        ${let lifetimes = match d.impl_generics {
+              () => { ('info) };
+              (<$lt:lifetime $(,)?>) => { ($lt) };
+              _ => {};
+          }
+          let [lifetime] = lifetimes.entries((($lt:lifetime)))
+          let [] = d.attrs(event_cpi)
+          let bumps_name = match d.name {
+              _ => { ${concat(${d.name}, Bumps)} };
+          }
+          let bump_members = match d.name {
+              _ => {
+                  ${for field in d.fields
+                    let account = match field.ty {
+                        (Option<Box<Account<$lt:lifetime, $ty:ty $(,)?>>>) => { (optional Account) };
+                        (Option<Box<InterfaceAccount<$lt:lifetime, $ty:ty $(,)?>>>) => { (optional InterfaceAccount) };
+                        (Option<rialo_sol_lang::prelude::$name:ident<$lt:lifetime $(, $ty:ty)* $(,)?>>) => { (optional $name) };
+                        (Option<rialo_sol_lang::$name:ident<$lt:lifetime $(, $ty:ty)* $(,)?>>) => { (optional $name) };
+                        (Option<$name:ident<$lt:lifetime $(, $ty:ty)* $(,)?>>) => { (optional $name) };
+                        (Box<Account<$lt:lifetime, $ty:ty $(,)?>>) => { (boxed Account) };
+                        (Box<InterfaceAccount<$lt:lifetime, $ty:ty $(,)?>>) => { (boxed InterfaceAccount) };
+                        (rialo_sol_lang::prelude::$name:ident<$lt:lifetime $(, $ty:ty)* $(,)?>) => { (qualified $name) };
+                        (rialo_sol_lang::$name:ident<$lt:lifetime $(, $ty:ty)* $(,)?>) => { (qualified $name) };
+                        ($name:ident<$lt:lifetime $(, $ty:ty)* $(,)?>) => { (plain $name) };
+                        ($name:ident) => { (plain $name) };
+                        _ => { (unknown Unrecognized) };
+                    }
+                    let [shape] = account.entries((($kind:ident $ty:ident)))
+                    let category = match shape.ty {
+                        (AccountInfo) => { builtin };
+                        (UncheckedAccount) => { builtin };
+                        (Signer) => { builtin };
+                        (SystemAccount) => { builtin };
+                        (ProgramData) => { builtin };
+                        (Sysvar) => { builtin };
+                        (AccountLoader) => { builtin };
+                        (Account) => { builtin };
+                        (LazyAccount) => { builtin };
+                        (Program) => { builtin };
+                        (Interface) => { builtin };
+                        (InterfaceAccount) => { builtin };
+                        _ => {};
+                    }
+                    let needs_bump = match shape.kind {
+                        (optional) => { (Option<u8> => None) };
+                        _ => { (u8 => u8::MAX) };
+                    }
+                    {
+                        ${let [] = category.entries((builtin))
+                          let [_] = shape.kind.entries((plain))
+                          {
+                              (member ${field.name}: ${concat(${shape.ty}, Bumps)} => Default::default()),
+                          }}
+                        ${let [] = category.entries((builtin))
+                          let [] = shape.kind.entries((plain))
+                          { (unavailable ${field.name}: () => ()), }}
+                        ${when any {
+                            for attr in field.attrs(#[account(seeds = $value:expr, bump $(,)?)])
+                        }
+                        {
+                            ${let [_] = category.entries((builtin))
+                              let [bump] = needs_bump.entries((($ty:ty => $value:expr)))
+                              {
+                                  (member ${field.name}: ${bump.ty} => ${bump.value}),
+                              }}
+                        }}
+                    }}
+              };
+          }
+          when none {
+              for record in bump_members.entries((($kind:ident $name:ident : $ty:ty => $value:expr)))
+              let [_] = record.kind.entries((unavailable))
+          }
+          {
+              #[derive(Debug)]
+              pub struct ${bumps_name} {
+                  ${for member in bump_members.entries(((member $name:ident : $ty:ty => $value:expr))) {
+                      pub ${member.name}: ${member.ty},
+                  }}
+              }
+
+              impl Default for ${bumps_name} {
+                  fn default() -> Self {
+                      Self {
+                          ${for member in bump_members.entries(((member $name:ident : $ty:ty => $value:expr))) {
+                              ${member.name}: ${member.value},
+                          }}
+                      }
+                  }
+              }
+
+              impl<${lifetime.lt}> rialo_sol_lang::Bumps for ${d.name}${d.type_generics} ${d.where_clause} {
+                  type Bumps = ${bumps_name};
+              }
+
+              #[automatically_derived]
+              impl ${d.impl_generics} rialo_sol_lang::ToAccountMetas for ${d.name}${d.type_generics} ${d.where_clause} {
+                  fn to_account_metas(
+                      &self,
+                      is_signer: Option<bool>,
+                  ) -> Vec<rialo_sol_lang::rialo_s_program::instruction::AccountMeta> {
+                      unimplemented!()
+                  }
+              }
+
+              #[automatically_derived]
+              impl<${lifetime.lt}> rialo_sol_lang::ToAccountInfos<${lifetime.lt}> for ${d.name}${d.type_generics} ${d.where_clause} {
+                  fn to_account_infos(&self) -> Vec<rialo_sol_lang::rialo_s_program::account_info::AccountInfo<${lifetime.lt}>> {
+                      let mut account_infos = vec![];
+                      ${for field in d.fields {
+                          account_infos.extend(rialo_sol_lang::ToAccountInfos::to_account_infos(&self.${field.name}));
+                      }}
+                      account_infos
+                  }
+              }
+
+              #[automatically_derived]
+              impl<${lifetime.lt}> rialo_sol_lang::Accounts<${lifetime.lt}, ${bumps_name}> for ${d.name}${d.type_generics} ${d.where_clause} {
+                  fn try_accounts(
+                      program_id: &rialo_sol_lang::rialo_s_program::pubkey::Pubkey,
+                      accounts: &mut &${lifetime.lt} [rialo_sol_lang::rialo_s_program::account_info::AccountInfo<${lifetime.lt}>],
+                      ix_data: &[u8],
+                      bumps: &mut ${bumps_name},
+                      reallocs: &mut ::std::collections::BTreeSet<rialo_sol_lang::rialo_s_program::pubkey::Pubkey>,
+                  ) -> rialo_sol_lang::Result<Self> {
+                      unimplemented!()
+                  }
+              }
+
+              #[automatically_derived]
+              impl<${lifetime.lt}> rialo_sol_lang::AccountsExit<${lifetime.lt}> for ${d.name}${d.type_generics} ${d.where_clause} {
+                  fn exit(&self, program_id: &rialo_sol_lang::rialo_s_program::pubkey::Pubkey) -> rialo_sol_lang::Result<()> {
+                      unimplemented!()
+                  }
+              }
+          }}
+    } reads {
+        ${for attr in d.attrs(#[instruction($($args:tt)*)])
+          for param in attr.args.entries(($name:ident : $ty:ty)) {
+              ty(${param.ty});
+          }}
+        ${for field in d.fields for attr in field.attrs(#[account($($args:tt)*)]) {
+            ${for opt in attr.args.entries((seeds = $value:expr)) { note(${opt.head}, seeds); }}
+            ${for opt in attr.args.entries((bump), (bump = $value:expr)) { note(${opt.head}, bump); }}
+            ${for opt in attr.args.entries((mut), (mut @ $error:expr)) { note(${opt.head}, mutable); }}
+            ${for opt in attr.args.entries((signer), (signer @ $error:expr)) { note(${opt.head}, signer); }}
+            ${for opt in attr.args.entries((has_one = $value:expr)) { note(${opt.head}, has_one); }}
+        }}
+    };
+}

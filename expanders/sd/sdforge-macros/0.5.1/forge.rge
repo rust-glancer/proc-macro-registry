@@ -1,0 +1,43 @@
+macro_rules! forge {
+    attr($($args:tt)*) ($f:fn_item) => {
+        $f
+
+        ${let phase = match args {
+            (on_start $(,)?) => { ("start") };
+            (on_stop $(,)?) => { ("stop") };
+            (name = $name:literal, on_start $(,)?) => { ("start") };
+            (name = $name:literal, on_stop $(,)?) => { ("stop") };
+            _ => {};
+        }
+        let asynchronous = match f {
+            ($(#[$attr:meta])* $vis:vis async fn $name:ident () $($rest:tt)*) => { (hook) };
+            _ => {};
+        }
+        let [phase] = phase.entries((($phase:literal)))
+        let [_] = asynchronous.entries(((hook)))
+        {
+            #[cfg(feature = "lifecycle")]
+            fn ${concat(__forge_lifecycle_runner_, ${f.name})}()
+                -> ::std::pin::Pin<Box<dyn ::std::future::Future<Output = ()> + Send>>
+            {
+                Box::pin(async move {
+                    let _ = ${f.name}().await;
+                })
+            }
+
+            #[cfg(feature = "lifecycle")]
+            sdforge::inventory::submit!(sdforge::lifecycle::LifecycleHookRegistration::new(
+                ${phase.phase}, ${concat(__forge_lifecycle_runner_, ${f.name})},
+            ));
+        }}
+    } reads {
+        ${for opt in args.entries((on_start), (on_stop), (path = $value:literal), (method = $value:literal))
+          let help = match opt.head {
+              (on_start) => { note(${opt.head}, on_start); };
+              (on_stop) => { note(${opt.head}, on_stop); };
+              (path) => { note(${opt.head}, path); };
+              (method) => { note(${opt.head}, method); };
+              _ => {};
+          } { $help }}
+    };
+}

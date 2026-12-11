@@ -1,0 +1,51 @@
+version = "0.3.0"
+
+[[case]]
+export = "FromJson"
+name = "object keys honor renaming, missing values and lenient parsing"
+input = '#[bourne(deny_unknown_fields = false)] struct Packet { #[bourne(rename = "payload", default)] data: String, #[bourne(skip)] stamp: u32, id: u32 }'
+contains = ["FromJson<'input>forPacket", 'candidateifcandidate=="payload"', "__field_data.unwrap_or_default()", "stamp:::core::default::Default::default()", "lex.skip_value()?", "ErrorKind::DuplicateKey", "ErrorKind::MissingField"]
+excludes = ["__field_stamp"]
+notes = ["deny_unknown_fields deny_unknown_fields", "rename rename", "default default", "skip skip"]
+
+[[case]]
+export = "ToJson"
+name = "writer uses renamed keys and conditionally skips None"
+input = '#[bourne(rename_all = "camelCase")] struct Packet { #[bourne(skip_if_none, rename = "maybe")] body: Option<u32>, other_id: u8, #[bourne(skip)] hidden: bool }'
+contains = ["ToJsonforPacket", '__Casing::rename(stringify!(other_id),"camelCase")', 'w.object_key("maybe")?', "__OptionShape(&self.body).bourne_is_none()", "w.separator()?", "w.end_object()?"]
+excludes = ["self.hidden"]
+notes = ["rename_all rename_all", "skip_if_none skip_if_none", "rename rename", "skip skip"]
+
+[[case]]
+export = "FromJson"
+name = "borrowed newtype reuses the written input lifetime"
+input = "struct Text<'a>(&'a str);"
+contains = ["impl<'a>::json_bourne::FromJson<'a>forText<'a>", "Ok(Self(<&'astras::json_bourne::FromJson<'_>>::from_lex(lex)?))"]
+
+[[case]]
+export = "ToJson"
+name = "a newtype writes its inner value directly"
+input = "struct Text(String);"
+contains = ["ToJsonforText", "ToJson::write_json(&self.0,w)"]
+excludes = ["begin_object", "begin_array"]
+
+[[case]]
+export = "ToJson"
+name = "externally tagged unit variants write their string names"
+input = 'enum Mode { Start, #[bourne(rename = "halt")] Stop }'
+contains = ["Self::Start=>w.write_escaped_str", 'Self::Stop=>w.write_escaped_str("halt")']
+notes = ["rename rename"]
+
+[[case]]
+export = "FromJson"
+name = "externally tagged unit variants parse their string names"
+input = 'enum Mode { Start, #[bourne(rename = "halt")] Stop }'
+contains = ['tagiftag=="halt"=>Ok(Self::Stop)', "Ok(Self::Start)"]
+notes = ["rename rename"]
+
+[[case]]
+export = "FromJson"
+name = "unknown keys are rejected by default"
+input = "struct Packet { id: u32 }"
+contains = ["ErrorKind::UnknownField"]
+excludes = ["skip_value"]

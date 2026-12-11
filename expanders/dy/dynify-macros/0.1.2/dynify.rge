@@ -1,0 +1,91 @@
+macro_rules! dynify {
+    attr() (
+        $(#[$attrs:meta])* $vis:vis trait $name:ident {
+            $(
+                $(#[$method_attrs:meta])* async fn $method:ident(
+                    &mut self $(, $param:ident: $ty:ident)* $(,)?
+                ) -> $result:ident;
+            )+
+        }
+    ) => {
+        $(#[$attrs])*
+        $vis trait $name {
+            $(
+                $(#[$method_attrs])*
+                async fn $method(&mut self $(, $param: $ty)*) -> $result;
+            )+
+        }
+
+        $(#[$attrs])*
+        $vis trait ${concat(Dyn, $name)} {
+            $(
+                $(#[$method_attrs])*
+                fn $method<'this, 'dynify>(&'this mut self $(, $param: $ty)*)
+                -> ::dynify::r#priv::Fn<
+                    (::dynify::r#priv::RefMutSelf, $($ty,)*),
+                    dyn 'dynify + ::core::future::Future<Output = $result>
+                >
+                where 'this: 'dynify, Self: 'dynify;
+            )+
+        }
+
+        impl<${concat($name, Implementor)}: $name> ${concat(Dyn, $name)} for ${concat($name, Implementor)} {
+            $(
+                $(#[$method_attrs])*
+                fn $method<'this, 'dynify>(&'this mut self $(, $param: $ty)*)
+                -> ::dynify::r#priv::Fn<
+                    (::dynify::r#priv::RefMutSelf, $($ty,)*),
+                    dyn 'dynify + ::core::future::Future<Output = $result>
+                >
+                where 'this: 'dynify, Self: 'dynify {
+                    unimplemented!()
+                }
+            )+
+        }
+    };
+
+    attr($generated:ident) (
+        $(#[$attrs:meta])* $vis:vis async fn $name:ident(
+            $($param:ident: $ty:ident),* $(,)?
+        ) -> $result:ident $body:block
+    ) => {
+        $(#[$attrs])*
+        $vis async fn $name($($param: $ty),*) -> $result $body
+
+        $(#[$attrs])*
+        $vis fn $generated<'dynify>($($param: $ty),*)
+        -> ::dynify::r#priv::Fn<($($ty,)*), dyn 'dynify + ::core::future::Future<Output = $result>> {
+            unimplemented!()
+        }
+    };
+
+    attr(remote = $target:literal) (
+        $(#[$attrs:meta])* $vis:vis async fn $name:ident(
+            $($param:ident: $ty:ident),* $(,)?
+        ) -> $result:ident $body:block
+    ) => {
+        $(#[$attrs])*
+        $vis fn $name<'dynify>($($param: $ty),*)
+        -> ::dynify::r#priv::Fn<($($ty,)*), dyn 'dynify + ::core::future::Future<Output = $result>> {
+            unimplemented!()
+        }
+    } reads {
+        note($target, remote);
+        path_in_string($target, value);
+    };
+
+    attr() (
+        $(#[$attrs:meta])* $vis:vis async fn $name:ident(
+            $($param:ident: $ty:ident),* $(,)?
+        ) -> $result:ident $body:block
+    ) => {
+        $(#[$attrs])*
+        $vis async fn $name($($param: $ty),*) -> $result $body
+
+        $(#[$attrs])*
+        $vis fn ${concat(dyn_, $name)}<'dynify>($($param: $ty),*)
+        -> ::dynify::r#priv::Fn<($($ty,)*), dyn 'dynify + ::core::future::Future<Output = $result>> {
+            unimplemented!()
+        }
+    };
+}

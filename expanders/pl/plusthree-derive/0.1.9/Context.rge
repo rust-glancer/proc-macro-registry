@@ -1,0 +1,62 @@
+macro_rules! Context {
+    derive() ($item:named_struct) => {
+        ${let supported = match item.impl_generics { () => { yes }; _ => {}; }
+        for marker in supported.entries((yes))
+        let [] = item.options(context, (crate = $path:literal))
+        let patch = match item.name { _ => { ${concat(${item.name}, Patch)} }; }
+        {
+            ${item.vis} struct $patch {
+                ${for field in item.fields { ${field.vis} ${field.name}: ::core::option::Option<${field.ty}>, }}
+            }
+
+            impl $patch {
+                ${for field in item.fields {
+                    #[must_use = "setters return the updated patch"]
+                    ${field.vis} fn ${field.name}(mut self, value: ${field.ty}) -> Self {
+                        self.${field.name} = ::core::option::Option::Some(value);
+                        self
+                    }
+                }}
+            }
+
+            impl ::core::default::Default for $patch {
+                fn default() -> Self {
+                    Self { ${for field in item.fields { ${field.name}: None, }} }
+                }
+            }
+
+            impl ::core::clone::Clone for $patch
+            where ${for field in item.fields { for<'__p3> ${field.ty}: ::core::clone::Clone, }}
+            {
+                fn clone(&self) -> Self {
+                    Self { ${for field in item.fields { ${field.name}: self.${field.name}.clone(), }} }
+                }
+            }
+
+            impl ::plusthree::Context for ${item.name} where Self: ::core::clone::Clone {
+                type Patch = $patch;
+
+                fn apply(&mut self, patch: Self::Patch) -> Self::Patch {
+                    $patch {
+                        ${for field in item.fields {
+                            ${field.name}: patch.${field.name}.map(|value| ::core::mem::replace(&mut self.${field.name}, value)),
+                        }}
+                    }
+                }
+
+                fn show_fields(
+                    &self, show: &mut dyn ::core::ops::FnMut(&'static str, ::plusthree::FieldValue<'_>),
+                ) {
+                    ${for field in item.fields
+                    for attr in field.attrs(#[context($($options:tt)*)])
+                    for flag in attr.options.entries((show)) {
+                        show(::core::stringify!(${field.name}), ::plusthree::ShowField::show_field(&self.${field.name}));
+                    }}
+                    ${for field in item.fields for option in field.options(context, (show_with = $path:path)) {
+                        show(::core::stringify!(${field.name}), ::plusthree::ShowField::show_field(&${option.path}(&self.${field.name})));
+                    }}
+                }
+            }
+        }}
+    };
+}

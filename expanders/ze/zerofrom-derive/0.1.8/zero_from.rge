@@ -1,0 +1,50 @@
+macro_rules! ZeroFrom {
+    derive() ($d:struct_or_enum) => {
+        ${let [] = d.options(zerofrom, (may_borrow($($params:ident),* $(,)?)))
+          let declarations = match d.impl_generics {
+              (< $($rest:tt)*) => { <'zf, $rest };
+              _ => {};
+          }
+          let trait_bound = match d.name {
+              _ => {
+                  ${when any {
+                        for f in d.all_fields
+                        for opt in f.options(zerofrom, (clone))
+                    } { ::core::clone::Clone }}
+                  ${when none {
+                        for f in d.all_fields
+                        for opt in f.options(zerofrom, (clone))
+                    } { ::core::marker::Copy }}
+              };
+          }
+          let params = match d.type_generics {
+              () => { (<'zf>) (${d.name}) (${d.name}) () };
+              (<$lifetime:lifetime>) => {
+                  (<'zf, 'zf_inner>) (${d.name}<'zf_inner>) (${d.name}<'zf>) ()
+              };
+              (<$param:ident>) => {
+                  ($declarations) (${d.name}<$param>) (${d.name}<$param>)
+                  (where $param: $trait_bound + 'static)
+              };
+              (<$left:ident, $right:ident>) => {
+                  ($declarations) (${d.name}<$left, $right>) (${d.name}<$left, $right>)
+                  (where $left: $trait_bound + 'static, $right: $trait_bound + 'static)
+              };
+              _ => {};
+          }
+          let [imp] = params.entries((($($params:tt)*) ($source:ty) ($target:ty) ($($bounds:tt)*)))
+          {
+              impl ${imp.params} ::zerofrom::ZeroFrom<'zf, ${imp.source}> for ${imp.target}
+              ${imp.bounds}
+              {
+                  fn zero_from(_: &'zf ${imp.source}) -> Self { ::core::unimplemented!() }
+              }
+          }}
+    } reads {
+        ${for f in d.all_fields
+          for opt in f.options(zerofrom, ($key:ident))
+          for key in opt.key.entries((clone)) { note(${key.head}, clone); }}
+        ${for opt in d.options(zerofrom, ($key:ident($($params:ident),* $(,)?)))
+          for key in opt.key.entries((may_borrow)) { note(${key.head}, may_borrow); }}
+    };
+}

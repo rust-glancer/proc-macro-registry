@@ -1,0 +1,257 @@
+macro_rules! UperCodec {
+    derive() ($d:tuple_struct) => {
+        ${let [] = d.impl_generics.entries(($($param:tt)+))
+          let [attr] = d.attrs(#[asn($($args:tt)*)])
+          let [setup] = attr.args.entries((type = $ty:literal))
+          let datatype = match setup.ty {
+              ("INTEGER") => { integer };
+              ("ENUMERATED") => { enumerated };
+              ("BOOLEAN") => { bool };
+              ("REAL") => { real };
+              ("OBJECT-IDENTIFIER") => { native };
+              ("BITSTRING") => { native };
+              ("OCTET-STRING") => { native };
+              ("UTCTime") => { native };
+              ("UTF8String") => { native };
+              ("PrintableString") => { native };
+              ("VisibleString") => { native };
+              ("SEQUENCE-OF") => { native };
+              _ => {};
+          }
+          let [mode] = datatype.entries(($action:ident))
+          let [field] = d.fields
+          let lower = match setup.ty {
+              ("INTEGER") => { ${for opt in attr.args.entries((type = $other:literal), (lb = $value:literal))
+                  let is_key = match opt.head { (lb) => { yes }; _ => {}; }
+                  let [_] = is_key.entries((yes))
+                  { ${opt.value} }} };
+              ("ENUMERATED") => { ${for opt in attr.args.entries((type = $other:literal), (lb = $value:literal))
+                  let is_key = match opt.head { (lb) => { yes }; _ => {}; }
+                  let [_] = is_key.entries((yes))
+                  { ${opt.value} }} };
+              _ => {};
+          }
+          let upper = match setup.ty {
+              ("INTEGER") => { ${for opt in attr.args.entries((type = $other:literal), (ub = $value:literal))
+                  let is_key = match opt.head { (ub) => { yes }; _ => {}; }
+                  let [_] = is_key.entries((yes))
+                  { ${opt.value} }} };
+              ("ENUMERATED") => { ${for opt in attr.args.entries((type = $other:literal), (ub = $value:literal))
+                  let is_key = match opt.head { (ub) => { yes }; _ => {}; }
+                  let [_] = is_key.entries((yes))
+                  { ${opt.value} }} };
+              _ => {};
+          }
+          let lo = match lower {
+              ($bound:literal) => { $bound.parse::<i128>().ok() };
+              _ => { None };
+          }
+          let hi = match upper {
+              ($bound:literal) => { $bound.parse::<i128>().ok() };
+              _ => { None };
+          }
+          let flag = match setup.ty {
+              ("INTEGER") => { ${for opt in attr.args.entries((type = $other:literal), (extensible = $value:literal))
+                  let is_key = match opt.head { (extensible) => { yes }; _ => {}; }
+                  let [_] = is_key.entries((yes))
+                  { ${opt.value} }} };
+              ("ENUMERATED") => { ${for opt in attr.args.entries((type = $other:literal), (extensible = $value:literal))
+                  let is_key = match opt.head { (extensible) => { yes }; _ => {}; }
+                  let [_] = is_key.entries((yes))
+                  { ${opt.value} }} };
+              _ => {};
+          }
+          let ext = match flag { (true) => { true }; _ => { false }; }
+          {
+              impl asn1_codecs::uper::UperCodec for ${d.name} {
+                  type Output = Self;
+
+                  fn uper_decode(data: &mut asn1_codecs::PerCodecData) -> Result<Self::Output, asn1_codecs::PerCodecError> {
+                      ${let [chosen] = datatype.entries((integer), (enumerated))
+                        {
+                            let decoded = asn1_codecs::uper::decode::${concat(decode_, ${mode.action})}(data, ${lo}, ${hi}, ${ext})?;
+                            Ok(Self(decoded.0 as ${field.ty}))
+                        }}
+                      ${let [_] = datatype.entries((bool)) {
+                          Ok(Self(asn1_codecs::uper::decode::decode_bool(data)?))
+                      }}
+                      ${let [_] = datatype.entries((real), (native)) {
+                          unimplemented!()
+                      }}
+                  }
+
+                  fn uper_encode(&self, data: &mut asn1_codecs::PerCodecData) -> Result<(), asn1_codecs::PerCodecError> {
+                      ${let [_] = datatype.entries((integer), (enumerated)) {
+                          asn1_codecs::uper::encode::${concat(encode_, ${mode.action})}(data, ${lo}, ${hi}, ${ext}, self.0 as i128, false)
+                      }}
+                      ${let [_] = datatype.entries((bool)) {
+                          asn1_codecs::uper::encode::encode_bool(data, self.0)
+                      }}
+                      ${let [_] = datatype.entries((real), (native)) {
+                          unimplemented!()
+                      }}
+                  }
+              }
+          }}
+    } reads {
+        ${for attr in d.attrs(#[asn($($args:tt)*)])
+          for opt in attr.args.entries((type = $value:literal))
+          { note(${opt.head}, asn_type); }}
+        ${for attr in d.attrs(#[asn($($args:tt)*)])
+          for opt in attr.args.entries((type = $other:literal), (lb = $value:literal))
+          let is_key = match opt.head { (lb) => { yes }; _ => {}; }
+          let [_] = is_key.entries((yes))
+          { note(${opt.head}, lb); }}
+        ${for attr in d.attrs(#[asn($($args:tt)*)])
+          for opt in attr.args.entries((type = $other:literal), (ub = $value:literal))
+          let is_key = match opt.head { (ub) => { yes }; _ => {}; }
+          let [_] = is_key.entries((yes))
+          { note(${opt.head}, ub); }}
+        ${for attr in d.attrs(#[asn($($args:tt)*)])
+          for opt in attr.args.entries((type = $other:literal), (extensible = $value:literal))
+          let is_key = match opt.head { (extensible) => { yes }; _ => {}; }
+          let [_] = is_key.entries((yes))
+          { note(${opt.head}, extensible); }}
+        ${for f in d.all_fields
+          for attr in f.attrs(#[asn($($args:tt)*)])
+          for opt in attr.args.entries((optional_idx = $value:literal))
+          { note(${opt.head}, optional_idx); }}
+    };
+    derive() ($d:unit_struct) => {
+        ${let [] = d.impl_generics.entries(($($param:tt)+))
+          let [attr] = d.attrs(#[asn($($args:tt)*)])
+          let [setup] = attr.args.entries((type = $ty:literal))
+          let datatype = match setup.ty { ("NULL") => { yes }; _ => {}; }
+          let [_] = datatype.entries((yes))
+          {
+              impl asn1_codecs::uper::UperCodec for ${d.name} {
+                  type Output = Self;
+
+                  fn uper_decode(data: &mut asn1_codecs::PerCodecData) -> Result<Self::Output, asn1_codecs::PerCodecError> {
+                      Ok(Self {})
+                  }
+
+                  fn uper_encode(&self, data: &mut asn1_codecs::PerCodecData) -> Result<(), asn1_codecs::PerCodecError> {
+                      Ok(())
+                  }
+              }
+          }}
+    } reads {
+        ${for attr in d.attrs(#[asn($($args:tt)*)])
+          for opt in attr.args.entries((type = $value:literal))
+          { note(${opt.head}, asn_type); }}
+        ${for attr in d.attrs(#[asn($($args:tt)*)])
+          for opt in attr.args.entries((type = $other:literal), (lb = $value:literal))
+          let is_key = match opt.head { (lb) => { yes }; _ => {}; }
+          let [_] = is_key.entries((yes))
+          { note(${opt.head}, lb); }}
+        ${for attr in d.attrs(#[asn($($args:tt)*)])
+          for opt in attr.args.entries((type = $other:literal), (ub = $value:literal))
+          let is_key = match opt.head { (ub) => { yes }; _ => {}; }
+          let [_] = is_key.entries((yes))
+          { note(${opt.head}, ub); }}
+        ${for attr in d.attrs(#[asn($($args:tt)*)])
+          for opt in attr.args.entries((type = $other:literal), (extensible = $value:literal))
+          let is_key = match opt.head { (extensible) => { yes }; _ => {}; }
+          let [_] = is_key.entries((yes))
+          { note(${opt.head}, extensible); }}
+        ${for f in d.all_fields
+          for attr in f.attrs(#[asn($($args:tt)*)])
+          for opt in attr.args.entries((optional_idx = $value:literal))
+          { note(${opt.head}, optional_idx); }}
+    };
+    derive() ($d:named_struct) => {
+        ${let [] = d.impl_generics.entries(($($param:tt)+))
+          let [attr] = d.attrs(#[asn($($args:tt)*)])
+          let [setup] = attr.args.entries((type = $ty:literal))
+          let datatype = match setup.ty { ("SEQUENCE") => { yes }; _ => {}; }
+          let [_] = datatype.entries((yes))
+          {
+              impl asn1_codecs::uper::UperCodec for ${d.name} {
+                  type Output = Self;
+
+                  fn uper_decode(data: &mut asn1_codecs::PerCodecData) -> Result<Self::Output, asn1_codecs::PerCodecError> {
+                      unimplemented!()
+                  }
+
+                  fn uper_encode(&self, data: &mut asn1_codecs::PerCodecData) -> Result<(), asn1_codecs::PerCodecError> {
+                      unimplemented!()
+                  }
+              }
+          }}
+    } reads {
+        ${for attr in d.attrs(#[asn($($args:tt)*)])
+          for opt in attr.args.entries((type = $value:literal))
+          { note(${opt.head}, asn_type); }}
+        ${for attr in d.attrs(#[asn($($args:tt)*)])
+          for opt in attr.args.entries((type = $other:literal), (lb = $value:literal))
+          let is_key = match opt.head { (lb) => { yes }; _ => {}; }
+          let [_] = is_key.entries((yes))
+          { note(${opt.head}, lb); }}
+        ${for attr in d.attrs(#[asn($($args:tt)*)])
+          for opt in attr.args.entries((type = $other:literal), (ub = $value:literal))
+          let is_key = match opt.head { (ub) => { yes }; _ => {}; }
+          let [_] = is_key.entries((yes))
+          { note(${opt.head}, ub); }}
+        ${for attr in d.attrs(#[asn($($args:tt)*)])
+          for opt in attr.args.entries((type = $other:literal), (extensible = $value:literal))
+          let is_key = match opt.head { (extensible) => { yes }; _ => {}; }
+          let [_] = is_key.entries((yes))
+          { note(${opt.head}, extensible); }}
+        ${for f in d.all_fields
+          for attr in f.attrs(#[asn($($args:tt)*)])
+          for opt in attr.args.entries((optional_idx = $value:literal))
+          { note(${opt.head}, optional_idx); }}
+    };
+    derive() ($d:enum_item) => {
+        ${let [] = d.impl_generics.entries(($($param:tt)+))
+          let [attr] = d.attrs(#[asn($($args:tt)*)])
+          let [setup] = attr.args.entries((type = $ty:literal))
+          let datatype = match setup.ty { ("CHOICE") => { yes }; ("OPEN") => { yes }; _ => {}; }
+          let [_] = datatype.entries((yes))
+          when none {
+              for variant in d.variants
+              let allowed = match variant {
+                  ($(#[$attr:meta])* $name:ident($payload:ty $(,)?)) => { yes };
+                  _ => {};
+              }
+              let [] = allowed.entries((yes))
+          }
+          {
+              impl asn1_codecs::uper::UperCodec for ${d.name} {
+                  type Output = Self;
+
+                  fn uper_decode(data: &mut asn1_codecs::PerCodecData) -> Result<Self::Output, asn1_codecs::PerCodecError> {
+                      unimplemented!()
+                  }
+
+                  fn uper_encode(&self, data: &mut asn1_codecs::PerCodecData) -> Result<(), asn1_codecs::PerCodecError> {
+                      unimplemented!()
+                  }
+              }
+          }}
+    } reads {
+        ${for attr in d.attrs(#[asn($($args:tt)*)])
+          for opt in attr.args.entries((type = $value:literal))
+          { note(${opt.head}, asn_type); }}
+        ${for attr in d.attrs(#[asn($($args:tt)*)])
+          for opt in attr.args.entries((type = $other:literal), (lb = $value:literal))
+          let is_key = match opt.head { (lb) => { yes }; _ => {}; }
+          let [_] = is_key.entries((yes))
+          { note(${opt.head}, lb); }}
+        ${for attr in d.attrs(#[asn($($args:tt)*)])
+          for opt in attr.args.entries((type = $other:literal), (ub = $value:literal))
+          let is_key = match opt.head { (ub) => { yes }; _ => {}; }
+          let [_] = is_key.entries((yes))
+          { note(${opt.head}, ub); }}
+        ${for attr in d.attrs(#[asn($($args:tt)*)])
+          for opt in attr.args.entries((type = $other:literal), (extensible = $value:literal))
+          let is_key = match opt.head { (extensible) => { yes }; _ => {}; }
+          let [_] = is_key.entries((yes))
+          { note(${opt.head}, extensible); }}
+        ${for f in d.all_fields
+          for attr in f.attrs(#[asn($($args:tt)*)])
+          for opt in attr.args.entries((optional_idx = $value:literal))
+          { note(${opt.head}, optional_idx); }}
+    };
+}

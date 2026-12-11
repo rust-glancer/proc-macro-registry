@@ -1,0 +1,62 @@
+macro_rules! ShaderArgs {
+    derive() ($d:named_struct) => {
+        ${let dimensions = match d.name {
+            _ => {
+                ${when none { for attr in d.attrs(workgroup_size) } { 1, 1, 1 }}
+                ${for attr in d.attrs(#[workgroup_size($x:literal $(,)?)]) { ${attr.x}, 1, 1 }}
+                ${for attr in d.attrs(#[workgroup_size($x:literal, $y:literal $(,)?)]) { ${attr.x}, ${attr.y}, 1 }}
+                ${for attr in d.attrs(#[workgroup_size($x:literal, $y:literal, $z:literal $(,)?)]) {
+                    ${attr.x}, ${attr.y}, ${attr.z}
+                }}
+            };
+        }
+        let implementation = match d.impl_generics {
+            (<$lt:lifetime>) => {
+                #[automatically_derived]
+                impl<'b, $lt> ::khal::shader::ShaderArgs<'b> for ${d.name}<$lt> ${d.where_clause} {
+                    const PUSH_CONSTANT_SIZE: u32 = (
+                        0 ${for field in d.fields for attr in field.attrs(push_constant) {
+                            + ::core::mem::size_of::<${field.ty}>()
+                        }}
+                    ) as u32;
+
+                    fn bind_group_layouts() -> ::khal::shader::BindGroupLayoutInfo {
+                        unimplemented!()
+                    }
+
+                    fn write_arg<'c>(
+                        &'b self,
+                        binding: ::khal::backend::ShaderBinding,
+                        dispatch: &mut ::khal::backend::GpuDispatch<'c>,
+                    ) -> Result<(), ::khal::shader::ShaderArgsError>
+                    where
+                        'b: 'c,
+                    {
+                        unimplemented!()
+                    }
+                }
+
+                #[automatically_derived]
+                impl ::khal::shader::ShaderArgsType for ${d.name}<'static> {
+                    type For<'a> = ${d.name}<'a>;
+                    const WORKGROUP_SIZE: [u32; 3] = [$dimensions];
+                }
+            };
+            _ => {};
+        } { $implementation }}
+    } reads {
+        ${for attr in d.attrs(#[workgroup_size($($dims:tt)*)])
+          for dim in attr.dims.entries(($value:literal)) { note(${dim.value}, workgroup_size); }}
+        ${for field in d.fields {
+            ${for binding in field.attrs(#[storage($($opts:tt)*)]) {
+                ${for option in binding.opts.entries((set = $value:literal)) { note(${option.head}, set); }}
+                ${for option in binding.opts.entries((index = $value:literal)) { note(${option.head}, index); }}
+                ${for option in binding.opts.entries((read_only = $value:literal)) { note(${option.head}, read_only); }}
+            }}
+            ${for binding in field.attrs(#[uniform($($opts:tt)*)]) {
+                ${for option in binding.opts.entries((set = $value:literal)) { note(${option.head}, set); }}
+                ${for option in binding.opts.entries((index = $value:literal)) { note(${option.head}, index); }}
+            }}
+        }}
+    };
+}

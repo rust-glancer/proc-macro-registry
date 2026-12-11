@@ -1,0 +1,48 @@
+macro_rules! Recursive {
+    derive() ($s:named_struct) => {
+        ${let nongeneric = match s.type_generics { () => { yes }; _ => {}; }
+          let [_] = nongeneric.entries((yes))
+          when none { for field in s.fields for helper in field.attrs(#[recursive($($details:tt)*)]) }
+          {
+              ${for spec in s.attrs(#[recursive(impl $trait:path for Self {
+                    fn $method:ident(&self) -> $ret:ty { aggregate = + $(,)? }
+                })])
+                when any { for field in s.fields }
+                {
+                    impl ${spec.trait} for ${s.name} {
+                        fn ${spec.method}(&self) -> ${spec.ret} {
+                            ${for field in s.fields sep(+) {
+                                <${field.ty} as ${spec.trait}>::${spec.method}(&self.${field.name})
+                            }}
+                        }
+                    }
+                }}
+              ${for spec in s.attrs(#[recursive(impl $trait:path for Self {
+                    fn $method:ident() -> Self { aggregate = {} $(,)? }
+                })])
+                {
+                    impl ${spec.trait} for ${s.name} {
+                        fn ${spec.method}() -> Self {
+                            Self {
+                                ${for field in s.fields {
+                                    ${field.name}: <${field.ty} as ${spec.trait}>::${spec.method}(),
+                                }}
+                            }
+                        }
+                    }
+                }}
+          }}
+    } reads {
+        ${for spec in s.attrs(#[recursive(impl $trait:path for Self { $($methods:tt)* })]) {
+            ty(${spec.trait});
+        }}
+        ${for spec in s.attrs(#[recursive(impl $trait:path for Self {
+              fn $method:ident(&self) -> $ret:ty { $aggregate:ident = $($details:tt)* }
+          })])
+          let option = match spec.aggregate {
+              (aggregate) => { note(${spec.aggregate}, aggregate); };
+              _ => {};
+          }
+          { $option ty(${spec.ret}); }}
+    };
+}

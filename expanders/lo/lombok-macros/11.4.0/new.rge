@@ -1,0 +1,103 @@
+macro_rules! New {
+    derive() ($s:named_struct) => {
+        ${let settings = match s {
+              _ => {
+                  ${for a in s.attrs(#[new($($opts:tt)*)])
+                    for opt in a.opts.entries((skip), (pub $(($scope:ident))?), (private), (crate), (super), (type($($tokens:tt)*)))
+                    let item = match opt.head {
+                        (skip) => { skip, };
+                        (private) => { private, };
+                        (crate) => { crate_scope, };
+                        (super) => { super_scope, };
+                        (pub) => {
+                            ${let scope = match opt.scope {
+                                (crate) => { crate_scope, };
+                                (super) => { super_scope, };
+                                _ => {};
+                            } { $scope }}
+                        };
+                        (type) => { value(${opt.tokens}), };
+                        _ => {};
+                    } { $item }}
+              };
+          }
+          let visibility = match s {
+              _ => {
+                  ${let [_] = settings.entries((crate_scope)) { pub(crate) }}
+                  ${let [_] = settings.entries((super_scope)) { pub(super) }}
+                  ${let [] = settings.entries((private))
+                    let [] = settings.entries((crate_scope))
+                    let [] = settings.entries((super_scope)) { pub }}
+              };
+          } {
+            impl ${s.impl_generics} ${s.name}${s.type_generics} ${s.where_clause} {
+                $visibility fn new(${for f in s.fields let [] = f.options(new, (skip)) sep(,) { ${f.name}: ${f.ty} }}) -> Self {
+                    Self {
+                        ${for f in s.fields {
+                            ${let [] = f.options(new, (skip)) { ${f.name}, }}
+                            ${let [_] = f.options(new, (skip)) { ${f.name}: ::std::default::Default::default(), }}
+                        }}
+                    }
+                }
+            }
+        }}
+    } reads {
+        ${for f in s.fields for a in f.attrs(#[new($($opts:tt)*)])
+          for opt in a.opts.entries((skip)) { note(${opt.head}, skip); }}
+    };
+
+    derive() ($s:struct_or_enum) => {
+        ${let supported = match s {
+              ($(#[$attr:meta])* $vis:vis struct $name:ident $($rest:tt)*) => { yes };
+              _ => {};
+          }
+          let [_] = supported.entries((yes))
+          let settings = match s {
+              _ => {
+                  ${for a in s.attrs(#[new($($opts:tt)*)])
+                    for opt in a.opts.entries((skip), (pub $(($scope:ident))?), (private), (crate), (super), (type($($tokens:tt)*)))
+                    let item = match opt.head {
+                        (skip) => { skip, };
+                        (private) => { private, };
+                        (crate) => { crate_scope, };
+                        (super) => { super_scope, };
+                        (pub) => {
+                            ${let scope = match opt.scope {
+                                (crate) => { crate_scope, };
+                                (super) => { super_scope, };
+                                _ => {};
+                            } { $scope }}
+                        };
+                        (type) => { value(${opt.tokens}), };
+                        _ => {};
+                    } { $item }}
+              };
+          }
+          let visibility = match s {
+              _ => {
+                  ${let [_] = settings.entries((crate_scope)) { pub(crate) }}
+                  ${let [_] = settings.entries((super_scope)) { pub(super) }}
+                  ${let [] = settings.entries((private))
+                    let [] = settings.entries((crate_scope))
+                    let [] = settings.entries((super_scope)) { pub }}
+              };
+          } {
+            impl ${s.impl_generics} ${s.name}${s.type_generics} ${s.where_clause} {
+                $visibility fn new(
+                    ${for field in s.fields let [] = field.options(new, (skip)) sep(,) { _: ${field.ty} }}
+                ) -> Self {
+                    ::core::unimplemented!()
+                }
+            }
+        }}
+    } reads {
+        ${let notes = match s {
+            ($(#[$attr:meta])* $vis:vis struct $name:ident $($rest:tt)*) => {
+                ${for field in s.fields
+                  for attr in field.attrs(#[new($($opts:tt)*)])
+                  for opt in attr.opts.entries((skip)) { note(${opt.head}, skip); }}
+            };
+            _ => {};
+        } { $notes }}
+    };
+}

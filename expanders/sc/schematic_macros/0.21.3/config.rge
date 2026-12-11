@@ -1,0 +1,45 @@
+macro_rules! Config {
+    derive() ($item:named_struct) => {
+        ${let generic = match item.type_generics { () => { supported }; _ => {}; }
+          let [_] = generic.entries((supported))
+          when none { for field in item.fields
+              for setting in field.attrs(#[setting($($options:tt)*)])
+              for option in setting.options.entries((nested), (nested = $value:expr), (nested($($options:tt)*)))
+          }
+          let ctx = match item.name {
+              _ => {
+                  ${let [opt] = item.options(config, (context = $ty:path)) { ${opt.ty} }}
+                  ${when none { let [_] = item.options(config, (context = $ty:path)) } { () }}
+              };
+          } {
+              #[derive(Clone, Debug, Default, PartialEq, serde::Deserialize, serde::Serialize)]
+              ${item.vis} struct ${concat(Partial, ${item.name})} {
+                  ${for field in item.fields
+                    let ty = match field.ty.last_segment {
+                        (Option<$value:ty $(,)?>) => { ${field.ty} };
+                        _ => { Option<${field.ty}> };
+                    } { pub ${field.name}: $ty, }}
+              }
+
+              impl schematic::Schematic for ${concat(Partial, ${item.name})} {}
+              impl schematic::Schematic for ${item.name} {}
+
+              impl schematic::PartialConfig for ${concat(Partial, ${item.name})} {
+                  type Context = $ctx;
+              }
+
+              impl schematic::Config for ${item.name} {
+                  type Partial = ${concat(Partial, ${item.name})};
+
+                  fn from_partial(_partial: Self::Partial) -> Self { ::core::unimplemented!() }
+                  fn settings() -> schematic::ConfigSettingMap { ::core::unimplemented!() }
+              }
+
+              impl Default for ${item.name} {
+                  fn default() -> Self {
+                      <Self as schematic::Config>::from_partial(<Self as schematic::Config>::default_partial())
+                  }
+              }
+          }}
+    };
+}

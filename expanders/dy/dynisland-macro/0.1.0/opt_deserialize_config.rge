@@ -1,0 +1,51 @@
+macro_rules! OptDeserializeConfig {
+    derive() ($s:named_struct) => {
+        ${let nongeneric = match s.type_generics { () => { yes }; _ => {}; }
+          let [_] = nongeneric.entries((yes))
+          let name = match s.name { _ => { ${concat(De, ${s.name})} }; }
+          {
+              #[derive(Debug, Clone, Default, ::serde::Deserialize)]
+              #[serde(default)]
+              ${s.vis} struct $name {
+                  ${for field in s.fields
+                    let ty = match field.name {
+                        _ => {
+                            ${let [option] = field.attrs(#[deserialize_struct($ty:ty)]) { ${option.ty} }}
+                            ${let [] = field.attrs(deserialize_struct) { ${field.ty} }}
+                        };
+                    }
+                    {
+                        ${for attr in field.attrs(#[$meta:meta])
+                          let keep = match attr.meta {
+                              (deserialize_struct($($opts:tt)*)) => {};
+                              (child_only) => {};
+                              _ => { #[${attr.meta}] };
+                          }
+                          { $keep }}
+                        pub(crate) ${field.name}: ::std::option::Option<$ty>,
+                    }}
+              }
+
+              impl $name {
+                  pub fn into_config(self, default: &${s.name}) -> ${s.name} {
+                      ${s.name} {
+                          ${for field in s.fields {
+                              ${field.name}: ${let [_] = field.attrs(deserialize_struct) {
+                                  self.${field.name}.map(|value| value.into_config(&default.${field.name}))
+                                      .unwrap_or_else(|| default.${field.name}.clone())
+                              }}
+                              ${let [] = field.attrs(deserialize_struct) {
+                                  self.${field.name}.unwrap_or(default.${field.name}.clone())
+                              }},
+                          }}
+                      }
+                  }
+              }
+          }}
+    } reads {
+        ${for field in s.fields
+          for helper in field.attrs(#[$key:ident($ty:ty)])
+          for key in helper.key.entries((deserialize_struct))
+          { note(${key.head}, deserialize_struct); ty(${helper.ty}); }}
+    };
+}

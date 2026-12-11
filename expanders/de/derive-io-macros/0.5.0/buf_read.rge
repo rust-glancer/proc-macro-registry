@@ -1,0 +1,88 @@
+macro_rules! BufRead {
+    derive() ($d:struct_or_enum) => {
+        ${let layout = match d {
+              ($(#[$attr:meta])* $vis:vis struct $($tail:tt)*) => { supported };
+              _ => {};
+          }
+          let [_] = layout.entries((supported))
+          let marked = match d.name {
+              _ => {
+                  ${for field in d.fields
+                    when any { for attr in field.attrs(read) }
+                    { (found), }}
+              };
+          }
+          let [_] = marked.entries(((found)))
+          for field in d.fields
+          let [_] = field.attrs(read)
+          when none {
+              for attr in field.attrs(#[read($($args:tt)*)])
+              for opt in attr.args.entries(($written:meta))
+              let [] = opt.written.entries((fill_buf = $callback:ident), (consume = $callback:ident), (read_until = $callback:ident), (skip_until = $callback:ident), (read_line = $callback:ident))
+          }
+          let access = match field {
+              ($(#[$attr:meta])* $vis:vis $name:ident : $ty:ty) => { ($name) };
+              _ => { ${let [_] = d.fields { (0) }} };
+          }
+          let [member] = access.entries((($part:tt)))
+          {
+              impl ${d.impl_generics} ::std::io::BufRead for ${d.name}${d.type_generics}
+              ${let predicates = match d.where_clause {
+                  (where $($written:tt)*) => { where ${field.ty}: ::std::io::BufRead, $written };
+                  _ => { where ${field.ty}: ::std::io::BufRead };
+              } { ${predicates} }}
+              {
+                  fn fill_buf(&mut self) -> ::std::io::Result<&[u8]> {
+                      ${let [] = field.options(read, (fill_buf = $callback:ident)) {
+                          ::std::io::BufRead::fill_buf(&mut self.${member.part})
+                      }}
+                      ${let [override] = field.options(read, (fill_buf = $callback:ident)) {
+                          ${override.callback}(&mut self.${member.part})
+                      }}
+                  }
+
+                  fn consume(&mut self, amount: usize) {
+                      ${let [] = field.options(read, (consume = $callback:ident)) {
+                          ::std::io::BufRead::consume(&mut self.${member.part}, amount)
+                      }}
+                      ${let [override] = field.options(read, (consume = $callback:ident)) {
+                          ${override.callback}(&mut self.${member.part}, amount)
+                      }}
+                  }
+
+                  fn read_until(&mut self, byte: u8, buf: &mut Vec<u8>) -> ::std::io::Result<usize> {
+                      ${let [] = field.options(read, (read_until = $callback:ident)) {
+                          ::std::io::BufRead::read_until(&mut self.${member.part}, byte, buf)
+                      }}
+                      ${let [override] = field.options(read, (read_until = $callback:ident)) {
+                          ${override.callback}(&mut self.${member.part}, byte, buf)
+                      }}
+                  }
+
+                  fn skip_until(&mut self, byte: u8) -> ::std::io::Result<usize> {
+                      ${let [] = field.options(read, (skip_until = $callback:ident)) {
+                          ::std::io::BufRead::skip_until(&mut self.${member.part}, byte)
+                      }}
+                      ${let [override] = field.options(read, (skip_until = $callback:ident)) {
+                          ${override.callback}(&mut self.${member.part}, byte)
+                      }}
+                  }
+
+                  fn read_line(&mut self, out: &mut String) -> ::std::io::Result<usize> {
+                      ${let [] = field.options(read, (read_line = $callback:ident)) {
+                          ::std::io::BufRead::read_line(&mut self.${member.part}, out)
+                      }}
+                      ${let [override] = field.options(read, (read_line = $callback:ident)) {
+                          ${override.callback}(&mut self.${member.part}, out)
+                      }}
+                  }
+              }
+          }}
+    } reads {
+        ${for field in d.all_fields for attr in field.attrs(#[read($($args:tt)*)])
+          for opt in attr.args.entries((fill_buf = $callback:ident), (consume = $callback:ident), (read_until = $callback:ident), (skip_until = $callback:ident), (read_line = $callback:ident)) {
+              note(${opt.head}, callback);
+              expr(${opt.callback});
+          }}
+    };
+}

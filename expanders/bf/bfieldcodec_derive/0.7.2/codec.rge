@@ -1,0 +1,165 @@
+macro_rules! BFieldCodec {
+    derive() ($d:struct_or_enum) => {
+        ${
+          let plain = match d.impl_generics { () => { yes }; _ => {}; }
+          let [_] = plain.entries((yes))
+          let shape = match d {
+              ($(#[$attrs:meta])* $vis:vis struct $name:ident;) => { unit };
+              ($(#[$attrs:meta])* $vis:vis struct $name:ident { $($fields:tt)* }) => { named };
+              ($(#[$attrs:meta])* $vis:vis struct $name:ident ($($fields:tt)*);) => { tuple };
+              ($(#[$attrs:meta])* $vis:vis enum $name:ident { $($variants:tt)* }) => {
+                  ${when any { for v in d.variants }
+                    when none {
+                        for v in d.variants
+                        let invalid = match v {
+                            ($(#[$attrs:meta])* $name:ident $(= $disc:expr)?) => {};
+                            ($(#[$attrs:meta])* $name:ident ($($fields:tt)*) $(= $disc:expr)?) => {};
+                            _ => { invalid };
+                        }
+                        let [_] = invalid.entries((invalid))
+                    }
+                    { enumeration }}
+              };
+              _ => {};
+          }
+          let [_] = shape.entries((unit), (named), (tuple), (enumeration))
+          when none {
+              let [_] = shape.entries((tuple))
+              for f in d.fields for opt in f.options(bfield_codec, (ignore))
+          }
+          let error = match d.name { _ => { ${concat(${d.name}, BFieldDecodingError)} }; }
+          {
+              #[derive(::core::fmt::Debug)]
+              pub enum ${error} {
+                  SequenceTooLong(usize),
+                  TryFromIntError(::std::num::TryFromIntError),
+                  InnerDecodingFailure(::std::boxed::Box<dyn ::std::error::Error + ::core::marker::Send + ::core::marker::Sync>),
+                  ${let [_] = shape.entries((named), (tuple)) {
+                      SequenceEmpty,
+                      SequenceEmptyForField(String),
+                      SequenceTooShortForField(String),
+                  }}
+                  ${let [_] = shape.entries((enumeration)) {
+                      SequenceEmpty,
+                      SequenceEmptyForVariant(usize, usize),
+                      SequenceTooShortForVariant(usize, usize),
+                      InvalidVariantIndex(usize),
+                  }}
+              }
+
+              impl ::std::error::Error for ${error} {}
+
+              impl ::std::fmt::Display for ${error} {
+                  fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { unimplemented!() }
+              }
+
+              impl ::core::convert::From<::std::boxed::Box<dyn ::std::error::Error + ::core::marker::Send + ::core::marker::Sync>>
+                  for ${error} {
+                  fn from(err: ::std::boxed::Box<dyn ::std::error::Error + ::core::marker::Send + ::core::marker::Sync>) -> Self {
+                      Self::InnerDecodingFailure(err)
+                  }
+              }
+
+              impl crate::twenty_first::prelude::BFieldCodec for ${d.name} {
+                  type Error = ${error};
+
+                  fn decode(sequence: &[crate::twenty_first::prelude::BFieldElement])
+                      -> ::core::result::Result<::std::boxed::Box<Self>, Self::Error> {
+                      ${let [_] = shape.entries((unit), (named)) {
+                          ${let [_] = shape.entries((named)) {
+                              ${for f in d.fields
+                                let [] = f.options(bfield_codec, (ignore))
+                                {
+                                    let (${f.name}, sequence) = {
+                                        let (length, sequence) =
+                                            match <${f.ty} as crate::twenty_first::prelude::BFieldCodec>::static_length() {
+                                                Some(length) => (length, sequence),
+                                                None => {
+                                                    let Some((length, rest)) = sequence.split_first() else {
+                                                        return Err(${error}::SequenceEmptyForField(stringify!(${f.name}).to_string()));
+                                                    };
+                                                    (usize::try_from(length.value()).map_err(${error}::TryFromIntError)?, rest)
+                                                }
+                                            };
+                                        if sequence.len() < length {
+                                            return Err(${error}::SequenceTooShortForField(stringify!(${f.name}).to_string()));
+                                        }
+                                        let value = <${f.ty} as crate::twenty_first::prelude::BFieldCodec>::decode(&sequence[..length])
+                                            .map_err(|error| -> Box<dyn std::error::Error + Send + Sync> { error.into() })?;
+                                        (*value, &sequence[length..])
+                                    };
+                                }}
+                          }}
+                          if !sequence.is_empty() {
+                              return Err(${error}::SequenceTooLong(sequence.len()));
+                          }
+                          ${let [_] = shape.entries((unit)) { return Ok(Box::new(Self)); }}
+                          ${let [_] = shape.entries((named)) {
+                              return Ok(Box::new(Self {
+                                  ${for f in d.fields {
+                                      ${let [] = f.options(bfield_codec, (ignore)) { ${f.name}, }}
+                                      ${when any { for opt in f.options(bfield_codec, (ignore)) } {
+                                          ${f.name}: ::core::default::Default::default(),
+                                      }}
+                                  }}
+                              }));
+                          }}
+                      }}
+                      unimplemented!()
+                  }
+
+                  fn encode(&self) -> ::std::vec::Vec<crate::twenty_first::prelude::BFieldElement> {
+                      ${let [_] = shape.entries((unit), (named)) {
+                          let mut elements = ::std::vec::Vec::new();
+                          ${for f in d.fields let [] = f.options(bfield_codec, (ignore)) {
+                              let part = self.${f.name}.encode();
+                              if <${f.ty} as crate::twenty_first::prelude::BFieldCodec>::static_length().is_none() {
+                                  elements.push(crate::twenty_first::prelude::BFieldElement::new(part.len() as u64));
+                              }
+                              elements.extend(part);
+                          }}
+                          return elements;
+                      }}
+                      unimplemented!()
+                  }
+
+                  fn static_length() -> ::core::option::Option<usize> {
+                      ${let [_] = shape.entries((unit), (named), (tuple)) {
+                          return Some(0usize
+                              ${for f in d.fields let [] = f.options(bfield_codec, (ignore)) {
+                                  + <${f.ty} as crate::twenty_first::prelude::BFieldCodec>::static_length()?
+                              }});
+                      }}
+                      ${let [_] = shape.entries((enumeration)) when none { for f in d.all_fields } {
+                          return Some(1);
+                      }}
+                      unimplemented!()
+                  }
+              }
+
+              ${let [_] = shape.entries((enumeration)) {
+                  impl ${d.name} {
+                      pub fn bfield_codec_discriminant(&self) -> usize {
+                          let mut index = 0;
+                          ${for v in d.variants {
+                              ${let pat = match v {
+                                    ($(#[$attrs:meta])* $name:ident ($($fields:tt)*) $(= $disc:expr)?) => {
+                                        Self::${v.name}(..)
+                                    };
+                                    _ => { Self::${v.name} };
+                                }
+                                {
+                                    if matches!(self, ${pat}) { return index; }
+                                    index += 1;
+                                }}
+                          }}
+                          unreachable!()
+                      }
+                  }
+              }}
+          }}
+    } reads {
+        ${for f in d.all_fields for a in f.attrs(#[bfield_codec($($args:tt)*)])
+          for opt in a.args.entries((ignore)) { note(${opt.head}, ignore); }}
+    };
+}

@@ -1,0 +1,76 @@
+macro_rules! Portable {
+    derive() ($d:struct_or_enum) => {
+        ${
+          let override_path = match d.name {
+              _ => {
+                  ${for attr in d.attrs(#[rkyv($($args:tt)*)]) {
+                      ${for opt in attr.args.entries((crate = $path:path)) { (${opt.path}), }}
+                      ${for opt in attr.args.entries((crate)) { (crate), }}
+                  }}
+              };
+          }
+          let runtime = match override_path {
+              () => { (::rkyv) };
+              (($path:path),) => { ($path) };
+              _ => {};
+          }
+          let [r] = runtime.entries((($path:path)))
+          let written = match d.where_clause {
+              (where $($terms:tt)+) => { $terms };
+              _ => {};
+          }
+          let kind = match d {
+              ($(#[$($attr:tt)*])* $vis:vis enum $name:ident $($rest:tt)*) => { enum_item };
+              _ => { struct_item };
+          }
+          let repr = match d.name {
+              _ => {
+                  ${for attr in d.attrs(#[repr($($args:tt)*)])
+                    for opt in attr.args.entries(($hint:meta))
+                    let hint = match opt.hint {
+                        (C) => { c };
+                        (transparent) => { transparent };
+                        (u8) => { byte };
+                        (i8) => { byte };
+                        (align($n:literal)) => {};
+                        (packed $(($n:literal))?) => {};
+                        _ => { reject };
+                    } { $hint }}
+              };
+          }
+          let valid = match kind {
+              (enum_item) => {
+                  ${let permitted = match repr {
+                      (byte) => { yes };
+                      (c byte) => { yes };
+                      (byte c) => { yes };
+                      _ => {};
+                  } { $permitted }}
+              };
+              _ => {
+                  ${let permitted = match repr {
+                      (c) => { yes };
+                      (transparent) => { yes };
+                      _ => {};
+                  } { $permitted }}
+              };
+          }
+          let [_] = valid.entries((yes))
+          {
+              unsafe impl ${d.impl_generics} ${r.path}::Portable
+                  for ${d.name}${d.type_generics}
+              where
+                  ${for f in d.all_fields { ${f.ty}: ${r.path}::Portable, }}
+                  ${written}
+              {}
+          }}
+    } reads {
+        ${for attr in d.attrs(#[rkyv($($args:tt)*)]) {
+            ${for opt in attr.args.entries((crate = $path:path)) {
+                ty(${opt.path});
+                note(${opt.head}, crate_path);
+            }}
+            ${for opt in attr.args.entries((crate)) { note(${opt.head}, crate_path); }}
+        }}
+    };
+}

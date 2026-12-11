@@ -1,0 +1,44 @@
+macro_rules! BinaryValue {
+    derive() ($d:struct_or_enum) => {
+        ${let concrete = match d.impl_generics { () => { yes }; _ => {}; }
+          let [_] = concrete.entries((yes))
+          let codec = match d.name {
+              _ => {
+                  ${let [opts] = d.options(binary_value, (codec = $value:literal)) { ${opts.value} }}
+                  ${let [] = d.options(binary_value, (codec = $value:literal)) { "protobuf" }}
+              };
+          }
+          let valid = match codec { ("bincode") => { yes }; ("protobuf") => { yes }; _ => {}; }
+          let [_] = valid.entries((yes))
+          {
+              impl ::exonum_merkledb::BinaryValue for ${d.name} {
+                  fn to_bytes(&self) -> Vec<u8> {
+                      ${let body = match codec {
+                          ("bincode") => { ::bincode::serialize(self).expect("failed to serialize binary value") };
+                          _ => {
+                              use ::protobuf::Message as _;
+                              ::exonum_proto::ProtobufConvert::to_pb(self).write_to_bytes()
+                                  .expect("failed to serialize binary value")
+                          };
+                      } { $body }}
+                  }
+
+                  fn from_bytes(value: ::std::borrow::Cow<'_, [u8]>) -> Result<Self, ::exonum_merkledb::_reexports::Error> {
+                      ${let body = match codec {
+                          ("bincode") => { ::bincode::deserialize(value.as_ref()).map_err(From::from) };
+                          _ => {
+                              use ::protobuf::Message as _;
+                              let mut value_pb = <Self as ::exonum_proto::ProtobufConvert>::ProtoStruct::new();
+                              value_pb.merge_from_bytes(value.as_ref())?;
+                              ::exonum_proto::ProtobufConvert::from_pb(value_pb)
+                          };
+                      } { $body }}
+                  }
+              }
+          }}
+    } reads {
+        ${for opt in d.options(binary_value, ($key:ident = $value:literal))
+          let help = match opt.key { (codec) => { note(${opt.key}, codec); }; _ => {}; }
+          { $help }}
+    };
+}

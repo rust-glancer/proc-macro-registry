@@ -1,0 +1,67 @@
+macro_rules! QueryResponses {
+    derive() ($item:enum_item) => {
+        ${let layout = match item.name {
+              _ => {
+                  ${let [] = item.attrs(query_responses) { flat }}
+                  ${let [_] = item.attrs(query_responses)
+                    let [_] = item.attrs(#[query_responses(nested $(,)?)]) { nested }}
+              };
+          }
+          let [_] = layout.entries((flat), (nested))
+          when none {
+              for variant in item.variants
+              for flat in layout.entries((flat))
+              when none { let [_] = variant.attrs(#[returns($response:ty)]) }
+          }
+          when none {
+              for variant in item.variants
+              for nested in layout.entries((nested))
+              let invalid = match variant {
+                  ($(#[$attr:meta])* $name:ident ($field:ty $(,)?)) => {};
+                  _ => { invalid };
+              }
+              for marker in invalid.entries((invalid))
+          }
+          let bounds = match layout {
+              (nested) => { + ::cosmwasm_schema::QueryResponses };
+              _ => {};
+          }
+          let generic = match item.impl_generics {
+              () => { (()) };
+              (<$t:ident>) => {
+                  ((<$t: ::cosmwasm_schema::schemars::JsonSchema
+                         + ::cosmwasm_schema::cw_schema::Schemaifier $bounds>))
+              };
+              _ => {};
+          }
+          let [header] = generic.entries(((($($generic:tt)*))))
+          {
+              #[cfg(not(target_arch = "wasm32"))]
+              impl ${header.generic} ::cosmwasm_schema::QueryResponses
+                  for ${item.name}${item.type_generics} ${item.where_clause} {
+                  fn response_schemas() -> ::std::collections::BTreeMap<
+                      ::std::string::String, ::cosmwasm_schema::schemars::schema::RootSchema,
+                  > { ::core::unimplemented!() }
+
+                  fn response_schemas_cw() -> ::std::collections::BTreeMap<
+                      ::std::string::String, ::cosmwasm_schema::cw_schema::Schema,
+                  > { ::core::unimplemented!() }
+              }
+          }}
+    } reads {
+        ${for variant in item.variants
+          for attr in variant.attrs(#[$($contents:tt)*])
+          for response in attr.contents.entries((returns($response:ty))) {
+              note(${response.head}, returns);
+              ty(${response.response});
+          }}
+        ${for attr in item.attrs(#[query_responses($($options:tt)*)]) {
+            ${for opt in attr.options.entries((crate = $runtime:literal)) {
+                note(${opt.head}, runtime);
+                path_in_string(${opt.runtime}, module);
+            }}
+            ${for opt in attr.options.entries((nested)) { note(${opt.head}, nested); }}
+            ${for opt in attr.options.entries((no_bounds_for($($types:tt)*))) { note(${opt.head}, no_bounds_for); }}
+        }}
+    };
+}

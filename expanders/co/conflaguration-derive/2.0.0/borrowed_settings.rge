@@ -1,0 +1,63 @@
+macro_rules! BorrowedSettings {
+    derive() ($s:named_struct) => {
+        ${let name = match s.type_generics {
+              (<$source:lifetime>) => { $source };
+              _ => {};
+          }
+          let [lifetime] = name.entries(($source:lifetime))
+          let paths = match s.name {
+              _ => {
+                  ${let [attr] = s.attrs(#[borrowed_settings(crate = $helper:path)]) { ${attr.helper} }}
+                  ${let [] = s.attrs(borrowed_settings) { ::conflaguration }}
+              };
+          }
+          let [item] = paths.entries(($helper:path)) {
+            impl ${s.impl_generics} ${item.helper}::ResolveFromSource<${lifetime.source}>
+                for ${s.name} ${s.type_generics} ${s.where_clause}
+            {
+                fn resolve_from<Source>(source: &${lifetime.source} Source)
+                    -> ::core::result::Result<Self, ${item.helper}::ResolveError>
+                where
+                    Source: ${item.helper}::SettingsSource + ?Sized,
+                {
+                    Ok(Self {
+                        ${for f in s.fields
+                          let resolve = match f.ty {
+                              (& $($borrow:lifetime)? str) => {
+                                  ${item.helper}::SettingsSource::get(source, KEY)
+                                      .ok_or(${item.helper}::ResolveError::Missing { field: KEY })?
+                              };
+                              _ => {
+                                  match ${item.helper}::SettingsSource::parse_scalar::<${f.ty}>(source, KEY) {
+                                      Ok(Some(value)) => value,
+                                      Ok(None) => return Err(${item.helper}::ResolveError::Missing { field: KEY }),
+                                      Err(_) => return Err(${item.helper}::ResolveError::Invalid { field: KEY }),
+                                  }
+                              };
+                          } {
+                            ${f.name}: {
+                                const NAME: &str = stringify!(${f.name});
+                                const BYTES: [u8; NAME.len()] = {
+                                    let mut bytes = [0; NAME.len()];
+                                    let mut index = 0;
+                                    while index < NAME.len() {
+                                        bytes[index] = NAME.as_bytes()[index].to_ascii_uppercase();
+                                        index += 1;
+                                    }
+                                    bytes
+                                };
+                                const KEY: &str = match ::core::str::from_utf8(&BYTES) {
+                                    Ok(key) => key,
+                                    Err(_) => NAME,
+                                };
+                                $resolve
+                            },
+                        }}
+                    })
+                }
+            }
+        }}
+    };
+
+    derive() ($item:item) => {};
+}

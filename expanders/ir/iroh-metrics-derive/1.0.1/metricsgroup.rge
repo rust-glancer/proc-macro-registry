@@ -1,0 +1,59 @@
+macro_rules! MetricsGroup {
+    derive() ($item:named_struct) => {
+        ${let implementation = match item.impl_generics {
+              () => {
+                  impl ::iroh_metrics::MetricsGroup for ${item.name} {
+                      fn name(&self) -> &'static str {
+                          ${when none { for opt in item.options(metrics, (name = $text:literal)) } { ::core::unimplemented!() }}
+                          ${for opt in item.options(metrics, (name = $text:literal)) { ${opt.text} }}
+                      }
+                  }
+
+                  ${when any { for opt in item.options(metrics, (default)) } {
+                      impl ::std::default::Default for ${item.name} {
+                          fn default() -> Self {
+                              Self {
+                                  ${for field in item.fields {
+                                      ${field.name}:
+                                          ${when none { for attr in field.attrs(default) } { ::std::default::Default::default() }}
+                                          ${for attr in field.attrs(#[default($value:expr)]) { ${attr.value} }},
+                                  }}
+                              }
+                          }
+                      }
+                  }}
+
+                  impl ::iroh_metrics::iterable::Iterable for ${item.name} {
+                      fn metric_field_count(&self) -> usize { ::core::unimplemented!() }
+                      fn metric_field_ref(&self, n: usize) -> Option<::iroh_metrics::MetricItem<'_>> {
+                          ::core::unimplemented!()
+                      }
+
+                      ${when any {
+                          for field in item.fields
+                          let kind = match field.ty.last_segment {
+                              (Family<$labels:ty, $metric:ty $(,)?>) => { family };
+                              _ => { ${when any { for marker in field.options(metrics, (family)) } { family }} };
+                          }
+                          let [_] = kind.entries((family))
+                      } {
+                          fn family_field_count(&self) -> usize { ::core::unimplemented!() }
+                          fn family_field_ref(&self, n: usize) -> Option<::iroh_metrics::FamilyItem<'_>> {
+                              ::core::unimplemented!()
+                          }
+                      }}
+                  }
+              };
+              _ => {};
+          } { ${implementation} }}
+    } reads {
+        ${for attr in item.attrs(#[metrics($($options:tt)*)]) {
+              ${for opt in attr.options.entries((name = $name:literal)) { note(${opt.head}, group_name); }}
+              ${for opt in attr.options.entries((default)) { note(${opt.head}, default); }}
+          }}
+        ${for field in item.fields for attr in field.attrs(#[metrics($($options:tt)*)]) {
+              ${for opt in attr.options.entries((family)) { note(${opt.head}, family); }}
+              ${for opt in attr.options.entries((help = $value:literal)) { note(${opt.head}, help); }}
+          }}
+    };
+}

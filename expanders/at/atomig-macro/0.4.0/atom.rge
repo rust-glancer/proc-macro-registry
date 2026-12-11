@@ -1,0 +1,62 @@
+macro_rules! Atom {
+    derive() ($d:named_struct) => {
+        ${let [field] = d.fields {
+            impl ${d.impl_generics} atomig::Atom for ${d.name}${d.type_generics} ${d.where_clause} {
+                type Repr = <${field.ty} as atomig::Atom>::Repr;
+
+                fn pack(self) -> Self::Repr {
+                    <${field.ty} as atomig::Atom>::pack(self.${field.name})
+                }
+
+                fn unpack(src: Self::Repr) -> Self {
+                    Self { ${field.name}: <${field.ty} as atomig::Atom>::unpack(src) }
+                }
+            }
+        }}
+    };
+
+    derive() ($d:tuple_struct) => {
+        ${let [field] = d.fields {
+            impl ${d.impl_generics} atomig::Atom for ${d.name}${d.type_generics} ${d.where_clause} {
+                type Repr = <${field.ty} as atomig::Atom>::Repr;
+
+                fn pack(self) -> Self::Repr {
+                    <${field.ty} as atomig::Atom>::pack(self.0)
+                }
+
+                fn unpack(src: Self::Repr) -> Self {
+                    Self(<${field.ty} as atomig::Atom>::unpack(src))
+                }
+            }
+        }}
+    };
+
+    derive() ($d:enum_item) => {
+        ${let [repr] = d.attrs(#[repr($representation:ident $(,)? )])
+          let [primitive] = repr.representation.entries(
+              (u8), (u16), (u32), (u64), (u128), (usize),
+              (i8), (i16), (i32), (i64), (i128), (isize)
+          )
+          when none { for variant in d.variants for field in variant.fields }
+          when any { for variant in d.variants }
+          {
+              impl ${d.impl_generics} atomig::Atom for ${d.name}${d.type_generics} ${d.where_clause} {
+                  type Repr = ${repr.representation};
+
+                  fn pack(self) -> Self::Repr {
+                      self as Self::Repr
+                  }
+
+                  fn unpack(src: Self::Repr) -> Self {
+                      ${for variant in d.variants {
+                          if src == Self::${variant.name} as Self::Repr {
+                              return Self::${variant.name};
+                          }
+                      }}
+                      panic!("invalid '{}' value '{}' for enum '{}' in Atom::unpack",
+                          stringify!(${repr.representation}), src, stringify!(${d.name}))
+                  }
+              }
+          }}
+    };
+}

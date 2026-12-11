@@ -1,0 +1,97 @@
+macro_rules! Error {
+    derive() ($e:enum_item) => {
+        ${let params = match e.impl_generics { () => { plain }; _ => {}; }
+          let [_] = params.entries((plain)) {
+            impl ::std::error::Error for ${e.name} {
+                fn source(&self) -> ::std::option::Option<&(dyn ::std::error::Error + 'static)> {
+                    match self {
+                        ${for v in e.variants
+                          let kind = match v {
+                              ($(#[$a:meta])* $name:ident($($fields:tt)*) $(= $value:expr)?) => { tuple };
+                              ($(#[$a:meta])* $name:ident { $($fields:tt)* } $(= $value:expr)?) => { named };
+                              _ => { unit };
+                          }
+                          let source = match kind {
+                              (named) => {
+                                  ${for f in v.fields
+                                    let field = match f.name { (source) => { source }; _ => {}; }
+                                    let [_] = field.entries((source))
+                                    let selected = match f.ty.last_segment {
+                                        (Option<$inner:ty $(,)?>) => { optional };
+                                        _ => { direct };
+                                    } { $selected }}
+                              };
+                              (tuple) => {
+                                  ${for f in v.fields when any { for _ in f.attrs(source) }
+                                    let selected = match f.ty.last_segment {
+                                        (Option<$inner:ty $(,)?>) => { optional };
+                                        _ => { direct };
+                                    } sep(,) { $selected }}
+                              };
+                              _ => {};
+                          }
+                          let wildcard = match kind {
+                              (named) => { { .. } };
+                              (tuple) => { (..) };
+                              _ => {};
+                          } {
+                              ${let [s] = source.entries(($kind:ident))
+                                let pattern = match kind {
+                                    (named) => { { source, .. } };
+                                    _ => {
+                                        (${for f in v.fields sep(,) {
+                                            ${when any { for _ in f.attrs(source) } { source }}
+                                            ${let [] = f.attrs(source) { _ }}
+                                        }})
+                                    };
+                                }
+                                let body = match s.kind {
+                                    (optional) => {
+                                        source.as_deref().map(|e| e as &(dyn ::std::error::Error + 'static))
+                                    };
+                                    _ => { Some(&**source) };
+                                } {
+                                    Self::${v.name}$pattern => $body,
+                              }}
+                              ${when none { let [_] = source.entries(($kind:ident)) } {
+                                  Self::${v.name}$wildcard => None,
+                              }}
+                        }}
+                    }
+                }
+            }
+        }}
+    };
+
+    derive() ($s:struct_or_enum) => {
+        ${let params = match s.impl_generics { () => { plain }; _ => {}; }
+          let [_] = params.entries((plain))
+          let source = match s {
+              _ => {
+                  ${for f in s.fields
+                    let named = match f {
+                        ($(#[$attrs:meta])* $vis:vis source : $ty:ty) => { source };
+                        _ => {};
+                    }
+                    let [_] = named.entries((source))
+                    let selected = match f.ty.last_segment {
+                        (Option<$inner:ty $(,)?>) => { optional };
+                        _ => { direct };
+                    } { $selected }}
+              };
+          }
+          let body = match source {
+              (optional) => {
+                  self.source.as_deref().map(|e| e as &(dyn ::std::error::Error + 'static))
+              };
+              () => { None };
+              _ => { Some(&*self.source) };
+          } {
+            impl ::std::error::Error for ${s.name} {
+                fn source(&self) -> ::std::option::Option<&(dyn ::std::error::Error + 'static)> {
+                    $body
+                }
+            }
+        }}
+    };
+}

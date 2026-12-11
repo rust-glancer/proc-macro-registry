@@ -1,0 +1,41 @@
+macro_rules! acton_main {
+    attr($($args:tt)*) ($f:fn_item) => {
+        ${let main = match f {
+              ($(#[$attrs:meta])* $vis:vis async fn main($($params:tt)*) $(-> $ret:ty)? $body:block) => {
+                  ([$params] [$ret] [$body])
+              };
+              _ => {};
+          }
+          let [sig] = main.entries((( [$($params:tt)*] [$($ret:tt)*] [$body:block] )))
+          let output = match sig.ret { ($ret:ty) => { -> $ret }; _ => {}; }
+          let mode = match args.entry(flavor, (flavor = $flavor:literal)) {
+              ("current_thread") => { current_thread };
+              _ => {};
+          }
+          let builder = match mode {
+              (current_thread) => { ::acton_reactive::prelude::tokio::runtime::Builder::new_current_thread() };
+              _ => {
+                  ::acton_reactive::prelude::tokio::runtime::Builder::new_multi_thread()
+                  ${for option in args.entries((worker_threads = $count:literal)) {
+                      .worker_threads(${option.count})
+                  }}
+              };
+          } {
+              ${f.outer_attrs}
+              ${f.vis} fn main(${sig.params}) $output {
+                  $builder
+                      .enable_all()
+                      .build()
+                      .expect("Failed to build Acton runtime")
+                      .block_on(async ${sig.body})
+              }
+          }}
+    } reads {
+        ${for option in args.entries((flavor = $value:literal), (worker_threads = $value:literal))
+          let read = match option.head {
+              (flavor) => { note(${option.value}, flavor); };
+              (worker_threads) => { note(${option.value}, worker_threads); };
+              _ => {};
+          } { $read }}
+    };
+}

@@ -1,0 +1,113 @@
+macro_rules! Deserialize {
+    derive() ($owner:named_struct) => {
+        #[automatically_derived]
+        impl ${owner.impl_generics} ::envir::Deserialize for ${owner.name}${owner.type_generics} ${owner.where_clause} {
+            fn from(env: &::std::collections::HashMap<String, String>) -> ::envir::Result<Self> {
+                ${let prefix_values = match owner.name {
+                    ($name:ident) => { ${for opt in owner.options(envir, (prefix = $value:literal)) { ${opt.value} }} };
+                    _ => {};
+                }
+                let prefix = match prefix_values {
+                    ($value:literal) => { $value };
+                    _ => { "" };
+                } {
+                    Ok(Self {
+                        ${for field in owner.fields
+                          let key_value = match field.name {
+                              ($name:ident) => { ${for opt in field.options(envir, (name = $value:literal)) { ${opt.value} }} };
+                              _ => {};
+                          }
+                          let key = match key_value {
+                              ($value:literal) => { $value.to_owned() };
+                              _ => { stringify!(${field.name}).to_uppercase() };
+                          }
+                          let separator_value = match field.name {
+                              ($name:ident) => { ${for opt in field.options(envir, (separator = $value:literal)) { ${opt.value} }} };
+                              _ => {};
+                          }
+                          let separator = match separator_value {
+                              ($value:literal) => { $value };
+                              _ => { ',' };
+                          }
+                          let flags = match field.name {
+                              ($name:ident) => {
+                                  ${when any {
+                                      for attr in field.attrs(#[envir($($args:tt)*)])
+                                      for flag in attr.args.entries((skip $(= true)?), (skip_load $(= true)?))
+                                  } { skipped }}
+                                  ${when any { for opt in field.options(envir, (load_with = $path:literal)) } { custom }}
+                                  ${when any { for opt in field.options(envir, (nested $(= true)?)) } { nested }}
+                              };
+                              _ => {};
+                          }
+                          let kind = match field.ty {
+                              (Option<Vec<$ty:ty>>) => { maybe_list };
+                              (Option<$ty:ty>) => { maybe_scalar };
+                              (Vec<$ty:ty>) => { list };
+                              _ => { scalar };
+                          }
+                          let load = match kind {
+                              (maybe_list) => { ::envir::load_vec };
+                              (list) => { ::envir::load_vec };
+                              _ => { ::envir::load_option };
+                          }
+                          let default_value = match field.name {
+                              ($name:ident) => {
+                                  ${for opt in field.options(envir, (default = $value:literal)) { explicit(${opt.value}) }}
+                                  ${when any { for opt in field.options(envir, (default)) } { derive_default }}
+                              };
+                              _ => {};
+                          }
+                          let finalize = match kind {
+                              (maybe_list) => { optional };
+                              (maybe_scalar) => { optional };
+                              _ => { $default_value };
+                          }
+                          let result = match finalize {
+                              (optional) => { $load(env, &key, None, $separator)? };
+                              (derive_default) => { $load(env, &key, None, $separator)?.unwrap_or_else(Default::default) };
+                              (explicit($value:literal)) => { $load(env, &key, Some($value.to_owned()), $separator)?.unwrap() };
+                              _ => { $load(env, &key, None, $separator)?.ok_or(::envir::Error::Missing(key))? };
+                          }
+                          let field_value = match flags {
+                              (skipped $($rest:tt)*) => { Default::default() };
+                              (custom $($rest:tt)*) => { unimplemented!() };
+                              (nested) => { ::envir::Deserialize::from(env)? };
+                              _ => {
+                                  let mut key = String::new();
+                                  ${when none { for opt in field.options(envir, (noprefix $(= true)?)) } {
+                                      key.push_str($prefix);
+                                  }}
+                                  key.push_str(&$key);
+                                  $result
+                              };
+                          } { ${field.name}: { $field_value }, }
+                        }
+                    })
+                }}
+            }
+        }
+    } reads {
+        ${for attr in owner.attrs(#[envir($($args:tt)*)])
+          for option in attr.args.entries((prefix = $prefix:literal)) {
+              note(${option.head}, prefix);
+          }}
+        ${for field in owner.fields
+          for attr in field.attrs(#[envir($($args:tt)*)])
+          for option in attr.args.entries(
+              (name = $value:literal), (separator = $value:literal), (nested $(= $flag:literal)?), (skip $(= $flag:literal)?),
+              (noprefix $(= $flag:literal)?), (default $(= $value:literal)?), (skip_load $(= $flag:literal)?), (load_with = $path:literal)
+          )
+          let read = match option.head {
+              (name) => { note(${option.head}, name); };
+              (separator) => { note(${option.head}, separator); };
+              (nested) => { note(${option.head}, nested); };
+              (skip) => { note(${option.head}, skip); };
+              (noprefix) => { note(${option.head}, noprefix); };
+              (default) => { note(${option.head}, default); };
+              (skip_load) => { note(${option.head}, skip_load); };
+              (load_with) => { note(${option.head}, load_with); path_in_string(${option.path}, value); };
+              _ => {};
+          } { $read }}
+    };
+}

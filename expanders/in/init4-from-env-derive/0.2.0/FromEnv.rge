@@ -1,0 +1,60 @@
+macro_rules! FromEnv {
+    derive() ($item:named_struct) => {
+        ${let shape = match item.impl_generics { () => { supported }; _ => {}; }
+          let [_] = shape.entries((supported))
+          let [] = item.attrs(from_env)
+          when none {
+              for field in item.fields
+              for var in field.options(from_env, (var = $value:literal))
+              let [] = field.options(from_env, (desc = $value:literal))
+          } {
+            mod ${concat(__from_env_impls_, ${item.name})} {
+                use super::*;
+                use ::init4_bin_base::utils::from_env::{FromEnv, FromEnvErr, FromEnvVar, EnvItemInfo};
+
+                #[automatically_derived]
+                impl FromEnv for ${item.name} {
+                    fn inventory() -> Vec<&'static EnvItemInfo> {
+                        let mut items = Vec::new();
+                        ${for field in item.fields
+                          let [] = field.options(from_env, (skip)) {
+                            ${let [var] = field.options(from_env, (var = $value:literal))
+                              let [desc] = field.options(from_env, (desc = $value:literal)) {
+                                items.push(&EnvItemInfo {
+                                    var: ${var.value},
+                                    description: ${desc.value},
+                                    optional:
+                                        ${let [_] = field.options(from_env, (optional)) { true }}
+                                        ${let [] = field.options(from_env, (optional)) { false }},
+                                });
+                            }}
+                            ${let [] = field.options(from_env, (var = $value:literal)) {
+                                items.extend(<${field.ty} as FromEnv>::inventory());
+                            }}
+                        }}
+                        items
+                    }
+
+                    fn from_env() -> ::std::result::Result<Self, FromEnvErr> {
+                        ${for field in item.fields {
+                            ${let [_] = field.options(from_env, (skip)) {
+                                let ${field.name} = Default::default();
+                            }}
+                            ${let [] = field.options(from_env, (skip)) {
+                                ${let [var] = field.options(from_env, (var = $value:literal)) {
+                                    let ${field.name} = FromEnvVar::from_env_var(${var.value})
+                                        ${let [_] = field.options(from_env, (infallible)) { .map_err(FromEnvErr::infallible_into) }}?;
+                                }}
+                                ${let [] = field.options(from_env, (var = $value:literal)) {
+                                    let ${field.name} = FromEnv::from_env()
+                                        ${let [_] = field.options(from_env, (infallible)) { .map_err(FromEnvErr::infallible_into) }}?;
+                                }}
+                            }}
+                        }}
+                        Ok(Self { ${for field in item.fields { ${field.name}, }} })
+                    }
+                }
+            }
+        }}
+    };
+}

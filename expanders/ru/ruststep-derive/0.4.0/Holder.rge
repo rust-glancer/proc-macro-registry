@@ -1,0 +1,56 @@
+macro_rules! Holder {
+    derive() ($item:named_struct) => {
+        ${let shape = match item.impl_generics { () => { supported }; _ => {}; }
+          let [_] = shape.entries((supported))
+          let [table] = item.attrs(#[holder(table = $table:path)])
+          let [field] = item.attrs(#[holder(field = $field:ident)])
+          when none { for member in item.fields for flag in member.attrs(#[holder(use_place_holder)]) } {
+            #[derive(Debug, Clone, PartialEq)]
+            pub struct ${concat(${item.name}, Holder)} {
+                ${for member in item.fields { pub ${member.name}: ${member.ty}, }}
+            }
+
+            #[automatically_derived]
+            impl ::ruststep::tables::IntoOwned for ${concat(${item.name}, Holder)} {
+                type Table = ${table.table};
+                type Owned = ${item.name};
+
+                fn into_owned(self, table: &Self::Table) -> ::ruststep::error::Result<Self::Owned> {
+                    Ok(${item.name} {
+                        ${for member in item.fields { ${member.name}: self.${member.name}, }}
+                    })
+                }
+            }
+
+            #[automatically_derived]
+            impl ::ruststep::tables::Holder for ${concat(${item.name}, Holder)} {
+                fn name() -> &'static str { ::core::unimplemented!() }
+                fn attr_len() -> usize {
+                    0 ${for member in item.fields { + { let _ = stringify!(${member.name}); 1 } }}
+                }
+            }
+
+            #[automatically_derived]
+            impl ::ruststep::tables::EntityTable<${concat(${item.name}, Holder)}> for ${table.table} {
+                fn get_owned(&self, entity_id: u64) -> ::ruststep::error::Result<${item.name}> {
+                    ::ruststep::tables::get_owned(self, &self.${field.field}, entity_id)
+                }
+
+                fn owned_iter<'table>(&'table self) -> Box<dyn Iterator<Item = ::ruststep::error::Result<${item.name}>> + 'table> {
+                    ::ruststep::tables::owned_iter(self, &self.${field.field})
+                }
+            }
+
+            ${when any { for flag in item.attrs(#[holder(generate_deserialize)]) } {
+                #[automatically_derived]
+                impl<'de> ::ruststep::serde::de::Deserialize<'de> for ${concat(${item.name}, Holder)} {
+                    fn deserialize<D: ::ruststep::serde::de::Deserializer<'de>>(deserializer: D)
+                        -> ::std::result::Result<Self, D::Error>
+                    {
+                        ::core::unimplemented!()
+                    }
+                }
+            }}
+        }}
+    };
+}

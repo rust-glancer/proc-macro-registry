@@ -1,0 +1,91 @@
+macro_rules! CosmwasmExt {
+    derive() ($s:struct_or_enum) => {
+        ${let [message] = s.options(proto_message, (type_url = $url:literal))
+          let nongeneric = match s.type_generics { () => { yes }; _ => {}; }
+          let [_] = nongeneric.entries((yes))
+          {
+              impl ${s.name} {
+                  pub const TYPE_URL: &'static str = ${message.url};
+
+                  ${let [query] = s.options(proto_query, (path = $route:literal))
+                    let [response] = s.options(proto_query, (response_type = $ty:ident))
+                    {
+                        pub fn query(
+                            self,
+                            querier: &::cosmwasm_std::QuerierWrapper<impl ::cosmwasm_std::CustomQuery>,
+                        ) -> ::cosmwasm_std::StdResult<${response.ty}> {
+                            querier.query::<${response.ty}>(&self.into())
+                        }
+
+                        pub fn mock_response<T: ::desmos_mock::MockableQuerier>(querier: &mut T, response: ${response.ty}) {
+                            querier.register_custom_query(${query.route}.to_string(), Box::new(move |_| {
+                                ::cosmwasm_std::SystemResult::Ok(::cosmwasm_std::ContractResult::Ok(
+                                    ::cosmwasm_std::to_binary(&response).unwrap()
+                                ))
+                            }));
+                        }
+
+                        pub fn mock_failed_response<T: ::desmos_mock::MockableQuerier>(querier: &mut T, error: String) {
+                            querier.register_custom_query(${query.route}.to_string(), Box::new(move |_| {
+                                ::cosmwasm_std::SystemResult::Err(::cosmwasm_std::SystemError::InvalidResponse {
+                                    error: error.clone(),
+                                    response: ::cosmwasm_std::Binary::default(),
+                                })
+                            }));
+                        }
+                    }}
+              }
+
+              ${let [query] = s.options(proto_query, (path = $route:literal))
+                let [_] = s.options(proto_query, (response_type = $ty:ident))
+                {
+                    impl<Q: ::cosmwasm_std::CustomQuery> From<${s.name}> for ::cosmwasm_std::QueryRequest<Q> {
+                        fn from(message: ${s.name}) -> Self {
+                            Self::Stargate { path: ${query.route}.to_string(), data: message.into() }
+                        }
+                    }
+                }}
+
+              impl From<${s.name}> for ::cosmwasm_std::Binary {
+                  fn from(message: ${s.name}) -> Self {
+                      let mut bytes = Vec::new();
+                      ::prost::Message::encode(&message, &mut bytes).expect("Message encoding must be infallible");
+                      Self(bytes)
+                  }
+              }
+
+              impl<T> From<${s.name}> for ::cosmwasm_std::CosmosMsg<T> {
+                  fn from(message: ${s.name}) -> Self {
+                      Self::Stargate { type_url: ${message.url}.to_string(), value: message.into() }
+                  }
+              }
+
+              impl TryFrom<::cosmwasm_std::Binary> for ${s.name} {
+                  type Error = ::cosmwasm_std::StdError;
+
+                  fn try_from(binary: ::cosmwasm_std::Binary) -> Result<Self, Self::Error> {
+                      use ::prost::Message;
+                      Self::decode(&binary[..]).map_err(|error| {
+                          ::cosmwasm_std::StdError::parse_err(
+                              ::core::stringify!(${s.name}),
+                              format!(
+                                  "Unable to decode binary: \n  - base64: {}\n  - bytes array: {:?}\n\n{:?}",
+                                  binary, binary.to_vec(), error,
+                              ),
+                          )
+                      })
+                  }
+              }
+          }}
+    } reads {
+        ${for option in s.options(proto_message, ($key:ident = $value:literal))
+          for key in option.key.entries((type_url))
+          { note(${key.head}, type_url); }}
+        ${for option in s.options(proto_query, ($key:ident = $value:literal))
+          for key in option.key.entries((path))
+          { note(${key.head}, path); }}
+        ${for option in s.options(proto_query, ($key:ident = $value:ident))
+          for key in option.key.entries((response_type))
+          { note(${key.head}, response_type); ty(${option.value}); }}
+    };
+}

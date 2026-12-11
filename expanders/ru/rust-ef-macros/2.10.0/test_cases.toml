@@ -1,0 +1,75 @@
+version = "2.10.0"
+
+[[case]]
+export = "EntityType"
+name = "the table and mapped fields expose database names and typed column handles"
+input = '#[table("articles", schema = "audit")] struct Article { #[primary_key] id: i64, #[column("article_title")] title: String, #[not_mapped] cached: bool, related: HasMany<Item> }'
+contains = ["impl::rust_ef::entity::IEntityTypeforArticle", """pubconstTABLE:&'staticstr=concat!("audit",".","articles")""", "pubconstid:::rust_ef::query::Field<Self,i64>", 'pubconsttitle:::rust_ef::query::Field<Self,String>=::rust_ef::query::Field::from_column_unchecked("article_title")', "fnfrom_row_named"]
+excludes = ["pubconstcached", "pubconstrelated"]
+notes = ['table "articles"', 'column "article_title"']
+
+[[case]]
+export = "EntityType"
+name = "foreign and join entity types keep their references"
+input = "struct Article { #[foreign_key(Category)] category_id: i64, #[through(Link)] related: HasMany<Item> }"
+contains = ["impl::rust_ef::entity::IEntityTypeforArticle"]
+reads = ["ty Category", "ty Link"]
+
+[[case]]
+export = "FromRow"
+name = "uses field types for row conversions in declaration order"
+input = "struct Sales { name: String, total: i64 }"
+contains = ["impl::rust_ef::row::IRowforSales", "fnfrom_row(values:&[::rust_ef::provider::DbValue])->::rust_ef::error::EFResult<Self>", "letcount=0usize+1usize+1usize", "name:<Stringas::core::convert::TryFrom<::rust_ef::provider::DbValue>>::try_from", "total:<i64as::core::convert::TryFrom<::rust_ef::provider::DbValue>>::try_from"]
+excludes = ["from_row_named"]
+
+[[case]]
+export = "FromRow"
+name = "generic rows are unsupported"
+input = "struct Sales<T> { value: T }"
+excludes = ["impl"]
+
+[[case]]
+export = "DbEnum"
+name = "implements conversions and preserves explicit variant serialization names"
+input = 'enum State { Pending, #[db_value("PAID")] Paid }'
+contains = ["impl::core::convert::From<State>for::rust_ef::provider::DbValue", "impl::core::convert::TryFrom<::rust_ef::provider::DbValue>forState", 'Self::Paid=>{"PAID"}', '"PAID"=>Some(Self::Paid)']
+notes = ['key "PAID"']
+
+[[case]]
+export = "DbEnum"
+name = "tuple variants, even empty ones, have no database value impl"
+input = "enum State { Pending, Invalid() }"
+excludes = ["impl"]
+
+[[case]]
+export = "DbContextKey"
+name = "typed context keys convert to the official service key"
+input = 'enum Database { Primary, #[key("archive-v2")] Archive }'
+contains = ["impl::rust_ef::di::IDbContextKeyforDatabase", "fnname(&self)->&str", "impl::core::convert::From<Database>for::rust_ef::di::ServiceKey"]
+notes = ['key "archive-v2"']
+
+[[case]]
+export = "column"
+name = "a column carries its static string type and retains the mapped field reference"
+input = "Record::title"
+contains = ["let_=Record::title", "letcolumn:&'staticstr"]
+
+[[case]]
+export = "linq"
+name = "a source and a true condition produce a typed filter"
+input = "ctx.set::<Record>(), |row: Record| true"
+contains = [".filter(::rust_ef::query::Predicate::<Record>::always())"]
+
+[[case]]
+export = "linq"
+name = "a reusable predicate keeps the entity type and resolves the written condition"
+input = "|row: Record| row.id > limit"
+contains = ["letpredicate:::rust_ef::query::Predicate<Record>"]
+reads = ["expr row Record row.id > limit"]
+
+[[case]]
+export = "entity"
+name = "preserves the config impl and registers the entity and context"
+args = 'Record, "archive"'
+input = "impl IEntityTypeConfiguration<Record> for Config { fn configure(&self, builder: &mut EntityTypeBuilder<'_, Record>) {} }"
+contains = ["implIEntityTypeConfiguration<Record>forConfig", "::rust_ef::inventory::submit!", "::rust_ef::registration::EntityConfigRegistration", 'TypeId::of::<Record>()', 'key=Some("archive")']

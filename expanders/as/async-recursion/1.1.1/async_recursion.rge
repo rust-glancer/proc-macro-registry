@@ -1,0 +1,59 @@
+macro_rules! async_recursion {
+    attr($($args:tt)*) ($function:fn_item) => {
+        ${let bounds = match args {
+            () => { bounds(+ ::core::marker::Send) };
+            (Sync $(,)?) => { bounds(+ ::core::marker::Send + ::core::marker::Sync) };
+            (? Send $(,)?) => { bounds() };
+            (? Send, Sync $(,)?) => { bounds(+ ::core::marker::Sync) };
+            (Sync, ? Send $(,)?) => { bounds(+ ::core::marker::Sync) };
+            _ => {};
+        }
+        let expansion = match bounds {
+            (bounds($($markers:tt)*)) => {
+                ${let rewritten = match function {
+                    ($(#[$attr:meta])* $vis:vis async fn $name:ident($($params:tt)*) $(-> $ret:ty)? $body:block) => {
+                        ${let output = match ret {
+                            ($ty:ty) => { $ty };
+                            _ => { () };
+                        }
+                        let signature = match params {
+                            ($param:ident : & $inner:ty $(,)?) => {
+                                ${function.outer_attrs}
+                                $vis fn $name<'life0, 'async_recursion>($param: &'life0 $inner)
+                                    -> ::core::pin::Pin<Box<
+                                        dyn ::core::future::Future<Output = $output> + 'async_recursion $markers
+                                    >>
+                                where 'life0: 'async_recursion
+                                {
+                                    Box::pin(async move $body)
+                                }
+                            };
+                            ($($param:ident : $ty:ident),* $(,)?) => {
+                                ${function.outer_attrs}
+                                $vis fn $name($params) -> ::core::pin::Pin<Box<
+                                    dyn ::core::future::Future<Output = $output> $markers
+                                >> {
+                                    Box::pin(async move $body)
+                                }
+                            };
+                            _ => { $function };
+                        } { $signature }}
+                    };
+                    _ => { $function };
+                } { $rewritten }}
+            };
+            _ => { $function };
+        } { $expansion }}
+    } reads {
+        ${for option in args.entries((? $bound:ident))
+          let help = match option.bound {
+            (Send) => { note(${option.bound}, local_future); };
+            _ => {};
+          } { $help }}
+        ${for option in args.entries((Sync), (? $bound:ident))
+          let help = match option.head {
+            (Sync) => { note(${option.head}, sync_future); };
+            _ => {};
+          } { $help }}
+    };
+}

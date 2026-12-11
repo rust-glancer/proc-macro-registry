@@ -1,0 +1,75 @@
+macro_rules! Codec {
+    derive() ($item:enum_item) => {
+        ${when none { for variant in item.variants when none { let [] = variant.fields } } {
+            impl Codec for ${item.name} {
+                const BITS: u8 = {
+                    ${for attr in item.attrs(#[bits($width:literal)]) { ${attr.width} }}
+                    ${when none { for attr in item.attrs(bits) } {
+                        let mut max = 0_u8;
+                        ${for variant in item.variants {
+                            let value = Self::${variant.name} as u8;
+                            if value > max { max = value; }
+                        }}
+                        if max == 0 { 1 } else { (u8::BITS - max.leading_zeros()) as u8 }
+                    }}
+                };
+
+                fn unsafe_from_bits(b: u8) -> Self {
+                    Self::try_from_bits(b).expect("unrecognized bit pattern")
+                }
+
+                fn try_from_bits(b: u8) -> Option<Self> {
+                    match b {
+                        ${for variant in item.variants {
+                            ${let bits = match variant.discriminant {
+                                (= $value:literal) => { $value => Some(Self::${variant.name}), };
+                                _ => {};
+                            } { $bits }}
+                            ${for attr in variant.attrs(#[alt($($args:tt)*)])
+                              for entry in attr.args.entries(($value:literal)) {
+                                ${entry.value} => Some(Self::${variant.name}),
+                            }}
+                        }}
+                        _ => None,
+                    }
+                }
+
+                fn unsafe_from_ascii(c: u8) -> Self {
+                    Self::try_from_ascii(c).expect("unrecognized character")
+                }
+
+                fn try_from_ascii(c: u8) -> Option<Self> {
+                    ${for variant in item.variants {
+                        let display = ${for attr in variant.attrs(#[display($letter:literal)]) { ${attr.letter} }}
+                        ${when none { for attr in variant.attrs(display) } {
+                            (stringify!(${variant.name}).as_bytes()[0] as char)
+                        }};
+                        if c == display as u8 {
+                            return Some(Self::${variant.name});
+                        }
+                    }}
+                    None
+                }
+
+                fn to_char(self) -> char {
+                    match self {
+                        ${for variant in item.variants {
+                            Self::${variant.name} => ${for attr in variant.attrs(#[display($letter:literal)]) { ${attr.letter} }}
+                        ${when none { for attr in variant.attrs(display) } {
+                            (stringify!(${variant.name}).as_bytes()[0] as char)
+                        }},
+                        }}
+                    }
+                }
+
+                fn to_bits(self) -> u8 {
+                    self as u8
+                }
+
+                fn items() -> impl Iterator<Item = Self> {
+                    vec![${for variant in item.variants { Self::${variant.name}, }}].into_iter()
+                }
+            }
+        }}
+    };
+}

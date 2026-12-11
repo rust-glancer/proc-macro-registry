@@ -1,0 +1,86 @@
+macro_rules! Builder {
+    derive() ($d:named_struct) => {
+        ${let body = match d.impl_generics {
+            () => {
+                impl ${d.name} {
+                    pub fn new() -> Self { unimplemented!() }
+                }
+
+                impl ::std::default::Default for ${d.name} {
+                    fn default() -> Self { unimplemented!() }
+                }
+
+                ${for f in d.fields
+                  let [opt] = f.options(opt, (name = $name:ident))
+                  {
+                      #[derive(Debug)]
+                      pub struct ${opt.name}(pub ${f.ty});
+
+                      impl ${d.name} {
+                          pub fn ${f.name}(mut self, new_value: ${opt.name}) -> Self {
+                              self.${f.name} = new_value.into();
+                              self
+                          }
+
+                          pub fn ${concat(mut_, ${f.name})}(&mut self, new_value: ${opt.name}) -> &mut Self {
+                              self.${f.name} = new_value.into();
+                              self
+                          }
+                      }
+
+                      ${let parse = match f.ty {
+                            (String) => { text };
+                            (&str) => { text };
+                            (i8) => { number }; (i16) => { number }; (i32) => { number };
+                            (i64) => { number }; (i128) => { number }; (isize) => { number };
+                            (u8) => { number }; (u16) => { number }; (u32) => { number };
+                            (u64) => { number }; (u128) => { number }; (usize) => { number };
+                            (f32) => { number }; (f64) => { number };
+                            _ => {};
+                        }
+                        {
+                            ${when any { for kind in parse.entries((text), (number)) } {
+                                impl ::std::str::FromStr for ${opt.name} {
+                                    type Err = String;
+                                    fn from_str(s: &str) -> Result<Self, Self::Err> { unimplemented!() }
+                                }
+                            }}
+                            impl ${opt.name} {
+                                pub fn default() -> Self { unimplemented!() }
+
+                                ${let [_] = parse.entries((text)) {
+                                    pub fn new<S: AsRef<str>>(text: S) -> Result<Self, String> {
+                                        ::std::str::FromStr::from_str(text.as_ref())
+                                    }
+                                }}
+                                ${let [] = parse.entries((text)) {
+                                    pub fn new(value: ${f.ty}) -> Result<Self, String> { unimplemented!() }
+                                }}
+                            }
+                        }}
+
+                      impl From<${opt.name}> for ${f.ty} {
+                          fn from(value: ${opt.name}) -> Self { value.0 }
+                      }
+
+                      impl AsRef<${f.ty}> for ${opt.name} {
+                          fn as_ref(&self) -> &${f.ty} { &self.0 }
+                      }
+                  }}
+            };
+            _ => {};
+        } { $body }}
+    } reads {
+        ${for f in d.fields
+          for attr in f.attrs(#[opt($($options:tt)*)])
+          for opt in attr.options.entries((name = $value:ident), (default = $value:expr), (pattern = $value:literal), (min = $value:expr), (max = $value:expr))
+          let read = match opt.head {
+              (name) => { note(${opt.head}, name); };
+              (default) => { note(${opt.head}, default); expr(${opt.value}); };
+              (pattern) => { note(${opt.head}, pattern); };
+              (min) => { note(${opt.head}, min); expr(${opt.value}); };
+              (max) => { note(${opt.head}, max); expr(${opt.value}); };
+              _ => {};
+          } { $read }}
+    };
+}

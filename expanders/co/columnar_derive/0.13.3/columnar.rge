@@ -1,0 +1,334 @@
+macro_rules! Columnar {
+    derive() ($d:named_struct) => {
+        ${when any { for field in d.fields }
+          let flavor = match d.impl_generics {
+              () => { valid };
+              (<$param:ident>) => { valid, ($param) };
+              (<$first:ident, $second:ident>) => { valid, ($first), ($second) };
+              _ => {};
+          }
+          when any { for valid in flavor.entries((valid)) }
+          let plain_where = match d.where_clause { () => { supported }; _ => {}; }
+          let [_] = plain_where.entries((supported))
+          let container = match d.name { _ => { ${concat(${d.name}, Container)} }; }
+          let reference = match d.name { _ => { ${concat(${d.name}, Reference)} }; }
+          let field_names = match d.name { _ => { ${for field in d.fields sep(,) { ${field.name} }} }; }
+          let cols = match d.name {
+              _ => { ${for field in d.fields sep(,) { ${concat(C, ${field.name})} }} };
+          }
+          let refs = match d.name {
+              _ => { ${for field in d.fields sep(,) { ${concat(R, ${field.name})} }} };
+          }
+          let row_params = match d.name {
+              _ => { ${for param in flavor.entries((($id:ident))) { ${param.id}, }} };
+          }
+          let row_columns = match d.name {
+              _ => { ${for field in d.fields sep(,) { <${field.ty} as ::columnar::Columnar>::Container }} };
+          }
+          {
+              #[derive(Copy, Clone, Debug, Default)]
+              ${d.vis} struct ${container}<${cols}> {
+                  ${for field in d.fields { pub ${field.name}: ${concat(C, ${field.name})}, }}
+              }
+
+              #[derive(Copy, Clone, Debug)]
+              ${let [attr] = d.attrs(#[columnar($($args:tt)*)]) { #[${attr.args}] }}
+              ${d.vis} struct ${reference}<${refs}> {
+                  ${for field in d.fields { pub ${field.name}: ${concat(R, ${field.name})}, }}
+              }
+
+              impl<${row_params} ${refs}> PartialEq<${d.name}${d.type_generics}>
+                  for ${reference}<${refs}>
+              where
+                  ${for field in d.fields {
+                      ${concat(R, ${field.name})}: PartialEq<${field.ty}>,
+                  }}
+              {
+                  fn eq(&self, other: &${d.name}${d.type_generics}) -> bool {
+                      true ${for field in d.fields { && self.${field.name} == other.${field.name} }}
+                  }
+              }
+
+              impl<${row_params} ${cols}> ::columnar::Push<${d.name}${d.type_generics}>
+                  for ${container}<${cols}>
+              where
+                  ${for field in d.fields { ${concat(C, ${field.name})}: ::columnar::Push<${field.ty}>, }}
+              {
+                  fn push(&mut self, item: ${d.name}${d.type_generics}) {
+                      ${for field in d.fields { self.${field.name}.push(item.${field.name}); }}
+                  }
+              }
+
+              impl<'columnar, ${row_params} ${cols}> ::columnar::Push<&'columnar ${d.name}${d.type_generics}>
+                  for ${container}<${cols}>
+              where
+                  ${for field in d.fields { ${concat(C, ${field.name})}: ::columnar::Push<&'columnar ${field.ty}>, }}
+              {
+                  fn push(&mut self, item: &'columnar ${d.name}${d.type_generics}) {
+                      ${for field in d.fields { self.${field.name}.push(&item.${field.name}); }}
+                  }
+              }
+
+              impl<${cols}, ${refs}> ::columnar::Push<${reference}<${refs}>>
+                  for ${container}<${cols}>
+              where
+                  ${for field in d.fields {
+                      ${concat(C, ${field.name})}: ::columnar::Push<${concat(R, ${field.name})}>,
+                  }}
+              {
+                  fn push(&mut self, item: ${reference}<${refs}>) {
+                      ${for field in d.fields { self.${field.name}.push(item.${field.name}); }}
+                  }
+              }
+
+              impl<${cols}> ::columnar::Index for ${container}<${cols}>
+              where
+                  ${for field in d.fields { ${concat(C, ${field.name})}: ::columnar::Index, }}
+              {
+                  type Ref = ${reference}<
+                      ${for field in d.fields { <${concat(C, ${field.name})} as ::columnar::Index>::Ref, }}
+                  >;
+
+                  fn get(&self, index: usize) -> Self::Ref {
+                      ${reference} {
+                          ${for field in d.fields { ${field.name}: self.${field.name}.get(index), }}
+                      }
+                  }
+              }
+
+              impl<'columnar, ${cols}> ::columnar::Index for &'columnar ${container}<${cols}>
+              where
+                  ${for field in d.fields { &'columnar ${concat(C, ${field.name})}: ::columnar::Index, }}
+              {
+                  type Ref = ${reference}<
+                      ${for field in d.fields { <&'columnar ${concat(C, ${field.name})} as ::columnar::Index>::Ref, }}
+                  >;
+
+                  fn get(&self, index: usize) -> Self::Ref {
+                      ${reference} {
+                          ${for field in d.fields { ${field.name}: (&self.${field.name}).get(index), }}
+                      }
+                  }
+              }
+
+              impl<${cols}> ::columnar::Len for ${container}<${cols}>
+              where
+                  ${for field in d.fields { ${concat(C, ${field.name})}: ::columnar::Len, }}
+              {
+                  fn len(&self) -> usize {
+                      self.${field_names.entry(name, ($name:ident))}.len()
+                  }
+              }
+
+              impl<${cols}> ::columnar::Clear for ${container}<${cols}>
+              where
+                  ${for field in d.fields { ${concat(C, ${field.name})}: ::columnar::Clear, }}
+              {
+                  fn clear(&mut self) {
+                      ${for field in d.fields { self.${field.name}.clear(); }}
+                  }
+              }
+
+              impl<'a, ${cols}> ::columnar::AsBytes<'a> for ${container}<${cols}>
+              where
+                  ${for field in d.fields { ${concat(C, ${field.name})}: ::columnar::AsBytes<'a>, }}
+              {
+                  const SLICE_COUNT: usize = 0
+                      ${for field in d.fields { + <${concat(C, ${field.name})} as ::columnar::AsBytes<'a>>::SLICE_COUNT }};
+
+                  fn get_byte_slice(&self, index: usize) -> (u64, &'a [u8]) {
+                      let mut offset = 0;
+                      ${for field in d.fields {
+                          if index < offset + <${concat(C, ${field.name})} as ::columnar::AsBytes<'a>>::SLICE_COUNT {
+                              return self.${field.name}.get_byte_slice(index - offset);
+                          }
+                          offset += <${concat(C, ${field.name})} as ::columnar::AsBytes<'a>>::SLICE_COUNT;
+                      }}
+                      panic!("get_byte_slice: index out of bounds")
+                  }
+              }
+
+              impl<'a, ${cols}> ::columnar::FromBytes<'a> for ${container}<${cols}>
+              where
+                  ${for field in d.fields { ${concat(C, ${field.name})}: ::columnar::FromBytes<'a>, }}
+              {
+                  const SLICE_COUNT: usize = 0
+                      ${for field in d.fields { + <${concat(C, ${field.name})} as ::columnar::FromBytes<'a>>::SLICE_COUNT }};
+
+                  fn from_bytes(bytes: &mut impl Iterator<Item = &'a [u8]>) -> Self {
+                      Self {
+                          ${for field in d.fields { ${field.name}: ::columnar::FromBytes::from_bytes(bytes), }}
+                      }
+                  }
+
+                  fn from_store(store: &::columnar::bytes::indexed::DecodedStore<'a>, offset: &mut usize) -> Self {
+                      Self {
+                          ${for field in d.fields { ${field.name}: ::columnar::FromBytes::from_store(store, offset), }}
+                      }
+                  }
+
+                  fn element_sizes(sizes: &mut ::columnar::_derive::Vec<usize>) -> Result<(), ::columnar::_derive::String> {
+                      ${for field in d.fields {
+                          <${concat(C, ${field.name})} as ::columnar::FromBytes<'a>>::element_sizes(sizes)?;
+                      }}
+                      Ok(())
+                  }
+              }
+
+              impl<${cols}> ::columnar::Borrow for ${container}<${cols}>
+              where
+                  ${for field in d.fields { ${concat(C, ${field.name})}: ::columnar::Borrow, }}
+              {
+                  type Ref<'a> = ${reference}<
+                      ${for field in d.fields { <${concat(C, ${field.name})} as ::columnar::Borrow>::Ref<'a>, }}
+                  > where ${for field in d.fields { ${concat(C, ${field.name})}: 'a, }};
+                  type Borrowed<'a> = ${container}<
+                      ${for field in d.fields { <${concat(C, ${field.name})} as ::columnar::Borrow>::Borrowed<'a>, }}
+                  > where ${for field in d.fields { ${concat(C, ${field.name})}: 'a, }};
+
+                  fn borrow<'a>(&'a self) -> Self::Borrowed<'a> {
+                      ${container} {
+                          ${for field in d.fields { ${field.name}: ::columnar::Borrow::borrow(&self.${field.name}), }}
+                      }
+                  }
+
+                  fn reborrow<'b, 'a: 'b>(item: Self::Borrowed<'a>) -> Self::Borrowed<'b> {
+                      ${container} {
+                          ${for field in d.fields {
+                              ${field.name}: <${concat(C, ${field.name})} as ::columnar::Borrow>::reborrow(item.${field.name}),
+                          }}
+                      }
+                  }
+
+                  fn reborrow_ref<'b, 'a: 'b>(item: Self::Ref<'a>) -> Self::Ref<'b> {
+                      ${reference} {
+                          ${for field in d.fields {
+                              ${field.name}: <${concat(C, ${field.name})} as ::columnar::Borrow>::reborrow_ref(item.${field.name}),
+                          }}
+                      }
+                  }
+              }
+
+              impl<${cols}> ::columnar::Container for ${container}<${cols}>
+              where
+                  ${for field in d.fields { ${concat(C, ${field.name})}: ::columnar::Container, }}
+              {
+                  fn extend_from_self(&mut self, other: Self::Borrowed<'_>, range: ::core::ops::Range<usize>) {
+                      ${for field in d.fields { self.${field.name}.extend_from_self(other.${field.name}, range.clone()); }}
+                  }
+
+                  fn reserve_for<'a, I>(&mut self, values: I)
+                  where Self: 'a, I: Iterator<Item = Self::Borrowed<'a>> + Clone,
+                  {
+                      ${for field in d.fields {
+                          self.${field.name}.reserve_for(values.clone().map(|row| row.${field.name}));
+                      }}
+                  }
+              }
+
+              impl ${d.impl_generics} ::columnar::Columnar for ${d.name}${d.type_generics}
+              where
+                  ${for field in d.fields { ${field.ty}: ::columnar::Columnar, }}
+              {
+                  type Container = ${container}<${row_columns}>;
+
+                  fn copy_from<'a>(&mut self, other: ::columnar::Ref<'a, Self>) {
+                      ${for field in d.fields {
+                          ::columnar::Columnar::copy_from(&mut self.${field.name}, other.${field.name});
+                      }}
+                  }
+
+                  fn into_owned<'a>(other: ::columnar::Ref<'a, Self>) -> Self {
+                      Self {
+                          ${for field in d.fields { ${field.name}: ::columnar::Columnar::into_owned(other.${field.name}), }}
+                      }
+                  }
+              }
+          }}
+    };
+
+    derive() ($d:unit_struct) => {
+        ${let [] = d.attrs(columnar)
+          let shape = match d.impl_generics { () => { supported }; _ => {}; }
+          let [_] = shape.entries((supported))
+          let container = match d.name { _ => { ${concat(${d.name}, Container)} }; }
+          {
+              #[derive(Copy, Clone, Debug, Default)]
+              ${d.vis} struct ${container}<CW = u64> { pub count: CW }
+
+              impl ::columnar::Push<${d.name}> for ${container} {
+                  fn push(&mut self, _: ${d.name}) { self.count += 1; }
+              }
+
+              impl<'a> ::columnar::Push<&'a ${d.name}> for ${container} {
+                  fn push(&mut self, _: &'a ${d.name}) { self.count += 1; }
+              }
+
+              impl<CW> ::columnar::Index for ${container}<CW> {
+                  type Ref = ${d.name};
+                  fn get(&self, _: usize) -> Self::Ref { ${d.name} }
+              }
+
+              impl<CW> ::columnar::Index for &${container}<CW> {
+                  type Ref = ${d.name};
+                  fn get(&self, _: usize) -> Self::Ref { ${d.name} }
+              }
+
+              impl ::columnar::Clear for ${container} {
+                  fn clear(&mut self) { self.count = 0; }
+              }
+
+              impl<CW: Copy + ::columnar::common::index::CopyAs<u64>> ::columnar::Len for ${container}<CW> {
+                  fn len(&self) -> usize {
+                      use ::columnar::common::index::CopyAs;
+                      self.count.copy_as() as usize
+                  }
+              }
+
+              impl<'a> ::columnar::AsBytes<'a> for ${container}<&'a u64> {
+                  const SLICE_COUNT: usize = 1;
+                  fn get_byte_slice(&self, _: usize) -> (u64, &'a [u8]) {
+                      (8, ::columnar::bytemuck::cast_slice(::core::slice::from_ref(self.count)))
+                  }
+              }
+
+              impl<'a> ::columnar::FromBytes<'a> for ${container}<&'a u64> {
+                  const SLICE_COUNT: usize = 1;
+                  fn from_bytes(bytes: &mut impl Iterator<Item = &'a [u8]>) -> Self {
+                      Self { count: &::columnar::bytemuck::try_cast_slice(bytes.next().unwrap()).unwrap()[0] }
+                  }
+                  fn from_store(store: &::columnar::bytes::indexed::DecodedStore<'a>, offset: &mut usize) -> Self {
+                      let (words, _) = store.get(*offset);
+                      *offset += 1;
+                      Self { count: words.first().unwrap_or(&0) }
+                  }
+                  fn element_sizes(sizes: &mut ::columnar::_derive::Vec<usize>) -> Result<(), ::columnar::_derive::String> {
+                      sizes.push(8);
+                      Ok(())
+                  }
+              }
+
+              impl ::columnar::Borrow for ${container} {
+                  type Ref<'a> = ${d.name};
+                  type Borrowed<'a> = ${container}<&'a u64>;
+                  fn borrow<'a>(&'a self) -> Self::Borrowed<'a> { ${container} { count: &self.count } }
+                  fn reborrow<'b, 'a: 'b>(value: Self::Borrowed<'a>) -> Self::Borrowed<'b> { value }
+                  fn reborrow_ref<'b, 'a: 'b>(value: Self::Ref<'a>) -> Self::Ref<'b> { value }
+              }
+
+              impl ::columnar::Container for ${container} {
+                  fn extend_from_self(&mut self, _: Self::Borrowed<'_>, range: ::core::ops::Range<usize>) {
+                      self.count += range.len() as u64;
+                  }
+                  fn reserve_for<'a, I>(&mut self, _: I)
+                  where Self: 'a, I: Iterator<Item = Self::Borrowed<'a>> + Clone,
+                  {}
+              }
+
+              impl ::columnar::Columnar for ${d.name} {
+                  fn into_owned<'a>(value: ::columnar::Ref<'a, Self>) -> Self { value }
+                  type Container = ${container};
+              }
+          }}
+    };
+}

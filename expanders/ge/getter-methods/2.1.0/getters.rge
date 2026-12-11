@@ -1,0 +1,109 @@
+macro_rules! Getters {
+    derive() ($s:named_struct) => {
+        ${let defaults = match s {
+              _ => {
+                  ${for a in s.attrs(#[getters($($args:tt)*)])
+                    for option in a.args.entries((vis = $visibility:vis), (trait_impl = $path:path), (copy))
+                    let value = match option.head {
+                        (vis) => { access(${option.visibility}), };
+                        (trait_impl) => { on_trait(${option.path}), };
+                        (copy) => { copy, };
+                        _ => {};
+                    } { $value }}
+              };
+          } {
+            #[automatically_derived]
+            impl ${s.impl_generics}
+                ${for t in defaults.entries((on_trait($path:path))) { ${t.path} for }}
+                ${s.name}${s.type_generics} ${s.where_clause}
+            {
+                ${for f in s.fields
+                  let local = match f {
+                      _ => {
+                          ${for a in f.attrs(#[getters($($args:tt)*)])
+                            for option in a.args.entries((vis = $visibility:vis), (copy), (skip))
+                            let value = match option.head {
+                                (vis) => { access(${option.visibility}), };
+                                (copy) => { copy, };
+                                (skip) => { skip, };
+                                _ => {};
+                            } { $value }}
+                      };
+                  }
+                  let [] = local.entries((skip))
+                  let copy = match f {
+                      _ => {
+                          ${when any { for _ in local.entries((copy)) } { copy }}
+                          ${let [] = local.entries((copy))
+                            when any { for _ in defaults.entries((copy)) } { copy }}
+                      };
+                  }
+                  let accessor = match f.ty.last_segment {
+                      (i8) => { getter((${f.ty}), (self.${f.name}), ordinary) };
+                      (i16) => { getter((${f.ty}), (self.${f.name}), ordinary) };
+                      (i32) => { getter((${f.ty}), (self.${f.name}), ordinary) };
+                      (i64) => { getter((${f.ty}), (self.${f.name}), ordinary) };
+                      (i128) => { getter((${f.ty}), (self.${f.name}), ordinary) };
+                      (isize) => { getter((${f.ty}), (self.${f.name}), ordinary) };
+                      (u8) => { getter((${f.ty}), (self.${f.name}), ordinary) };
+                      (u16) => { getter((${f.ty}), (self.${f.name}), ordinary) };
+                      (u32) => { getter((${f.ty}), (self.${f.name}), ordinary) };
+                      (u64) => { getter((${f.ty}), (self.${f.name}), ordinary) };
+                      (u128) => { getter((${f.ty}), (self.${f.name}), ordinary) };
+                      (usize) => { getter((${f.ty}), (self.${f.name}), ordinary) };
+                      (f32) => { getter((${f.ty}), (self.${f.name}), ordinary) };
+                      (f64) => { getter((${f.ty}), (self.${f.name}), ordinary) };
+                      (char) => { getter((${f.ty}), (self.${f.name}), ordinary) };
+                      (String) => { getter((&str), (self.${f.name}.as_str()), ordinary) };
+                      (Vec<$ty:ty>) => { getter((&[$ty]), (self.${f.name}.as_slice()), ordinary) };
+                      (Box<$ty:ty>) => { getter((&$ty), (&self.${f.name}), ordinary) };
+                      (Option<$ty:ty>) => {
+                          ${when any { let [_] = copy.entries((copy)) } {
+                              getter((Option<$ty>), (self.${f.name}), ordinary)
+                          }}
+                          ${let [] = copy.entries((copy)) {
+                              getter((Option<&$ty>), (self.${f.name}.as_ref()), ordinary)
+                          }}
+                      };
+                      (Rc<$ty:ty>) => { getter((::std::rc::Rc<$ty>), (::std::rc::Rc::clone(&self.${f.name})), smart_pointer) };
+                      (Arc<$ty:ty>) => { getter((::std::sync::Arc<$ty>), (::std::sync::Arc::clone(&self.${f.name})), smart_pointer) };
+                      _ => {
+                          ${let code = match f.ty {
+                              (& $($rest:tt)*) => { getter((${f.ty}), (self.${f.name}), ordinary) };
+                              (* $($rest:tt)*) => { getter((${f.ty}), (self.${f.name}), ordinary) };
+                              ($path:path) => {
+                                  ${when any { let [_] = copy.entries((copy)) } {
+                                      getter((${f.ty}), (self.${f.name}), ordinary)
+                                  }}
+                                  ${let [] = copy.entries((copy)) {
+                                      getter((&${f.ty}), (&self.${f.name}), ordinary)
+                                  }}
+                              };
+                              _ => { getter((&${f.ty}), (&self.${f.name}), ordinary) };
+                          } { $code }}
+                      };
+                  }
+                  let [g] = accessor.entries((getter(($ty:ty), ($expr:expr), $kind:ident))) {
+                    ${for doc in f.attrs(#[doc = $text:literal]) { #[doc = ${doc.text}] }}
+                    #[inline]
+                    ${let [] = defaults.entries((on_trait($path:path))) {
+                        ${for vis in local.entries((access($value:vis))) { ${vis.value} }}
+                        ${let [] = local.entries((access($value:vis))) {
+                            ${for vis in defaults.entries((access($value:vis))) { ${vis.value} }}
+                            ${let [] = defaults.entries((access($value:vis))) { pub }}
+                        }}
+                        ${when any { let [_] = g.kind.entries((ordinary)) } { const }}
+                    }}
+                    fn ${f.name}(&self) -> ${g.ty} {
+                        ${g.expr}
+                    }
+                }}
+            }
+        }}
+    } reads {
+        ${for a in s.attrs(#[getters($($args:tt)*)])
+          for t in a.args.entries((vis = $visibility:vis), (trait_impl = $path:path), (copy))
+          let wanted = match t.head { (trait_impl) => { yes }; _ => {}; }
+          let [_] = wanted.entries((yes)) { ty(${t.path}); }}
+    };
+}

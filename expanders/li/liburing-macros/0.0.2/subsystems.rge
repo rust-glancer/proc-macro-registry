@@ -1,0 +1,52 @@
+macro_rules! define_subsystems {
+    ($(#[$attrs:meta])* $vis:vis enum $name:ident { $($(#[$var_attrs:meta])* $variant:ident = $id:literal),+ $(,)? }) => {
+        $(#[$attrs])*
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+        #[repr(u8)]
+        $vis enum $name {
+            $($(#[$var_attrs])* $variant = $id),+
+        }
+
+        impl $name {
+            pub const ALL: &'static [Self] = &[$(Self::$variant),+];
+
+            pub const fn id(self) -> u8 {
+                self as u8
+            }
+
+            pub const fn from_id(id: u8) -> Option<Self> {
+                match id {
+                    $($id => Some(Self::$variant),)+
+                    _ => None,
+                }
+            }
+
+            pub fn dispatcher<'state, State, Callback>(
+                state: &'state mut State,
+                mut callback: Callback,
+            ) -> impl FnMut(::liburing::Completion, &mut ::liburing::SubmissionContext<'_>)
+                         -> ::liburing::Result<()> + 'state
+            where
+                Callback: FnMut(Self, &mut State, ::liburing::Completion, &mut ::liburing::SubmissionContext<'_>)
+                           -> ::liburing::Result<()> + 'state,
+            {
+                move |completion, context| {
+                    match completion.operation_id.subsystem_id().raw() {
+                        $($id => callback(Self::$variant, &mut *state, completion, context),)+
+                        id => Err(::liburing::UringError::InvalidSubsystemId(id)),
+                    }
+                }
+            }
+        }
+
+        impl From<$name> for u8 {
+            fn from(value: $name) -> u8 { value.id() }
+        }
+
+        impl TryFrom<u8> for $name {
+            type Error = u8;
+
+            fn try_from(id: u8) -> Result<Self, u8> { Self::from_id(id).ok_or(id) }
+        }
+    };
+}

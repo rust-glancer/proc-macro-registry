@@ -1,0 +1,121 @@
+macro_rules! AsNativeElement {
+    derive() ($owner:named_struct) => {
+        ${let implementation = match owner.type_generics {
+            () => {
+                unsafe impl ::duckdb_neo::vector::NativeElement for ${owner.name} {
+                    const TYPE_ID: ::duckdb_neo::logical_type::LogicalTypeID = ::duckdb_neo::logical_type::LogicalTypeID::Struct;
+                    type Native<'row> = ();
+                    fn validate(
+                        logical_type: &::duckdb_neo::logical_type::LogicalType,
+                        children: ::core::option::Option<&::duckdb_neo::data_chunk::VectorCollection>,
+                    ) -> ::duckdb_neo::Result<bool> { unimplemented!() }
+                }
+                unsafe impl ::duckdb_neo::vector::ReadableNativeElement for ${owner.name} {
+                    type Ref<'row> = () where Self: 'row;
+                    unsafe fn get<'row, Vector: ::duckdb_neo::vector::NativeElement>(
+                        reader: &::duckdb_neo::vector::VectorReader<'row, Vector>, physical: usize, logical: usize,
+                    ) where Self: 'row {}
+                }
+                unsafe impl ::duckdb_neo::vector::WritableNativeElement for ${owner.name} {
+                    type Write = ();
+                    unsafe fn write(writer: &mut ::duckdb_neo::vector::VectorWriter<'_, Self>, index: usize, value: &())
+                        -> ::duckdb_neo::Result<()> { unimplemented!() }
+                    unsafe fn write_null(writer: &mut ::duckdb_neo::vector::VectorWriter<'_, Self>, index: usize)
+                        -> ::duckdb_neo::Result<()> { unimplemented!() }
+                }
+                ${let [_] = owner.options(duckdb, (reader))
+                  when any { for field in owner.fields }
+                  let reader = match owner.name { _ => { ${concat(${owner.name}, Reader)} }; }
+                  let row = match owner.name { _ => { ${concat(${owner.name}, Ref)} }; } {
+                      ${owner.vis} struct ${row}<${for field in owner.fields sep(,) { ${concat(Item_, ${field.name})} }}> {
+                          ${for field in owner.fields {
+                              ${field.vis} ${field.name}: ::core::option::Option<${concat(Item_, ${field.name})}>,
+                          }}
+                      }
+                      ${owner.vis} struct ${reader}<'r> {
+                          rows: ::duckdb_neo::vector::VectorReader<'r, ${owner.name}>,
+                      }
+                      impl<'r> ${reader}<'r> {
+                          pub fn new(vector: &'r ::duckdb_neo::vector::Vector<'r, ${owner.name}>) -> ::duckdb_neo::Result<Self> { unimplemented!() }
+
+                          ${for field in owner.fields
+                            let ty = match field.ty {
+                                    (Option $(::)? < $inner:ty $(,)? >) => { $inner };
+                                    ($(::)? std::option::Option $(::)? < $inner:ty $(,)? >) => { $inner };
+                                    ($(::)? core::option::Option $(::)? < $inner:ty $(,)? >) => { $inner };
+                                    _ => { ${field.ty} };
+                                } {
+                                ${field.vis} fn ${field.name}(&self) -> &<${ty} as ::duckdb_neo::vector::WithReader>::Reader<'r> { unimplemented!() }
+                            }}
+                      }
+                      impl<'r> ::duckdb_neo::vector::RowReader for ${reader}<'r> {
+                          type Item<'item> = ${row}<
+                              ${for field in owner.fields
+                                let ty = match field.ty {
+                                    (Option $(::)? < $inner:ty $(,)? >) => { $inner };
+                                    ($(::)? std::option::Option $(::)? < $inner:ty $(,)? >) => { $inner };
+                                    ($(::)? core::option::Option $(::)? < $inner:ty $(,)? >) => { $inner };
+                                    _ => { ${field.ty} };
+                                } {
+                                    <<${ty} as ::duckdb_neo::vector::WithReader>::Reader<'r> as ::duckdb_neo::vector::RowReader>::Item<'item>,
+                                }}
+                          > where Self: 'item;
+                          fn len(&self) -> usize { unimplemented!() }
+                          fn is_null(&self, row: usize) -> ::duckdb_neo::Result<bool> { unimplemented!() }
+                          unsafe fn get_unchecked(&self, row: usize) -> ::core::option::Option<Self::Item<'_>> {
+                              unimplemented!()
+                          }
+                      }
+                      impl ::duckdb_neo::vector::WithReader for ${owner.name} {
+                          type Reader<'r> = ${reader}<'r> where Self: 'r;
+                          fn row_reader<'r>(vector: &'r ::duckdb_neo::vector::Vector<'r, Self>) -> ::duckdb_neo::Result<Self::Reader<'r>> {
+                              unimplemented!()
+                          }
+                      }
+                  }}
+                ${let [_] = owner.options(duckdb, (writer))
+                  let writer = match owner.name { _ => { ${concat(${owner.name}, Writer)} }; } {
+                      ${owner.vis} struct ${writer}<'w> {
+                          rows: ::duckdb_neo::vector::VectorWriter<'w, ${owner.name}>,
+                          ${for field in owner.fields
+                            let ty = match field.ty {
+                                    (Option $(::)? < $inner:ty $(,)? >) => { $inner };
+                                    ($(::)? std::option::Option $(::)? < $inner:ty $(,)? >) => { $inner };
+                                    ($(::)? core::option::Option $(::)? < $inner:ty $(,)? >) => { $inner };
+                                    _ => { ${field.ty} };
+                                } {
+                                ${field.vis} ${field.name}: <${ty} as ::duckdb_neo::vector::WithWriter>::Writer<'w>,
+                            }}
+                      }
+                      impl<'w> ${writer}<'w> {
+                          pub fn len(&self) -> usize { unimplemented!() }
+                          pub fn is_empty(&self) -> bool { unimplemented!() }
+                          pub fn set_valid(&mut self, row: usize) -> ::duckdb_neo::Result<()> { unimplemented!() }
+                      }
+                      impl<'w> ::duckdb_neo::vector::RowWriter for ${writer}<'w> {
+                          type Value = ${owner.name};
+                          fn len(&self) -> usize { unimplemented!() }
+                          fn set(&mut self, row: usize, value: &Self::Value) -> ::duckdb_neo::Result<()> { unimplemented!() }
+                          fn set_null(&mut self, row: usize) -> ::duckdb_neo::Result<()> { unimplemented!() }
+                          unsafe fn resize_rows(&mut self, len: usize) -> ::duckdb_neo::Result<()> { unimplemented!() }
+                          fn refresh(&mut self) -> ::duckdb_neo::Result<()> { unimplemented!() }
+                      }
+                      unsafe impl ::duckdb_neo::vector::WithWriter for ${owner.name} {
+                          type Writer<'w> = ${writer}<'w> where Self: 'w;
+                          unsafe fn row_writer<'w>(vector: ::core::ptr::NonNull<::duckdb_neo::vector::Vector<'w, Self>>)
+                              -> ::duckdb_neo::Result<Self::Writer<'w>> { unimplemented!() }
+                      }
+                  }}
+            };
+            _ => {};
+        } { $implementation }}
+    } reads {
+        ${for attr in owner.attrs(#[duckdb($($options:tt)*)]) {
+            ${for opt in attr.options.entries((reader)) { note(${opt.head}, reader); }}
+            ${for opt in attr.options.entries((writer)) { note(${opt.head}, writer); }}
+        }}
+        ${for field in owner.fields
+          for marker in field.attrs(#[duckdb($($options:tt)*)])
+          for item in marker.options.entries((rename = $value:literal)) { note(${item.head}, rename); }}
+    };
+}

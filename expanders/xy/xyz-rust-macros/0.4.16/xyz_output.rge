@@ -1,0 +1,59 @@
+macro_rules! XyzOutput {
+    derive() ($s:named_struct) => {
+        ${let plain = match s.impl_generics { () => { yes }; _ => {}; }
+          let [_] = plain.entries((yes))
+          when none {
+              for attr in s.attrs(#[serde($($opts:tt)*)])
+              for opt in attr.opts.entries((rename_all = $name:literal))
+          }
+          {
+              impl ::xyz_rust::spec::XyzSchema for ${s.name} {
+                  fn xyz_schema() -> Option<::xyz_rust::spec::Schema> {
+                      let mut properties = ::xyz_rust::serde_json::Map::new();
+                      let mut required = Vec::new();
+                      ${for f in s.fields
+                        let json = match f.name {
+                            _ => { ${for attr in f.attrs(#[serde($($opts:tt)*)]) sep(,) { ${attr.opts} }} };
+                        }
+                        let [] = json.entries((skip), (skip_serializing), (skip_deserializing))
+                        let xyz = match f.name {
+                            _ => { ${for attr in f.attrs(#[xyz($($opts:tt)*)]) sep(,) { ${attr.opts} }} };
+                        }
+                        let name = match f.name {
+                            _ => {
+                                ${let [opt] = xyz.entries((name = $value:literal)) { ${opt.value} }}
+                                ${let [] = xyz.entries((name = $value:literal))
+                                  let [opt] = json.entries((rename = $value:literal)) { ${opt.value} }}
+                                ${let [] = xyz.entries((name = $value:literal))
+                                  let [] = json.entries((rename = $value:literal)) { stringify!(${f.name}) }}
+                            };
+                        }
+                        {
+                            if let Some(schema) = <${f.ty} as ::xyz_rust::spec::XyzSchema>::xyz_schema() {
+                                properties.insert($name.to_string(), ::xyz_rust::spec::schema::schema_to_value(&schema));
+                            }
+                            ${when any { for opt in xyz.entries((required)) } { required.push($name.to_string()); }}
+                        }}
+                      Some(::xyz_rust::spec::Schema {
+                          r#type: Some("object".to_string()),
+                          description: ${let [attr] = s.attrs(#[xyz(desc = $value:literal $(,)?)]) { Some(${attr.value}.to_string()) }}
+                              ${let [] = s.attrs(#[xyz(desc = $value:literal $(,)?)]) { None }},
+                          properties: Some(properties),
+                          required: if required.is_empty() { None } else { Some(required) },
+                          items: None,
+                          r#enum: None,
+                          default: None,
+                          format: None,
+                          one_of: None,
+                          r#const: None,
+                      })
+                  }
+              }
+          }}
+    } reads {
+        ${for f in s.fields for attr in f.attrs(#[xyz($($opts:tt)*)])
+          for opt in attr.opts.entries((name = $value:literal)) { note(${opt.head}, name); }}
+        ${for f in s.fields for attr in f.attrs(#[xyz($($opts:tt)*)])
+          for opt in attr.opts.entries((required)) { note(${opt.head}, required); }}
+    };
+}

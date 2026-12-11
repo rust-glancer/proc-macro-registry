@@ -1,0 +1,44 @@
+macro_rules! Event {
+    derive() ($s:named_struct) => {
+        ${let supported = match s.impl_generics { () => { yes }; _ => {}; }
+          let [_] = supported.entries((yes))
+          let filter = match s.name { _ => { ${concat(${s.name}, Filter)} }; }
+          {
+              impl ic_event_hub::types::IEvent for ${s.name} {
+                  fn to_event(&self) -> ic_event_hub::types::Event { unimplemented!() }
+
+                  fn from_event(event: ic_event_hub::types::Event) -> Self {
+                      let fields: std::collections::HashMap<String, Vec<u8>> = event.topics
+                          .into_iter()
+                          .filter(|topic| topic.name != *ic_event_hub::EVENT_NAME_FIELD)
+                          .chain(event.values)
+                          .map(|field| (field.name, field.value))
+                          .collect();
+                      Self {
+                          ${for f in s.fields {
+                              ${f.name}: ic_cdk::export::candid::decode_one(fields.get(stringify!(${f.name})).unwrap()).unwrap(),
+                          }}
+                      }
+                  }
+              }
+
+              #[derive(Debug)]
+              pub struct $filter {
+                  ${for f in s.fields
+                    when any { for marker in f.attrs(topic) }
+                    { pub ${f.name}: Option<${f.ty}>, }}
+              }
+
+              impl ic_event_hub::types::IEventFilter for $filter {
+                  fn to_event_filter(&self) -> ic_event_hub::types::EventFilter { unimplemented!() }
+
+                  fn from_event_filter(filter: ic_event_hub::types::EventFilter) -> Self {
+                      unimplemented!()
+                  }
+              }
+          }}
+    } reads {
+        ${for f in s.fields for attr in f.attrs(#[$key:ident])
+          for option in attr.key.entries((topic)) { note(${option.head}, topic); }}
+    };
+}

@@ -1,0 +1,55 @@
+macro_rules! IntoOwned {
+    derive() ($d:named_struct) => {
+        ${let owner = match d.impl_generics {
+              () => { normal };
+              (<$lt:lifetime>) => { borrowed };
+              _ => {};
+          }
+          let [shape] = owner.entries((normal), (borrowed))
+          let return_generic = match shape.head {
+              (borrowed) => { <'static> };
+              _ => {};
+          }
+          {
+              impl ${d.impl_generics} ${d.name}${d.type_generics} ${d.where_clause} {
+                  pub fn into_owned(self) -> ${d.name}${return_generic} {
+                      ${d.name} {
+                          ${for f in d.fields
+                            let conversion = match f.ty {
+                            (Cow<$lt:lifetime, $ty:ty>) => { ::std::borrow::Cow::Owned(self.${f.name}.into_owned()) };
+                            (std::borrow::Cow<$lt:lifetime, $ty:ty>) => { ::std::borrow::Cow::Owned(self.${f.name}.into_owned()) };
+                            (::std::borrow::Cow<$lt:lifetime, $ty:ty>) => { ::std::borrow::Cow::Owned(self.${f.name}.into_owned()) };
+                            (borrow::Cow<$lt:lifetime, $ty:ty>) => { ::std::borrow::Cow::Owned(self.${f.name}.into_owned()) };
+                            (Option<Cow<$lt:lifetime, $ty:ty>>) => { self.${f.name}.map(|inner| ::std::borrow::Cow::Owned(inner.into_owned())) };
+                            (Vec<Cow<$lt:lifetime, $ty:ty>>) => { self.${f.name}.into_iter().map(|inner| ::std::borrow::Cow::Owned(inner.into_owned())).collect() };
+                            ($($part:ident)::+ <$lt:lifetime $(, $ty:ty)*>) => { self.${f.name}.into_owned() };
+                            ($($part:ident)::+) => { self.${f.name} };
+                            (Option<$ty:ident>) => { self.${f.name} };
+                            (Vec<$ty:ident>) => { self.${f.name} };
+                            _ => { unimplemented!() };
+                            }
+                            { ${f.name}: ${conversion}, }}
+                      }
+                  }
+              }
+          }}
+    };
+
+    derive() ($d:enum_item) => {
+        ${let supported = match d.where_clause { () => { yes }; _ => {}; }
+          let [_] = supported.entries((yes))
+          let generics = match d.impl_generics {
+              () => { (()) };
+              (<$lt:lifetime>) => { ((<'static>)) };
+              _ => {};
+          }
+          let [returned] = generics.entries(((($($args:tt)*))))
+          {
+              impl ${d.impl_generics} ${d.name}${d.type_generics} {
+                  pub fn into_owned(self) -> ${d.name}${returned.args} {
+                      ::core::unimplemented!()
+                  }
+              }
+          }}
+    };
+}

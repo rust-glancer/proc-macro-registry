@@ -1,0 +1,93 @@
+macro_rules! input {
+    attr($($args:tt)*) ($s:named_struct) => {
+        ${let constructor = match args.entry(name, (constructor = $name:ident)) {
+            ($value:ident) => { $value };
+            _ => { new };
+        }
+        let generated = match s.type_generics {
+            () => {
+                ${s.outer_attrs}
+                #[derive(Copy, Clone, PartialEq, Eq, Hash)]
+                ${s.vis} struct ${s.name}(::salsa::Id);
+
+                impl ${s.name} {
+                    pub fn $constructor<Db>(db: &Db, ${for field in s.fields
+                        let [] = field.attrs(#[default]) sep(,)
+                        { ${field.name}: ${field.ty} }
+                    }) -> Self where Db: ?Sized + ::salsa::Database { unimplemented!() }
+
+                    ${when any { for option in args.entries((singleton)) } {
+                        pub fn try_get<Db>(db: &Db) -> Option<Self> where Db: ?Sized + ::salsa::Database {
+                            unimplemented!()
+                        }
+                        pub fn get<Db>(db: &Db) -> Self where Db: ?Sized + ::salsa::Database { unimplemented!() }
+                    }}
+
+                    ${for field in s.fields
+                      let names = match field.name {
+                          _ => {
+                              ${let [] = field.attrs(#[get($id:ident)]) { (${field.name}) }}
+                              ${for opt in field.attrs(#[get($id:ident)]) { (${opt.id}) }}
+                              ${let [] = field.attrs(#[set($id:ident)]) { (${concat(set_, ${field.name})}) }}
+                              ${for opt in field.attrs(#[set($id:ident)]) { (${opt.id}) }}
+                          };
+                      }
+                      let modes = match field.name {
+                          _ => {
+                              ${for opt in field.attrs(#[returns($mode:ident)]) { (${opt.mode}) }}
+                          };
+                      }
+                      let getters = match modes {
+                          () => { &'db ${field.ty} };
+                          ((ref)) => { &'db ${field.ty} };
+                          ((copy)) => { ${field.ty} };
+                          ((clone)) => { ${field.ty} };
+                          _ => {};
+                      }
+                      let methods = match names {
+                          (($getter:ident) ($setter:ident)) => {
+                              ${let method = match getters {
+                                  ($result:ty) => {
+                                      ${field.vis} fn $getter<'db, Db>(self, db: &'db Db) -> $result
+                                          where Db: ?Sized + ::salsa::Database { unimplemented!() }
+                                  };
+                                  _ => {};
+                              } { $method }}
+                              ${field.vis} fn $setter<'db, Db>(self, db: &'db mut Db) -> impl ::salsa::Setter<FieldTy = ${field.ty}>
+                                  where Db: ?Sized + ::salsa::Database { unimplemented!() }
+                          };
+                          _ => {};
+                      }
+                      { $methods }}
+                }
+            };
+            _ => { $s };
+        }
+        { $generated }}
+    } reads {
+        ${for opt in args.entries((constructor = $name:ident), (heap_size = $path:path), (singleton))
+          let help = match opt.head {
+              (constructor) => { note(${opt.head}, constructor); };
+              (heap_size) => { note(${opt.head}, heap_size); expr(${opt.path}); };
+              (singleton) => { note(${opt.head}, singleton); };
+              _ => {};
+          }
+          { $help }}
+        ${for field in s.fields
+          for attr in field.attrs(#[$key:ident($($opts:tt)*)])
+          let help = match attr.key {
+              (get) => { note(${attr.key}, get); };
+              (set) => { note(${attr.key}, set); };
+              (returns) => { note(${attr.key}, returns); };
+              _ => {};
+          }
+          { $help }}
+        ${for field in s.fields
+          for attr in field.attrs(#[$key:ident])
+          let help = match attr.key {
+              (default) => { note(${attr.key}, default); };
+              _ => {};
+          }
+          { $help }}
+    };
+}

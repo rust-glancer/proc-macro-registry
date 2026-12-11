@@ -1,0 +1,76 @@
+version = "0.4.0"
+
+[[case]]
+name = "ordinary records publish a field-based serializer"
+export = "ComSerialize"
+input = 'struct Price { items: u32, total: i64 }'
+contains = ['impl::neocogi_com_sdk::ComSerializeforPrice', 'com_serialize(&self.items,writer)?', 'com_serialize(&self.total,writer)?']
+
+[[case]]
+name = "packed serializer is left to native diagnostics"
+export = "ComSerialize"
+input = '#[repr(C, packed(2))] struct Price { total: i64 }'
+excludes = ['impl::neocogi_com_sdk::ComSerialize']
+
+[[case]]
+name = "default decoders overwrite only the provided named fields"
+export = "ComDeserialize"
+input = '#[com_deserialize(default)] struct Price { total: i64 }'
+contains = ['impl::neocogi_com_sdk::ComDeserializeforPrice', '<Selfas::core::default::Default>::default()', 'value.total=field;']
+
+[[case]]
+name = "required named fields are read with their declared names"
+export = "ComDeserialize"
+input = 'struct Price { total: i64 }'
+contains = ['total:{', 'stringify!(total)', 'fields.read_field(', 'missingfield']
+
+[[case]]
+name = "tuple destinations decode the original field types"
+export = "ComDeserialize"
+input = 'struct Pair(u32, i64);'
+contains = ['Self(fields.read_next::<u32>()?', 'fields.read_next::<i64>()?']
+
+[[case]]
+name = "host aliases are respected by a no-argument entry"
+export = "com_main"
+args = 'neocogi_com = sdk, neocogi_com_host = crate::host'
+input = 'pub fn main(runtime: RuntimeHandle) -> Result<(), Error> { run(runtime) }'
+contains = ['pubfnmain()->Result<(),Error>', 'fnmain(runtime:RuntimeHandle)', 'letruntime:sdk::RuntimeHandle=crate::host::initialize_runtime();', 'run(runtime)']
+
+[[case]]
+name = "unsupported async owner keeps its original signature"
+export = "com_main"
+input = 'async fn main(runtime: RuntimeHandle) {}'
+contains = ['asyncfnmain(runtime:RuntimeHandle)']
+excludes = ['initialize_runtime']
+
+[[case]]
+name = "plugin exposes its immutable descriptor and still exposes acquisition"
+export = "plugin"
+args = 'name = "example.provider", dependencies = [crate::NEEDED]'
+input = 'fn acquire(runtime: RuntimeHandle) -> Result<ComPtr<INcBytesAbi>, NcStatus> { root(runtime) }'
+contains = ['fnacquire(runtime:RuntimeHandle)', "pubconstfnplugin_descriptor()->&'static::neocogi_com_sdk::NcPluginDescriptor"]
+reads = ['expr crate::NEEDED']
+
+[[case]]
+name = "a local object publishes a shared unknown owner by default"
+export = "com_object"
+input = 'pub struct Resource(u32);'
+contains = ['pubstructResource(u32);', 'pubconstCOM_INTERFACE_COUNT:::core::primitive::usize=1;', 'pubfnfrom_value(initial:Self)->::neocogi_com_sdk::ComPtr<::neocogi_com_sdk::IUnknown,::neocogi_com_sdk::ThreadLocal>']
+excludes = ['fninto_box']
+
+[[case]]
+name = "exclusive local objects expose the boxed owner only"
+export = "com_object"
+args = 'ownership = exclusive'
+input = 'pub struct Resource(u32);'
+contains = ['pubfninto_box(initial:Self)->::neocogi_com_sdk::ComBox<::neocogi_com_sdk::IUnknown,::neocogi_com_sdk::ThreadLocal>']
+excludes = ['fnfrom_value']
+
+[[case]]
+name = "IDL interface binding remains native"
+export = "com_object"
+args = 'interfaces(my_idl::IResource)'
+input = 'pub struct Resource(u32);'
+contains = ['pubstructResource(u32);']
+excludes = ['COM_INTERFACE_COUNT', 'fnfrom_value']

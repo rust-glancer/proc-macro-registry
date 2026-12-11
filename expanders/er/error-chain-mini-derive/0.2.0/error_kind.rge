@@ -1,0 +1,141 @@
+macro_rules! ErrorKind {
+    derive() ($e:enum_item) => {
+        impl ${e.impl_generics} ::error_chain_mini::ErrorKind for ${e.name}${e.type_generics} ${e.where_clause} {
+            fn short(&self) -> &str {
+                match self {
+                    ${for v in e.variants
+                      let detail = match v {
+                          _ => {
+                              ${for a in v.attrs(#[msg($($opts:tt)*)])
+                                let text = match a.opts.entry(text, (short = $text:literal)) {
+                                    ($text:literal) => { $text };
+                                    _ => {};
+                                } { $text }}
+                          };
+                      }
+                      let message = match detail {
+                          () => {
+                              if stringify!(${e.name}) == stringify!(${v.name}) {
+                                  stringify!(${e.name})
+                              } else {
+                                  concat!(stringify!(${e.name}), "::", stringify!(${v.name}))
+                              }
+                          };
+                          ($text:literal) => { $text };
+                          _ => { unimplemented!() };
+                      } {
+                        Self::${v.name} { .. } => { $message },
+                    }}
+                }
+            }
+
+            fn detailed(&self) -> String {
+                match self {
+                    ${for v in e.variants
+                      for a in v.attrs(#[msg(short = $short:literal, detailed = $text:literal $($rest:tt)*)])
+                      let shape = match v {
+                          ($(#[$attr:meta])* $name:ident($first:ty $(, $second:ty)? $(,)?)) => { tuple };
+                          ($(#[$attr:meta])* $name:ident { $($fields:tt)* }) => { named };
+                          ($(#[$attr:meta])* $name:ident $(= $disc:expr)?) => { unit };
+                          _ => {};
+                      }
+                      let arguments = match a.rest {
+                          (, $($args:tt)*) => { $args };
+                          _ => {};
+                      }
+                      let arm = match shape {
+                          (unit) => { Self::${v.name} => format!(${a.text}), };
+                          (named) => {
+                              Self::${v.name} { ${for f in v.fields { ${f.name}, }} } => format!(${a.text}
+                                  ${for arg in arguments.entries(($name:ident)) { , ${arg.name} }}),
+                          };
+                          (tuple) => {
+                              ${let pattern = match v {
+                                  _ => {
+                                      ${let [_] = v.fields { (i0) }}
+                                      ${let [_, _] = v.fields { (i0, i1) }}
+                                  };
+                              } {
+                                  Self::${v.name}$pattern => format!(${a.text}
+                                      ${for arg in arguments.entries(($arg:literal), ($arg:ident))
+                                        let field = match arg.arg {
+                                            (0) => { , i0 };
+                                            (_0) => { , i0 };
+                                            (1) => { , i1 };
+                                            (_1) => { , i1 };
+                                            _ => {};
+                                        } { $field }}),
+                              }}
+                          };
+                          _ => {};
+                      } { $arm }}
+                    _ => String::new(),
+                }
+            }
+        }
+
+        impl ${e.impl_generics} ::std::fmt::Display for ${e.name}${e.type_generics} ${e.where_clause} {
+            fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+                ${let verbose = match e {
+                    _ => {
+                        ${for v in e.variants for a in v.attrs(#[msg($($opts:tt)*)])
+                          let detail = match a.opts.entry(text, (detailed = $text:literal)) {
+                              ($text:literal) => { yes };
+                              _ => {};
+                          }
+                          let [_] = detail.entries((yes)) { yes }}
+                    };
+                }
+                let body = match verbose {
+                    () => { write!(f, "{}", ::error_chain_mini::ErrorKind::short(self)) };
+                    _ => { write!(f, "{} {{ {} }}", ::error_chain_mini::ErrorKind::short(self), ::error_chain_mini::ErrorKind::detailed(self)) };
+                } { $body }}
+            }
+        }
+    };
+
+    derive() ($s:struct_or_enum) => {
+        ${let message = match s {
+              _ => {
+                  ${for a in s.attrs(#[msg($($opts:tt)*)])
+                    let text = match a.opts.entry(text, (short = $text:literal)) {
+                        ($text:literal) => { $text };
+                        _ => {};
+                    } { $text }}
+              };
+          }
+          let short = match message {
+              () => { stringify!(${s.name}) };
+              ($text:literal) => { $text };
+              _ => { unimplemented!() };
+          }
+          let detail = match s {
+              _ => {
+                  ${for a in s.attrs(#[msg(short = $short:literal, detailed = $text:literal $(,)? )]) {
+                      ${a.text}
+                  }}
+              };
+          } {
+            impl ${s.impl_generics} ::error_chain_mini::ErrorKind for ${s.name}${s.type_generics} ${s.where_clause} {
+                fn short(&self) -> &str { $short }
+
+                fn detailed(&self) -> String {
+                    ${let body = match detail {
+                        () => { String::new() };
+                        ($text:literal) => { format!($text) };
+                        _ => {};
+                    } { $body }}
+                }
+            }
+
+            impl ${s.impl_generics} ::std::fmt::Display for ${s.name}${s.type_generics} ${s.where_clause} {
+                fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+                    ${let body = match detail {
+                        () => { write!(f, "{}", ::error_chain_mini::ErrorKind::short(self)) };
+                        _ => { write!(f, "{} {{ {} }}", ::error_chain_mini::ErrorKind::short(self), ::error_chain_mini::ErrorKind::detailed(self)) };
+                    } { $body }}
+                }
+            }
+        }}
+    };
+}

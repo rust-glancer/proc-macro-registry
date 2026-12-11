@@ -1,0 +1,65 @@
+macro_rules! EnumDeserialize {
+    derive() ($e:enum_item) => {
+        ${let [] = e.attrs(enumscribe)
+          when any { for v in e.variants }
+          when none { for v in e.variants let [_] = v.options(enumscribe, (rename = $style:literal)) }
+          when none { for v in e.variants let [_] = v.options(enumscribe, (case_insensitive = $enabled:literal)) }
+          when none { for v in e.variants let [_] = v.options(enumscribe, (case_insensitive)) }
+          when none { for v in e.variants let [_] = v.options(enumscribe, (ignore = $enabled:literal)) }
+          when none { for v in e.variants let [_] = v.options(enumscribe, (other = $enabled:literal)) }
+          when none {
+              for v in e.variants
+              let [_] = v.options(enumscribe, (other))
+              when none { let [_] = v.fields }
+          }
+          when none {
+            for v in e.variants
+            let [] = v.options(enumscribe, (ignore))
+            let [] = v.options(enumscribe, (other))
+            for f in v.fields
+          } {
+            #[automatically_derived]
+            impl<'de> ::serde::Deserialize<'de> for ${e.name} {
+                fn deserialize<D>(deserializer: D) -> ::core::result::Result<Self, D::Error> where D: ::serde::Deserializer<'de> {
+                    let value = <::std::string::String as ::serde::Deserialize<'de>>::deserialize(deserializer)?;
+                    let value = value.as_str();
+                    match value {
+                        ${for v in e.variants let [] = v.fields
+                          let [] = v.options(enumscribe, (ignore))
+                          let [] = v.options(enumscribe, (other))
+                          let text = match v {
+                                _ => {
+                                    ${let [label] = v.options(enumscribe, (str = $text:literal)) { ${label.text} }}
+                                    ${let [] = v.options(enumscribe, (str = $text:literal)) { stringify!(${v.name}) }}
+                                };
+                            }
+                          let unit = match v {
+                              ($(#[$a:meta])* $name:ident () $(= $disc:expr)?) => { Self::$name() };
+                              ($(#[$a:meta])* $name:ident {} $(= $disc:expr)?) => { Self::$name {} };
+                              _ => { Self::${v.name} };
+                          } {
+                            $text => ::core::result::Result::Ok($unit),
+                        }}
+                        ${for v in e.variants let [_] = v.options(enumscribe, (other)) let [_] = v.fields
+                          let arm = match v {
+                              ($(#[$a:meta])* $name:ident ($($details:tt)*)) => { _ => ::core::result::Result::Ok(Self::$name(<_ as ::std::convert::Into<_>>::into(value))) };
+                              ($(#[$a:meta])* $name:ident { $(#[$f:meta])* $field:ident: $ty:ty $(,)? }) => { _ => ::core::result::Result::Ok(Self::$name { $field: <_ as ::std::convert::Into<_>>::into(value) }) };
+                              _ => {};
+                          } { $arm, }}
+                        ${when none { for v in e.variants let [_] = v.options(enumscribe, (other)) } {
+                            _ => ::core::result::Result::Err(::serde::de::Error::unknown_variant(value, &[
+                                ${for v in e.variants let [] = v.options(enumscribe, (ignore))
+                                  let [] = v.options(enumscribe, (other)) {
+                                    ${let [label] = v.options(enumscribe, (str = $text:literal)) { ${label.text}, }}
+                                    ${let [] = v.options(enumscribe, (str = $text:literal)) { stringify!(${v.name}), }}
+                                }}
+                            ])),
+                        }}
+                    }
+                }
+            }
+        }}
+    };
+
+    derive() ($owner:item) => {};
+}

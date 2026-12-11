@@ -1,0 +1,105 @@
+macro_rules! CosmwasmExt {
+    derive() ($d:struct_or_enum) => {
+        ${let shape = match d.type_generics { () => { (concrete) }; _ => {}; }
+        let [_] = shape.entries(((concrete)))
+        let [url] = d.options(proto_message, (type_url = $value:literal))
+        {
+            impl ${d.name} {
+                pub const TYPE_URL: &'static str = ${url.value};
+
+                pub fn to_proto_bytes(&self) -> Vec<u8> {
+                    let mut bytes = Vec::new();
+                    prost::Message::encode(self, &mut bytes)
+                        .expect("Message encoding must be infallible");
+                    bytes
+                }
+
+                pub fn to_any(&self) -> crate::shim::Any {
+                    crate::shim::Any {
+                        type_url: Self::TYPE_URL.to_string(),
+                        value: self.to_proto_bytes(),
+                    }
+                }
+
+                ${let [path] = d.options(proto_query, (path = $value:literal))
+                  let [response] = d.options(proto_query, (response_type = $name:ident))
+                  {
+                      pub fn query(
+                          self,
+                          querier: &cosmwasm_std::QuerierWrapper<impl cosmwasm_std::CustomQuery>,
+                      ) -> cosmwasm_std::StdResult<${response.name}> {
+                          use prost::Message;
+                          ${response.name}::decode(
+                              querier.query_grpc(${path.value}.to_string(), self.to_proto_bytes().into())?
+                                  .as_slice(),
+                          )
+                          .map_err(|err| cosmwasm_std::StdError::generic_err(format!("Can't decode item: {}", err)))
+                      }
+                  }}
+            }
+
+            ${let [path] = d.options(proto_query, (path = $value:literal))
+              let [_] = d.options(proto_query, (response_type = $name:ident))
+              {
+                  impl<Q: cosmwasm_std::CustomQuery> From<${d.name}> for cosmwasm_std::QueryRequest<Q> {
+                      fn from(msg: ${d.name}) -> Self {
+                          cosmwasm_std::QueryRequest::Grpc(cosmwasm_std::GrpcQuery {
+                              path: ${path.value}.to_string(),
+                              data: msg.into(),
+                          })
+                      }
+                  }
+              }}
+
+            impl From<${d.name}> for cosmwasm_std::Binary {
+                fn from(msg: ${d.name}) -> Self {
+                    cosmwasm_std::Binary::new(msg.to_proto_bytes())
+                }
+            }
+
+            impl<T> From<${d.name}> for cosmwasm_std::CosmosMsg<T> {
+                fn from(msg: ${d.name}) -> Self {
+                    cosmwasm_std::CosmosMsg::Any(cosmwasm_std::AnyMsg {
+                        type_url: ${url.value}.to_string(),
+                        value: msg.into(),
+                    })
+                }
+            }
+
+            impl TryFrom<cosmwasm_std::Binary> for ${d.name} {
+                type Error = cosmwasm_std::StdError;
+
+                fn try_from(binary: cosmwasm_std::Binary) -> Result<Self, Self::Error> {
+                    use prost::Message;
+                    Self::decode(&binary[..]).map_err(|err| {
+                        cosmwasm_std::StdError::parse_err(stringify!(${d.name}), err.to_string())
+                    })
+                }
+            }
+
+            impl TryFrom<cosmwasm_std::SubMsgResult> for ${d.name} {
+                type Error = cosmwasm_std::StdError;
+
+                fn try_from(result: cosmwasm_std::SubMsgResult) -> Result<Self, Self::Error> {
+                    result.into_result()
+                        .map_err(cosmwasm_std::StdError::generic_err)?
+                        .data
+                        .ok_or_else(|| cosmwasm_std::StdError::not_found("cosmwasm_std::SubMsgResult::<T>"))?
+                        .try_into()
+                }
+            }
+        }}
+    } reads {
+        ${for attr in d.attrs(#[proto_message($($options:tt)*)])
+          for opt in attr.options.entries((type_url = $value:literal)) {
+              note(${opt.head}, type_url);
+          }}
+        ${for attr in d.attrs(#[proto_query($($options:tt)*)])
+          for opt in attr.options.entries((path = $value:literal), (response_type = $name:ident))
+          let help = match opt.head {
+              (path) => { note(${opt.head}, path); };
+              _ => { note(${opt.head}, response_type); ty(${opt.name}); };
+          }
+          { $help }}
+    };
+}

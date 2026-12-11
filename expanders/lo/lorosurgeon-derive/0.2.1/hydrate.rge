@@ -1,0 +1,48 @@
+macro_rules! Hydrate {
+    derive() ($s:named_struct) => {
+        ${let marker = match s.name { _ => { named }; }
+          let [_] = marker.entries((named)) {
+            impl ${s.impl_generics} ::lorosurgeon::Hydrate for ${s.name}${s.type_generics} ${s.where_clause} {
+                fn hydrate_map(map: &::loro::LoroMap) -> Result<Self, ::lorosurgeon::HydrateError> {
+                    Ok(Self {
+                        ${for f in s.fields
+
+                          let special = match f.name {
+                              _ => {
+                                  ${for attr in f.attrs(#[loro($($args:tt)*)])
+                                    for opt in attr.args.entries(
+                                        (with = $path:literal), (hydrate = $path:literal),
+                                        (reconcile = $path:literal), (default = $path:literal),
+                                        (movable), (json), (text), (flatten)
+                                    ) { special, }}
+                              };
+                          }
+                          let key = match f.name {
+                              _ => {
+                                  ${let [opt] = f.options(loro, (rename = $name:literal)) { ${opt.name} }}
+                                  ${let [] = f.options(loro, (rename = $name:literal)) { stringify!(${f.name}) }}
+                              };
+                          }
+
+                          let method = match f.ty.last_segment {
+                              (Option<$inner:ty>) => { hydrate_prop_or_default };
+                              _ => {
+                                  ${let [_] = f.options(loro, (default)) { hydrate_prop_or_default }}
+                                  ${let [] = f.options(loro, (default)) { hydrate_prop }}
+                              };
+                          } {
+                            ${f.name}: {
+                                ${let [] = special.entries((special)) { ::lorosurgeon::$method(map, $key)? }}
+                                ${when any { for opt in special.entries((special)) } { ::core::unimplemented!() }}
+                            },
+                        }}
+                    })
+                }
+            }
+        }}
+    } reads {
+        ${for f in s.fields for opt in f.options(loro, (with = $module:literal)) { path_in_string(${opt.module}, module); }}
+        ${for f in s.fields for opt in f.options(loro, (hydrate = $func:literal)) { path_in_string(${opt.func}, value); }}
+        ${for f in s.fields for opt in f.options(loro, (default = $func:literal)) { path_in_string(${opt.func}, value); }}
+    };
+}

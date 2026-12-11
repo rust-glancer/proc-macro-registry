@@ -1,0 +1,115 @@
+macro_rules! GodotClass {
+    derive() ($s:enum_item) => {};
+    derive() ($s:tuple_struct) => {};
+
+    derive() ($s:struct_or_enum) => {
+        ${let unsupported = match s.impl_generics { () => {}; _ => { generic }; }
+          let [] = unsupported.entries((generic))
+          let base_class = match s.name {
+              _ => {
+                  ${let [opt] = s.options(class, (base = $name:ident)) { ${opt.name} }}
+                  ${let [] = s.options(class, (base = $name:ident)) {
+                      ${let [_] = s.options(class, (singleton)) { Object }}
+                      ${let [] = s.options(class, (singleton)) { RefCounted }}
+                  }}
+              };
+          }
+          let [_] = base_class.entries(($name:ident))
+          let base_fields = match s.name {
+              _ => {
+                  ${for f in s.fields
+                    let [] = f.options(hint, (no_base))
+                    let base = match f.ty.last_segment {
+                        (Base<$engine:ty>) => { base };
+                        _ => { ${let [_] = f.options(hint, (base)) { base }} };
+                    }
+                    let [_] = base.entries((base)) { (${f.name}), }}
+              };
+          }
+          {
+              impl ::godot::obj::GodotClass for ${s.name} {
+                  type Base = ::godot::classes::${base_class};
+                  ${let [_] = s.options(class, (singleton)) {
+                      const INIT_LEVEL: ::godot::init::InitLevel = ::godot::init::InitLevel::Scene;
+                  }}
+                  fn class_id() -> ::godot::meta::ClassId { unimplemented!() }
+              }
+
+              unsafe impl ::godot::obj::Bounds for ${s.name} {
+                  type Memory = <<Self as ::godot::obj::GodotClass>::Base as ::godot::obj::Bounds>::Memory;
+                  type DynMemory = <<Self as ::godot::obj::GodotClass>::Base as ::godot::obj::Bounds>::DynMemory;
+                  type Declarer = ::godot::obj::bounds::DeclUser;
+                  type Exportable = <<Self as ::godot::obj::GodotClass>::Base as ::godot::obj::Bounds>::Exportable;
+              }
+
+              impl ::godot::obj::UserClass for ${s.name} {
+                  fn __config() -> ::godot::private::ClassConfig { unimplemented!() }
+                  fn __before_ready(&mut self) { unimplemented!() }
+              }
+
+              ${let [base] = base_fields.entries((($field:ident))) {
+                  impl ::godot::obj::WithBaseField for ${s.name} {
+                      fn to_gd(&self) -> ::godot::obj::Gd<Self> { unimplemented!() }
+
+                      fn base_field(&self) -> &::godot::obj::Base<<Self as ::godot::obj::GodotClass>::Base> {
+                          &self.${base.field}
+                      }
+                  }
+              }}
+
+              ${let [_] = s.options(class, (init))
+                let [] = s.options(class, (no_init)) {
+                  impl ::godot::obj::cap::GodotDefault for ${s.name} {
+                      fn __godot_user_init(base_param: ::godot::obj::Base<<Self as ::godot::obj::GodotClass>::Base>)
+                          -> Self
+                      {
+                          unimplemented!()
+                      }
+                  }
+              }}
+
+              ${let [_] = s.options(class, (singleton)) {
+                  impl ::godot::obj::UserSingleton for ${s.name} {
+                      fn __singleton_cache() -> Option<&'static ::godot::private::SingletonCache> {
+                          unimplemented!()
+                      }
+                  }
+              }}
+
+              impl ${s.name} {
+                  ${for f in s.fields
+                    when any { for attr in f.attrs(#[var(pub)]) } {
+                      pub fn ${concat(get_, ${f.name})}(&self) -> <${f.ty} as ::godot::register::property::Var>::PubType {
+                          <${f.ty} as ::godot::register::property::Var>::var_pub_get(&self.${f.name})
+                      }
+                      pub fn ${concat(set_, ${f.name})}(&mut self, value: <${f.ty} as ::godot::register::property::Var>::PubType) {
+                          <${f.ty} as ::godot::register::property::Var>::var_pub_set(&mut self.${f.name}, value)
+                      }
+                  }}
+              }
+          }}
+    } reads {
+        ${for attr in s.attrs(#[class($($args:tt)*)])
+          for opt in attr.args.entries(
+              (base = $ty:ident), (init), (no_init), (singleton), (tool), (internal), (rename = $name:ident)
+          )
+          let detail = match opt.head {
+              (base) => { note(${opt.head}, class_base, ::godot::obj::GodotClass); };
+              (init) => { note(${opt.head}, class_init); };
+              (no_init) => { note(${opt.head}, class_no_init); };
+              (singleton) => { note(${opt.head}, class_singleton); };
+              (tool) => { note(${opt.head}, class_tool); };
+              (internal) => { note(${opt.head}, class_internal); };
+              (rename) => { note(${opt.head}, class_rename); };
+              _ => {};
+          } { $detail }}
+        ${for f in s.fields for attr in f.attrs(#[init(val = $value:expr)]) {
+            expr(${attr.value});
+        }}
+        ${for f in s.fields for attr in f.attrs(#[var($key:tt)])
+          let is_public = match attr.key { (pub) => { yes }; _ => {}; }
+          let [_] = is_public.entries((yes)) {
+              note(${attr.key}, var_public, ::godot::register::property::Var);
+          }}
+    };
+}

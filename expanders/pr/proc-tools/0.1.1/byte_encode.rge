@@ -1,0 +1,50 @@
+macro_rules! ByteEncode {
+    derive() ($item:named_struct) => {
+        ${let shape = match item.impl_generics { () => { supported }; _ => {}; }
+          let [_] = shape.entries((supported))
+          when none {
+              for field in item.fields
+              let [_] = field.ty.entries(($ty:ty))
+              let bytes = match field.ty { ([u8; $count:literal]) => { array }; _ => {}; }
+              let [] = bytes.entries((array))
+              let [] = field.ty.last_segment.entries((u8), (u16), (u32), (u64), (u128), (i8), (i16), (i32), (i64), (i128), (f32), (f64))
+          }
+          {
+            impl ${item.name} {
+                pub const SIZE: usize = 0 ${for field in item.fields { + ::core::mem::size_of::<${field.ty}>() }};
+
+                pub fn to_bytes(&self) -> [u8; Self::SIZE] {
+                    let mut buffer = [0u8; Self::SIZE];
+                    let mut pos = 0;
+                    ${for field in item.fields {
+                        let bytes = ${let array = match field.ty { ([u8; $count:literal]) => { self.${field.name} }; _ => { self.${field.name}.to_le_bytes() }; } { $array }};
+                        buffer[pos..pos + bytes.len()].copy_from_slice(&bytes);
+                        pos += bytes.len();
+                    }}
+                    buffer
+                }
+            }
+
+            impl ${item.name} {
+                pub fn from_bytes(bytes: &[u8]) -> Result<Self, std::io::Error> {
+                    if bytes.len() != Self::SIZE {
+                        return Err(std::io::Error::new(std::io::ErrorKind::InvalidData, "slice length mismatch"));
+                    }
+                    let mut pos = 0;
+                    Ok(Self {
+                        ${for field in item.fields {
+                            ${field.name}: {
+                                let size = ::core::mem::size_of::<${field.ty}>();
+                                let chunk = bytes[pos..pos + size]
+                                    .try_into()
+                                    .map_err(|_| std::io::Error::new(std::io::ErrorKind::InvalidData, "slice length mismatch"))?;
+                                pos += size;
+                                ${let decoded = match field.ty { ([u8; $count:literal]) => { chunk }; _ => { <${field.ty}>::from_le_bytes(chunk) }; } { $decoded }}
+                            },
+                        }}
+                    })
+                }
+            }
+        }}
+    };
+}

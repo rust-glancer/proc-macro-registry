@@ -1,0 +1,125 @@
+macro_rules! BinaryCodec {
+    derive() ($d:struct_or_enum) => {
+        ${
+          let plain = match d.impl_generics { () => { yes }; _ => {}; }
+          let [_] = plain.entries((yes))
+          let kind = match d {
+              ($(#[$attrs:meta])* $vis:vis struct $name:ident { $($fields:tt)* }) => { named };
+              ($(#[$attrs:meta])* $vis:vis struct $name:ident ($($fields:tt)*);) => { tuple };
+              ($(#[$attrs:meta])* $vis:vis enum $name:ident { $($variants:tt)* }) => { enumeration };
+              _ => {};
+          }
+          let [_] = kind.entries((named), (tuple), (enumeration))
+          let configuration = match d.name {
+              _ => {
+                  ${for a in d.attrs(#[desert($($args:tt)*)])
+                    for opt in a.args.entries((transparent), (sorted_constructors), (evolution($($args:tt)*))) {
+                        ${opt.head},
+                    }}
+              };
+          }
+          {
+              ${when any { for opt in configuration.entries((transparent)) }
+                let [_] = kind.entries((named), (tuple))
+                let [f] = d.fields
+                let member = match kind {
+                    (named) => { ${f.name} };
+                    _ => { 0 };
+                }
+                let value = match kind {
+                    (named) => {
+                        Self { ${f.name}: desert_rust::BinaryDeserializer::deserialize(context)? }
+                    };
+                    _ => { Self(desert_rust::BinaryDeserializer::deserialize(context)?) };
+                }
+                {
+                    impl desert_rust::BinarySerializer for ${d.name} {
+                        fn serialize<Output: desert_rust::BinaryOutput>(
+                            &self, context: &mut desert_rust::SerializationContext<Output>,
+                        ) -> desert_rust::Result<()> {
+                            desert_rust::BinarySerializer::serialize(&self.${member}, context)
+                        }
+                    }
+
+                    impl desert_rust::BinaryDeserializer for ${d.name} {
+                        fn deserialize<'a, 'b>(context: &'a mut desert_rust::DeserializationContext<'b>) -> desert_rust::Result<Self> {
+                            Ok(${value})
+                        }
+                    }
+                }}
+
+              ${let [] = configuration.entries((transparent))
+                let [_] = kind.entries((named), (enumeration))
+                {
+                    impl desert_rust::BinarySerializer for ${d.name} {
+                        fn serialize<Output: desert_rust::BinaryOutput>(
+                            &self, context: &mut desert_rust::SerializationContext<Output>,
+                        ) -> desert_rust::Result<()> {
+                            ${let [] = configuration.entries((evolution))
+                              let [_] = kind.entries((named))
+                              {
+                                  desert_rust::BinaryOutput::write_u8(context, 0);
+                                  ${for f in d.fields
+                                    let [] = f.attrs(transient)
+                                    { desert_rust::BinarySerializer::serialize(&self.${f.name}, context)?; }}
+                                  return Ok(());
+                              }}
+                            unimplemented!()
+                        }
+                    }
+
+                    impl desert_rust::BinaryDeserializer for ${d.name} {
+                        fn deserialize<'a, 'b>(context: &'a mut desert_rust::DeserializationContext<'b>) -> desert_rust::Result<Self> {
+                            ${let [] = configuration.entries((evolution))
+                              let [_] = kind.entries((named))
+                              {
+                                  use desert_rust::BinaryInput;
+                                  if context.read_u8()? == 0 {
+                                      return Ok(Self {
+                                          ${for f in d.fields {
+                                              ${let [] = f.attrs(transient) {
+                                                  ${f.name}: desert_rust::BinaryDeserializer::deserialize(context)?,
+                                              }}
+                                              ${let [attr] = f.attrs(#[transient($value:expr)]) {
+                                                  ${f.name}: ${attr.value},
+                                              }}
+                                          }}
+                                      });
+                                  }
+                              }}
+                            unimplemented!()
+                        }
+                    }
+                }}
+          }}
+    } reads {
+        ${for a in d.attrs(#[desert($($args:tt)*)]) {
+            ${for opt in a.args.entries((transparent)) { note(${opt.head}, transparent); }}
+            ${for opt in a.args.entries((sorted_constructors)) { note(${opt.head}, sorted_constructors); }}
+            ${for opt in a.args.entries((evolution($($steps:tt)*))) {
+                note(${opt.head}, evolution);
+                ${for step in opt.steps.entries((FieldAdded($name:literal, $default:expr))) {
+                    note(${step.head}, field_added);
+                    expr(${step.default});
+                }}
+            }}
+        }}
+        ${for f in d.all_fields
+          for a in f.attrs(#[$key:ident($value:expr)])
+          let help = match a.key {
+              (transient) => { note(${a.key}, transient); };
+              _ => {};
+          }
+          { ${help} }}
+        ${let shape = match d {
+              ($(#[$attrs:meta])* $vis:vis enum $name:ident { $($variants:tt)* }) => { enumeration };
+              _ => {};
+          }
+          let [_] = shape.entries((enumeration))
+          for v in d.variants for a in v.attrs(#[desert($($args:tt)*)])
+          for opt in a.args.entries((custom = $wrapper:ty)) {
+              ty(${opt.wrapper});
+              note(${opt.head}, custom);
+          }}
+    };
+}

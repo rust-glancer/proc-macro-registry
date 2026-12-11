@@ -1,0 +1,92 @@
+macro_rules! EnumString {
+    derive() ($e:enum_item) => {
+        ${let [] = e.options(strum, (crate = $p:literal))
+        when none {
+            for v in e.variants
+            let [_] = v.options(strum, (default))
+            let [] = v.options(strum, (disabled))
+            when none { let [_] = v.fields }
+        }
+        let default = match e {
+            _ => {
+                ${for v in e.variants
+                  let [_] = v.options(strum, (default))
+                  let [] = v.options(strum, (disabled))
+                  { (default), }}
+            };
+        }
+        let mode = match default {
+            () => { fallible };
+            ((default),) => { fallback };
+            _ => {};
+        }
+        for parse in mode.entries(($kind:ident))
+        when none {
+            let [] = e.options(strum, (parse_err_fn = $p:path))
+            let [_] = e.options(strum, (parse_err_ty = $p:path))
+            let invalid = match parse.kind {
+                (fallible) => { invalid };
+                _ => {};
+            }
+            for _ in invalid.entries((invalid))
+        }
+        let err = match e {
+            _ => {
+                ${let [custom] = e.options(strum, (parse_err_ty = $p:path)) { ${custom.p} }}
+                ${let [] = e.options(strum, (parse_err_ty = $p:path))
+                  let err = match default {
+                      ((default),) => { ::core::convert::Infallible };
+                      () => { ::strum::ParseError };
+                      _ => {};
+                  } { $err }}
+            };
+        }
+        when any { for _ in err.entries(($p:path)) } {
+            impl ${e.impl_generics} ::core::str::FromStr for ${e.name}${e.type_generics} ${e.where_clause} {
+                type Err = $err;
+                fn from_str(s: &str) -> ::core::result::Result<Self, Self::Err> { unimplemented!() }
+            }
+            ${let conversion = match default {
+                ((default),) => {
+                    ${let [] = e.options(strum, (parse_err_ty = $p:path)) {
+                        impl ${e.impl_generics} ::core::convert::From<&str> for ${e.name}${e.type_generics} ${e.where_clause} {
+                            fn from(s: &str) -> Self { unimplemented!() }
+                        }
+                    }}
+                };
+                _ => {};
+            } { $conversion }}
+            ${when none {
+                let yes = match default {
+                    ((default),) => { infallible };
+                    _ => {};
+                }
+                for _ in yes.entries((infallible))
+                let [] = e.options(strum, (parse_err_ty = $p:path))
+            } {
+                impl ${e.impl_generics} ::core::convert::TryFrom<&str> for ${e.name}${e.type_generics} ${e.where_clause} {
+                type Error = $err;
+                fn try_from(s: &str) -> ::core::result::Result<Self, Self::Error> { unimplemented!() }
+            }
+            }}
+        }}
+    } reads {
+        ${for attr in e.attrs(#[strum($($opts:tt)*)])
+          for opt in attr.opts.entries((crate = $p:literal)) {
+            note(${opt.head}, runtime);
+            path_in_string(${opt.p}, module);
+        }}
+        ${for attr in e.attrs(#[strum($($opts:tt)*)]) {
+            ${for opt in attr.opts.entries((parse_err_ty = $v:path)) { note(${opt.head}, parse_err_ty); }}
+            ${for opt in attr.opts.entries((parse_err_fn = $v:path)) { note(${opt.head}, parse_err_fn); }}
+            ${for opt in attr.opts.entries((serialize_all = $v:literal)) { note(${opt.head}, serialize_all); }}
+        }}
+        ${for v in e.variants for attr in v.attrs(#[strum($($opts:tt)*)]) {
+            ${for opt in attr.opts.entries((default)) { note(${opt.head}, default_variant); }}
+            ${for opt in attr.opts.entries((serialize = $v:literal)) { note(${opt.head}, serialize); }}
+            ${for opt in attr.opts.entries((disabled)) { note(${opt.head}, disabled); }}
+        }}
+        ${for ty in e.options(strum, (parse_err_ty = $p:path)) { ty(${ty.p}); }}
+        ${for callback in e.options(strum, (parse_err_fn = $p:path)) { expr(${callback.p}); }}
+    };
+}

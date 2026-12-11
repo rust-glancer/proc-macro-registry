@@ -1,0 +1,89 @@
+macro_rules! ProtocolMessage {
+    derive() ($item:enum_item) => {
+        ${let configured = match item.name {
+              _ => {
+                  ${let [] = item.attrs(protocol_message) { (::round_based) }}
+                  ${let [_] = item.attrs(protocol_message)
+                    let [opt] = item.attrs(#[protocol_message(root = $root:path)])
+                    { (${opt.root}) }}
+              };
+          }
+          let [root] = configured.entries((($path:path)))
+          when none {
+              for variant in item.variants
+              let valid = match variant {
+                  ($(#[$attr:meta])* $name:ident ($payload:ty $(,)?) $(= $value:expr)?) => { yes };
+                  _ => {};
+              }
+              let [] = valid.entries((yes))
+          }
+          let numbered = match item.name {
+              _ => {
+                  ${let [first] = item.variants {
+                      (${first}) 0,
+                  }}
+                  ${let [first, second] = item.variants {
+                      (${first}) 0,
+                      (${second}) 1,
+                  }}
+                  ${let [first, second, third] = item.variants {
+                      (${first}) 0,
+                      (${second}) 1,
+                      (${third}) 2,
+                  }}
+                  ${let [first, second, third, fourth] = item.variants {
+                      (${first}) 0,
+                      (${second}) 1,
+                      (${third}) 2,
+                      (${fourth}) 3,
+                  }}
+              };
+          }
+          let variants = match numbered {
+              () => { ${for variant in item.variants { (${variant}) (unimplemented!()), }} };
+              _ => { $numbered };
+          }
+          {
+              impl ${item.impl_generics} ${root.path}::ProtocolMessage
+                  for ${item.name}${item.type_generics} ${item.where_clause}
+              {
+                  fn round(&self) -> u16 {
+                      match *self {
+                          ${for variant in variants.entries(((
+                              $(#[$attr:meta])* $name:ident ($payload:ty $(,)?) $(= $value:expr)?
+                          ) $index:expr)) {
+                              Self::${variant.name}(_) => ${variant.index},
+                          }}
+                      }
+                  }
+              }
+
+              ${for variant in variants.entries(((
+                  $(#[$attr:meta])* $name:ident ($payload:ty $(,)?) $(= $value:expr)?
+              ) $index:expr)) {
+                  impl ${item.impl_generics} ${root.path}::RoundMessage<${variant.payload}>
+                      for ${item.name}${item.type_generics} ${item.where_clause}
+                  {
+                      const ROUND: u16 = ${variant.index};
+
+                      fn to_protocol_message(message: ${variant.payload}) -> Self {
+                          Self::${variant.name}(message)
+                      }
+
+                      fn from_protocol_message(message: Self) -> Result<${variant.payload}, Self> {
+                          match message {
+                              Self::${variant.name}(payload) => Ok(payload),
+                              other => Err(other),
+                          }
+                      }
+                  }
+              }}
+          }}
+    } reads {
+        ${for opt in item.attrs(#[protocol_message($key:ident = $root:path)])
+          let detail = match opt.key {
+            (root) => { note(${opt.key}, root); ty(${opt.root}::ProtocolMessage); };
+            _ => {};
+          } { $detail }}
+    };
+}

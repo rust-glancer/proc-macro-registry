@@ -1,0 +1,51 @@
+macro_rules! FromStrKind {
+    derive() ($d:enum_item) => {
+        ${let [] = d.attrs(from_str_kind)
+          when none {
+              for v in d.variants
+              let tuple = match v {
+                  ($(#[$attr:meta])* $name:ident($($fields:tt)*)) => { invalid };
+                  ($(#[$attr:meta])* $name:ident { $($fields:tt)* }) => { invalid };
+                  _ => {};
+              }
+              let [_] = tuple.entries((invalid))
+          }
+          {
+              #[derive(Debug, Clone, PartialEq, Eq)]
+              pub struct ${concat(${d.name},ParseError)} {
+                  pub input: ::std::string::String,
+              }
+
+              impl ::core::fmt::Display for ${concat(${d.name},ParseError)} {
+                  fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+                      unimplemented!()
+                  }
+              }
+
+              impl ::std::error::Error for ${concat(${d.name},ParseError)} {}
+
+              impl ${d.impl_generics} ::core::str::FromStr for ${d.name}${d.type_generics} ${d.where_clause} {
+                  type Err = ${concat(${d.name},ParseError)};
+
+                  fn from_str(s: &str) -> ::core::result::Result<Self, Self::Err> {
+                      match s {
+                          ${for v in d.variants
+                            let [name] = v.options(from_str_kind, (name = $value:literal))
+                            { ${name.value} => Ok(Self::${v.name}), }}
+                          ${when none {
+                              for v in d.variants
+                              let [] = v.options(from_str_kind, (name = $value:literal))
+                          } { other => Err(${concat(${d.name},ParseError)} { input: other.to_string() }), }}
+                          ${when any {
+                              for v in d.variants
+                              let [] = v.options(from_str_kind, (name = $value:literal))
+                          } { _ => unimplemented!(), }}
+                      }
+                  }
+              }
+          }}
+    } reads {
+        ${for v in d.variants for attr in v.attrs(#[from_str_kind($($args:tt)*)])
+          for opt in attr.args.entries((name = $value:literal)) { note(${opt.head}, name); }}
+    };
+}

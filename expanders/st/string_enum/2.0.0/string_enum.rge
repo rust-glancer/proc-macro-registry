@@ -1,0 +1,103 @@
+macro_rules! StringEnum {
+    derive() ($item:enum_item) => {
+        ${let generics = match item.impl_generics { () => { (plain) }; _ => {}; }
+          let [_] = generics.entries(((plain)))
+          when none {
+              for variant in item.variants
+              let shape = match variant {
+                  ($(#[$attrs:meta])* $name:ident $(= $discriminant:expr)?) => {};
+                  _ => { (unsupported) };
+              }
+              let [_] = shape.entries(((unsupported)))
+          }
+          when none {
+              for variant in item.variants
+              when none { for doc in variant.attrs(#[doc = $line:literal]) }
+          }
+          {
+              impl ${item.name} {
+                  pub fn as_str(&self) -> &'static str {
+                      match self {
+                          ${for variant in item.variants
+                            {
+                                Self::${variant.name} => {
+                                    let lines: &[&'static str] = &[
+                                        ${for attr in variant.attrs(#[doc = $line:literal]) { ${attr.line}, }}
+                                    ];
+                                    lines.iter()
+                                        .find_map(|line| line.trim().strip_prefix('`')?.strip_suffix('`'))
+                                        .expect("StringEnum variant requires one backticked doc line")
+                                },
+                            }}
+                      }
+                  }
+              }
+
+              impl ::std::str::FromStr for ${item.name} {
+                  type Err = ();
+
+                  fn from_str(s: &str) -> Result<Self, ()> {
+                      ${for variant in item.variants
+                        {
+                            if s == Self::${variant.name}.as_str()
+                                ${for attr in variant.attrs(#[string_enum($($opts:tt)*)])
+                                  for opt in attr.opts.entries((alias($value:literal)))
+                                  { || s == ${opt.value} }}
+                            {
+                                return Ok(Self::${variant.name});
+                            }
+                        }}
+                      Err(())
+                  }
+              }
+
+              impl ::std::fmt::Debug for ${item.name} {
+                  fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+                      ::std::fmt::Debug::fmt(self.as_str(), f)
+                  }
+              }
+
+              impl ::std::fmt::Display for ${item.name} {
+                  fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+                      ::std::fmt::Display::fmt(self.as_str(), f)
+                  }
+              }
+
+              #[cfg(feature = "serde")]
+              impl ::serde::Serialize for ${item.name} {
+                  fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+                  where S: ::serde::Serializer {
+                      serializer.serialize_str(self.as_str())
+                  }
+              }
+
+              #[cfg(feature = "serde")]
+              impl<'de> ::serde::Deserialize<'de> for ${item.name} {
+                  fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+                  where D: ::serde::Deserializer<'de> {
+                      struct StrVisitor;
+
+                      impl<'de> ::serde::de::Visitor<'de> for StrVisitor {
+                          type Value = ${item.name};
+
+                          fn expecting(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+                              f.write_str("one of (TODO)")
+                          }
+
+                          fn visit_str<E>(self, value: &str) -> Result<Self::Value, E>
+                          where E: ::serde::de::Error {
+                              value.parse().map_err(|()| E::unknown_variant(value, &[]))
+                          }
+                      }
+
+                      deserializer.deserialize_str(StrVisitor)
+                  }
+              }
+          }}
+    } reads {
+        ${for variant in item.variants
+          for attr in variant.attrs(#[string_enum($($opts:tt)*)])
+          for opt in attr.opts.entries((alias($value:literal)))
+          { note(${opt.head}, alias); }}
+    };
+}

@@ -1,0 +1,92 @@
+macro_rules! IriEnum {
+    derive() ($e:enum_item) => {
+        ${let support = match e.impl_generics {
+            () => { ordinary };
+            _ => {};
+        }
+        let [_] = support.entries((ordinary)) {
+            impl<'a> ::std::convert::TryFrom<&'a ::iref::Iri> for ${e.name} {
+                type Error = ();
+
+                #[inline]
+                fn try_from(iri: &'a ::iref::Iri) -> ::std::result::Result<Self, ()> {
+                    ${when any { for p in e.attrs(iri_prefix) } { unimplemented!() }}
+                    ${when none { for p in e.attrs(iri_prefix) } {
+                        let fallback = || Err(());
+                        ${for v in e.variants let [field] = v.fields {
+                            let fallback = || match <${field.ty} as ::std::convert::TryFrom<_>>::try_from(iri) {
+                                Ok(value) => Ok(Self::${v.name}(value)),
+                                Err(_) => fallback(),
+                            };
+                        }}
+                        match iri {
+                            ${for v in e.variants let [] = v.fields let [a] = v.attrs(#[iri($value:literal)]) {
+                                _ if iri == static_iref::iri!(${a.value}) => Ok(Self::${v.name}),
+                            }}
+                            _ => fallback(),
+                        }
+                    }}
+                }
+            }
+
+            impl<'a, 'i> From<&'a ${e.name}> for &'i ::iref::Iri {
+                #[inline]
+                fn from(vocab: &'a ${e.name}) -> &'i ::iref::Iri {
+                    ${when any { for p in e.attrs(iri_prefix) } { unimplemented!() }}
+                    ${when none { for p in e.attrs(iri_prefix) } {
+                        match vocab {
+                            ${for v in e.variants let [] = v.fields let [a] = v.attrs(#[iri($value:literal)]) {
+                                ${e.name}::${v.name} => static_iref::iri!(${a.value}),
+                            }}
+                            ${for v in e.variants let [_] = v.fields {
+                                ${e.name}::${v.name}(value) => value.into(),
+                            }}
+                        }
+                    }}
+                }
+            }
+
+            impl<'i> From<${e.name}> for &'i ::iref::Iri {
+                #[inline]
+                fn from(vocab: ${e.name}) -> &'i ::iref::Iri {
+                    <&::iref::Iri as From<&${e.name}>>::from(&vocab)
+                }
+            }
+
+            impl<'a, 'i> From<&'a ${e.name}> for &'i ::iref::IriRef {
+                #[inline]
+                fn from(vocab: &'a ${e.name}) -> &'i ::iref::IriRef {
+                    <&::iref::Iri as From<&${e.name}>>::from(vocab).as_iri_ref()
+                }
+            }
+
+            impl<'i> From<${e.name}> for &'i ::iref::IriRef {
+                #[inline]
+                fn from(vocab: ${e.name}) -> &'i ::iref::IriRef {
+                    <&::iref::Iri as From<${e.name}>>::from(vocab).as_iri_ref()
+                }
+            }
+
+            impl AsRef<::iref::Iri> for ${e.name} {
+                #[inline]
+                fn as_ref(&self) -> &::iref::Iri {
+                    <&::iref::Iri as From<&${e.name}>>::from(self)
+                }
+            }
+
+            impl AsRef<::iref::IriRef> for ${e.name} {
+                #[inline]
+                fn as_ref(&self) -> &::iref::IriRef {
+                    <&::iref::IriRef as From<&${e.name}>>::from(self)
+                }
+            }
+        }}
+    } reads {
+        ${for a in e.attrs(#[iri_prefix($prefix:literal = $base:literal)]) {
+            note(${a.prefix}, iri_prefix);
+        }}
+        ${for v in e.variants for a in v.attrs(#[iri($value:literal)]) {
+            note(${a.value}, iri);
+        }}
+    };
+}

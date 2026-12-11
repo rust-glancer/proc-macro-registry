@@ -1,0 +1,77 @@
+macro_rules! Packable {
+    derive() ($s:struct_or_enum) => {
+        ${let enumeration = match s {
+              ($(#[$($attrs:tt)*])* $vis:vis enum $name:ident $($rest:tt)*) => { enum_item };
+              _ => {};
+          }
+          let first = match s {
+              ($(#[$($attrs:tt)*])* $vis:vis struct $name:ident {
+                  $(#[$($field_attrs:tt)*])* $field_vis:vis $field:ident : $ty:ty $(, $($rest:tt)*)?
+              }) => { ($ty) };
+              ($(#[$($attrs:tt)*])* $vis:vis struct $name:ident (
+                  $(#[$($field_attrs:tt)*])* $field_vis:vis $ty:ty $(, $($rest:tt)*)?
+              );) => { ($ty) };
+              _ => {};
+          }
+          let tags = match s.name {
+              _ => {
+                  ${for tag in s.options(packable, (tag_type = $ty:ty)) { (${tag.ty}) }}
+                  ${let [] = s.options(packable, (tag_type = $ty:ty))
+                    for repr in s.attrs(#[repr($ty:ty)]) { (${repr.ty}) }}
+              };
+          }
+          let error = match s.name {
+              _ => {
+                  ${for opt in s.options(packable, (unpack_error = $ty:ty)) { (${opt.ty}) }}
+                  ${let [] = s.options(packable, (unpack_error = $ty:ty)) {
+                      ${let [_] = enumeration.entries((enum_item)) let [tag] = tags.entries((($ty:ty))) {
+                          (::packable::error::UnknownTagError<${tag.ty}>)
+                      }}
+                      ${let [] = enumeration.entries((enum_item)) {
+                          ${let [field] = first.entries((($ty:ty))) {
+                              (<${field.ty} as ::packable::Packable>::UnpackError)
+                          }}
+                          ${when none { for f in s.fields } { (::core::convert::Infallible) }}
+                      }}
+                  }}
+              };
+          }
+          let visitor = match s.name {
+              _ => {
+                  ${for opt in s.options(packable, (unpack_visitor = $ty:ty)) { (${opt.ty}) }}
+                  ${let [] = s.options(packable, (unpack_visitor = $ty:ty)) {
+                      ${let [field] = first.entries((($ty:ty))) { (<${field.ty} as ::packable::Packable>::UnpackVisitor) }}
+                      ${when none { for f in s.all_fields } { (()) }}
+                  }}
+              };
+          }
+          let [error_type] = error.entries((($ty:ty)))
+          let [visitor_type] = visitor.entries((($ty:ty)))
+          {
+              impl ${s.impl_generics} ::packable::Packable
+                  for ${s.name}${s.type_generics} ${s.where_clause}
+              {
+                  type UnpackError = ${error_type.ty};
+                  type UnpackVisitor = ${visitor_type.ty};
+
+                  fn pack<P: ::packable::packer::Packer>(&self, packer: &mut P) -> Result<(), P::Error> {
+                      unimplemented!()
+                  }
+
+                  fn unpack<U: ::packable::unpacker::Unpacker>(unpacker: &mut U, visitor: Option<&Self::UnpackVisitor>)
+                      -> Result<Self, ::packable::error::UnpackError<Self::UnpackError, U::Error>>
+                  {
+                      unimplemented!()
+                  }
+              }
+          }}
+    } reads {
+        ${for attr in s.attrs(#[packable($($args:tt)*)]) {
+            ${for opt in attr.args.entries((unpack_error = $ty:ty)) { note(${opt.head}, unpack_error); }}
+            ${for opt in attr.args.entries((unpack_visitor = $ty:ty)) { note(${opt.head}, unpack_visitor); }}
+            ${for opt in attr.args.entries((verify_with = $value:expr)) { expr(${opt.value}); }}
+        }}
+        ${for f in s.all_fields for attr in f.attrs(#[packable($($args:tt)*)])
+          for opt in attr.args.entries((verify_with = $value:expr)) { expr(${opt.value}); }}
+    };
+}

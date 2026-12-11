@@ -1,0 +1,87 @@
+macro_rules! component {
+    attr($($args:tt)*) ($item:named_struct) => {
+        ${let renderer = match args {
+            (render_fn = $render:ident) => { (valid) };
+            _ => {};
+        }
+        let [valid] = renderer.entries(((valid)))
+        let props = match item.name { _ => { ${concat(${item.name}, Props)} }; } {
+            pub struct $props {
+                ${for field in item.fields
+                  let value = match field.ty {
+                      (dyn $($bounds:tt)+) => { Box<dyn $bounds> };
+                      _ => { ${field.ty} };
+                  }
+                  let storage = match field {
+                      _ => {
+                          ${when any { for opt in field.attrs(signal) }
+                            let [] = field.attrs(send) { futures_signals::signal::LocalBoxSignal<'static, $value> }}
+                          ${when any { for opt in field.attrs(signal) }
+                            when any { for opt in field.attrs(send) } { futures_signals::signal::BoxSignal<'static, $value> }}
+                          ${when any { for opt in field.attrs(signal_vec) }
+                            let [] = field.attrs(send) { futures_signals::signal_vec::LocalBoxSignalVec<'static, $value> }}
+                          ${when any { for opt in field.attrs(signal_vec) }
+                            when any { for opt in field.attrs(send) } { futures_signals::signal_vec::BoxSignalVec<'static, $value> }}
+                          ${let [] = field.attrs(signal)
+                            let [] = field.attrs(signal_vec) { $value }}
+                      };
+                  } sep(,) {
+                      pub ${field.name}:
+                          ${let [] = field.attrs(default) { Option<$storage> }}
+                          ${when any { for opt in field.attrs(default) } { $storage }}
+                  }}
+            }
+
+            impl $props {
+                pub fn new() -> Self { unimplemented!() }
+
+                ${for field in item.fields
+                  let argument = match field.ty {
+                      (dyn $($bounds:tt)+) => { impl $bounds };
+                      _ => { ${field.ty} };
+                  }
+                  let value = match field.ty {
+                      (dyn $($bounds:tt)+) => { Box<dyn $bounds> };
+                      _ => { ${field.ty} };
+                  }
+                  let input = match field {
+                      _ => {
+                          ${when any { for opt in field.attrs(signal_vec) } { impl Into<Vec<$value>> }}
+                          ${let [] = field.attrs(signal_vec) { $argument }}
+                      };
+                  } {
+                    pub fn ${field.name}(self, value: $input) -> Self { unimplemented!() }
+
+                    ${when any { for attr in field.attrs(signal) }
+                      let method = match field.name { _ => { ${concat(${field.name}, _signal)} }; }
+                      let bound = match field {
+                          _ => { ${when any { for attr in field.attrs(send) } { + Send }} };
+                      } {
+                          pub fn $method(
+                              self, value: impl futures_signals::signal::Signal<Item = $value> $bound + 'static,
+                          ) -> Self { unimplemented!() }
+                      }}
+
+                    ${when any { for attr in field.attrs(signal_vec) }
+                      let method = match field.name { _ => { ${concat(${field.name}, _signal_vec)} }; }
+                      let bound = match field {
+                          _ => { ${when any { for attr in field.attrs(send) } { + Send }} };
+                      } {
+                          pub fn $method(
+                              self, value: impl futures_signals::signal_vec::SignalVec<Item = $value> $bound + 'static,
+                          ) -> Self { unimplemented!() }
+                      }}
+                }}
+            }
+        }}
+    } reads {
+        ${let renderer = match args {
+            (render_fn = $render:ident) => { expr($render); };
+            _ => {};
+        } { $renderer }}
+        ${for field in item.fields
+          for default in field.attrs(#[default($value:expr)]) {
+              expr(${default.value});
+        }}
+    };
+}

@@ -1,0 +1,54 @@
+macro_rules! ChainSpecExtension {
+    derive() ($s:named_struct) => {
+        impl ${s.impl_generics} ::sc_chain_spec::Extension for ${s.name}${s.type_generics}
+            ${s.where_clause}
+        {
+            ${let fields = match s {
+                _ => { ${for field in s.fields
+                         when any { for attr in field.attrs(#[forks]) }
+                         { (${field.ty}), }} };
+            }
+            let forks = match fields {
+                (($ty:ty), $($rest:tt)*) => { $ty };
+                _ => { ::sc_chain_spec::NoExtension };
+            } { type Forks = $forks; }}
+
+            fn get<T: 'static>(&self) -> Option<&T> {
+                use ::std::any::{Any, TypeId};
+
+                match TypeId::of::<T>() {
+                    ${for field in s.fields {
+                        id if id == TypeId::of::<${field.ty}>() =>
+                            <dyn Any>::downcast_ref(&self.${field.name}),
+                    }}
+                    _ => None,
+                }
+            }
+
+            fn get_any(&self, id: ::std::any::TypeId) -> &dyn ::std::any::Any {
+                match id {
+                    ${for field in s.fields {
+                        id if id == ::std::any::TypeId::of::<${field.ty}>() => &self.${field.name},
+                    }}
+                    _ => self,
+                }
+            }
+
+            fn get_any_mut(&mut self, id: ::std::any::TypeId) -> &mut dyn ::std::any::Any {
+                match id {
+                    ${for field in s.fields {
+                        id if id == ::std::any::TypeId::of::<${field.ty}>() => &mut self.${field.name},
+                    }}
+                    _ => self,
+                }
+            }
+        }
+    } reads {
+        ${for field in s.fields
+          for attr in field.attrs(#[$key:ident])
+          let help = match attr.key {
+              (forks) => { note(${attr.key}, forks); };
+              _ => {};
+          } { $help }}
+    };
+}

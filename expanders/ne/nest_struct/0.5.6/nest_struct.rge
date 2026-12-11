@@ -1,0 +1,106 @@
+macro_rules! nest_struct {
+    attr()
+    ($s:struct_or_enum) => {
+        ${let owner = match s {
+              ($(#[$attr:meta])* $vis:vis struct $name:ident { $($fields:tt)* }) => { record };
+              ($(#[$attr:meta])* $vis:vis enum $name:ident { $($variants:tt)* }) => { enumeration };
+              _ => { unchanged };
+          } {
+            ${for f in s.all_fields
+              let [_] = owner.entries((record), (enumeration))
+              let contents = match f.ty {
+                  ($nested:ident ! { $($body:tt)* }) => { $body };
+                  _ => {};
+              }
+              let transformed = match f.ty {
+                  (nest ! { $(#[$attr:meta])* $vis:vis struct $name:ident { $($body:tt)* } }) => {
+                      $contents
+                  };
+                  (nest ! { $(#[$attr:meta])* $vis:vis enum $name:ident { $($body:tt)* } }) => {
+                      $contents
+                  };
+                  (nest ! { $($body:tt)* }) => {};
+                  ($nested:ident ! { $(#[$attr:meta])* $vis:vis $field:ident : $ty:ty $(, $($tail:tt)*)? }) => {
+                      ${for entry in s.attrs(#[$attr:meta])
+                        let kept = match entry.attr {
+                            (doc = $text:literal) => {};
+                            _ => { #[${entry.attr}] };
+                        } { $kept }}
+                      ${s.vis} struct $nested { $contents }
+                  };
+                  ($nested:ident ! { $($body:tt)* }) => {
+                      ${for entry in s.attrs(#[$attr:meta])
+                        let kept = match entry.attr {
+                            (doc = $text:literal) => {};
+                            _ => { #[${entry.attr}] };
+                        } { $kept }}
+                      ${s.vis} enum $nested { $body }
+                  };
+                  _ => {};
+              }
+              { $transformed }}
+
+            ${let item = match owner {
+                  (record) => {
+                      ${s.outer_attrs}
+                      ${s.vis} struct ${s.name} {
+                          ${for f in s.fields
+                            let ty = match f.ty {
+                                (nest ! { $(#[$attr:meta])* $vis:vis struct $name:ident { $($body:tt)* } }) => { $name };
+                                (nest ! { $(#[$attr:meta])* $vis:vis enum $name:ident { $($body:tt)* } }) => { $name };
+                                (nest ! { $($body:tt)* }) => { ${f.ty} };
+                                ($nested:ident ! { $($body:tt)* }) => { $nested };
+                                _ => { ${f.ty} };
+                            } {
+                              ${f.outer_attrs} ${f.vis} ${f.name}: $ty,
+                          }}
+                      }
+                  };
+                  (enumeration) => {
+                      ${s.outer_attrs}
+                      ${s.vis} enum ${s.name} {
+                          ${for v in s.variants
+                            let variant = match v {
+                                ($(#[$attr:meta])* $name:ident { $($fields:tt)* } $(= $discriminant:expr)?) => {
+                                    ${v.outer_attrs}
+                                    $name {
+                                        ${for f in v.fields
+                                          let ty = match f.ty {
+                                              (nest ! { $(#[$attr:meta])* $vis:vis struct $name:ident { $($body:tt)* } }) => { $name };
+                                              (nest ! { $(#[$attr:meta])* $vis:vis enum $name:ident { $($body:tt)* } }) => { $name };
+                                              (nest ! { $($body:tt)* }) => { ${f.ty} };
+                                              ($nested:ident ! { $($body:tt)* }) => { $nested };
+                                              _ => { ${f.ty} };
+                                          } {
+                                            ${f.outer_attrs} ${f.vis} ${f.name}: $ty,
+                                        }}
+                                    }
+                                    ${v.discriminant}
+                                };
+                                ($(#[$attr:meta])* $name:ident ($($fields:tt)*) $(= $discriminant:expr)?) => {
+                                    ${v.outer_attrs}
+                                    $name(
+                                        ${for f in v.fields
+                                          let ty = match f.ty {
+                                              (nest ! { $(#[$attr:meta])* $vis:vis struct $name:ident { $($body:tt)* } }) => { $name };
+                                              (nest ! { $(#[$attr:meta])* $vis:vis enum $name:ident { $($body:tt)* } }) => { $name };
+                                              (nest ! { $($body:tt)* }) => { ${f.ty} };
+                                              ($nested:ident ! { $($body:tt)* }) => { $nested };
+                                              _ => { ${f.ty} };
+                                          } {
+                                            ${f.outer_attrs} ${f.vis} $ty,
+                                        }}
+                                    )
+                                    ${v.discriminant}
+                                };
+                                _ => { ${v.outer_attrs} ${v.name} ${v.discriminant} };
+                            } { $variant, }}
+                      }
+                  };
+                  _ => { $s };
+              } { $item }}
+        }}
+    };
+
+    attr($($args:tt)*) ($owner:item) => { $owner };
+}

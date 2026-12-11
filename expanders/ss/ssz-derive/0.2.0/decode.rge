@@ -1,0 +1,64 @@
+macro_rules! Decode {
+    derive() ($d:named_struct) => {
+        ${
+          let explicit_where = match d.where_clause { () => {}; _ => { unsupported }; }
+          let [] = explicit_where.entries((unsupported))
+          when any { for f in d.fields }
+          {
+              impl ${d.impl_generics} ssz::Decode for ${d.name}${d.type_generics}
+              where
+                  ${for f in d.fields {
+                      ${when any { for opt in f.options(bm, (compact)) } {
+                          ssz::Compact<${f.ty}>: ssz::Decode,
+                      }}
+                      ${when none { for opt in f.options(bm, (compact)) } {
+                          ${f.ty}: ssz::Decode,
+                      }}
+                  }}
+              {
+                  fn decode(value: &[u8]) -> Result<Self, ssz::Error> {
+                      let types = [
+                          ${for f in d.fields {
+                              ${when any { for opt in f.options(bm, (compact)) } {
+                                  <<ssz::Compact<${f.ty}> as ssz::Codec>::Size as ssz::Size>::size(),
+                              }}
+                              ${when none { for opt in f.options(bm, (compact)) } {
+                                  <<${f.ty} as ssz::Codec>::Size as ssz::Size>::size(),
+                              }}
+                          }}
+                      ];
+                      let series = ssz::Series::decode_vector(value, &types)?;
+                      let mut items = series.0.iter();
+                      Ok(Self {
+                          ${for f in d.fields {
+                              ${let item_value = match f.name {
+                                    _ => {
+                                        ${when any { for opt in f.options(bm, (compact)) } {
+                                            <ssz::Compact<${f.ty}> as ssz::Decode>::decode(item)?.0
+                                        }}
+                                        ${when none { for opt in f.options(bm, (compact)) } {
+                                            <${f.ty} as ssz::Decode>::decode(item)?
+                                        }}
+                                    };
+                                }
+                                {
+                                    ${f.name}: match items.next().unwrap() {
+                                        ssz::SeriesItem::Fixed(ref item)
+                                            if <<${f.ty} as ssz::Codec>::Size as ssz::Size>::is_fixed()
+                                            => { ${item_value} }
+                                        ssz::SeriesItem::Variable(ref item)
+                                            if <<${f.ty} as ssz::Codec>::Size as ssz::Size>::is_variable()
+                                            => { ${item_value} }
+                                        _ => return Err(ssz::Error::InvalidType),
+                                    },
+                                }}
+                          }}
+                      })
+                  }
+              }
+          }}
+    } reads {
+        ${for f in d.fields for a in f.attrs(#[bm($($args:tt)*)])
+          for opt in a.args.entries((compact)) { note(${opt.head}, compact); }}
+    };
+}

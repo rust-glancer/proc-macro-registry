@@ -1,0 +1,82 @@
+version = "1.4.0"
+
+[[case]]
+export = "ManifestCategorize"
+name = "manifest categorization preserves the wire discriminator and ignores a skipped field"
+input = "enum Token { #[sbor(discriminator(10))] Data { #[sbor(skip)] cache: u16, id: u32 }, #[sbor(discriminator(12))] Empty }"
+contains = ["sbor::Categorize<radix_common::data::manifest::ManifestCustomValueKind>forToken", "value_kind()", "sbor::ValueKind::Enum", "Self::Data{..}=>(10)asu8", "Self::Empty=>(12)asu8", "Self::Data{..}=>(&[()]as&[()]).len()"]
+notes = ["skip skip", "discriminator discriminator", "discriminator discriminator"]
+reads = ["expr 10", "expr 12"]
+
+[[case]]
+export = "ManifestEncode"
+name = "manifest fields are encoded except for explicitly skipped storage"
+input = "struct Event { value: u32, #[sbor(skip)] cache: bool }"
+contains = ["sbor::Encode<radix_common::data::manifest::ManifestCustomValueKind,Encoder>forEvent", "write_value_kind(sbor::ValueKind::Tuple)", "encoder.encode(&self.value)?"]
+excludes = ["encoder.encode(&self.cache)"]
+notes = ["skip skip"]
+
+[[case]]
+export = "ManifestDecode"
+name = "manifest decoding reconstructs a skipped field with Default"
+input = "struct Event { value: u32, #[sbor(skip)] cache: bool }"
+contains = ["sbor::Decode<radix_common::data::manifest::ManifestCustomValueKind,Decoder>forEvent", "decoder.read_and_check_size", "value:decoder.decode::<u32>()?", "cache:<boolasDefault>::default()"]
+notes = ["skip skip"]
+
+[[case]]
+export = "ManifestSbor"
+name = "manifest SBOR provides category, encode and decode implementations"
+input = "struct Event(u32);"
+contains = ["sbor::SborTuple<radix_common::data::manifest::ManifestCustomValueKind>forEvent", "fnencode_body", "letSelf(value1)=self", "fndecode_body_with_value_kind"]
+
+[[case]]
+export = "ScryptoCategorize"
+name = "Scrypto enum categories use variant order and recognize each field shape"
+input = "enum Event { Named { count: u32 }, Pair(u32, u32), Empty }"
+contains = ["sbor::SborEnum<radix_common::data::scrypto::ScryptoCustomValueKind>forEvent", "enumVariantOrder{Named,Pair,Empty}", "Self::Pair(..)=>VariantOrder::Pairasu8", "Self::Named{..}=>(&[()]as&[()]).len()"]
+
+[[case]]
+export = "ScryptoEncode"
+name = "a transparent tuple wrapper encodes the wrapped field's own kind"
+input = "#[sbor(transparent)] struct Wrapped(u32);"
+contains = ["<u32assbor::Encode<radix_common::data::scrypto::ScryptoCustomValueKind,Encoder>>::encode_value_kind(&self.0,encoder)", "encode_body(&self.0,encoder)"]
+excludes = ["sbor::ValueKind::Tuple"]
+notes = ["transparent transparent"]
+
+[[case]]
+export = "ScryptoDecode"
+name = "Scrypto unit variants decode by their generated discriminators"
+input = "enum Mode { Slow, Fast }"
+contains = ["sbor::Decode<radix_common::data::scrypto::ScryptoCustomValueKind,Decoder>forMode", "decoder.check_preloaded_value_kind(value_kind,sbor::ValueKind::Enum)?", "tagiftag==VariantOrder::Fastasu8", "Ok(Self::Fast)", "UnknownDiscriminator(tag)"]
+
+[[case]]
+export = "ScryptoDescribe"
+name = "schema descriptions preserve an overridden name and include stored field types"
+input = '#[sbor(type_name = "MyEvent")] struct Event { count: u32 }'
+contains = ['sbor::TypeData::struct_with_named_fields("MyEvent"', "stringify!(count)", "add_child_type_and_descendents::<u32>()"]
+notes = ["type_name type_name"]
+
+[[case]]
+export = "ScryptoSbor"
+name = "Scrypto SBOR combines encoding, decoding, categorization and schema description"
+input = "struct Event<T> { entry: T }"
+contains = ["sbor::Categorize<radix_common::data::scrypto::ScryptoCustomValueKind>forEvent<T>", "sbor::Encode<radix_common::data::scrypto::ScryptoCustomValueKind,Encoder>forEvent<T>", "sbor::Decode<radix_common::data::scrypto::ScryptoCustomValueKind,Decoder>forEvent<T>", "sbor::Describe<radix_common::data::scrypto::ScryptoCustomTypeKind>forEvent<T>"]
+
+[[case]]
+export = "ScryptoEvent"
+name = "an event publishes its Rust type name"
+input = "struct Record { count: u32 }"
+contains = ["implScryptoEventforRecord", "constEVENT_NAME:&'staticstr=stringify!(Record);"]
+
+[[case]]
+export = "ScryptoSborAssertion"
+name = "a fixed schema declares both compatibility markers"
+input = '#[sbor_assert(fixed("INLINE:00"))] struct Record;'
+contains = ["sbor::schema::CheckedFixedSchema<radix_common::data::scrypto::ScryptoCustomSchema>forRecord", "sbor::schema::CheckedBackwardsCompatibleSchema<radix_common::data::scrypto::ScryptoCustomSchema>forRecord"]
+
+[[case]]
+export = "ScryptoSborAssertion"
+name = "a backwards-compatible schema declares the compatibility marker"
+input = '#[sbor_assert(backwards_compatible(v1 = "INLINE:00"))] struct Record;'
+contains = ["sbor::schema::CheckedBackwardsCompatibleSchema<radix_common::data::scrypto::ScryptoCustomSchema>forRecord"]
+excludes = ["CheckedFixedSchema"]

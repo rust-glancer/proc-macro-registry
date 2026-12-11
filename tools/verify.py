@@ -10,7 +10,8 @@ from datetime import date
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-ROOT = Path(__file__).resolve().parents[1]
+from check import ROOT, check_layout
+
 UPSTREAM = ROOT / "upstream"
 
 
@@ -23,7 +24,9 @@ def changed_bundles(base: str, bundles: set[str]) -> set[str]:
     selected = set()
     # A rule rewrite replays the existing expander tests. Native evidence changes
     # when an expected result, applicability, caller, or its locked dependencies change.
-    smoke = {"thiserror-impl", "ajika_macros"} & bundles
+    smoke = {
+        name for name in bundles if Path(name).parent.name in {"thiserror-impl", "ajika_macros"}
+    }
     for relative in result.decode().split("\0"):
         if relative == "tools/verify.py":
             selected.update(smoke)
@@ -171,6 +174,11 @@ def main() -> None:
         "--plan", action="store_true", help="print at most four CI batches as JSON"
     )
     args = parser.parse_args()
+    try:
+        check_layout(ROOT)
+    except (OSError, KeyError, ValueError) as error:
+        raise SystemExit(str(error)) from error
+
     bundles = {
         str(path.parent.relative_to(UPSTREAM))
         for path in UPSTREAM.rglob("Cargo.lock")

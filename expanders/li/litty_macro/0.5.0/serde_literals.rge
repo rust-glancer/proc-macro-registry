@@ -1,0 +1,73 @@
+macro_rules! serde_literals {
+    attr($($args:tt)*) ($item:named_struct) => {
+        ${let plain = match item.impl_generics { () => { (yes) }; _ => {}; }
+          let [_] = plain.entries(((yes)))
+          when any {
+              for attr in item.attrs(#[derive($($paths:tt)*)])
+              for option in attr.paths.entries((Serialize), (Deserialize))
+          }
+          when any {
+              for attr in item.attrs(#[literals($($fields:tt)*)])
+              for field in attr.fields.entries(($name:ident = $value:expr), ($name:ident($($settings:tt)*)))
+          }
+          {
+              ${for original in item.attrs(#[$meta:meta])
+                let rendered = match original.meta {
+                    (derive($($paths:tt)*)) => {
+                        ${let keep = match item.name {
+                              _ => {
+                                  ${for entry in paths.entries(($derive:path))
+                                    let retained = match entry.derive {
+                                        (Serialize) => {};
+                                        (Deserialize) => {};
+                                        _ => { ${entry.derive} };
+                                    }
+                                    sep(,) { $retained }}
+                              };
+                          }
+                          let remaining = match keep {
+                              () => {};
+                              _ => { #[derive($keep)] };
+                          } { $remaining }}
+                    };
+                    (literals($($fields:tt)*)) => {};
+                    (serde($($options:tt)*)) => {};
+                    (serde) => {};
+                    _ => { #[${original.meta}] };
+                } { $rendered }}
+              ${item.vis} struct ${item.name} {
+                  ${for field in item.fields {
+                      ${for original in field.attrs(#[$meta:meta])
+                        let retained = match original.meta {
+                            (serde($($options:tt)*)) => {};
+                            (serde) => {};
+                            _ => { #[${original.meta}] };
+                        } { $retained }}
+                      ${field.vis} ${field.name}: ${field.ty},
+                  }}
+              }
+
+              ${when any { for attr in item.attrs(#[derive($($paths:tt)*)])
+                      for option in attr.paths.entries((Serialize)) }
+                { impl serde::Serialize for ${item.name} {
+                  fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+                  where S: serde::Serializer {
+                      ::core::unimplemented!()
+                  }
+              } }}
+
+              ${when any { for attr in item.attrs(#[derive($($paths:tt)*)])
+                      for option in attr.paths.entries((Deserialize)) }
+                { impl<'__de> serde::Deserialize<'__de> for ${item.name} {
+                  fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+                  where D: serde::Deserializer<'__de> {
+                      ::core::unimplemented!()
+                  }
+              } }}
+          }}
+    } reads {
+        ${for attr in item.attrs(#[literals($($fields:tt)*)])
+          for field in attr.fields.entries(($name:ident = $value:expr), ($name:ident($($settings:tt)*)))
+          { note(${field.name}, literal_field); }}
+    };
+}

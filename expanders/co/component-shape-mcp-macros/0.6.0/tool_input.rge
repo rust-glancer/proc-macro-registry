@@ -1,0 +1,157 @@
+macro_rules! McpToolInput {
+    derive() ($item:named_struct) => {
+        ${let generic = match item.impl_generics {
+            () => { (plain) };
+            _ => {};
+        }
+        let [_] = generic.entries(((plain)))
+        when none { for opt in item.options(mcp, (crate = $_path:path)) }
+        when none { for attr in item.options(serde, (transparent)) }
+        when none { for attr in item.options(mcp, (transparent)) } {
+            impl ::component_shape_mcp::McpToolInput for ${item.name} {
+                fn input_schema() -> ::component_shape_mcp::McpSchema {
+                    let mut properties = ::component_shape_mcp::McpSchemaProperties::new();
+                    let mut required_fields = Vec::new();
+
+                    ${for field in item.fields
+                      when none { for opt in field.options(mcp, (skip)) }
+                          when none { for opt in field.options(serde, (skip)) }
+                          when none { for opt in field.options(serde, (skip_deserializing)) } {
+                        {
+                            let name = ${for opt in field.options(mcp, (rename = $name:literal)) { ${opt.name} }}
+                            ${when none { for opt in field.options(mcp, (rename = $name:literal)) } {
+                                ${for opt in field.options(serde, (rename = $name:literal)) { ${opt.name} }}
+                                ${when none { for opt in field.options(serde, (rename = $name:literal)) } {
+                                    stringify!(${field.name})
+                                }}
+                            }};
+                            let mut field_schema = <${field.ty} as ::component_shape_mcp::McpToolValue>::tool_value_schema();
+                            ${for opt in field.options(mcp, (description = $document:literal)) {
+                                field_schema.set_description(${opt.document});
+                            }}
+                            ${when any { for opt in field.options(mcp, (alias = $name:literal)) } {
+                                field_schema.set_extension("x-mcpAliases", ::component_shape_mcp::serde_json::json!([${for opt in field.options(mcp, (alias = $name:literal)) { ${opt.name}, }}
+                                ${for opt in field.options(serde, (alias = $name:literal)) { ${opt.name}, }}]));
+                            }}
+                            ${when none { for opt in field.options(mcp, (alias = $name:literal)) }
+                              when any { for opt in field.options(serde, (alias = $name:literal)) } {
+                                field_schema.set_extension("x-mcpAliases", ::component_shape_mcp::serde_json::json!([${for opt in field.options(mcp, (alias = $name:literal)) { ${opt.name}, }}
+                                ${for opt in field.options(serde, (alias = $name:literal)) { ${opt.name}, }}]));
+                            }}
+                            properties.insert(name.to_string(), field_schema);
+                            ${let mode = match field.ty.last_segment {
+                                (Option<$_inner:ty>) => { (false) };
+                                _ => { (true) };
+                            }
+                            let [expected] = mode.entries((($required:ident))) {
+                                let mut required = ${expected.required};
+                            }}
+                            ${for opt in field.options(mcp, (optional)) { required = false; }}
+                            ${for opt in field.options(mcp, (default)) { required = false; }}
+                            ${for opt in field.options(mcp, (default = $value:expr)) { required = false; }}
+                            ${for opt in field.options(serde, (default)) { required = false; }}
+                            ${for opt in field.options(mcp, (required)) { required = true; }}
+                            if required {
+                                required_fields.push(name.to_string());
+                            }
+                        }
+                    }}
+
+                    let mut schema = ::component_shape_mcp::object_schema(properties, required_fields);
+                    ${for opt in item.options(mcp, (description = $document:literal)) {
+                        schema.set_description(${opt.document});
+                    }}
+                    schema
+                }
+
+                fn from_tool_call(call: ::component_shape_mcp::McpToolCall) -> ::core::result::Result<Self, ::component_shape_mcp::McpToolError> {
+                    let mut arguments = call.into_arguments();
+                    let input = Self {
+                        ${for field in item.fields
+                      when none { for opt in field.options(mcp, (skip)) }
+                          when none { for opt in field.options(serde, (skip)) }
+                          when none { for opt in field.options(serde, (skip_deserializing)) } {
+                        ${field.name}: {
+                            let name = ${for opt in field.options(mcp, (rename = $name:literal)) { ${opt.name} }}
+                            ${when none { for opt in field.options(mcp, (rename = $name:literal)) } {
+                                ${for opt in field.options(serde, (rename = $name:literal)) { ${opt.name} }}
+                                ${when none { for opt in field.options(serde, (rename = $name:literal)) } {
+                                    stringify!(${field.name})
+                                }}
+                            }};
+                            let aliases = &[${for opt in field.options(mcp, (alias = $name:literal)) { ${opt.name}, }}
+                                ${for opt in field.options(serde, (alias = $name:literal)) { ${opt.name}, }}];
+                            ${when any { for opt in field.options(mcp, (required)) } {
+                                let value = arguments.take_required_tool_value_from::<${field.ty}>(name, aliases)?;
+                            }}
+
+                            ${when none { for opt in field.options(mcp, (required)) }
+                              let mode = match field.ty.last_segment {
+                                  (Option<$_ty:ty>) => { (optional) };
+                                  _ => {};
+                              }
+                              let [_] = mode.entries(((optional))) {
+                                let value = arguments.take_present_tool_value_from::<${field.ty}>(name, aliases)?.flatten();
+                            }}
+
+                            ${when none { for opt in field.options(mcp, (required)) }
+                              let mode = match field.ty.last_segment {
+                                  (Option<$_ty:ty>) => {};
+                                  _ => { (required) };
+                              }
+                              let [_] = mode.entries(((required))) {
+                                ${for opt in field.options(mcp, (default = $value:expr)) {
+                                    let value = match arguments.take_present_tool_value_from::<${field.ty}>(name, aliases)? {
+                                        Some(value) => value,
+                                        None => ${opt.value},
+                                    };
+                                }}
+
+                                ${when none { for opt in field.options(mcp, (default = $value:expr)) }
+                                  when none { for opt in field.options(mcp, (default)) }
+                                  when none { for opt in field.options(serde, (default)) } {
+                                    let value = arguments.take_required_tool_value_from::<${field.ty}>(name, aliases)?;
+                                }}
+
+                                ${when none { for opt in field.options(mcp, (default = $value:expr)) }
+                                  when any { for opt in field.options(serde, (default)) } {
+                                    let value = arguments.take_present_tool_value_from::<${field.ty}>(name, aliases)?.unwrap_or_default();
+                                }}
+
+                                ${when none { for opt in field.options(mcp, (default = $value:expr)) }
+                                  when none { for opt in field.options(serde, (default)) }
+                                  when any { for opt in field.options(mcp, (default)) } {
+                                    let value = arguments.take_present_tool_value_from::<${field.ty}>(name, aliases)?.unwrap_or_default();
+                                }}
+                            }}
+                            value
+                        },
+                    }}
+
+                        ${for field in item.fields
+                          when any { for opt in field.options(mcp, (skip)) } {
+                            ${field.name}: ${for opt in field.options(mcp, (default = $value:expr)) { ${opt.value} }}
+                            ${when none { for opt in field.options(mcp, (default = $value:expr)) } {
+                                ::core::default::Default::default()
+                            }},
+                        }}
+
+                        ${for field in item.fields
+                          when none { for opt in field.options(mcp, (skip)) }
+                          when any { for opt in field.options(serde, (skip)) } {
+                            ${field.name}: ::core::default::Default::default(),
+                        }}
+                    };
+                    arguments.finish()?;
+                    Ok(input)
+                }
+            }
+
+            impl ::component_shape_mcp::McpJsonSchema for ${item.name} {
+                fn json_schema() -> ::component_shape_mcp::McpSchema {
+                    <Self as ::component_shape_mcp::McpToolInput>::input_schema()
+                }
+            }
+        }}
+    };
+}

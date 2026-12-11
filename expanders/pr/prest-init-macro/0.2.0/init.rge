@@ -1,0 +1,40 @@
+macro_rules! init {
+    attr($($args:tt)*) ($f:fn_item) => {
+        ${let body = match f {
+              ($(#[$attr:meta])* $vis:vis async fn main() $body:block) => { () ($body) };
+              ($(#[$attr:meta])* $vis:vis async fn main() -> $ret:ty $body:block) => { (-> $ret) ($body) };
+              _ => {};
+          }
+          let [body] = body.entries((($($ret:tt)*) ($body:block)))
+          let [] = args.entries(($($tokens:tt)+))
+          {
+              ${for attr in f.attrs(#[$meta:meta]) { #[${attr.meta}] }}
+              ${f.vis} fn main() ${body.ret} {
+                  let start = ::std::time::Instant::now();
+                  ::prest::APP_CONFIG._init(
+                      env!("CARGO_MANIFEST_DIR"), env!("CARGO_PKG_NAME"), env!("CARGO_PKG_VERSION"),
+                      true, None,
+                  );
+                  ::std::thread::spawn(|| ::prest::logs::init_tracing_subscriber(&[]));
+                  ::prest::Lazy::force(&::prest::RT);
+                  let _ = ::prest::dotenv();
+                  ::std::thread::spawn(|| {
+                      ::prest::Lazy::force(&::prest::SYSTEM_INFO);
+                  });
+                  ::std::thread::spawn(|| {
+                      ::prest::Lazy::force(&::prest::DB);
+                  });
+                  ::prest::RT.block_on(async {
+                      ::prest::DB.migrate().await.expect("DB migration should be successful");
+                  });
+                  ::prest::info!(target: "prest", "Initialized {} v{} in {}ms",
+                      ::prest::APP_CONFIG.name, &::prest::APP_CONFIG.version, start.elapsed().as_millis());
+                  ::prest::RT.set_ready();
+                  ::prest::RT.block_on(async ${body.body})
+              }
+          }}
+    } reads {
+        ${for option in args.entries((log_filters = [$($filters:tt)*]))
+          { note(${option.head}, log_filters); }}
+    };
+}

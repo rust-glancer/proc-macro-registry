@@ -1,0 +1,50 @@
+macro_rules! encapsulated {
+    attr() ($s:named_struct) => {
+        $s
+
+        impl ${s.impl_generics} ${s.name}${s.type_generics} ${s.where_clause} {
+            ${for field in s.fields
+              when any { for attr in field.attrs(getter) }
+              let getter = match field {
+                  _ => {
+                      ${when any { for opt in field.options(getter, (copy_val)) } {
+                          (${field.ty}) (self.${field.name})
+                      }}
+                      ${when none { for opt in field.options(getter, (copy_val)) } {
+                          (&${field.ty}) (&self.${field.name})
+                      }}
+                  };
+              }
+              let [method] = getter.entries((($ret:ty)($value:expr)))
+              {
+                  ${s.vis} fn ${concat(get_, ${field.name})}(&self) -> ${method.ret} {
+                      ${method.value}
+                  }
+              }}
+            ${for field in s.fields
+              when any { for opt in field.options(getter, (mutable)) } {
+                  ${s.vis} fn ${concat(get_, ${field.name}, _mut)}(&mut self) -> &mut ${field.ty} {
+                      &mut self.${field.name}
+                  }
+              }}
+            ${for field in s.fields
+              when any { for attr in field.attrs(setter) }
+              let setter = match field {
+                  _ => {
+                      ${when any { for opt in field.options(setter, (use_into_impl)) } {
+                          (impl core::convert::Into<${field.ty}>) (${field.name}.into())
+                      }}
+                      ${when none { for opt in field.options(setter, (use_into_impl)) } {
+                          (${field.ty}) (${field.name})
+                      }}
+                  };
+              }
+              let [method] = setter.entries((($arg:ty)($value:expr)))
+              {
+                  ${s.vis} fn ${concat(set_, ${field.name})}(&mut self, ${field.name}: ${method.arg}) {
+                      self.${field.name} = ${method.value};
+                  }
+              }}
+        }
+    };
+}

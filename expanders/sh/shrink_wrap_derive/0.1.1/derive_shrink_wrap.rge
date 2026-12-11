@@ -1,0 +1,74 @@
+macro_rules! derive_shrink_wrap {
+    attr() ($d:named_struct) => {
+        ${let plain = match d.impl_generics { () => { yes }; _ => {}; }
+          let [_] = plain.entries((yes))
+          let supported = match d.name {
+              ($name:ident) => {
+                  ${when none { for a in d.attrs(owned) }
+                    when none { for _ in d.attrs(final_structure) }
+                    when none { for _ in d.attrs(self_describing) }
+                    when none { for _ in d.attrs(sized) }
+                    when none { for _ in d.attrs(cfg) }
+                    when none {
+                        for f in d.fields
+                        let supported = match f.ty {
+                            (bool) => { yes };
+                            (u8) => { yes };
+                            (u16) => { yes };
+                            (u32) => { yes };
+                            (u64) => { yes };
+                            (i8) => { yes };
+                            (i16) => { yes };
+                            (i32) => { yes };
+                            (i64) => { yes };
+
+                            _ => {};
+                        }
+                        let [] = supported.entries((yes))
+                    }
+                    when none { for f in d.fields for _ in f.attrs(flag) }
+                    when none { for f in d.fields for _ in f.attrs(default) }
+                    when none { for f in d.fields for _ in f.attrs(since) }
+                    { yes }}
+              };
+              _ => {};
+          }
+          {
+              ${let [] = supported.entries((yes)) { ${d} }}
+              ${let [_] = supported.entries((yes)) {
+                  ${d.outer_attrs}
+                  pub struct ${d.name} {
+                      ${for f in d.fields {
+                          ${f.outer_attrs}
+                          pub ${f.name}: ${f.ty},
+                      }}
+                  }
+              impl ${d.impl_generics} SerializeShrinkWrap for ${d.name}${d.type_generics} ${d.where_clause} {
+                  const ELEMENT_SIZE: ElementSize = ElementSize::Unsized;
+
+                  fn ser_shrink_wrap(&self, wr: &mut BufWriter) -> Result<(), ShrinkWrapError> {
+                      ${for f in d.fields {
+                          wr.write(&self.${f.name})?;
+                      }}
+                      Ok(())
+                  }
+              }
+
+              impl<'i> DeserializeShrinkWrap<'i> for ${d.name}${d.type_generics} ${d.where_clause} {
+                  const ELEMENT_SIZE: ElementSize = ElementSize::Unsized;
+
+                  fn des_shrink_wrap<'di>(rd: &'di mut BufReader<'i>) -> Result<Self, ShrinkWrapError> {
+                      Ok(Self {
+                          ${for f in d.fields {
+                              ${f.name}: rd.read()?,
+                          }}
+                      })
+                  }
+              }
+              }}
+          }}
+        ${let plain = match d.impl_generics { () => {}; _ => { preserve }; }
+          let [_] = plain.entries((preserve))
+          { ${d} }}
+    };
+}

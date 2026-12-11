@@ -1,0 +1,68 @@
+macro_rules! Niche {
+    derive() ($d:struct_or_enum) => {
+        ${let supported = match d {
+              ($(#[$attr:meta])* $vis:vis struct $($tail:tt)*) => { supported };
+              _ => {};
+          }
+          let [_] = supported.entries((supported))
+          let generics = match d.impl_generics {
+              () => { supported };
+              (<$($param:ident),+>) => { supported };
+              (<$($param:lifetime),+>) => { supported };
+              _ => {};
+          }
+          let [_] = generics.entries((supported))
+          let members = match d.name {
+              _ => {
+                  ${for field in d.fields
+                    when any { for attr in field.attrs(niche) }
+                    let selector = match field {
+                        ($(#[$attr:meta])* $vis:vis $name:ident : $ty:ty) => { ($name) };
+                        _ => { ${let [_] = d.fields { (0) }} };
+                    }
+                    let [access] = selector.entries((($index:tt)))
+                    { ((${access.index}) (${field.ty})), }}
+              };
+          }
+          let first = match d.name { _ => { ${members.entry(candidate, (($($candidate:tt)*)))} }; }
+          let [member] = first.entries((($access:tt) ($ty:ty)))
+          let bounds = match d.where_clause {
+              (where $($predicates:tt)*) => { where ${member.ty}: ::controlled_option::Niche, $predicates };
+              _ => { where ${member.ty}: ::controlled_option::Niche };
+          }
+          {
+              impl ${d.impl_generics} ::controlled_option::Niche for ${d.name}${d.type_generics} ${bounds} {
+                  type Output = ::std::mem::MaybeUninit<Self>;
+
+                  fn none() -> Self::Output {
+                      let mut value = Self::Output::uninit();
+                      let ptr = value.as_mut_ptr();
+                      ::controlled_option::fill_struct_field_with_none(
+                          unsafe { ::std::ptr::addr_of_mut!((*ptr).${member.access}) },
+                      );
+                      value
+                  }
+
+                  fn is_none(value: &Self::Output) -> bool {
+                      let ptr = value.as_ptr();
+                      ::controlled_option::struct_field_is_none(
+                          unsafe { ::std::ptr::addr_of!((*ptr).${member.access}) },
+                      )
+                  }
+
+                  fn into_some(value: Self) -> Self::Output {
+                      ::std::mem::MaybeUninit::new(value)
+                  }
+
+                  fn from_some(value: Self::Output) -> Self {
+                      unsafe { value.assume_init() }
+                  }
+              }
+          }}
+    } reads {
+        ${for field in d.all_fields
+          for attr in field.attrs(#[$key:ident])
+          let selected = match attr.key { (niche) => { note(${attr.key}, niche); }; _ => {}; }
+          { ${selected} }}
+    };
+}

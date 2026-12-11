@@ -1,0 +1,82 @@
+macro_rules! Resolve {
+    derive() ($owner:struct_or_enum) => {
+        ${let [response] = owner.attrs(#[response($ty:ty)])
+          let error = match owner.name {
+              ($name:ident) => { ${for opt in owner.attrs(#[error($ty:ty)]) { ${opt.ty} }} };
+              _ => {};
+          }
+          let error_type = match error {
+              ($ty:ty) => { $ty };
+              _ => { ::core::convert::Infallible };
+          }
+          let shape = match owner {
+              ($(#[$attr:meta])* $vis:vis enum $name:ident $($rest:tt)*) => {
+                  ${let [args] = owner.attrs(#[args($ty:ty)])
+                    when none {
+                        for variant in owner.variants
+                        let invalid = match variant {
+                            ($(#[$attr:meta])* $variant:ident($ty:ty $(,)?)) => {};
+                            _ => { invalid };
+                        }
+                        let [bad] = invalid.entries((invalid))
+                    } { enumeration }}
+              };
+              _ => { structure };
+          }
+          let generated = match owner.impl_generics {
+              () => {
+                  ${let valid = match shape {
+                      () => {};
+                      _ => {
+                          impl ::mogh_resolver::HasResponse for ${owner.name} {
+                              type Response = ${response.ty};
+                              type Error = $error_type;
+
+                              fn req_type() -> &'static str {
+                                  ::core::stringify!(${owner.name})
+                              }
+                          }
+
+                          ${for marker in owner.attrs(#[empty_traits($trait:path)]) {
+                              impl ${marker.trait} for ${owner.name} {}
+                          }}
+
+                          ${let dispatch = match shape {
+                              (enumeration) => {
+                                  ${let [args] = owner.attrs(#[args($ty:ty)]) {
+                                      impl ::mogh_resolver::Resolve<${args.ty}> for ${owner.name} {
+                                          async fn resolve(self, args: &${args.ty})
+                                              -> ::core::result::Result<Self::Response, Self::Error>
+                                          {
+                                              match self {
+                                                  ${for variant in owner.variants {
+                                                      ${owner.name}::${variant.name}(request) => {
+                                                          match ::mogh_resolver::Resolve::resolve(request, args).await {
+                                                              ::core::result::Result::Ok(value) => {
+                                                                  ::core::result::Result::Ok(::core::convert::From::from(value))
+                                                              }
+                                                              ::core::result::Result::Err(error) => {
+                                                                  ::core::result::Result::Err(::core::convert::From::from(error))
+                                                              }
+                                                          }
+                                                      },
+                                                  }}
+                                              }
+                                          }
+                                      }
+                                  }}
+                              };
+                              _ => {};
+                          } { $dispatch }}
+                      };
+                  } { $valid }}
+              };
+              _ => {};
+          } { $generated }}
+    } reads {
+        ${for opt in owner.attrs(#[response($ty:ty)]) { ty(${opt.ty}); }}
+        ${for opt in owner.attrs(#[error($ty:ty)]) { ty(${opt.ty}); }}
+        ${for opt in owner.attrs(#[args($ty:ty)]) { ty(${opt.ty}); }}
+        ${for opt in owner.attrs(#[empty_traits($trait:path)]) { ty(${opt.trait}); }}
+    };
+}

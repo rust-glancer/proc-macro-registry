@@ -1,0 +1,107 @@
+macro_rules! Packed {
+    derive() ($s:named_struct) => {
+        ${let [] = s.type_generics.entries(($($generics:tt)+))
+          let byte_order = match s.name {
+              _ => {
+                  ${let [_] = s.attrs(#[packed(little_endian, lsb0)]) { packing::LittleEndian }}
+                  ${let [_] = s.attrs(#[packed(big_endian, lsb0)]) { packing::BigEndian }}
+              };
+          }
+          let [_] = byte_order.entries(($path:path))
+          when any { for field in s.fields }
+          when none {
+              for field in s.fields
+              let [] = field.attrs(#[pkd(7, 0, $start:literal, $end:literal)])
+          }
+          {
+              impl packing::Packed for ${s.name} {
+                  type Error = packing::Error;
+
+                  fn pack(&self, bytes: &mut [u8]) -> Result<(), Self::Error> {
+                      let size = <Self as packing::PackedSize>::BYTES;
+                      if bytes.len() < size {
+                          return Err(packing::Error::InsufficientBytes);
+                      }
+                      bytes[..size].fill(0);
+                      ${for field in s.fields
+                        let [range] = field.attrs(#[pkd(7, 0, $start:literal, $end:literal)])
+                        let write = match field.ty {
+                            ([u8; $len:expr]) => {
+                                bytes[${range.start}..=${range.end}].copy_from_slice(&self.${field.name});
+                            };
+                            ($ty:path) => {
+                                {
+                                    const WIDTH: usize = <$ty as packing::PackedSize>::BYTES;
+                                    let bytes_for_field = <$ty as packing::PackedBytes<[u8; WIDTH]>>::to_bytes::<$byte_order>(&self.${field.name})?;
+                                    <$byte_order as packing::Endian>::restore_field_bits::<packing::U7, packing::U0>(&bytes_for_field, &mut bytes[${range.start}..=${range.end}]);
+                                }
+                            };
+                            _ => {};
+                        }
+                        { $write }}
+                      Ok(())
+                  }
+
+                  fn unpack(bytes: &[u8]) -> Result<Self, Self::Error> {
+                      if bytes.len() < <Self as packing::PackedSize>::BYTES {
+                          return Err(packing::Error::InsufficientBytes);
+                      }
+                      Ok(Self {
+                          ${for field in s.fields
+                            let [range] = field.attrs(#[pkd(7, 0, $start:literal, $end:literal)])
+                            let read = match field.ty {
+                                ([u8; $len:expr]) => {
+                                    {
+                                        let mut data = [0; $len];
+                                        data.copy_from_slice(&bytes[${range.start}..=${range.end}]);
+                                        data
+                                    }
+                                };
+                                ($ty:path) => {
+                                    {
+                                        const WIDTH: usize = <$ty as packing::PackedSize>::BYTES;
+                                        let mut field_bytes = [0; WIDTH];
+                                        <$byte_order as packing::Endian>::align_field_bits::<packing::U7, packing::U0>(&bytes[${range.start}..=${range.end}], &mut field_bytes);
+                                        <$ty as packing::PackedBytes<[u8; WIDTH]>>::from_bytes::<$byte_order>(field_bytes)?
+                                    }
+                                };
+                                _ => {};
+                            }
+                            { ${field.name}: $read, }}
+                      })
+                  }
+              }
+
+              impl packing::PackedSize for ${s.name} {
+                  const BYTES: usize = {
+                      let mut size = 1;
+                      ${for field in s.fields let [range] = field.attrs(#[pkd(7, 0, $start:literal, $end:literal)]) {
+                          if ${range.end} + 1 > size {
+                              size = ${range.end} + 1;
+                          }
+                      }}
+                      size
+                  };
+              }
+
+              impl packing::PackedBytes<[u8; <${s.name} as packing::PackedSize>::BYTES]> for ${s.name} {
+                  type Error = packing::Error;
+
+                  fn to_bytes<En: packing::Endian>(&self) -> Result<[u8; <Self as packing::PackedSize>::BYTES], Self::Error> {
+                      let mut output = [0; <Self as packing::PackedSize>::BYTES];
+                      packing::Packed::pack(self, &mut output)?;
+                      Ok(output)
+                  }
+
+                  fn from_bytes<En: packing::Endian>(bytes: [u8; <Self as packing::PackedSize>::BYTES]) -> Result<Self, Self::Error> {
+                      <Self as packing::Packed>::unpack(&bytes)
+                  }
+              }
+          }}
+    } reads {
+        ${for field in s.fields for range in field.attrs(#[pkd(7, 0, $start:literal, $end:literal)]) {
+            note(${range.start}, start_byte);
+            note(${range.end}, end_byte);
+        }}
+    };
+}

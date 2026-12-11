@@ -1,0 +1,105 @@
+macro_rules! FromValue {
+    derive() ($item:named_struct) => {
+        ${let generics = match item.impl_generics {
+            () => { () };
+            (<$name:ident>) => { (<$name: fig::FromValue>) };
+            _ => {};
+        }
+          let [bounds] = generics.entries((($($params:tt)*)))
+          let unsupported = match item.name {
+              _ => {
+                  ${for option in item.options(fig, (rename_all = $name:literal)) { rename_all, }}
+                  ${for field in item.fields
+                    for attr in field.attrs(#[fig($($options:tt)*)])
+                    for option in attr.options.entries(
+                        (flatten), (alias = $name:literal), (deserialize_with = $path:literal), (default = $path:literal)
+                    ) { custom_field, }}
+              };
+          } {
+              impl ${bounds.params} fig::FromValue for ${item.name}${item.type_generics} ${item.where_clause} {
+                  fn from_value(value: &fig::Value) -> ::core::result::Result<Self, fig::Error> {
+                      ${when any { for option in unsupported.entries(($name:ident)) } { ::core::unimplemented!() }}
+                      ${when none { for option in unsupported.entries(($name:ident)) } {
+                          let entries = match value {
+                              fig::Value::Map(entries) => entries,
+                              _ => return Err(fig::Error::expected_mapping(::core::stringify!(${item.name}))),
+                          };
+                          Ok(Self {
+                              ${for field in item.fields {
+                                  ${field.name}: {
+                                      ${when any { for option in field.options(fig, (skip)) } {
+                                          ::core::default::Default::default()
+                                      }}
+                                      ${when none { for option in field.options(fig, (skip)) }
+                                        let key = match field.name {
+                                            _ => {
+                                                ${let [option] = field.options(fig, (rename = $name:literal)) { ${option.name} }}
+                                                ${when none { let [_] = field.options(fig, (rename = $name:literal)) } {
+                                                    ::core::stringify!(${field.name})
+                                                }}
+                                            };
+                                        }
+                                        let default_policy = match field.ty.last_segment {
+                                            (Option<$value:ty $(,)?>) => { defaulted };
+                                            _ => {
+                                                ${when any { for option in field.options(fig, (default)) } { defaulted }}
+                                            };
+                                        } {
+                                            ${when any { let [_] = default_policy.entries((defaulted)) } {
+                                                fig::field_or_default(entries, $key)?
+                                            }}
+                                            ${when none { let [_] = default_policy.entries((defaulted)) } {
+                                                fig::field(entries, $key, ::core::stringify!(${item.name}))?
+                                            }}
+                                        }}
+                                  },
+                              }}
+                          })
+                      }}
+                  }
+              }
+          }}
+    } reads {
+        ${for field in item.fields for path in field.options(fig, (default = $path:literal)) {
+            path_in_string(${path.path}, value);
+        }}
+        ${for field in item.fields for path in field.options(fig, (deserialize_with = $path:literal)) {
+            path_in_string(${path.path}, value);
+        }}
+    };
+
+    derive() ($item:tuple_struct) => {
+        ${let [field] = item.fields
+          let generics = match item.impl_generics {
+              () => { () };
+              (<$name:ident>) => { (<$name: fig::FromValue>) };
+              _ => {};
+          }
+          let [bounds] = generics.entries((($($params:tt)*))) {
+              impl ${bounds.params} fig::FromValue for ${item.name}${item.type_generics} ${item.where_clause} {
+                  fn from_value(value: &fig::Value) -> ::core::result::Result<Self, fig::Error> {
+                      Ok(Self(<${field.ty} as fig::FromValue>::from_value(value)?))
+                  }
+              }
+          }}
+    };
+
+    derive() ($item:unit_struct) => {
+        impl fig::FromValue for ${item.name} {
+            fn from_value(_value: &fig::Value) -> ::core::result::Result<Self, fig::Error> { Ok(Self) }
+        }
+    };
+
+    derive() ($item:enum_item) => {
+        ${let generics = match item.impl_generics {
+            () => { () };
+            (<$name:ident>) => { (<$name: fig::FromValue>) };
+            _ => {};
+        }
+          let [bounds] = generics.entries((($($params:tt)*))) {
+              impl ${bounds.params} fig::FromValue for ${item.name}${item.type_generics} ${item.where_clause} {
+                  fn from_value(_value: &fig::Value) -> ::core::result::Result<Self, fig::Error> { ::core::unimplemented!() }
+              }
+          }}
+    };
+}

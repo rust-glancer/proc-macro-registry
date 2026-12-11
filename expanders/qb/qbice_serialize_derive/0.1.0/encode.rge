@@ -1,0 +1,87 @@
+macro_rules! Encode {
+    derive() ($d:struct_or_enum) => {
+        ${
+          let pathname = match d.name {
+              _ => {
+                  ${for attr in d.attrs(#[serialize_crate($path:path)]) { ${attr.path}, }}
+              };
+          }
+          when none {
+              for malformed in d.attrs(serialize_crate)
+              let [] = pathname.entries(($path:path))
+          }
+          let selected = match pathname {
+              () => { ::qbice::serialize };
+              ($path:path,) => { $path };
+              _ => {};
+          }
+          let [runtime] = selected.entries(($path:path))
+          let module = match runtime.path { _ => { ${runtime.path} }; }
+          let params = match d.impl_generics {
+              () => { yes };
+              (<$t:ident>) => { yes };
+              (<$lt:lifetime>) => { yes };
+              (<const $n:ident : $ty:ty>) => { yes };
+              _ => {};
+          }
+          let [_] = params.entries((yes))
+          let written = match d.where_clause {
+              (where $($predicates:tt)+) => { , $predicates };
+              _ => {};
+          }
+          let bounds = match d.impl_generics {
+              (<$t:ident>) => { where $t: $module::Encode $written };
+              _ => { ${d.where_clause} };
+          }
+          let named_fields = match d.name {
+              _ => {
+                  ${when any {
+                      for f in d.fields
+                      let named = match f {
+                          ($(#[$attr:meta])* $vis:vis $name:ident : $ty:ty) => { yes };
+                          _ => {};
+                      }
+                      let [_] = named.entries((yes))
+                  } { named }}
+              };
+          }
+          let shape = match d {
+              ($(#[$attr:meta])* $vis:vis enum $name:ident $($rest:tt)*) => { enum_item };
+              ($(#[$attr:meta])* $vis:vis struct $name:ident;) => { unit };
+              ($(#[$attr:meta])* $vis:vis struct $name:ident {}) => { named };
+              ($(#[$attr:meta])* $vis:vis struct $name:ident();) => { empty_tuple };
+              _ => {
+                  ${let [] = named_fields.entries((named)) { tuple }}
+                  $named_fields
+              };
+          }
+          {
+              impl ${d.impl_generics} $module::Encode for ${d.name}${d.type_generics} $bounds {
+                  fn encode<__E: $module::Encoder + ?Sized>(
+                      &self, encoder: &mut __E, plugin: &$module::Plugin, session: &mut $module::session::Session,
+                  ) -> ::std::io::Result<()> {
+                      ${let [_] = shape.entries((named)) {
+                          ${for field in d.fields
+                            let [] = field.attrs(#[serialize($(skip),* $(,)?)])
+                            {
+                                $module::Encode::encode(&self.${field.name}, encoder, plugin, session)?;
+                            }}
+                          Ok(())
+                      }}
+                      ${let [_] = shape.entries((tuple), (enum_item)) { unimplemented!() }}
+                      ${let [_] = shape.entries((unit), (empty_tuple)) { Ok(()) }}
+                  }
+              }
+          }}
+    } reads {
+        ${for attr in d.attrs(#[$name:ident($path:path)])
+          let helper = match attr.name { (serialize_crate) => { yes }; _ => {}; }
+          let [_] = helper.entries((yes))
+          { note(${attr.name}, serialize_crate); }}
+        ${for field in d.all_fields
+          for attr in field.attrs(#[serialize($($args:tt)*)])
+          for opt in attr.args.entries((skip)) {
+              note(${opt.head}, skip);
+          }}
+    };
+}

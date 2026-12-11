@@ -1,0 +1,132 @@
+macro_rules! component {
+    attr($($args:tt)*) ($f:fn_item) => {
+        ${let signature = match f {
+              ($(#[$a:meta])* $vis:vis fn $name:ident($($params:tt)*) -> $result:ty $body:block) => {
+                  sig(($params), $result, $body)
+              };
+              _ => {};
+          }
+          let output = match signature {
+              _ => {
+                  ${let [sig] = signature.entries((sig(($($params:tt)*), $output:ty, $body:block)))
+                    let shape = match sig.params {
+                        ($($prop:ident : $ty:ty),* $(,)?) => { supported };
+                        _ => {};
+                    }
+                    let [_] = shape.entries((supported))
+                    when none {
+                        for p in sig.params.entries(($name:ident : $ty:ty))
+                        let reserved = match p.name { (children) => { reserved }; (key) => { reserved }; _ => {}; }
+                        let [_] = reserved.entries((reserved))
+                    }
+                    let fields = match sig.params {
+                        _ => {
+                            ${for prop in sig.params.entries(($name:ident : $ty:ty))
+                              let kind = match prop.ty {
+                                  (Option<String>) => { optional_string };
+                                  (Option<$inner:ty>) => { optional };
+                                  (String) => { defaulted };
+                                  (Vec<$item:ty>) => { defaulted };
+                                  (bool) => { scalar }; (char) => { scalar };
+                                  (u8) => { scalar }; (u16) => { scalar }; (u32) => { scalar };
+                                  (u64) => { scalar }; (u128) => { scalar }; (usize) => { scalar };
+                                  (i8) => { scalar }; (i16) => { scalar }; (i32) => { scalar };
+                                  (i64) => { scalar }; (i128) => { scalar }; (isize) => { scalar };
+                                  (f32) => { scalar }; (f64) => { scalar };
+                                  _ => { required };
+                              } {
+                                  prop(${prop.name}, ${prop.ty}, $kind),
+                            }}
+                        };
+                    }
+                    let builder = match f.name { _ => { ${concat(${f.name}, Builder)} }; } {
+                        #[allow(non_snake_case)]
+                        ${f.outer_attrs}
+                        ${f.vis} fn ${f.name}(${sig.params}) -> ${sig.output} {
+                            let _scope = ::strata_dom::ComponentScopeGuard::enter(concat!(module_path!(), "::", stringify!(${f.name})));
+                            ${sig.body}
+                        }
+
+                        #[allow(non_snake_case)]
+                        ${f.vis} struct ${f.name} {}
+
+                        impl ${f.name} {
+                            ${f.vis} fn builder() -> $builder { $builder::default() }
+                        }
+
+                        #[derive(Default)]
+                        ${f.vis} struct $builder {
+                            ${for p in fields.entries((prop($name:ident, $ty:ty, $kind:ident)))
+                              let type = match p.kind {
+                                  (optional) => { ${p.ty} };
+                                  (optional_string) => { ${p.ty} };
+                                  _ => { Option<${p.ty}> };
+                              } {
+                                  pub ${p.name}: $type,
+                            }}
+                            pub children: Option<Vec<::strata_dom::NodeBlueprint>>,
+                            pub __strata_key: Option<String>,
+                        }
+
+                        impl $builder {
+                            ${for p in fields.entries((prop($name:ident, $ty:ty, $kind:ident)))
+                              let input = match p.kind {
+                                  (scalar) => { ${p.ty} };
+                                  (optional_string) => { impl ::strata_dom::IntoOptionalString };
+                                  _ => { impl Into<${p.ty}> };
+                              }
+                              let value = match p.kind {
+                                  (scalar) => { Some(value) };
+                                  (optional) => { value.into() };
+                                  (optional_string) => { value.into_optional_string() };
+                                  _ => { Some(value.into()) };
+                              } {
+                                  ${f.vis} fn ${p.name}(mut self, value: $input) -> Self {
+                                      self.${p.name} = $value;
+                                      self
+                                  }
+                            }}
+
+                            ${f.vis} fn children(mut self, children: Vec<::strata_dom::NodeBlueprint>) -> Self {
+                                self.children = Some(children);
+                                self
+                            }
+
+                            ${f.vis} fn key(mut self, key: impl ::std::fmt::Display) -> Self {
+                                self.__strata_key = Some(key.to_string());
+                                self
+                            }
+
+                            ${f.vis} fn __spread(mut self, other: Self) -> Self {
+                                ${for p in fields.entries((prop($name:ident, $ty:ty, $kind:ident))) {
+                                    if other.${p.name}.is_some() { self.${p.name} = other.${p.name}; }
+                                }}
+                                if other.children.is_some() { self.children = other.children; }
+                                if other.__strata_key.is_some() { self.__strata_key = other.__strata_key; }
+                                self
+                            }
+
+                            ${f.vis} fn build(self) -> ::strata_dom::View {
+                                let key = self.__strata_key;
+                                let render = move || ${f.name}(
+                                    ${for p in fields.entries((prop($name:ident, $ty:ty, $kind:ident)))
+                                      let arg = match p.kind {
+                                          (optional) => { self.${p.name} };
+                                          (optional_string) => { self.${p.name} };
+                                          (required) => { self.${p.name}.expect(concat!("Missing prop ", stringify!(${p.name}))) };
+                                          _ => { self.${p.name}.unwrap_or_default() };
+                                      } { $arg, }}
+                                );
+                                if let Some(key) = key {
+                                    ::strata_dom::with_component_key(key, render)
+                                } else {
+                                    render()
+                                }
+                            }
+                        }
+                  }}
+              };
+          }
+          let result = match output { () => { $f }; _ => { $output }; } { $result }}
+    };
+}

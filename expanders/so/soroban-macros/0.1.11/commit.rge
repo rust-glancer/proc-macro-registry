@@ -1,0 +1,53 @@
+macro_rules! commit {
+    attr($($args:tt)*) ($f:fn_item) => {
+        ${let output = match f {
+              ($(#[$attribute:meta])* $vis:vis fn $name:ident ($($params:tt)*) $(-> $ret:ty)? $body:block) => {
+                  ${let valid = match args {
+                        ($($opts:tt)*) => {
+                            ${when none {
+                                  for item in args.entries(($meta:meta))
+                                  let known = match item.meta {
+                                      (storage = "Persistent") => { yes };
+                                      (storage = "Temporary") => { yes };
+                                      (storage = "Instance") => { yes };
+                                      _ => {};
+                                  }
+                                  let [] = known.entries((yes))
+                              }
+                              { yes }}
+                        };
+                        _ => {};
+                    }
+                    {
+                        ${let [] = valid.entries((yes)) { ${f} }}
+                        ${let [_] = valid.entries((yes)) {
+                            ${f.outer_attrs}
+                            $vis fn $name($params) ${let result = match ret {
+                                ($out:ty) => { -> $out }; _ => {};
+                            } { $result }} {
+                                ${let storage = match args {
+                                      ($($input:tt)*) => {
+                                          ${for opt in args.entries((storage = "Persistent")) { persistent }}
+                                          ${for opt in args.entries((storage = "Temporary")) { temporary }}
+                                          ${when none { for opt in args.entries((storage = "Persistent"), (storage = "Temporary")) }
+                                            { instance }}
+                                      };
+                                      _ => {};
+                                  }
+                                  {
+                                      assert!(!env.storage().${storage}().has::<BytesN<32>>(&hash));
+                                      env.storage().${storage}().set::<BytesN<32>, i32>(&hash, &0i32);
+                                  }}
+                                $body
+                            }
+                        }}
+                    }}
+              };
+              _ => { ${f} };
+          }
+          { $output }}
+    } reads {
+        ${for opt in args.entries((storage = $value:literal)) { note(${opt.head}, storage_kind); }}
+        ${for opt in args.entries((hash = $value:literal)) { note(${opt.head}, hash_expr); path_in_string(${opt.value}, value); }}
+    };
+}

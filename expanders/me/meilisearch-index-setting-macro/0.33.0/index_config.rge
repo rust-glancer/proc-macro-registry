@@ -1,0 +1,106 @@
+macro_rules! IndexConfig {
+    derive() ($d:named_struct) => {
+        ${let concrete = match d.impl_generics { () => { yes }; _ => {}; }
+          let [_] = concrete.entries((yes))
+          {
+              #[::meilisearch_sdk::macro_helper::async_trait(?Send)]
+              impl ::meilisearch_sdk::documents::IndexConfig for ${d.name} {
+                  const INDEX_STR: &'static str = {
+                      const SOURCE: &[u8] = ::core::stringify!(${d.name}).as_bytes();
+
+                      const fn word_boundary(name: &[u8], index: usize) -> bool {
+                          let prev = name[index - 1];
+                          let next = name[index];
+                          let lower_to_upper = prev.is_ascii_lowercase() && next.is_ascii_uppercase();
+                          let starts_after_acronym = prev.is_ascii_uppercase()
+                              && next.is_ascii_uppercase()
+                              && index + 1 < name.len()
+                              && name[index + 1].is_ascii_lowercase();
+                          let switches_digit = (prev.is_ascii_digit() && next.is_ascii_alphabetic())
+                              || (prev.is_ascii_alphabetic() && next.is_ascii_digit());
+                          lower_to_upper || starts_after_acronym || switches_digit
+                      }
+
+                      const LENGTH: usize = {
+                          let mut size = SOURCE.len();
+                          let mut index = 1;
+                          while index < SOURCE.len() {
+                              if word_boundary(SOURCE, index) { size += 1; }
+                              index += 1;
+                          }
+                          size
+                      };
+
+                      static NAME: [u8; LENGTH] = {
+                          let mut name = [0; LENGTH];
+                          let mut index = 0;
+                          let mut output = 0;
+                          while index < SOURCE.len() {
+                              if index > 0 && word_boundary(SOURCE, index) {
+                                  name[output] = b'_';
+                                  output += 1;
+                              }
+                              name[output] = SOURCE[index].to_ascii_lowercase();
+                              output += 1;
+                              index += 1;
+                          }
+                          name
+                      };
+
+                      match ::core::str::from_utf8(&NAME) {
+                          Ok(name) => name,
+                          Err(_) => panic!("invalid UTF-8 in index name"),
+                      }
+                  };
+
+                  fn generate_settings() -> ::meilisearch_sdk::settings::Settings {
+                      let displayed: &[&str] = &[ ${for f in d.fields let [_] = f.options(index_config, (displayed)) {
+                          ::core::stringify!(${f.name}),
+                      }} ];
+                      let sortable: &[&str] = &[ ${for f in d.fields let [_] = f.options(index_config, (sortable)) {
+                          ::core::stringify!(${f.name}),
+                      }} ];
+                      let filterable: &[&str] = &[ ${for f in d.fields let [_] = f.options(index_config, (filterable)) {
+                          ::core::stringify!(${f.name}),
+                      }} ];
+                      let searchable: &[&str] = &[ ${for f in d.fields let [_] = f.options(index_config, (searchable)) {
+                          ::core::stringify!(${f.name}),
+                      }} ];
+                      let settings = ::meilisearch_sdk::settings::Settings::new()
+                          .with_displayed_attributes(displayed.iter().copied())
+                          .with_sortable_attributes(sortable.iter().copied())
+                          .with_filterable_attributes(filterable.iter().copied())
+                          .with_searchable_attributes(searchable.iter().copied());
+                      ${for f in d.fields let [_] = f.options(index_config, (distinct)) {
+                          let settings = settings.with_distinct_attribute(Some(::core::stringify!(${f.name})));
+                      }}
+                      settings
+                  }
+
+                  async fn generate_index<Http: ::meilisearch_sdk::request::HttpClient>(
+                      client: &::meilisearch_sdk::client::Client<Http>,
+                  ) -> Result<::meilisearch_sdk::indexes::Index<Http>, ::meilisearch_sdk::tasks::Task> {
+                      let primary_keys: &[&str] = &[ ${for f in d.fields let [_] = f.options(index_config, (primary_key)) {
+                          ::core::stringify!(${f.name}),
+                      }} ];
+                      client.create_index(Self::INDEX_STR, primary_keys.first().copied())
+                          .await.unwrap()
+                          .wait_for_completion(client, None, None).await.unwrap()
+                          .try_make_index(client)
+                  }
+              }
+          }}
+    } reads {
+        ${for f in d.fields for opt in f.options(index_config, ($flag:ident))
+          let help = match opt.flag {
+              (primary_key) => { note(${opt.flag}, primary_key); };
+              (displayed) => { note(${opt.flag}, displayed); };
+              (sortable) => { note(${opt.flag}, sortable); };
+              (filterable) => { note(${opt.flag}, filterable); };
+              (searchable) => { note(${opt.flag}, searchable); };
+              (distinct) => { note(${opt.flag}, distinct); };
+              _ => {};
+          }
+          { $help }}
+    };
+}

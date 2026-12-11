@@ -1,0 +1,46 @@
+macro_rules! ToHashMap {
+    derive() ($item:named_struct) => {
+        impl ${item.impl_generics} struct_map::ToHashMap
+            for ${item.name}${item.type_generics} ${item.where_clause}
+        {
+            fn to_map(&self) -> std::collections::HashMap<String, struct_map::FieldValue> {
+                let mut result: std::collections::HashMap<String, struct_map::FieldValue> =
+                    std::collections::HashMap::new();
+                ${for field in item.fields {
+                    result.insert(
+                        stringify!(${field.name}).to_string(),
+                        struct_map::Converter::to_field_value(&self.${field.name}),
+                    );
+                }}
+                result
+            }
+
+            fn from_map(__map__: std::collections::HashMap<String, struct_map::FieldValue>)
+                -> std::result::Result<Self, struct_map::StructMapError>
+            {
+                let mut __optional_map__ = std::collections::HashMap::with_capacity(__map__.len());
+                for (key, val) in __map__ {
+                    __optional_map__.insert(key, Some(val));
+                }
+
+                ${for field in item.fields {
+                    let mut ${field.name}: Option<${field.ty}> = None;
+                    if let Some(value) = __optional_map__.get_mut(stringify!(${field.name})) {
+                        if let Some(value) = std::mem::replace(value, None) {
+                            ${field.name} = Some(struct_map::Converter::to_primitive(value)?);
+                        } else {
+                            return Err(struct_map::StructMapError::new(
+                                format!("invalid type: {}", stringify!(${field.ty}).to_owned()),
+                            ));
+                        }
+                    }
+                    let ${field.name} = ${field.name}.ok_or(struct_map::StructMapError::new(
+                        format!("invalid type: {}", stringify!(${field.ty}).to_owned()),
+                    ))?;
+                }}
+
+                Ok(Self { ${for field in item.fields { ${field.name}, }} })
+            }
+        }
+    };
+}

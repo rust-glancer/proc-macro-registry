@@ -1,0 +1,106 @@
+version = "3.10.3"
+
+[[case]]
+export = "map"
+name = "keys and values are converted and collected"
+input = '"name": record.name(), key(1, 2): "value",'
+contains = [
+    '::core::iter::FromIterator::from_iter([',
+    '::core::convert::Into::into("name"),::core::convert::Into::into((record.name()))',
+    '::core::convert::Into::into((key(1,2))),::core::convert::Into::into("value")',
+]
+
+[[case]]
+export = "map"
+name = "equals is not a key separator"
+input = '"name" = value'
+miss = true
+
+[[case]]
+export = "set"
+name = "values are converted and collected"
+input = 'make_value(1, 2), record.name(),'
+contains = [
+    '::core::iter::FromIterator::from_iter([::core::convert::Into::into((make_value(1,2))),::core::convert::Into::into((record.name()))])',
+]
+
+[[case]]
+export = "set"
+name = "empty collection infers its type from the caller"
+input = ""
+contains = ["::core::iter::FromIterator::from_iter([])"]
+
+[[case]]
+export = "Builder"
+name = "positional values belong to the starting and finishing methods"
+input = '''
+#[builder(builder_type = ReportFactory, start_fn = begin, finish_fn = finish)]
+pub struct Report {
+    #[builder(start_fn)]
+    title: String,
+    #[builder(finish_fn)]
+    copies: u32,
+    chapters: Option<u32>,
+    #[builder(skip = initial_status())]
+    status: bool,
+    #[builder(default = initial_index())]
+    index: usize,
+}
+'''
+contains = [
+    "pubstructReportFactory{}",
+    "pubfnbegin(title:String)->ReportFactory",
+    "pubfnfinish(self,copies:u32)->Report",
+]
+reads = ["expr initial_status()", "expr initial_index()"]
+notes = ["start_fn start_fn", "finish_fn finish_fn", "skip skip", "default default"]
+
+[[case]]
+export = "Builder"
+name = "a required Option cannot finish at the initial state"
+input = "pub struct Report { #[builder(required, with = |value: u8| convert(value))] data: Option<u8> }"
+contains = ["pubfnbuilder()->ReportBuilder"]
+excludes = ["fnbuild("]
+reads = ["expr |value: u8| convert( value)"]
+notes = ["with with"]
+
+[[case]]
+export = "builder"
+name = "explicit type preserves a positional function alongside its builder"
+args = "builder_type = ReportFactory, start_fn = build_report, finish_fn = render"
+input = 'pub fn report() -> String { "done".into() }'
+contains = ["pubfnreport()->String", "pubfnbuild_report()->ReportFactory", "pubfnrender(self)->String"]
+
+[[case]]
+export = "builder"
+name = "explicit type with default entry hides the original positional function"
+args = "builder_type = ReportFactory"
+input = 'pub fn report() -> String { "done".into() }'
+contains = ["fn__orig_report()->String", "pubfnreport()->ReportFactory", "pubfncall(self)->String"]
+excludes = ["pubfnreport()->String"]
+
+[[case]]
+export = "bon"
+name = "explicit associated builder preserves the positional constructor"
+input = """
+impl Report {
+    #[builder(builder_type = ReportFactory, start_fn = create)]
+    pub fn new() -> Self { Self {} }
+}
+"""
+contains = ["pubfnnew()->Self", "pubfncreate()->ReportFactory", "pubfnbuild(self)->Report"]
+
+[[case]]
+export = "bon"
+name = "crate path is Rust"
+args = "crate = ::facade::bon"
+input = "impl Report { #[builder] fn new() -> Self { Self {} } }"
+forward = true
+reads = ["ty ::facade::bon"]
+
+[[case]]
+export = "Builder"
+name = "into changes the input type for each positional argument"
+input = "#[builder(start_fn = begin, finish_fn = finish)] pub struct Report { #[builder(start_fn, into)] title: String, #[builder(finish_fn, into)] copies: u32, note: Option<String> }"
+contains = ["pubfnbegin(title:implInto<String>)->ReportBuilder", "pubfnfinish(self,copies:implInto<u32>)->Report"]
+notes = ["into into", "start_fn start_fn", "into into", "finish_fn finish_fn"]

@@ -1,0 +1,110 @@
+macro_rules! Query {
+    derive() ($d:named_struct) => {
+        ${let scope = match d.impl_generics { (<$a:lifetime>) => { supported }; _ => {}; }
+          let [_] = scope.entries((supported))
+          when none {
+              for field in d.fields
+              let category = match field.ty {
+                  (&$life:lifetime $target:ty) => { supported };
+                  (Option<&$life:lifetime $target:ty>) => { supported };
+                  _ => {};
+              }
+              let [] = category.entries((supported))
+          }
+          let fields = match d.name {
+              ($name:ident) => {
+                  ${for field in d.fields
+                    let query = match field.ty {
+                        (&$life:lifetime $target:ty) => { &'static $target };
+                        (Option<&$life:lifetime $target:ty>) => { Option<&'static $target> };
+                        _ => {};
+                    }
+                    { ${field.name}: ${query}, }}
+              };
+              _ => {};
+          }
+          {
+              impl<'a> ::gloss_hecs::Query for ${d.name}<'a> {
+                  type Fetch = ${concat(__HecsInternal, ${d.name}, Fetch)};
+              }
+
+              #[doc(hidden)]
+              ${d.vis} struct ${concat(__HecsInternal, ${d.name}, Fetch)} {
+                  ${for field in fields.entries(($name:ident : $query:ty)) {
+                      ${field.name}: <${field.query} as ::gloss_hecs::Query>::Fetch,
+                  }}
+              }
+
+              #[doc(hidden)]
+              #[derive(Clone, Copy)]
+              ${d.vis} struct ${concat(__HecsInternal, ${d.name}, State)}<'a> {
+                      ${for field in fields.entries(($name:ident : $query:ty)) {
+                          ${field.name}: <<${field.query} as ::gloss_hecs::Query>::Fetch as ::gloss_hecs::Fetch<'a>>::State,
+                      }}
+              }
+
+              unsafe impl<'a> ::gloss_hecs::Fetch<'a> for ${concat(__HecsInternal, ${d.name}, Fetch)} {
+                  type Item = ${d.name}<'a>;
+                  type State = ${concat(__HecsInternal, ${d.name}, State)}<'a>;
+
+                  fn dangling() -> Self {
+                      Self {
+                      ${for field in fields.entries(($name:ident : $query:ty)) {
+                          ${field.name}: <<${field.query} as ::gloss_hecs::Query>::Fetch as ::gloss_hecs::Fetch<'a>>::dangling(),
+                      }}
+                      }
+                  }
+
+                  fn access(archetype: &::gloss_hecs::Archetype) -> Option<::gloss_hecs::Access> {
+                      let mut access = ::gloss_hecs::Access::Iterate;
+                      ${for field in fields.entries(($name:ident : $query:ty)) {
+                          access = ::core::cmp::max(access, <<${field.query} as ::gloss_hecs::Query>::Fetch as ::gloss_hecs::Fetch<'a>>::access(archetype)?);
+                      }}
+                      Some(access)
+                  }
+
+                  fn borrow(archetype: &::gloss_hecs::Archetype, state: Self::State) {
+                      ${for field in fields.entries(($name:ident : $query:ty)) {
+                          <<${field.query} as ::gloss_hecs::Query>::Fetch as ::gloss_hecs::Fetch<'a>>::borrow(archetype, state.${field.name});
+                      }}
+                  }
+
+                  fn prepare(archetype: &::gloss_hecs::Archetype) -> Option<Self::State> {
+                      Some(${concat(__HecsInternal, ${d.name}, State)} {
+                      ${for field in fields.entries(($name:ident : $query:ty)) {
+                          ${field.name}: <<${field.query} as ::gloss_hecs::Query>::Fetch as ::gloss_hecs::Fetch<'a>>::prepare(archetype)?,
+                      }}
+                      })
+                  }
+
+                  fn execute(archetype: &'a ::gloss_hecs::Archetype, state: Self::State) -> Self {
+                      Self {
+                      ${for field in fields.entries(($name:ident : $query:ty)) {
+                          ${field.name}: <<${field.query} as ::gloss_hecs::Query>::Fetch as ::gloss_hecs::Fetch<'a>>::execute(archetype, state.${field.name}),
+                      }}
+                      }
+                  }
+
+                  fn release(archetype: &::gloss_hecs::Archetype, state: Self::State) {
+                      ${for field in fields.entries(($name:ident : $query:ty)) {
+                          <<${field.query} as ::gloss_hecs::Query>::Fetch as ::gloss_hecs::Fetch<'a>>::release(archetype, state.${field.name});
+                      }}
+                  }
+
+                  fn for_each_borrow(mut f: impl FnMut(::gloss_hecs::StableTypeId, bool)) {
+                      ${for field in fields.entries(($name:ident : $query:ty)) {
+                          <<${field.query} as ::gloss_hecs::Query>::Fetch as ::gloss_hecs::Fetch<'static>>::for_each_borrow(&mut f);
+                      }}
+                  }
+
+                  unsafe fn get(&self, index: usize) -> Self::Item {
+                      ${d.name} {
+                      ${for field in fields.entries(($name:ident : $query:ty)) {
+                          ${field.name}: unsafe { <<${field.query} as ::gloss_hecs::Query>::Fetch as ::gloss_hecs::Fetch<'a>>::get(&self.${field.name}, index) },
+                      }}
+                      }
+                  }
+              }
+          }}
+    };
+}

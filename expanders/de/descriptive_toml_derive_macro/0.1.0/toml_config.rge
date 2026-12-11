@@ -1,0 +1,56 @@
+macro_rules! TomlConfig {
+    derive() ($item:named_struct) => {
+        ${let shape = match item.impl_generics { () => { (supported) }; _ => {}; }
+          let [_] = shape.entries(((supported)))
+          when none {
+            for field in item.fields
+            let [] = field.attrs(#[description = $text:literal])
+          }
+          when none {
+            for field in item.fields
+            let [] = field.attrs(#[example = $text:literal])
+          }
+          when none {
+            for field in item.fields
+            let optional = match field.ty {
+                (Option<$inner:ty>) => { (supported) };
+                _ => {};
+            }
+            let [] = optional.entries(((supported)))
+          } {
+            impl TomlConfig for ${item.name} {
+                fn to_string_pretty_toml(&self) -> String {
+                    let mut toml_string = String::new();
+                    ${for field in item.fields
+                      let [description] = field.attrs(#[description = $text:literal])
+                      let [example] = field.attrs(#[example = $text:literal])
+                      let inner_type = match field.ty {
+                          (Option<$inner:ty>) => { ($inner) };
+                          _ => {};
+                      }
+                      let [type_name] = inner_type.entries((($inner:ty))) {
+                        toml_string.push_str(&format!("# {}\n", ${description.text}));
+                        toml_string.push_str(&format!("# Example: {}\n", ${example.text}));
+                        let type_name = stringify!(${type_name.inner});
+                        if let Some(field_value) = &self.${field.name} {
+                            let formatted_field_value = if type_name.contains("String") {
+                                format!("\"{field_value:?}\"")
+                            } else {
+                                format!("{field_value:?}").replace('(', "[").replace(')', "]")
+                            };
+                            toml_string.push_str(&format!(
+                                "{} = {} # [{}]\n\n", stringify!(${field.name}), formatted_field_value, type_name
+                            ));
+                        } else {
+                            toml_string.push_str(&format!(
+                                "#{} = None [{}] # (Uncomment and set to enable)\n\n",
+                                stringify!(${field.name}), type_name
+                            ));
+                        }
+                    }}
+                    toml_string
+                }
+            }
+        }}
+    };
+}

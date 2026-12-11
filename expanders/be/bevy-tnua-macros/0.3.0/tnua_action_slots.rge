@@ -1,0 +1,78 @@
+macro_rules! TnuaActionSlots {
+    derive() ($d:named_struct) => {
+        ${let plain = match d.impl_generics { () => { supported }; _ => {}; }
+          let [_] = plain.entries((supported))
+          let [scheme] = d.options(slots, (scheme = $value:ident))
+          when none {
+              for field in d.fields
+              let shape = match field.ty { (usize) => { supported }; _ => {}; }
+              let [] = shape.entries((supported))
+          }
+          when none {
+              for field in d.fields
+              when none {
+                  for attr in field.attrs(#[slots($($args:tt)*)])
+                  for action in attr.args.entries(($variant:ident))
+              }
+          }
+          let discriminant = match d.name {
+              _ => { <Self::Scheme as bevy_tnua::TnuaScheme>::ActionDiscriminant };
+          }
+          {
+              impl bevy_tnua::control_helpers::TnuaActionSlots for ${d.name} {
+                  type Scheme = ${scheme.value};
+
+                  const ZEROES: Self = Self {
+                      ${for field in d.fields { ${field.name}: 0, }}
+                  };
+
+                  fn rule_for(action: ${discriminant}) -> bevy_tnua::control_helpers::TnuaActionCountingActionRule {
+                      use bevy_tnua::control_helpers::TnuaActionCountingActionRule;
+                      match action {
+                          ${for field in d.fields
+                            for attr in field.attrs(#[slots($($args:tt)*)])
+                            for action in attr.args.entries(($variant:ident)) {
+                                ${discriminant}::${action.variant} => TnuaActionCountingActionRule::Counted,
+                            }}
+                          ${for attr in d.attrs(#[slots($($args:tt)*)])
+                            for ending in attr.args.entries((ending($($names:tt)*)))
+                            for action in ending.names.entries(($variant:ident)) {
+                                ${discriminant}::${action.variant} => TnuaActionCountingActionRule::EndingCount,
+                            }}
+                          _ => TnuaActionCountingActionRule::Uncounted,
+                      }
+                  }
+
+                  fn get_mut(&mut self, action: ${discriminant}) -> Option<&mut usize> {
+                      match action {
+                          ${for field in d.fields
+                            for attr in field.attrs(#[slots($($args:tt)*)])
+                            for action in attr.args.entries(($variant:ident)) {
+                                ${discriminant}::${action.variant} => Some(&mut self.${field.name}),
+                            }}
+                          _ => None,
+                      }
+                  }
+
+                  fn get(&self, action: ${discriminant}) -> Option<usize> {
+                      match action {
+                          ${for field in d.fields
+                            for attr in field.attrs(#[slots($($args:tt)*)])
+                            for action in attr.args.entries(($variant:ident)) {
+                                ${discriminant}::${action.variant} => Some(self.${field.name}),
+                            }}
+                          _ => None,
+                      }
+                  }
+              }
+          }}
+    } reads {
+        ${for attr in d.attrs(#[slots($($args:tt)*)]) {
+            ${for opt in attr.args.entries((scheme = $value:ident)) {
+                note(${opt.head}, slots_scheme);
+                ty(${opt.value});
+            }}
+            ${for opt in attr.args.entries((ending($($names:tt)*))) { note(${opt.head}, ending); }}
+        }}
+    };
+}

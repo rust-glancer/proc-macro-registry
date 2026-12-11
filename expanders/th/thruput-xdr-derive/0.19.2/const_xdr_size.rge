@@ -1,0 +1,65 @@
+macro_rules! ConstXDRSize {
+    derive() ($d:struct_or_enum) => {
+        ${
+          let [] = d.options(xdr, (crate = $path:literal))
+          let [] = d.options(xdrs, (crate = $path:literal))
+          let shape = match d {
+              ($(#[$attr:meta])* $vis:vis enum $name:ident $($rest:tt)*) => { enum_item };
+              _ => { struct_item };
+          }
+          let [_] = shape.entries((struct_item))
+          let supported = match d.impl_generics {
+              () => { yes };
+              (<$lt:lifetime>) => { yes };
+              (<const $param:ident : $ty:ty>) => { yes };
+              _ => {};
+          }
+          let [_] = supported.entries((yes))
+          let [] = d.options(xdr, (into_type = $type:literal))
+          let [] = d.options(xdr, (via = $type:literal))
+          let [] = d.options(xdrs, (into_type = $type:literal))
+          let [] = d.options(xdrs, (via = $type:literal))
+          when none {
+              for f in d.all_fields
+              for attr in f.attrs(#[$helper:ident($($args:tt)*)])
+              let active = match attr.helper { (xdr) => { yes }; (xdrs) => { yes }; _ => {}; }
+              let [_] = active.entries((yes))
+              for opt in attr.args.entries((into_type = $type:literal), (via = $type:literal))
+          }
+          {
+              impl ${d.impl_generics} ::xdrs::cxs::ConstMaxSize for ${d.name}${d.type_generics} ${d.where_clause} {
+                  const MAX_SIZE: ::core::option::Option<usize> = {
+                      let acc = Some(0usize);
+                      ${for field in d.fields {
+                          let acc = ::xdrs::cxs::const_writer::max_size_add(
+                              acc,
+                              <${field.ty} as ::xdrs::cxs::ConstMaxSize>::MAX_SIZE,
+                          );
+                      }}
+                      acc
+                  };
+              }
+
+              impl ${d.impl_generics} ::xdrs::txs::ConstMaxSize for ${d.name}${d.type_generics} ${d.where_clause} {
+                  const MAX_SIZE: ::core::option::Option<usize> = {
+                      let acc = Some(0usize);
+                      ${for field in d.fields {
+                          let acc = ::xdrs::txs::const_writer::max_size_add(
+                              acc,
+                              <${field.ty} as ::xdrs::txs::ConstMaxSize>::MAX_SIZE,
+                          );
+                      }}
+                      acc
+                  };
+              }
+
+          }}
+    } reads {
+        ${for attr in d.attrs(#[$helper:ident($($args:tt)*)])
+          let active = match attr.helper { (xdr) => { yes }; (xdrs) => { yes }; _ => {}; }
+          let [_] = active.entries((yes))
+          {
+              ${for opt in attr.args.entries((crate = $value:literal)) { path_in_string(${opt.value}, module); note(${opt.head}, crate_path); }}
+          }}
+    };
+}

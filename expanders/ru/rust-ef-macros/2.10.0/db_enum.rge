@@ -1,0 +1,70 @@
+macro_rules! DbEnum {
+    derive() ($d:enum_item) => {
+        ${let [] = d.impl_generics.entries(($($params:tt)+))
+        when none {
+            for variant in d.variants
+            let shape = match variant {
+                ($(#[$attr:meta])* $name:ident $(= $value:expr)?) => {};
+                _ => { unsupported };
+            }
+            let [_] = shape.entries((unsupported))
+        }
+        {
+            impl ::core::convert::From<${d.name}> for ::rust_ef::provider::DbValue {
+                fn from(value: ${d.name}) -> Self {
+                    Self::String(value.as_str().to_owned())
+                }
+            }
+
+            impl ::core::convert::TryFrom<::rust_ef::provider::DbValue> for ${d.name} {
+                type Error = ::rust_ef::provider::DbValueConvertError;
+
+                fn try_from(value: ::rust_ef::provider::DbValue) -> ::core::result::Result<Self, Self::Error> {
+                    match value {
+                        ::rust_ef::provider::DbValue::String(text) => Self::from_db_str(&text)
+                            .ok_or_else(|| ::rust_ef::provider::DbValueConvertError {
+                                source: ::rust_ef::provider::DbValue::String(text),
+                                target_type: stringify!(${d.name}),
+                            }),
+                        source => Err(::rust_ef::provider::DbValueConvertError {
+                            source,
+                            target_type: stringify!(${d.name}),
+                        }),
+                    }
+                }
+            }
+
+            impl ${d.name} {
+                pub fn as_str(&self) -> &'static str {
+                    match self {
+                        ${for variant in d.variants {
+                            Self::${variant.name} => {
+                                ${let [] = variant.attrs(db_value) { stringify!(${variant.name}) }}
+                                ${for attr in variant.attrs(#[db_value($name:literal)]) { ${attr.name} }}
+                            },
+                        }}
+                    }
+                }
+
+                pub fn from_db_str(value: &str) -> ::core::option::Option<Self> {
+                    match value {
+                        ${for variant in d.variants {
+                            ${let [] = variant.attrs(db_value) {
+                                stringify!(${variant.name}) => Some(Self::${variant.name}),
+                            }}
+                            ${for attr in variant.attrs(#[db_value($name:literal)]) {
+                                ${attr.name} => Some(Self::${variant.name}),
+                            }}
+                        }}
+                        _ => None,
+                    }
+                }
+            }
+        }}
+    } reads {
+        ${for variant in d.variants for attr in variant.attrs(#[db_value($name:literal)]) {
+            note(${attr.name}, key);
+        }}
+    };
+    derive() ($d:struct_or_enum) => {};
+}

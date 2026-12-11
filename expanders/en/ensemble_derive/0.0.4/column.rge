@@ -1,0 +1,86 @@
+macro_rules! Column {
+    derive() ($item:named_struct) => {
+        ${let plain = match item.impl_generics { () => { supported }; _ => {}; }
+          let [_] = plain.entries((supported))
+          when none {
+              for field in item.fields
+              for attr in field.attrs(#[builder($($options:tt)*)])
+              for option in attr.options.entries((init = $flag:literal), (skip = $flag:literal), (into = $flag:literal))
+          }
+          {
+              impl ${item.name} {
+                  pub fn new(
+                      ${for field in item.fields
+                        when any { for init in field.options(builder, (init)) }
+                        sep(,) { ${field.name}: ${field.ty} }}
+                  ) -> Self {
+                      Self {
+                          ${for field in item.fields {
+                              ${when any { for init in field.options(builder, (init)) } {
+                                  ${field.name},
+                              }}
+                              ${when none { for init in field.options(builder, (init)) } {
+                                  ${field.name}: Default::default(),
+                              }}
+                          }}
+                      }
+                  }
+
+                  ${for field in item.fields
+                    let [] = field.options(builder, (init))
+                    let [] = field.options(builder, (skip))
+                    let [] = field.options(builder, (rename = $name:literal))
+                    let [] = field.options(builder, (needs = $value:expr))
+                    let [] = field.options(builder, (type = $value:expr))
+                    let inner = match field.ty {
+                        (Option<$ty:ty>) => { $ty };
+                        _ => { ${field.ty} };
+                    }
+                    when none {
+                        for into in field.options(builder, (into))
+                        let unsupported = match inner { (String) => { yes }; _ => {}; }
+                        let [_] = unsupported.entries((yes))
+                    }
+                    let parameter = match inner {
+                        (String) => { &str };
+                        _ => { $inner };
+                    }
+                    let converted = match field.name {
+                        _ => {
+                            ${when any { for into in field.options(builder, (into)) } {
+                                ${field.name}.into()
+                            }}
+                            ${when none { for into in field.options(builder, (into)) } {
+                                ${let assign = match inner {
+                                    (String) => { ${field.name}.to_string() };
+                                    _ => { ${field.name} };
+                                } { $assign }}
+                            }}
+                        };
+                    }
+                    let value = match field.ty {
+                        (Option<$ty:ty>) => { Some($converted) };
+                        _ => { $converted };
+                    }
+                    {
+                        pub fn ${field.name}
+                            ${when any { for into in field.options(builder, (into)) } { <T: Into<$parameter>> }}
+                            (mut self, ${field.name}:
+                                ${when any { for into in field.options(builder, (into)) } { T }}
+                                ${when none { for into in field.options(builder, (into)) } { $parameter }}
+                            ) -> Self {
+                            self.${field.name} = $value;
+                            self
+                        }
+                    }}
+              }
+          }}
+    } reads {
+        ${for field in item.fields
+          for attr in field.attrs(#[builder($($options:tt)*)]) {
+              ${for option in attr.options.entries((init), (init = $flag:literal)) { note(${option.head}, init); }}
+              ${for option in attr.options.entries((skip), (skip = $flag:literal)) { note(${option.head}, skip); }}
+              ${for option in attr.options.entries((into), (into = $flag:literal)) { note(${option.head}, into); }}
+          }}
+    };
+}

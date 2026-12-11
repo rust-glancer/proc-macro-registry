@@ -1,0 +1,80 @@
+macro_rules! Getters {
+    derive() ($s:named_struct) => {
+        impl ${s.impl_generics} ${s.name}${s.type_generics} ${s.where_clause} {
+            ${let [] = s.attrs(skip_new) {
+                pub fn new(${for f in s.fields sep(,) { ${f.name}: ${f.ty} }}) -> Self {
+                    Self { ${for f in s.fields sep(,) { ${f.name} }} }
+                }
+            }}
+
+            ${for f in s.fields let [] = f.attrs(#[skip_getter]) {
+                ${when any { for a in f.attrs(#[getter_logic = $path:literal]) } {
+                    pub fn ${f.name}(&self) -> u32 { unimplemented!() }
+                }}
+
+                ${when none { for a in f.attrs(#[getter_logic = $path:literal]) }
+                  when any { for a in f.attrs(#[use_deref]) } {
+                    pub fn ${f.name}(&self) -> &<${f.ty} as std::ops::Deref>::Target {
+                        &*self.${f.name}
+                    }
+                }}
+
+                ${when none { for a in f.attrs(#[getter_logic = $path:literal]) }
+                  let [] = f.attrs(#[use_deref])
+                  let [] = f.attrs(#[use_as_ref]) {
+                    pub fn ${f.name}(&self) -> &${f.ty} {
+                        &self.${f.name}
+                    }
+                }}
+
+                ${when any { for a in f.attrs(#[get_mut]) } {
+                    pub fn ${concat(${f.name}, _mut)}(&mut self) -> &mut ${f.ty} {
+                        &mut self.${f.name}
+                    }
+                }}
+            }}
+        }
+    } reads {
+        ${for f in s.fields let [] = f.attrs(#[skip_getter])
+          for a in f.attrs(#[getter_logic = $path:literal]) {
+            path_in_string(${a.path}, value);
+            note(${a.path}, getter_logic);
+        }}
+    };
+
+    derive() ($s:tuple_struct) => {
+        ${let parameters = match s {
+            _ => {
+                ${let [a] = s.fields { field(field_0, get_0, 0, (${a.ty})), }}
+                ${let [a, b] = s.fields { field(field_0, get_0, 0, (${a.ty})), field(field_1, get_1, 1, (${b.ty})), }}
+                ${let [a, b, c] = s.fields {
+                    field(field_0, get_0, 0, (${a.ty})), field(field_1, get_1, 1, (${b.ty})),
+                    field(field_2, get_2, 2, (${c.ty})),
+                }}
+                ${let [a, b, c, d] = s.fields {
+                    field(field_0, get_0, 0, (${a.ty})), field(field_1, get_1, 1, (${b.ty})),
+                    field(field_2, get_2, 2, (${c.ty})), field(field_3, get_3, 3, (${d.ty})),
+                }}
+            };
+        }
+        let support = match parameters {
+            () => { ${let [] = s.fields { yes }} };
+            _ => { yes };
+        }
+        let [_] = support.entries((yes)) {
+            impl ${s.impl_generics} ${s.name}${s.type_generics} ${s.where_clause} {
+                ${let [] = s.attrs(skip_new) {
+                    pub fn new(${for a in parameters.entries((field($param:ident, $getter:ident, $index:tt, ($ty:ty)))) sep(,) { ${a.param}: ${a.ty} }}) -> Self {
+                        Self(${for a in parameters.entries((field($param:ident, $getter:ident, $index:tt, ($ty:ty)))) sep(,) { ${a.param} }})
+                    }
+                }}
+
+                ${for a in parameters.entries((field($param:ident, $getter:ident, $index:tt, ($ty:ty)))) {
+                    pub fn ${a.getter}(&self) -> &${a.ty} {
+                        &self.${a.index}
+                    }
+                }}
+            }
+        }}
+    };
+}

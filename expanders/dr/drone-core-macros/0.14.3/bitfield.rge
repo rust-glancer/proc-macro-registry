@@ -1,0 +1,58 @@
+macro_rules! Bitfield {
+    derive() ($d:tuple_struct) => {
+        ${let [storage] = d.fields
+          let concrete = match d.type_generics { () => { yes }; _ => {}; }
+          let [_] = concrete.entries((yes))
+          {
+              impl ::drone_core::bitfield::Bitfield for ${d.name} {
+                  type Bits = ${storage.ty};
+                  fn bits(&self) -> ${storage.ty} { self.0 }
+                  fn bits_mut(&mut self) -> &mut ${storage.ty} { &mut self.0 }
+              }
+
+              impl ${d.name} {
+                  ${for attrs in d.attrs(#[bitfield($($options:tt)*)])
+                    for field in attrs.options.entries(($name:ident($mode:ident, $offset:literal $($extra:tt)*)))
+                    let width = match field.extra {
+                        () => { 1 };
+                        (, $width:literal $(, $doc:literal)?) => { $width };
+                        _ => {};
+                    }
+                    let kind = match width {
+                        (1) => { one };
+                        (2) => { many }; (3) => { many }; (4) => { many }; (5) => { many };
+                        (6) => { many }; (7) => { many }; (8) => { many }; (9) => { many };
+                        (10) => { many }; (12) => { many }; (16) => { many }; (32) => { many };
+                        _ => {};
+                    }
+                    {
+                        ${when any { for flag in field.mode.entries((r), (rw)) }
+                          for one in kind.entries((one))
+                          { pub fn ${field.name}(&self) -> bool { unimplemented!() } }}
+                        ${when any { for flag in field.mode.entries((r), (rw)) }
+                          for many in kind.entries((many))
+                          { pub fn ${field.name}(&self) -> ${storage.ty} { unimplemented!() } }}
+                        ${when any { for flag in field.mode.entries((w), (rw)) }
+                          for one in kind.entries((one)) {
+                              pub fn ${concat(set_, ${field.name})}(&mut self) -> &mut Self { unimplemented!() }
+                              pub fn ${concat(clear_, ${field.name})}(&mut self) -> &mut Self { unimplemented!() }
+                              pub fn ${concat(toggle_, ${field.name})}(&mut self) -> &mut Self { unimplemented!() }
+                          }}
+                        ${when any { for flag in field.mode.entries((w), (rw)) }
+                          for many in kind.entries((many)) {
+                              pub fn ${concat(write_, ${field.name})}(&mut self, bits: ${storage.ty}) -> &mut Self { unimplemented!() }
+                          }}
+                    }}
+              }
+          }}
+    } reads {
+        ${for attrs in d.attrs(#[bitfield($($options:tt)*)])
+          for field in attrs.options.entries(($name:ident($mode:ident, $($args:tt)*)))
+          let help = match field.mode {
+              (r) => { note(${field.mode}, read); };
+              (w) => { note(${field.mode}, write); };
+              (rw) => { note(${field.mode}, read_write); };
+              _ => {};
+          } { $help }}
+    };
+}

@@ -1,0 +1,69 @@
+macro_rules! View {
+    derive() ($d:named_struct) => {
+        ${when any { for attr in d.attrs(#[repr(C)]) }
+          {
+              unsafe impl ${d.impl_generics} structview::View for ${d.name}${d.type_generics} ${d.where_clause} {}
+
+              impl ${d.impl_generics} ${d.name}${d.type_generics} ${d.where_clause} {
+                  fn assert_all_fields_are_view(&self) {
+                      fn assert_view<T: structview::View>(_: &T) {}
+                      ${for field in d.fields { assert_view(&self.${field.name}); }}
+                  }
+              }
+          }}
+    };
+
+    derive() ($d:unit_struct) => {
+        ${when any { for attr in d.attrs(#[repr(C)]) }
+          {
+              unsafe impl ${d.impl_generics} structview::View for ${d.name}${d.type_generics} ${d.where_clause} {}
+
+              impl ${d.impl_generics} ${d.name}${d.type_generics} ${d.where_clause} {
+                  fn assert_all_fields_are_view(&self) {
+                      fn assert_view<T: structview::View>(_: &T) {}
+                  }
+              }
+          }}
+    };
+
+    derive() ($d:tuple_struct) => {
+        ${when any { for attr in d.attrs(#[repr(C)]) }
+          let shape = match d.name {
+              _ => { ${for field in d.fields { field }} };
+          }
+          let calls = match shape {
+              (field) => { (assert_view(&self.0);) };
+              (field field) => { (assert_view(&self.0); assert_view(&self.1);) };
+              (field field field) => { (assert_view(&self.0); assert_view(&self.1); assert_view(&self.2);) };
+              (field field field field) => { (assert_view(&self.0); assert_view(&self.1); assert_view(&self.2); assert_view(&self.3);) };
+              _ => {};
+          }
+          let [body] = calls.entries((($($checks:tt)*)))
+          {
+              unsafe impl ${d.impl_generics} structview::View for ${d.name}${d.type_generics} ${d.where_clause} {}
+
+              impl ${d.impl_generics} ${d.name}${d.type_generics} ${d.where_clause} {
+                  fn assert_all_fields_are_view(&self) {
+                      fn assert_view<T: structview::View>(_: &T) {}
+                      ${body.checks}
+                  }
+              }
+          }}
+    };
+
+    derive() (#[repr(C)] $(#[$attrs:meta])* $vis:vis union $name:ident {
+        $($(#[$field_attr:meta])* $field_vis:vis $field:ident : $ty:ty),+ $(,)?
+    }) => {
+        unsafe impl structview::View for $name {}
+
+        impl $name {
+            fn assert_all_fields_are_view(&self) {
+                fn assert_view<T: structview::View>(_: &T) {}
+
+                unsafe {
+                    $(assert_view(&self.$field);)+
+                }
+            }
+        }
+    };
+}

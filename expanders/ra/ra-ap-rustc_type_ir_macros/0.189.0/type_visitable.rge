@@ -1,0 +1,41 @@
+macro_rules! TypeVisitable_Generic {
+    derive() ($item:named_struct) => {
+        ${let shape = match item.impl_generics {
+            () => { (owner()) };
+            (<I>) => { (owner(<I>)) };
+            (<I: Interner>) => { (owner(<I>)) };
+            _ => {};
+        }
+        let [recognized] = shape.entries(((owner($($generics:tt)*))))
+        let restrictions = match item.where_clause {
+            () => { (none) };
+            _ => {};
+        }
+        let [plain] = restrictions.entries(((none)))
+        {
+            impl<I> ::rustc_type_ir::TypeVisitable<I> for ${item.name}${recognized.generics}
+            where
+                I: ::rustc_type_ir::Interner,
+                ${for field in item.fields
+                  let [] = field.options(type_visitable, (ignore)) {
+                    ${field.ty}: ::rustc_type_ir::TypeVisitable<I>,
+                }}
+            {
+                fn visit_with<V: ::rustc_type_ir::TypeVisitor<I>>(&self, visitor: &mut V) -> V::Result {
+                    ${for field in item.fields
+                      let [] = field.options(type_visitable, (ignore)) {
+                        match ::rustc_type_ir::VisitorResult::branch(
+                            ::rustc_type_ir::TypeVisitable::visit_with(&self.${field.name}, visitor)
+                        ) {
+                            ::core::ops::ControlFlow::Continue(()) => {},
+                            ::core::ops::ControlFlow::Break(residual) => {
+                                return ::rustc_type_ir::VisitorResult::from_residual(residual);
+                            }
+                        }
+                    }}
+                    <V::Result as ::rustc_type_ir::VisitorResult>::output()
+                }
+            }
+        }}
+    };
+}

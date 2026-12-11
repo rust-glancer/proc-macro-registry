@@ -1,0 +1,58 @@
+macro_rules! IntoAstarteObject {
+    derive() ($s:named_struct) => {
+        ${let plain = match s.impl_generics { () => { yes }; _ => {}; }
+          let [_] = plain.entries((yes))
+          when none {
+              for attr in s.attrs(#[astarte_object($($opts:tt)*)])
+              for opt in attr.opts.entries((rename_all = $rule:literal))
+          }
+          {
+              impl ::std::convert::TryFrom<${s.name}> for ::astarte_device_sdk::aggregate::AstarteObject {
+                  type Error = ::astarte_device_sdk::astarte_device_error::Error<::astarte_device_sdk::types::TypeError>;
+
+                  fn try_from(value: ${s.name}) -> ::std::result::Result<Self, Self::Error> {
+                      let mut object = Self::with_capacity([${for f in s.fields sep(,) { () }}].len());
+                      ${for f in s.fields
+                        let settings = match f.name {
+                            _ => { ${for attr in f.attrs(#[astarte_object($($opts:tt)*)]) sep(,) { ${attr.opts} }} };
+                        }
+                        let field_name = match f.name {
+                            _ => {
+                                ${let [opt] = settings.entries((rename = $name:literal)) { ${opt.name} }}
+                                ${let [] = settings.entries((rename = $name:literal)) { stringify!(${f.name}) }}
+                            };
+                        }
+                        let conversion = match f.name {
+                            _ => {
+                                ${when any { for opt in settings.entries((fallible), (fallible = true)) } {
+                                    ::std::convert::TryInto::<::astarte_device_sdk::types::AstarteData>::try_into(field)?
+                                }}
+                                ${when none { for opt in settings.entries((fallible), (fallible = true)) } {
+                                    ::std::convert::Into::<::astarte_device_sdk::types::AstarteData>::into(field)
+                                }}
+                            };
+                        }
+                        {
+                            ${when any { for opt in settings.entries((required = false)) } {
+                                if let Some(field) = value.${f.name} {
+                                    object.insert($field_name.to_string(), $conversion);
+                                }
+                            }}
+                            ${when none { for opt in settings.entries((required = false)) } {
+                                let field = value.${f.name};
+                                object.insert($field_name.to_string(), $conversion);
+                            }}
+                        }}
+                      Ok(object)
+                  }
+              }
+          }}
+    } reads {
+        ${for f in s.fields for attr in f.attrs(#[astarte_object($($opts:tt)*)])
+          for opt in attr.opts.entries((rename = $name:literal)) { note(${opt.head}, rename); }}
+        ${for f in s.fields for attr in f.attrs(#[astarte_object($($opts:tt)*)])
+          for opt in attr.opts.entries((required = $value:literal)) { note(${opt.head}, required); }}
+        ${for f in s.fields for attr in f.attrs(#[astarte_object($($opts:tt)*)])
+          for opt in attr.opts.entries((fallible), (fallible = $value:literal)) { note(${opt.head}, fallible); }}
+    };
+}

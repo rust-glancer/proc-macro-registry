@@ -1,0 +1,65 @@
+macro_rules! FromVariants {
+    derive() ($d:enum_item) => {
+        ${when none {
+              for attr in d.attrs(#[from_variants($($args:tt)*)])
+              for item in attr.args.entries(($option:meta))
+              let [] = item.option.entries((into), (into = true), (into = false))
+          }
+          for v in d.variants
+          let [field] = v.fields
+          let tuple = match v {
+              ($(#[$attr:meta])* $name:ident($value:ty $(,)?)) => { tuple };
+              _ => {};
+          }
+          let [_] = tuple.entries((tuple))
+          let [] = v.options(from_variants, (skip))
+          let [] = v.options(from_variants, (skip = true))
+          when none {
+              for attr in v.attrs(#[from_variants($($args:tt)*)])
+              for item in attr.args.entries(($option:meta))
+              let [] = item.option.entries((skip), (skip = true), (skip = false), (into), (into = true), (into = false))
+          }
+          let conversion = match v.name {
+              _ => {
+                  ${for opt in v.options(from_variants, (into)) { generic }}
+                  ${for opt in v.options(from_variants, (into = true)) { generic }}
+                  ${when none {
+                      for attr in v.attrs(#[from_variants($($args:tt)*)])
+                      for opt in attr.args.entries((into), (into = true), (into = false))
+                  } {
+                      ${for opt in d.options(from_variants, (into)) { generic }}
+                      ${for opt in d.options(from_variants, (into = true)) { generic }}
+                  }}
+              };
+          }
+          {
+              ${when none { for choice in conversion.entries((generic)) } {
+                  impl ${d.impl_generics} ::from_variants::export::From<${field.ty}>
+                      for ${d.name}${d.type_generics} ${d.where_clause} {
+                      fn from(v: ${field.ty}) -> Self { Self::${v.name}(v) }
+                  }
+              }}
+              ${for choice in conversion.entries((generic))
+                let plain = match d.impl_generics { () => { supported }; _ => {}; }
+                let [_] = plain.entries((supported))
+                {
+                    impl<INTO: ::from_variants::export::Into<${field.ty}>> ::from_variants::export::From<INTO>
+                        for ${d.name} ${d.where_clause} {
+                        fn from(v: INTO) -> Self { Self::${v.name}(v.into()) }
+                    }
+                }}
+          }}
+    } reads {
+        ${for attr in d.attrs(#[from_variants($($args:tt)*)])
+          for opt in attr.args.entries((into), (into = true), (into = false)) {
+              note(${opt.head}, into, ::from_variants::export::Into);
+          }}
+        ${for v in d.variants
+          for attr in v.attrs(#[from_variants($($args:tt)*)]) {
+              ${for opt in attr.args.entries((skip), (skip = true), (skip = false)) { note(${opt.head}, skip); }}
+              ${for opt in attr.args.entries((into), (into = true), (into = false)) {
+                  note(${opt.head}, into, ::from_variants::export::Into);
+              }}
+          }}
+    };
+}

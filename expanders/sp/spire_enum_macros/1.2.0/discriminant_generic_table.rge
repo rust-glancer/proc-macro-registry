@@ -1,0 +1,97 @@
+macro_rules! discriminant_generic_table {
+    attr($($args:tt)*) ($e:enum_item) => {
+        $e
+
+        ${let simple = match e.impl_generics { () => { simple }; _ => {}; }
+          let [_] = simple.entries((simple))
+          when any { for _ in e.variants }
+          when none {
+              for v in e.variants
+              let shape = match v {
+                  ($(#[$attrs:meta])* $name:ident $(= $value:expr)?) => { unit };
+                  _ => {};
+              }
+              when none { let [_] = shape.entries((unit)) }
+          }
+          let table = match args {
+              _ => {
+                  ${let [a] = args.entries((ty_name = $name:ident)) { ${a.name} }}
+                  ${let [] = args.entries((ty_name = $name:ident)) { ${concat(${e.name}, DiscriminantTable)} }}
+              };
+          }
+          let module = match args {
+              _ => {
+                  ${let [a] = args.entries((mod_name = $name:ident)) { ${a.name} }}
+                  ${let [] = args.entries((mod_name = $name:ident)) { ${concat(__spire_, ${e.name}, DiscriminantTable)} }}
+              };
+          } {
+            #[allow(unused_imports)]
+            pub(crate) use $module::$table;
+
+            mod $module {
+                use super::*;
+
+                ${for a in args.entries((derive($($traits:tt)*))) { #[derive(${a.traits})] }}
+                ${for list in args.entries((attrs($($attrs:tt)*)))
+                  for a in list.attrs.entries(($attr:meta)) { #[${a.attr}] }}
+                ${e.vis} struct $table <T> {
+                    ${for v in e.variants
+
+                      { ${concat(field_, ${v.name})}: T, }}
+                }
+
+                impl <T> $table <T> {
+                    pub const fn new(
+                        ${for v in e.variants  { ${concat(field_, ${v.name})}: T, }}
+                    ) -> Self {
+                        Self { ${for v in e.variants { ${concat(field_, ${v.name})}, }} }
+                    }
+
+                    pub fn filled_with(value: T) -> Self where T: Clone {
+                        Self { ${for v in e.variants { ${concat(field_, ${v.name})}: value.clone(), }} }
+                    }
+
+                    pub fn from_fn(mut f: impl FnMut(${e.name}) -> T) -> Self {
+                        Self { ${for v in e.variants { ${concat(field_, ${v.name})}: f(${e.name}::${v.name}), }} }
+                    }
+
+                    pub const fn get(&self, variant: ${e.name}) -> &T {
+                        match variant {
+                            ${for v in e.variants { ${e.name}::${v.name} => &self.${concat(field_, ${v.name})}, }}
+                        }
+                    }
+
+                    pub const fn get_mut(&mut self, variant: ${e.name}) -> &mut T {
+                        match variant {
+                            ${for v in e.variants { ${e.name}::${v.name} => &mut self.${concat(field_, ${v.name})}, }}
+                        }
+                    }
+
+                    pub fn set(&mut self, variant: ${e.name}, value: T) {
+                        *self.get_mut(variant) = value;
+                    }
+
+                    pub fn iter(&self) -> impl Iterator<Item = (${e.name}, &T)> {
+                        [${for v in e.variants { (${e.name}::${v.name}, &self.${concat(field_, ${v.name})}), }}].into_iter()
+                    }
+
+                    pub fn iter_mut(&mut self) -> impl Iterator<Item = (${e.name}, &mut T)> {
+                        [${for v in e.variants { (${e.name}::${v.name}, &mut self.${concat(field_, ${v.name})}), }}].into_iter()
+                    }
+                }
+
+                impl<T> ::core::ops::Index<${e.name}> for $table<T> {
+                    type Output = T;
+
+                    fn index(&self, variant: ${e.name}) -> &T { self.get(variant) }
+                }
+
+                impl<T> ::core::ops::IndexMut<${e.name}> for $table<T> {
+                    fn index_mut(&mut self, variant: ${e.name}) -> &mut T { self.get_mut(variant) }
+                }
+
+
+            }
+        }}
+    };
+}

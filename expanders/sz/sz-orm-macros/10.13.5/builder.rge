@@ -1,0 +1,52 @@
+macro_rules! Builder {
+    derive() ($s:named_struct) => {
+        ${let builder = match s.name { _ => { ${concat(${s.name}, Builder)} }; } {
+            pub struct $builder {
+                ${for f in s.fields { ${f.name}: ::std::option::Option<${f.ty}>, }}
+            }
+
+            impl $builder {
+                pub fn new() -> Self {
+                    Self { ${for f in s.fields { ${f.name}: ::std::option::Option::None, }} }
+                }
+
+                ${for f in s.fields let [] = f.options(builder, (skip)) {
+                    pub fn ${f.name}(mut self, value: ${f.ty}) -> Self {
+                        self.${f.name} = ::std::option::Option::Some(value);
+                        self
+                    }
+                }}
+
+                pub fn build(self) -> ::std::result::Result<${s.name}, String> {
+                    ::std::result::Result::Ok(${s.name} {
+                        ${for f in s.fields {
+                            ${let [default] = f.options(builder, (default = $value:expr)) {
+                                ${f.name}: self.${f.name}.unwrap_or_else(|| ${default.value}),
+                            }}
+                            ${let [] = f.options(builder, (default = $value:expr))
+                              let [_] = f.options(builder, (skip)) {
+                                ${f.name}: ::std::default::Default::default(),
+                            }}
+                            ${let [] = f.options(builder, (default = $value:expr))
+                              let [] = f.options(builder, (skip)) {
+                                ${f.name}: self.${f.name}.ok_or_else(|| ::std::format!("字段 `{}` 未设置", stringify!(${f.name})))?,
+                            }}
+                        }}
+                    })
+                }
+            }
+
+            impl ::std::default::Default for $builder {
+                fn default() -> Self {
+                    Self::new()
+                }
+            }
+
+            impl ${s.name} {
+                pub fn builder() -> $builder {
+                    $builder::new()
+                }
+            }
+        }}
+    };
+}

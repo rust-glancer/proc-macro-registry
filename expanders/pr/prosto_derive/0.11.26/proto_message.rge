@@ -1,0 +1,134 @@
+macro_rules! proto_message {
+    attr($($args:tt)*) ($d:named_struct) => {
+        ${
+          let params = match d.impl_generics { () => { concrete }; _ => {}; }
+          let [_] = params.entries((concrete))
+          let [] = d.attrs(proto)
+          when none {
+              for opt in args.entries(($written:meta))
+              let [] = opt.written.entries((proto_path = $path:literal))
+          }
+          when none {
+              for field in d.fields
+              for attr in field.attrs(#[proto($($args:tt)*)])
+              for opt in attr.args.entries(($written:meta))
+              let [] = opt.written.entries((tag = $tag:literal))
+          }
+          let shadow = match d.name { _ => { ${concat(${d.name}, Shadow)} }; }
+          let has_path = match d.name {
+              _ => { ${for opt in args.entries((proto_path = $path:literal)) { set }} };
+          }
+          {
+              ${d.outer_attrs}
+              ${d.vis} struct ${d.name} ${d.where_clause} {
+                  ${for field in d.fields sep(,) {
+                      ${for attr in field.attrs(#[$($contents:tt)*])
+                        let retained = match attr.contents {
+                            (proto($($args:tt)*)) => {};
+                            _ => { #[${attr.contents}] };
+                        }
+                        { $retained }}
+                      ${field.vis} ${field.name}: ${field.ty}
+                  }}
+              }
+
+              ${d.vis} struct $shadow<'a> {
+                  ${for field in d.fields {
+                      ${field.name}: <${field.ty} as ::proto_rs::ProtoEncode>::Shadow<'a>,
+                  }}
+                  __proto_phantom: ::core::marker::PhantomData<&'a ()>,
+              }
+
+              impl<'a> ::proto_rs::ProtoExt for $shadow<'a> {
+                  const KIND: ::proto_rs::ProtoKind = ::proto_rs::ProtoKind::Message;
+              }
+
+              impl<'a> ::proto_rs::ProtoShadowEncode<'a, ${d.name}> for $shadow<'a> {
+                  fn from_sun(value: &'a ${d.name}) -> Self {
+                      Self {
+                          ${for field in d.fields {
+                              ${field.name}: <<${field.ty} as ::proto_rs::ProtoEncode>::Shadow<'a>
+                                  as ::proto_rs::ProtoShadowEncode<'a, ${field.ty}>>::from_sun(&value.${field.name}),
+                          }}
+                          __proto_phantom: ::core::marker::PhantomData,
+                      }
+                  }
+              }
+
+              impl<'a> ::proto_rs::ProtoArchive for $shadow<'a> {
+                  fn is_default(&self) -> bool { unimplemented!() }
+
+                  fn archive<const TAG: u32>(&self, w: &mut impl ::proto_rs::RevWriter) {
+                      unimplemented!()
+                  }
+              }
+
+              impl ::proto_rs::ProtoExt for ${d.name} {
+                  const KIND: ::proto_rs::ProtoKind = ::proto_rs::ProtoKind::Message;
+              }
+
+              impl ::proto_rs::ProtoArchive for ${d.name} {
+                  fn is_default(&self) -> bool { unimplemented!() }
+
+                  fn archive<const TAG: u32>(&self, w: &mut impl ::proto_rs::RevWriter) {
+                      unimplemented!()
+                  }
+              }
+
+              impl ::proto_rs::ProtoEncode for ${d.name} {
+                  type Shadow<'a> = $shadow<'a>;
+              }
+
+              impl ::proto_rs::ProtoDefault for ${d.name} {
+                  fn proto_default() -> Self {
+                      Self {
+                          ${for field in d.fields {
+                              ${field.name}: <${field.ty} as ::proto_rs::ProtoDefault>::proto_default(),
+                          }}
+                      }
+                  }
+              }
+
+              impl ::proto_rs::ProtoDecoder for ${d.name} {
+                  fn merge_field(
+                      value: &mut Self, tag: u32, wire_type: ::proto_rs::encoding::WireType,
+                      buf: &mut impl ::proto_rs::bytes::Buf, ctx: ::proto_rs::encoding::DecodeContext,
+                  ) -> Result<(), ::proto_rs::DecodeError> { unimplemented!() }
+
+                  fn merge(
+                      &mut self, wire_type: ::proto_rs::encoding::WireType,
+                      buf: &mut impl ::proto_rs::bytes::Buf, ctx: ::proto_rs::encoding::DecodeContext,
+                  ) -> Result<(), ::proto_rs::DecodeError> { unimplemented!() }
+              }
+
+              impl ::proto_rs::ProtoDecode for ${d.name} {
+                  type ShadowDecoded = Self;
+              }
+
+              impl ::proto_rs::ProtoShadowDecode<${d.name}> for ${d.name} {
+                  fn to_sun(self) -> Result<${d.name}, ::proto_rs::DecodeError> { Ok(self) }
+              }
+
+              ${let [] = has_path.entries((set)) {
+                  #[cfg(feature = "build-schemas")]
+                  impl ::proto_rs::schemas::ProtoIdentifiable for ${d.name} {
+                      const PROTO_IDENT: ::proto_rs::schemas::ProtoIdent = ::proto_rs::schemas::ProtoIdent {
+                          module_path: ::core::module_path!(),
+                          name: stringify!(${d.name}),
+                          proto_package_name: "",
+                          proto_file_path: "",
+                          proto_type: Self::PROTO_TYPE,
+                          generics: &[],
+                      };
+                      const PROTO_TYPE: ::proto_rs::schemas::ProtoType =
+                          ::proto_rs::schemas::ProtoType::Message(stringify!(${d.name}));
+                  }
+              }}
+          }}
+    } reads {
+        ${for opt in args.entries((proto_path = $path:literal)) { note(${opt.head}, proto_path); }}
+        ${for field in d.fields
+          for attr in field.attrs(#[proto($($args:tt)*)])
+          for opt in attr.args.entries((tag = $value:literal)) { note(${opt.head}, tag); }}
+    };
+}

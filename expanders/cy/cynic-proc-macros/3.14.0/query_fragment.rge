@@ -1,0 +1,71 @@
+macro_rules! QueryFragment {
+    derive() ($s:named_struct) => {
+        ${when any { for field in s.fields }
+          let [] = s.options(cynic, (graphql_type $($rest:tt)*))
+          let [] = s.options(cynic, (schema_module = $value:literal))
+          let [] = s.options(cynic, (variables = $value:literal))
+          let root = match s.name {
+              _ => {
+                  ${let [] = s.options(cynic, (schema_module = $path:path)) { (schema) }}
+                  ${let [option] = s.options(cynic, (schema_module = $path:path)) { (${option.path}) }}
+              };
+          }
+          let vars = match s.name {
+              _ => {
+                  ${for opt in s.options(cynic, (variables = $($rest:tt)*)) { (${opt.rest}) }}
+              };
+          }
+          let details = match vars {
+              () => { ($root) (()) };
+              (($name:ident)) => { ($root) (${concat($name, Fields)}) };
+              _ => {};
+          }
+          let generated = match details {
+              ((($m:path)) ($fields:ty)) => {
+                  impl ${s.impl_generics} ::cynic::QueryFragment for ${s.name}${s.type_generics} ${s.where_clause} {
+                      type SchemaType = $m::${s.name};
+                      type VariablesFields = $fields;
+                      const TYPE: Option<&'static str> = Some(stringify!(${s.name}));
+                      fn query(builder: ::cynic::queries::SelectionBuilder<'_, Self::SchemaType, Self::VariablesFields>) {
+                          unimplemented!()
+                      }
+                      fn name() -> Option<::std::borrow::Cow<'static, str>> {
+                          Some(::std::borrow::Cow::Borrowed(stringify!(${s.name})))
+                      }
+                  }
+              };
+              _ => {};
+          }
+          { $generated }}
+    } reads {
+        ${for attr in s.attrs(#[cynic($($args:tt)*)])
+          for opt in attr.args.entries(
+              (schema_module = $value:literal), (schema_module = $value:path), (schema_path = $value:literal),
+              (schema = $value:literal), (graphql_type = $value:literal), (variables = $value:literal),
+              (variables = $value:path), (no_deserialize), (rename_all = $value:literal)
+          )
+          let help = match opt.head {
+              (schema_module) => {
+                  note(${opt.head}, schema_module);
+                  ${let read = match opt.value {
+                      ($path:literal) => { path_in_string($path, module); };
+                      _ => {};
+                  } { $read }}
+              };
+              (schema_path) => { note(${opt.head}, schema_path); };
+              (schema) => { note(${opt.head}, schema); };
+              (graphql_type) => { note(${opt.head}, graphql_type); };
+              (variables) => {
+                  note(${opt.head}, variables);
+                  ${let read = match opt.value {
+                      ($path:literal) => { path_in_string($path, type); };
+                      _ => { ty(${opt.value}); };
+                  } { $read }}
+              };
+              (no_deserialize) => { note(${opt.head}, no_deserialize); };
+              (rename_all) => { note(${opt.head}, rename_all); };
+              _ => {};
+          }
+          { $help }}
+    };
+}

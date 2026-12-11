@@ -1,0 +1,58 @@
+macro_rules! procedure {
+    attr($($args:tt)*) ($f:fn_item) => {
+        $f
+        ${
+          let signature = match f {
+              ($(#[$attr:meta])* $vis:vis fn $name:ident ($($params:tt)+) -> $ret:ty $body:block) => {
+                  (($params), ($ret))
+              };
+              ($(#[$attr:meta])* $vis:vis fn $name:ident ($($params:tt)+) $body:block) => {
+                  (($params), (()))
+              };
+              _ => {};
+          }
+          let [details] = signature.entries(((($($params:tt)+), ($ret:ty))))
+          let parameters = match details.params { _ => { ${details.params} }; }
+          let ret = match details.ret { _ => { ${details.ret} }; }
+          {
+              #[allow(non_camel_case_types)]
+              ${f.vis} struct ${f.name} { _never: ::core::convert::Infallible }
+
+              impl spacetimedb::rt::ExplicitNames for ${f.name} {
+                  fn explicit_names() -> spacetimedb::spacetimedb_lib::ExplicitNames {
+                      let mut names = spacetimedb::spacetimedb_lib::ExplicitNames::default();
+                      ${for opt in args.entries((name = $value:literal)) {
+                          names.insert_function(stringify!(${f.name}), ${opt.value});
+                      }}
+                      names
+                  }
+              }
+
+              impl ${f.name} {
+                  fn invoke(ctx: &mut spacetimedb::ProcedureContext, args: &[u8]) -> spacetimedb::ProcedureResult {
+                      unimplemented!()
+                  }
+              }
+
+              impl spacetimedb::rt::FnInfo for ${f.name} {
+                  type Invoke = spacetimedb::rt::ProcedureFn;
+                  type FnKind = spacetimedb::rt::FnKindProcedure<$ret>;
+                  const NAME: &'static str = stringify!(${f.name});
+                  const ARG_NAMES: &'static [Option<&'static str>] = &[
+                      ${for arg in parameters.entries(($name:ident : $ty:ty)) {
+                          Some(stringify!(${arg.name})),
+                      }}
+                  ];
+                  const INVOKE: Self::Invoke = ${f.name}::invoke;
+
+                  fn return_type(
+                      ts: &mut impl spacetimedb::sats::typespace::TypespaceBuilder,
+                  ) -> Option<spacetimedb::sats::AlgebraicType> {
+                      Some(<$ret as spacetimedb::SpacetimeType>::make_type(ts))
+                  }
+              }
+          }}
+    } reads {
+        ${for opt in args.entries((name = $name:literal)) { note(${opt.head}, export_name); }}
+    };
+}

@@ -1,0 +1,58 @@
+macro_rules! extend_targets {
+    attr() ($s:enum_item) => {
+        ${let plain = match s.impl_generics { () => { yes }; _ => {}; }
+          let [_] = plain.entries((yes))
+          when none {
+              for v in s.variants
+              let unit = match v {
+                  ($(#[$attrs:meta])* $name:ident) => { yes };
+                  _ => {};
+              }
+              let [] = unit.entries((yes))
+          }
+          {
+              #[derive(strum::EnumString, strum::EnumIter, Default, strum::Display, Clone, PartialEq, clap::ValueEnum)]
+              #[strum(serialize_all = "lowercase")]
+              pub enum ${s.name} {
+                  AllPackages,
+                  Crates,
+                  Examples,
+                  #[default]
+                  Workspace,
+                  ${for v in s.variants {
+                      ${for attr in v.attrs(#[$($tokens:tt)*])
+                        let kept = match attr.tokens {
+                            (alias($($args:tt)*)) => {};
+                            _ => { #[${attr.tokens}] };
+                        }
+                        { $kept }}
+                      ${v.name},
+                  }}
+              }
+
+
+              impl std::convert::TryInto<tracel_xtask::commands::Target> for ${s.name} {
+                  type Error = anyhow::Error;
+
+                  fn try_into(self) -> Result<tracel_xtask::commands::Target, Self::Error> {
+                      match self {
+                          Self::AllPackages => Ok(tracel_xtask::commands::Target::AllPackages),
+                          Self::Crates => Ok(tracel_xtask::commands::Target::Crates),
+                          Self::Examples => Ok(tracel_xtask::commands::Target::Examples),
+                          Self::Workspace => Ok(tracel_xtask::commands::Target::Workspace),
+                          ${for v in s.variants
+                            let [alias] = v.attrs(#[alias($target:ident)])
+                            { Self::${v.name} => Ok(tracel_xtask::commands::Target::${alias.target}), }}
+                          _ => Err(anyhow::anyhow!("{} target is not supported.", self)),
+                      }
+                  }
+              }
+          }}
+    } reads {
+        ${for v in s.variants for attr in v.attrs(#[$name:ident($target:ident)])
+          for opt in attr.name.entries((alias)) {
+              note(${opt.head}, alias);
+              expr(tracel_xtask::commands::Target::${attr.target});
+          }}
+    };
+}

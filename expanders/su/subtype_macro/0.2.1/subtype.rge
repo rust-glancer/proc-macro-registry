@@ -1,0 +1,84 @@
+macro_rules! subtype {
+    attr($($args:tt)*) ($item:tuple_struct) => {
+        ${let bounds = match args {
+              (min = $min:literal, max = $max:literal $(,)?) => { ($min, $max) };
+              (max = $max:literal, min = $min:literal $(,)?) => { ($min, $max) };
+              _ => {};
+          }
+          let [bounds] = bounds.entries((($min:literal, $max:literal)))
+          let generics = match item.impl_generics { () => { plain }; _ => {}; }
+          let [_] = generics.entries((plain))
+          let [field] = item.fields
+          {
+            ${item.outer_attrs}
+            ${when none { for attr in item.attrs(#[repr(transparent $(,)?)]) } { #[repr(transparent)] }}
+            ${item.vis} struct ${item.name}(${field.outer_attrs} ${field.vis} ${field.ty});
+            impl ${item.name} {
+                pub const MIN: ${field.ty} = ${bounds.min};
+                pub const MAX: ${field.ty} = ${bounds.max};
+
+                pub fn new(value: ${field.ty}) -> Result<Self, ::subtype_rs::SubtypeError<${field.ty}>> {
+                    if value < Self::MIN {
+                        Err(::subtype_rs::SubtypeError::BelowMinimum(value))
+                    } else if value > Self::MAX {
+                        Err(::subtype_rs::SubtypeError::AboveMaximum(value))
+                    } else {
+                        Ok(Self(value))
+                    }
+                }
+
+                pub fn into_inner(self) -> ${field.ty} {
+                    self.0
+                }
+
+                pub fn min_value() -> ${field.ty} {
+                    Self::MIN
+                }
+
+                pub fn max_value() -> ${field.ty} {
+                    Self::MAX
+                }
+            }
+
+            impl ::core::convert::TryFrom<${field.ty}> for ${item.name} {
+                type Error = ::subtype_rs::SubtypeError<${field.ty}>;
+
+                fn try_from(value: ${field.ty}) -> Result<Self, Self::Error> {
+                    Self::new(value)
+                }
+            }
+
+            impl ::core::convert::From<${item.name}> for ${field.ty} {
+                fn from(value: ${item.name}) -> Self {
+                    value.0
+                }
+            }
+
+            impl ::core::ops::Deref for ${item.name} {
+                type Target = ${field.ty};
+
+                fn deref(&self) -> &Self::Target {
+                    &self.0
+                }
+            }
+
+            impl ::core::convert::AsRef<${field.ty}> for ${item.name} {
+                fn as_ref(&self) -> &${field.ty} {
+                    &self.0
+                }
+            }
+
+            impl ::core::borrow::Borrow<${field.ty}> for ${item.name} {
+                fn borrow(&self) -> &${field.ty} {
+                    &self.0
+                }
+            }
+
+            impl ::core::fmt::Display for ${item.name} {
+                fn fmt(&self, formatter: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+                    ::core::fmt::Display::fmt(&self.0, formatter)
+                }
+            }
+          }}
+    };
+}

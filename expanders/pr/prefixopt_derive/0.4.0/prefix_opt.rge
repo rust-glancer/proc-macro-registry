@@ -1,0 +1,100 @@
+macro_rules! PrefixOpt {
+    derive() ($owner:named_struct) => {
+        ${let simple = match owner.impl_generics { () => { yes }; _ => {}; }
+          let [_] = simple.entries((yes))
+          {
+            const ${concat(_IMPL_PREFIXOPT_FOR_, ${owner.name})}: () = {
+                pub struct ${concat(PREFIXOPT_FOR_, ${owner.name})} {
+                    ${for field in owner.fields {
+                        ${field.name}: <${field.ty} as ::prefixopt::PrefixOpt>::Container,
+                    }}
+                }
+
+                impl ::prefixopt::PrefixOptContainer for ${concat(PREFIXOPT_FOR_, ${owner.name})} {
+                    type Parsed = ${owner.name};
+
+                    fn concat_prefix(prefix: &::prefixopt::concat_ref::ConcatRef<&dyn ::std::fmt::Display>) -> Self {
+                        Self {
+                            ${for field in owner.fields {
+                                ${field.name}: <<${field.ty} as ::prefixopt::PrefixOpt>::Container
+                                    as ::prefixopt::PrefixOptContainer>::concat_prefix(
+                                    &prefix.append(&stringify!(${field.name}))
+                                ),
+                            }}
+                        }
+                    }
+
+                    fn as_arguments(&self) -> ::prefixopt::Args {
+                        let mut args = ::prefixopt::Args::default();
+                        ${for field in owner.fields {
+                            args.extend(::prefixopt::PrefixOptContainer::as_arguments(&self.${field.name}));
+                        }}
+                        args
+                    }
+
+                    fn override_arguments(
+                        &self, mut parsed: Self::Parsed, matches: &::clap::ArgMatches
+                    ) -> Option<Self::Parsed> {
+                        ${for field in owner.fields {
+                            parsed.${field.name} = ::prefixopt::PrefixOptContainer::override_arguments(
+                                &self.${field.name}, parsed.${field.name}, matches
+                            )?;
+                        }}
+                        Some(parsed)
+                    }
+                }
+
+                impl ::prefixopt::PrefixOpt for ${owner.name} {
+                    type Container = ${concat(PREFIXOPT_FOR_, ${owner.name})};
+                }
+            };
+        }}
+    };
+
+    derive() ($owner:enum_item) => {
+        ${let simple = match owner.impl_generics { () => { yes }; _ => {}; }
+          let [_] = simple.entries((yes))
+          when none { for variant in owner.variants for field in variant.fields }
+          {
+            const ${concat(_IMPL_PREFIXOPT_FOR_, ${owner.name})}: () = {
+                pub struct ${concat(PREFIXOPT_FOR_, ${owner.name})} {
+                    ${for variant in owner.variants {
+                        ${variant.name}: String,
+                        ${concat(${variant.name}, _group)}: String,
+                    }}
+                }
+
+                impl ::prefixopt::PrefixOptContainer for ${concat(PREFIXOPT_FOR_, ${owner.name})} {
+                    type Parsed = ${owner.name};
+
+                    fn concat_prefix(prefix: &::prefixopt::concat_ref::ConcatRef<&dyn ::std::fmt::Display>) -> Self {
+                        Self {
+                            ${for variant in owner.variants {
+                                ${variant.name}: prefix.append(&stringify!(${variant.name})).into(),
+                                ${concat(${variant.name}, _group)}:
+                                    prefix.append(&stringify!(${concat(${variant.name}, _group)})).into(),
+                            }}
+                        }
+                    }
+
+                    fn as_arguments(&self) -> ::prefixopt::Args { unimplemented!() }
+
+                    fn override_arguments(
+                        &self, parsed: Self::Parsed, matches: &::clap::ArgMatches
+                    ) -> Option<Self::Parsed> {
+                        ${for variant in owner.variants {
+                            if matches.is_present(&self.${concat(${variant.name}, _group)}) {
+                                return Some(${owner.name}::${variant.name});
+                            }
+                        }}
+                        Some(parsed)
+                    }
+                }
+
+                impl ::prefixopt::PrefixOpt for ${owner.name} {
+                    type Container = ${concat(PREFIXOPT_FOR_, ${owner.name})};
+                }
+            };
+        }}
+    };
+}

@@ -1,0 +1,42 @@
+macro_rules! Atom {
+    derive() ($d:struct_or_enum) => {
+        #[automatically_derived]
+        impl ${d.impl_generics} ::bounce::Atom for ${d.name}${d.type_generics} ${d.where_clause} {
+            fn apply(self: ::std::rc::Rc<Self>, notion: ::std::rc::Rc<dyn ::std::any::Any>) -> ::std::rc::Rc<Self> {
+                ${for option in d.options(bounce, (with_notion($($types:tt)*)))
+                  for notion_type in option.types.entries(($ty:ty))
+                  {
+                      let notion = match notion.downcast::<${notion_type.ty}>() {
+                          Ok(value) => return ::bounce::WithNotion::<${notion_type.ty}>::apply(self, value),
+                          Err(notion) => notion,
+                      };
+                  }}
+                self
+            }
+
+            fn notion_ids(&self) -> ::std::vec::Vec<::std::any::TypeId> {
+                vec![
+                    ${for option in d.options(bounce, (with_notion($($types:tt)*)))
+                      for notion_type in option.types.entries(($ty:ty))
+                      { ::std::any::TypeId::of::<${notion_type.ty}>(), }}
+                ]
+            }
+
+            ${when any { for observed in d.options(bounce, (observed)) } {
+                fn changed(self: ::std::rc::Rc<Self>) {
+                    ::bounce::Observed::changed(self);
+                }
+            }}
+        }
+    } reads {
+        ${for helper in d.attrs(#[bounce($($options:tt)*)])
+          {
+              ${for option in helper.options.entries((observed)) {
+                  note(${option.head}, observed, ::bounce::Observed);
+              }}
+              ${for option in helper.options.entries((with_notion($($types:tt)*))) {
+                  note(${option.head}, with_notion, ::bounce::WithNotion);
+              }}
+          }}
+    };
+}

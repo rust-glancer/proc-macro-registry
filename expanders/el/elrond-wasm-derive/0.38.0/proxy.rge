@@ -1,0 +1,48 @@
+macro_rules! proxy {
+    attr() ($(#[$attrs:meta])* $vis:vis trait $owner:ident {
+        $(#[endpoint $(($export:ident))?] fn $name:ident(&self) $(-> $result:ty)?;)*
+    }) => {
+        pub trait $owner: elrond_wasm::contract_base::ContractBase + Sized {}
+
+        pub trait ProxyTrait: elrond_wasm::contract_base::ProxyObjBase + Sized {
+            $(
+                fn $name(&mut self) -> elrond_wasm::types::ContractCallNoPayment<Self::Api, ($($result)?)> {
+                    unimplemented!()
+                }
+            )*
+        }
+
+        pub struct Proxy<A>
+        where
+            A: elrond_wasm::api::VMApi + 'static,
+        {
+            pub address: elrond_wasm::types::ManagedOption<A, elrond_wasm::types::ManagedAddress<A>>,
+        }
+
+        impl<A> elrond_wasm::contract_base::ProxyObjBase for Proxy<A>
+        where
+            A: elrond_wasm::api::VMApi + 'static,
+        {
+            type Api = A;
+
+            fn new_proxy_obj() -> Self {
+                Proxy { address: elrond_wasm::types::ManagedOption::none() }
+            }
+
+            fn contract(mut self, address: elrond_wasm::types::ManagedAddress<Self::Api>) -> Self {
+                self.address = elrond_wasm::types::ManagedOption::some(address);
+                self
+            }
+
+            fn extract_opt_address(&mut self) -> elrond_wasm::types::ManagedOption<Self::Api, elrond_wasm::types::ManagedAddress<Self::Api>> {
+                core::mem::replace(&mut self.address, elrond_wasm::types::ManagedOption::none())
+            }
+
+            fn extract_address(&mut self) -> elrond_wasm::types::ManagedAddress<Self::Api> {
+                self.extract_opt_address().unwrap_or_sc_panic(elrond_wasm::err_msg::RECIPIENT_ADDRESS_NOT_SET)
+            }
+        }
+
+        impl<A> ProxyTrait for Proxy<A> where A: elrond_wasm::api::VMApi + 'static {}
+    };
+}

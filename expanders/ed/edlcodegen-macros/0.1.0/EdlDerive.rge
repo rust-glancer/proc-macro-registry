@@ -1,0 +1,93 @@
+macro_rules! EdlDerive {
+    derive() ($item:named_struct) => {
+        ${let shape = match item.impl_generics { () => { supported }; _ => {}; }
+          let [_] = shape.entries((supported))
+          let [target] = item.attrs(#[target_struct($target:path)]) {
+            impl ::core::convert::From<${target.target}> for ${item.name} {
+                fn from(src: ${target.target}) -> Self {
+                    Self {
+                        ${for field in item.fields {
+                            ${field.name}: ${let assignment = match field.ty {
+                                ([$inner:ty; $size:expr]) => {
+                                    {
+                                        assert_eq!(src.${field.name}.len(), $size);
+                                        ::core::array::from_fn(|index| src.${field.name}[index].clone().into())
+                                    }
+                                };
+                                (Option<$inner:ident>) => { src.${field.name}.map(|inner| { ${when any { for attr in field.attrs(boxed_inner_target) } { (*inner).into() }} ${when none { for attr in field.attrs(boxed_inner_target) } { inner.into() }} }) };
+                                (Vec<$inner:ident>) => {
+                                    src.${field.name}.into_iter().map(|inner| { ${when any { for attr in field.attrs(boxed_inner_target) } { (*inner).into() }} ${when none { for attr in field.attrs(boxed_inner_target) } { inner.into() }} }).collect()
+                                };
+                                (Box<$inner:ident>) => {
+                                    { let inner = *src.${field.name}; Box::new(${when any { for attr in field.attrs(boxed_inner_target) } { (*inner).into() }} ${when none { for attr in field.attrs(boxed_inner_target) } { inner.into() }}) }
+                                };
+                                ($ty:ident) => {
+                                    ${when any { for attr in field.attrs(boxed_target) } { (*src.${field.name}).into() }}
+                                    ${when none { for attr in field.attrs(boxed_target) } { src.${field.name}.into() }}
+                                };
+                                _ => { ::core::unimplemented!() };
+                            } {
+                                ${assignment}
+                            }},
+                        }}
+                    }
+                }
+            }
+
+            impl ::core::convert::From<${item.name}> for ${target.target} {
+                fn from(src: ${item.name}) -> Self {
+                    Self {
+                        ${for field in item.fields {
+                            ${field.name}: ${let assignment = match field.ty {
+                                ([$inner:ty; $size:expr]) => {
+                                    src.${field.name}.iter().map(|value| value.clone().into()).collect::<Vec<_>>()
+                                };
+                                (Option<$inner:ident>) => { src.${field.name}.map(|inner| { ${when any { for attr in field.attrs(boxed_inner_target) } { Box::new(inner.into()) }} ${when none { for attr in field.attrs(boxed_inner_target) } { inner.into() }} }) };
+                                (Vec<$inner:ident>) => {
+                                    src.${field.name}.into_iter().map(|inner| { ${when any { for attr in field.attrs(boxed_inner_target) } { Box::new(inner.into()) }} ${when none { for attr in field.attrs(boxed_inner_target) } { inner.into() }} }).collect()
+                                };
+                                (Box<$inner:ident>) => {
+                                    { let inner = *src.${field.name}; Box::new(${when any { for attr in field.attrs(boxed_inner_target) } { Box::new(inner.into()) }} ${when none { for attr in field.attrs(boxed_inner_target) } { inner.into() }}) }
+                                };
+                                ($ty:ident) => {
+                                    ${when any { for attr in field.attrs(boxed_target) } { Box::new(src.${field.name}.into()) }}
+                                    ${when none { for attr in field.attrs(boxed_target) } { src.${field.name}.into() }}
+                                };
+                                _ => { ::core::unimplemented!() };
+                            } {
+                                ${assignment}
+                            }},
+                        }}
+                    }
+                }
+            }
+        }}
+    };
+
+    derive() ($item:enum_item) => {
+        ${let shape = match item.impl_generics { () => { supported }; _ => {}; }
+          let [_] = shape.entries((supported))
+          let [target] = item.attrs(#[target_enum($target:path)])
+          when none {
+              for variant in item.variants
+              when any { for field in variant.fields }
+          } {
+            impl ::core::convert::From<${target.target}> for ${item.name} {
+                fn from(src: ${target.target}) -> Self {
+                    match src.0 as u32 {
+                        ${for variant in item.variants {
+                            x if x == Self::${variant.name} as u32 => Self::${variant.name},
+                        }}
+                        _ => ::core::panic!("Invalid enum value: {}", src.0),
+                    }
+                }
+            }
+
+            impl ::core::convert::From<${item.name}> for ${target.target} {
+                fn from(src: ${item.name}) -> Self {
+                    Self(src as u32)
+                }
+            }
+        }}
+    };
+}

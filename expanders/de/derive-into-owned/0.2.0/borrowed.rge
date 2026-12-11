@@ -1,0 +1,55 @@
+macro_rules! Borrowed {
+    derive() ($d:named_struct) => {
+        ${let owner = match d.impl_generics {
+              () => { normal };
+              (<$lt:lifetime>) => { borrowed };
+              _ => {};
+          }
+          let [shape] = owner.entries((normal), (borrowed))
+          let return_generic = match shape.head {
+              (borrowed) => { <'__borrowedgen> };
+              _ => {};
+          }
+          {
+              impl ${d.impl_generics} ${d.name}${d.type_generics} ${d.where_clause} {
+                  pub fn borrowed<'__borrowedgen>(&'__borrowedgen self) -> ${d.name}${return_generic} {
+                      ${d.name} {
+                          ${for f in d.fields
+                            let conversion = match f.ty {
+                            (Cow<$lt:lifetime, $ty:ty>) => { ::std::borrow::Cow::Borrowed(self.${f.name}.as_ref()) };
+                            (std::borrow::Cow<$lt:lifetime, $ty:ty>) => { ::std::borrow::Cow::Borrowed(self.${f.name}.as_ref()) };
+                            (::std::borrow::Cow<$lt:lifetime, $ty:ty>) => { ::std::borrow::Cow::Borrowed(self.${f.name}.as_ref()) };
+                            (borrow::Cow<$lt:lifetime, $ty:ty>) => { ::std::borrow::Cow::Borrowed(self.${f.name}.as_ref()) };
+                            (Option<Cow<$lt:lifetime, $ty:ty>>) => { self.${f.name}.as_ref().map(|inner| ::std::borrow::Cow::Borrowed(inner.as_ref())) };
+                            (Vec<Cow<$lt:lifetime, $ty:ty>>) => { self.${f.name}.iter().map(|inner| ::std::borrow::Cow::Borrowed(inner.as_ref())).collect() };
+                            ($($part:ident)::+ <$lt:lifetime $(, $ty:ty)*>) => { self.${f.name}.borrowed() };
+                            ($($part:ident)::+) => { self.${f.name}.clone() };
+                            (Option<$ty:ident>) => { self.${f.name}.clone() };
+                            (Vec<$ty:ident>) => { self.${f.name}.clone() };
+                            _ => { unimplemented!() };
+                            }
+                            { ${f.name}: ${conversion}, }}
+                      }
+                  }
+              }
+          }}
+    };
+
+    derive() ($d:enum_item) => {
+        ${let supported = match d.where_clause { () => { yes }; _ => {}; }
+          let [_] = supported.entries((yes))
+          let generics = match d.impl_generics {
+              () => { (()) };
+              (<$lt:lifetime>) => { ((<'__borrowedgen>)) };
+              _ => {};
+          }
+          let [returned] = generics.entries(((($($args:tt)*))))
+          {
+              impl ${d.impl_generics} ${d.name}${d.type_generics} {
+                  pub fn borrowed<'__borrowedgen>(&'__borrowedgen self) -> ${d.name}${returned.args} {
+                      ::core::unimplemented!()
+                  }
+              }
+          }}
+    };
+}

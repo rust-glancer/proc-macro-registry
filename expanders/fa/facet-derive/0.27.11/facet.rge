@@ -1,0 +1,109 @@
+macro_rules! Facet {
+    derive() ($d:struct_or_enum) => {
+        ${let parameters = match d.impl_generics {
+            () => { (<'__facet>) () };
+            (<$t:ident>) => { (<'__facet, $t>) (where $t: ::facet::Facet<'__facet>) };
+            (<$t:ident, $u:ident>) => {
+                (<'__facet, $t, $u>) (where $t: ::facet::Facet<'__facet>, $u: ::facet::Facet<'__facet>)
+            };
+            (<$lt:lifetime>) => { (<'__facet, $lt>) (where $lt: '__facet, '__facet: $lt) };
+            _ => {};
+        }
+        let [g] = parameters.entries((($($impl:tt)*) ($($where_clause:tt)*)))
+        let [] = d.where_clause.entries((where $($predicates:tt)*))
+        let plain = match d {
+            ($(#[$attr:meta])* $vis:vis enum $name:ident $($rest:tt)*) => {};
+            _ => {
+                ${let [] = d.attrs(facet)
+                  when none {
+                      for field in d.fields
+                      let positional = match field {
+                          ($(#[$attr:meta])* $vis:vis $ty:ty) => { (positional) };
+                          _ => {};
+                      }
+                      let [_] = positional.entries(((positional)))
+                  }
+                  when none {
+                      for field in d.fields
+                      for attr in field.attrs(#[facet($($args:tt)*)])
+                      for opt in attr.args.entries(($key:ident $($args:tt)*))
+                      let extra = match opt.key { (rename) => {}; _ => { (extra) }; }
+                      let [_] = extra.entries(((extra)))
+                  }
+                  let shape = match d {
+                      ($(#[$attr:meta])* $vis:vis struct $name:ident ;) => { (Unit) };
+                      _ => {
+                          ${let concrete = match d.type_generics { () => { (concrete) }; _ => {}; }
+                            let [_] = concrete.entries(((concrete))) { (Struct) }}
+                      };
+                  }
+                  { $shape }}
+            };
+        }
+        {
+            #[automatically_derived]
+            unsafe impl ${g.impl} ::facet::Facet<'__facet> for ${d.name}${d.type_generics} ${g.where_clause} {
+                const VTABLE: &'static ::facet::ValueVTable = &const {
+                    ::facet::value_vtable!(Self, |f, _opts| ::core::fmt::Write::write_str(f, stringify!(${d.name})))
+                };
+                const SHAPE: &'static ::facet::Shape<'static> = ${let body = match plain {
+                    (($kind:ident)) => {
+                        &const {
+                            let fields: &'static [::facet::Field] = &const {[
+                                ${for field in d.fields
+                                  let overrides = match field.name {
+                                      _ => {
+                                          ${for option in field.options(facet, (rename = $name:literal))
+                                            sep(,) { (${option.name}) }}
+                                      };
+                                  }
+                                  let key = match overrides.entry(name, (($name:literal))) {
+                                      ($key:literal) => { $key };
+                                      _ => { stringify!(${field.name}) };
+                                  }
+                                  {
+                                      ::facet::Field::builder()
+                                          .name($key)
+                                          .shape(::facet::shape_of(&|s: &Self| &s.${field.name}))
+                                          .offset(::core::mem::offset_of!(Self, ${field.name}))
+                                          .build(),
+                                  }}
+                            ]};
+                            ::facet::Shape::builder_for_sized::<Self>()
+                                .type_identifier(stringify!(${d.name}))
+                                .ty(::facet::Type::User(::facet::UserType::Struct(
+                                    ::facet::StructType::builder()
+                                        .repr(::facet::Repr::c())
+                                        .kind(::facet::StructKind::$kind)
+                                        .fields(fields)
+                                        .build()
+                                )))
+                                .build()
+                        }
+                    };
+                    _ => { unimplemented!() };
+                } { $body }};
+            }
+        }}
+    } reads {
+        ${for attr in d.attrs(#[facet($($args:tt)*)])
+          for option in attr.args.entries((rename_all = $value:literal), (transparent), (deny_unknown_fields), (invariants = $value:expr))
+          let help = match option.head {
+              (rename_all) => { note(${option.head}, rename_all); };
+              (transparent) => { note(${option.head}, transparent); };
+              (deny_unknown_fields) => { note(${option.head}, deny_unknown_fields); };
+              _ => { note(${option.head}, invariants); expr(${option.value}); };
+          } { $help }}
+        ${for field in d.all_fields
+          for attr in field.attrs(#[facet($($args:tt)*)])
+          for option in attr.args.entries((rename = $value:literal), (default = $value:expr), (default), (skip_serializing_if = $value:expr))
+          let help = match option.head {
+              (rename) => { note(${option.head}, rename); };
+              (default) => {
+                  note(${option.head}, default);
+                  ${let callback = match option.value { () => {}; _ => { expr(${option.value}); }; } { $callback }}
+              };
+              _ => { note(${option.head}, skip_serializing_if); expr(${option.value}); };
+          } { $help }}
+    };
+}

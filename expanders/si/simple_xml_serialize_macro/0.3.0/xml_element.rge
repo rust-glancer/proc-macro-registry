@@ -1,0 +1,152 @@
+macro_rules! xml_element {
+    attr($element:literal) ($d:named_struct) => {
+        ${
+          let generics = match d.impl_generics { () => { plain }; _ => {}; }
+          let [_] = generics.entries((plain))
+          let layout = match d {
+              _ => {
+                  ${when none {
+                      for f in d.fields
+                      let wrapped = match f.ty.last_segment { (Option<$inner:ty>) => { yes }; _ => {}; }
+                      let [_] = wrapped.entries((yes))
+                  } { plain }}
+              };
+          }
+          {
+              ${d.outer_attrs}
+              ${d.vis} struct ${d.name} {
+                  ${for f in d.fields {
+                      ${for attr in f.attrs(#[$meta:meta]) {
+                          ${let kept = match attr.meta {
+                                  (sxs_type_attr) => {};
+                                  (sxs_type_attr($($args:tt)*)) => {};
+                                  (sxs_type_element) => {};
+                                  (sxs_type_element($($args:tt)*)) => {};
+                                  (sxs_type_multi_element) => {};
+                                  (sxs_type_multi_element($($args:tt)*)) => {};
+                                  (sxs_type_raw) => {};
+                                  (sxs_type_raw($($args:tt)*)) => {};
+                                  (sxs_type_text) => {};
+                                  (sxs_type_text($($args:tt)*)) => {};
+                                  _ => { #[${attr.meta}] };
+                              }
+                              { ${kept} }}
+                      }}
+                      ${f.vis} ${f.name}: ${f.ty},
+                  }}
+              }
+
+              impl From<&${d.name}> for XMLElement {
+                  fn from(value: &${d.name}) -> Self {
+                      ${let [_] = layout.entries((plain)) {
+                          let mut new_element = XMLElement::new($element);
+                          ${for f in d.fields
+                            for matched in f.attrs(#[sxs_type_attr]) {
+                                new_element.add_attr(stringify!(${f.name}), &value.${f.name});
+                            }}
+                          ${for f in d.fields
+                            for option in f.attrs(#[sxs_type_attr(rename = $name:literal)]) {
+                                new_element.add_attr(${option.name}, &value.${f.name});
+                            }}
+                          ${for f in d.fields
+                            for matched in f.attrs(#[sxs_type_element]) {
+                                new_element.add_element(&value.${f.name});
+                            }}
+                          ${for f in d.fields
+                            for option in f.attrs(#[sxs_type_element(rename = $name:literal)]) {
+                                new_element.add_element(XMLElement::from(&value.${f.name}).name(${option.name}));
+                            }}
+                          ${for f in d.fields
+                            for matched in f.attrs(#[sxs_type_multi_element]) {
+                                new_element.add_elements(&value.${f.name});
+                            }}
+                          ${for f in d.fields
+                            for option in f.attrs(#[sxs_type_multi_element(rename = $name:literal)]) {
+                                new_element.add_elements_with_name(${option.name}, &value.${f.name});
+                            }}
+                          ${for f in d.fields
+                            for matched in f.attrs(#[sxs_type_raw]) {
+                                new_element.set_raw(&value.${f.name});
+                            }}
+                          ${for f in d.fields
+                            for option in f.attrs(#[sxs_type_raw(rename = $name:literal)]) {
+                                new_element.set_raw(&value.${f.name});
+                            }}
+                          ${for f in d.fields
+                            for matched in f.attrs(#[sxs_type_text]) {
+                                new_element.set_text(&value.${f.name});
+                            }}
+                          ${for f in d.fields
+                            for option in f.attrs(#[sxs_type_text(rename = $name:literal)]) {
+                                new_element.set_text(&value.${f.name});
+                            }}
+                          new_element
+                      }}
+                      ${let [] = layout.entries((plain)) { unimplemented!() }}
+                  }
+              }
+
+              impl From<${d.name}> for XMLElement {
+                  fn from(value: ${d.name}) -> Self {
+                      XMLElement::from(&value)
+                  }
+              }
+          }}
+    } reads {
+        ${for f in d.fields
+          for attr in f.attrs(#[$key:ident])
+          {
+              ${let note = match attr.key {
+                    (sxs_type_attr) => { note(${attr.key}, attribute); };
+                    (sxs_type_element) => { note(${attr.key}, element); };
+                    (sxs_type_multi_element) => { note(${attr.key}, children); };
+                    (sxs_type_raw) => { note(${attr.key}, raw); };
+                    (sxs_type_text) => { note(${attr.key}, text); };
+                    _ => {};
+                  }
+                  { ${note} }}
+          }}
+        ${for f in d.fields
+          for attr in f.attrs(#[$key:ident(rename = $name:literal)])
+          {
+              ${let note = match attr.key {
+                    (sxs_type_attr) => { note(${attr.key}, attribute); };
+                    (sxs_type_element) => { note(${attr.key}, element); };
+                    (sxs_type_multi_element) => { note(${attr.key}, children); };
+                    (sxs_type_raw) => { note(${attr.key}, raw); };
+                    (sxs_type_text) => { note(${attr.key}, text); };
+                    _ => {};
+                  }
+                  { ${note} }}
+          }}
+    };
+
+    attr($element:literal) ($d:tuple_struct) => {
+        ${
+          let generics = match d.impl_generics { () => { plain }; _ => {}; }
+          let [_] = generics.entries((plain))
+          {
+              $d
+
+              impl From<&${d.name}> for XMLElement {
+                  fn from(_: &${d.name}) -> Self { XMLElement::new($element) }
+              }
+
+              impl From<${d.name}> for XMLElement {
+                  fn from(value: ${d.name}) -> Self { XMLElement::from(&value) }
+              }
+          }}
+    };
+
+    attr($element:literal) ($d:unit_struct) => {
+        $d
+
+        impl From<&${d.name}> for XMLElement {
+            fn from(_: &${d.name}) -> Self { XMLElement::new($element) }
+        }
+
+        impl From<${d.name}> for XMLElement {
+            fn from(value: ${d.name}) -> Self { XMLElement::from(&value) }
+        }
+    };
+}

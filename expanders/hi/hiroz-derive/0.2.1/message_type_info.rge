@@ -1,0 +1,118 @@
+macro_rules! MessageTypeInfo {
+    derive() ($item:named_struct) => {
+        ${let supported = match item.impl_generics { () => { yes }; _ => {}; }
+          let [_] = supported.entries((yes))
+          let [attr] = item.options(ros_msg, (type_name = $name:literal)) {
+              impl ::hiroz::MessageTypeInfo for ${item.name} {
+                  fn type_name() -> &'static str {
+                      static NAME: ::std::sync::OnceLock<::std::string::String> = ::std::sync::OnceLock::new();
+                      NAME.get_or_init(|| {
+                          let mut parts = ${attr.name}.split('/');
+                          let package = parts.next().expect("ROS package name");
+                          let kind = parts.next().expect("ROS type kind");
+                          let name = parts.next().expect("ROS type name");
+                          ::std::format!("{package}::{kind}::dds_::{name}_")
+                      }).as_str()
+                  }
+
+                  fn type_hash() -> ::hiroz::entity::TypeHash {
+                      if !::hiroz::entity::TypeHash::is_supported() {
+                          return ::hiroz::entity::TypeHash::zero();
+                      }
+
+                      Self::message_schema()
+                          .and_then(|schema| schema.type_hash.as_deref().map(str::to_owned))
+                          .and_then(|hash| ::hiroz::entity::TypeHash::from_rihs_string(&hash))
+                          .unwrap_or_else(::hiroz::entity::TypeHash::zero)
+                  }
+
+                  fn message_schema() -> Option<::std::sync::Arc<::hiroz::dynamic::MessageSchema>> {
+                      static SCHEMA: ::std::sync::OnceLock<::std::sync::Arc<::hiroz::dynamic::MessageSchema>> =
+                          ::std::sync::OnceLock::new();
+                      Some(SCHEMA.get_or_init(|| {
+                          let canonical_name = ${attr.name};
+                          let mut parts = canonical_name.split('/');
+                          let package = parts.next().expect("ROS package name");
+                          let _kind = parts.next().expect("ROS type kind");
+                          let name = parts.next().expect("ROS type name");
+                          let mut schema = ::hiroz::dynamic::MessageSchema {
+                              type_name: canonical_name.to_string(),
+                              package: package.to_string(),
+                              name: name.to_string(),
+                              fields: ::std::vec![
+                                  ${for field in item.fields
+                                    let base = match field.ty {
+                                        ([$elem:ty; $len:literal]) => { ($elem) };
+                                        _ => {
+                                            ${let elem = match field.ty.last_segment {
+                                                (Vec<$inner:ty $(,)?>) => { $inner };
+                                                _ => { ${field.ty} };
+                                            } { ($elem) }}
+                                        };
+                                    }
+                                    let [ty] = base.entries((($value:ty)))
+                                    let kind = match ty.value {
+                                        (bool) => { ::hiroz::dynamic::FieldType::Bool };
+                                        (i8) => { ::hiroz::dynamic::FieldType::Int8 };
+                                        (u8) => { ::hiroz::dynamic::FieldType::Uint8 };
+                                        (i16) => { ::hiroz::dynamic::FieldType::Int16 };
+                                        (u16) => { ::hiroz::dynamic::FieldType::Uint16 };
+                                        (i32) => { ::hiroz::dynamic::FieldType::Int32 };
+                                        (u32) => { ::hiroz::dynamic::FieldType::Uint32 };
+                                        (i64) => { ::hiroz::dynamic::FieldType::Int64 };
+                                        (u64) => { ::hiroz::dynamic::FieldType::Uint64 };
+                                        (f32) => { ::hiroz::dynamic::FieldType::Float32 };
+                                        (f64) => { ::hiroz::dynamic::FieldType::Float64 };
+                                        (String) => { ::hiroz::dynamic::FieldType::String };
+                                        ($(::)?std::string::String) => { ::hiroz::dynamic::FieldType::String };
+                                        (usize) => { ::core::unimplemented!() };
+                                        (isize) => { ::core::unimplemented!() };
+                                        ($name:path) => {
+                                            ::hiroz::dynamic::FieldType::Message(
+                                                <${ty.value} as ::hiroz::MessageTypeInfo>::message_schema()
+                                                    .expect("derived nested message schema")
+                                            )
+                                        };
+                                        _ => { ::core::unimplemented!() };
+                                    }
+                                    let field_type = match field.ty {
+                                        ([$elem:ty; $len:literal]) => {
+                                            ::hiroz::dynamic::FieldType::Array(::std::boxed::Box::new($kind), $len)
+                                        };
+                                        _ => {
+                                            ${let wrapped = match field.ty.last_segment {
+                                                (Vec<$inner:ty $(,)?>) => {
+                                                    ::hiroz::dynamic::FieldType::Sequence(::std::boxed::Box::new($kind))
+                                                };
+                                                _ => { $kind };
+                                            } { $wrapped }}
+                                        };
+                                    } {
+                                        {
+                                            let name = ::core::stringify!(${field.name});
+                                            ::hiroz::dynamic::FieldSchema::new(name.strip_prefix("r#").unwrap_or(name), $field_type)
+                                        },
+                                    }}
+                              ],
+                              type_hash: None,
+                          };
+                          if ::hiroz::entity::TypeHash::is_supported() {
+                              use ::hiroz::dynamic::MessageSchemaTypeDescription;
+                              if let Ok(hash) = schema.compute_type_hash() {
+                                  schema.type_hash = Some(hash.to_rihs_string());
+                              }
+                          }
+                          ::std::sync::Arc::new(schema)
+                      }).clone())
+                  }
+              }
+
+              impl ::hiroz::WithTypeInfo for ${item.name} {}
+          }}
+    } reads {
+        ${for attr in item.attrs(#[ros_msg($($options:tt)*)])
+          for opt in attr.options.entries((type_name = $name:literal)) {
+              note(${opt.head}, type_name);
+          }}
+    };
+}

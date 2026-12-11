@@ -1,0 +1,65 @@
+macro_rules! pypropagate {
+    attr() (
+        $(#[$attr:meta])* $vis:vis fn $name:ident($py:ident: $python:ty $(, $($rest:tt)*)?) -> $ret:ty $body:block
+    ) => {
+        $(#[$attr])* $vis fn $name($py: $python $(, $($rest)*)?) -> $ret {
+            let _pyo3_opentelemetry_context_guard = pyo3_opentelemetry::attach_otel_context_from_python($py);
+            if let Err(e) = _pyo3_opentelemetry_context_guard { eprintln!("{}", e); }
+            $body
+        }
+    };
+
+    attr(on_context_extraction_failure = "print" $(,)?) (
+        $(#[$attr:meta])* $vis:vis fn $name:ident($py:ident: $python:ty $(, $($rest:tt)*)?) -> $ret:ty $body:block
+    ) => {
+        $(#[$attr])* $vis fn $name($py: $python $(, $($rest)*)?) -> $ret {
+            let _pyo3_opentelemetry_context_guard = pyo3_opentelemetry::attach_otel_context_from_python($py);
+            if let Err(e) = _pyo3_opentelemetry_context_guard { eprintln!("{}", e); }
+            $body
+        }
+    };
+
+    attr(on_context_extraction_failure = "ignore" $(,)?) (
+        $(#[$attr:meta])* $vis:vis fn $name:ident($py:ident: $python:ty $(, $($rest:tt)*)?) -> $ret:ty $body:block
+    ) => {
+        $(#[$attr])* $vis fn $name($py: $python $(, $($rest)*)?) -> $ret {
+            let _pyo3_opentelemetry_context_guard = pyo3_opentelemetry::attach_otel_context_from_python($py);
+            let _pyo3_opentelemetry_context_guard = _pyo3_opentelemetry_context_guard.ok();
+            $body
+        }
+    };
+
+    attr(on_context_extraction_failure = "py_error" $(,)?) (
+        $(#[$attr:meta])* $vis:vis fn $name:ident($py:ident: $python:ty $(, $($rest:tt)*)?) -> $ret:ty $body:block
+    ) => {
+        $(#[$attr])* $vis fn $name($py: $python $(, $($rest)*)?) -> $ret {
+            let _pyo3_opentelemetry_context_guard = pyo3_opentelemetry::attach_otel_context_from_python($py);
+            let _pyo3_opentelemetry_context_guard = _pyo3_opentelemetry_context_guard?;
+            $body
+        }
+    };
+
+    attr(on_context_extraction_failure = "trace" $(,)?) (
+        $(#[$attr:meta])* $vis:vis fn $name:ident($py:ident: $python:ty $(, $($rest:tt)*)?) -> $ret:ty $body:block
+    ) => {
+        $(#[$attr])* $vis fn $name($py: $python $(, $($rest)*)?) -> $ret {
+            let _pyo3_opentelemetry_context_guard = pyo3_opentelemetry::attach_otel_context_from_python($py);
+            if let Err(e) = _pyo3_opentelemetry_context_guard {
+                use ::pyo3_opentelemetry::__opentelemetry::trace::TraceContextExt;
+                let ctx = ::pyo3_opentelemetry::__opentelemetry::Context::current();
+                ctx.span().record_error(&e);
+            }
+            $body
+        }
+    };
+
+    attr(context_guard_name = $binding:literal, on_context_extraction_failure = "py_error" $(,)?) (
+        $(#[$attr:meta])* $vis:vis fn $name:ident($py:ident: $python:ty $(, $($rest:tt)*)?) -> $ret:ty $body:block
+    ) => {
+        $(#[$attr])* $vis fn $name($py: $python $(, $($rest)*)?) -> $ret {
+            let ${concat($binding, "")} = pyo3_opentelemetry::attach_otel_context_from_python($py);
+            let ${concat($binding, "")} = ${concat($binding, "")}?;
+            $body
+        }
+    };
+}

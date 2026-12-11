@@ -1,0 +1,65 @@
+macro_rules! Setter {
+    derive() ($s:named_struct) => {
+        impl ${s.impl_generics} ${s.name}${s.type_generics} ${s.where_clause} {
+            ${for f in s.fields
+              let settings = match f {
+                  _ => {
+                      ${for a in f.attrs(#[set($($opts:tt)*)])
+                        for opt in a.opts.entries((skip), (pub $(($scope:ident))?), (private), (crate), (super), (type($($tokens:tt)*)))
+                        let item = match opt.head {
+                            (skip) => { skip, };
+                            (private) => { private, };
+                            (crate) => { crate_scope, };
+                            (super) => { super_scope, };
+                            (pub) => {
+                                ${let scope = match opt.scope {
+                                    (crate) => { crate_scope, };
+                                    (super) => { super_scope, };
+                                    _ => {};
+                                } { $scope }}
+                            };
+                            (type) => { value(${opt.tokens}), };
+                            _ => {};
+                        } { $item }}
+                  };
+              }
+              let [] = settings.entries((skip))
+              let visibility = match f {
+                  _ => {
+                      ${let [_] = settings.entries((crate_scope)) { pub(crate) }}
+                      ${let [_] = settings.entries((super_scope)) { pub(super) }}
+                      ${let [] = settings.entries((private))
+                        let [] = settings.entries((crate_scope))
+                        let [] = settings.entries((super_scope)) { pub }}
+                  };
+              }
+              let param = match f {
+                  _ => {
+                      ${let [opt] = settings.entries((value($($tokens:tt)*))) { ${opt.tokens} }}
+                  };
+              }
+              let args = match param {
+                  (AsRef<$ty:ty>) => { setter((impl AsRef<$ty>), (value.as_ref().to_owned())) };
+                  (Into<$ty:ty>) => { setter((impl Into<$ty>), (value.into())) };
+                  (AsMut<$ty:ty>) => { setter((impl AsMut<$ty>), (value.into())) };
+                  (Deref<Target = $ty:ty>) => { setter((impl Deref<Target = $ty>), (value.into())) };
+                  ($direct:ty) => { setter(($direct), (value)) };
+                  _ => { setter((${f.ty}), (value)) };
+              }
+              let [method] = args.entries((setter(($param:ty), ($value:expr)))) {
+                $visibility fn ${concat(set_, ${f.name})}(&mut self, value: ${method.param}) -> &mut Self {
+                    self.${f.name} = ${method.value};
+                    self
+                }
+            }}
+        }
+    } reads {
+        ${for f in s.fields for a in f.attrs(#[set($($opts:tt)*)])
+          for option in a.opts.entries((skip), (type($($args:tt)*)), (pub $(($scope:ident))?), (private))
+          let help = match option.head {
+              (skip) => { note(${option.head}, skip); };
+              (type) => { note(${option.head}, accessor_type); };
+              _ => {};
+          } { $help }}
+    };
+}

@@ -1,0 +1,64 @@
+macro_rules! Validate {
+    derive() ($d:unit_struct) => {};
+    derive() ($d:struct_or_enum) => {
+        ${when none {
+              let [] = d.attrs(#[garde(allow_unvalidated)])
+              for f in d.all_fields
+              let [] = f.attrs(garde)
+          }
+          when none {
+              let [_] = d.attrs(#[garde(transparent)])
+              when none { let [_] = d.fields }
+          }
+          let contexts = match d.name {
+              _ => {
+                  ${for attr in d.attrs(#[garde(context($ty:ty $(as $name:ident)?))]) {
+                      (${attr.ty}),
+                  }}
+              };
+          }
+          let context = match contexts {
+              () => { (()) };
+              (($ty:ty),) => { ($ty) };
+              _ => {};
+          }
+          let [context] = context.entries((($ty:ty)))
+          {
+              impl ${d.impl_generics} ::garde::Validate for ${d.name}${d.type_generics} ${d.where_clause} {
+                  type Context = ${context.ty};
+
+                  fn validate_into(
+                      &self,
+                      context: &Self::Context,
+                      path: &mut dyn FnMut() -> ::garde::Path,
+                      report: &mut ::garde::error::Report,
+                  ) {
+                      unimplemented!()
+                  }
+              }
+          }}
+    } reads {
+        ${for attr in d.attrs(#[garde($key:ident($ty:ty $(as $name:ident)?))])
+          for key in attr.key.entries((context)) { note(${key.head}, context); }}
+        ${for attr in d.attrs(#[garde($key:ident)])
+          for key in attr.key.entries((allow_unvalidated)) { note(${key.head}, allow_unvalidated); }}
+        ${for attr in d.attrs(#[garde(custom($validator:expr))]) { expr(${attr.validator}); }}
+        ${for f in d.all_fields
+          for opt in f.options(garde, ($key:ident))
+          let help = match opt.key {
+              (skip) => { note(${opt.key}, skip); };
+              (dive) => { note(${opt.key}, dive); };
+              _ => {};
+          } { $help }}
+        ${for f in d.all_fields
+          for opt in f.options(garde, ($key:ident($($args:tt)*)))
+          let help = match opt.key {
+              (custom) => { note(${opt.key}, custom); };
+              (length) => { note(${opt.key}, length); };
+              (range) => { note(${opt.key}, range); };
+              _ => {};
+          } { $help }}
+        ${for f in d.all_fields
+          for opt in f.options(garde, (custom($validator:expr))) { expr(${opt.validator}); }}
+    };
+}

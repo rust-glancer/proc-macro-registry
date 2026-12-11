@@ -1,0 +1,44 @@
+macro_rules! agent {
+    attr($($args:tt)*) ($d:struct_or_enum) => {
+        $d
+
+        ${let [name] = args.entries((name = $value:literal))
+        let [description] = args.entries((description = $value:literal)) {
+            impl ::autoagents::core::agent::AgentDeriveT for ${d.name} {
+                ${when none { for output in args.entries((output = $type:ty)) } { type Output = String; }}
+                ${for output in args.entries((output = $type:ty)) { type Output = ${output.type}; }}
+
+                fn name(&self) -> &'static str { ${name.value} }
+                fn description(&self) -> &'static str { ${description.value} }
+                fn output_schema(&self) -> Option<::serde_json::Value> {
+                    ${when any { for output in args.entries((output = $type:ty)) } {
+                        Some(<Self::Output as ::autoagents::core::agent::AgentOutputT>::structured_output_format())
+                    }}
+                    ${when none { for output in args.entries((output = $type:ty)) } { None }}
+                }
+
+                fn tools(&self) -> Vec<Box<dyn ::autoagents::core::tool::ToolT>> {
+                    vec![
+                        ${for tools in args.entries((tools = [$($list:tt)*]))
+                          for tool in tools.list.entries(($value:expr))
+                          let init = match tool.value {
+                              ($path:path) => { $path {} };
+                              _ => { ${tool.value} };
+                          } {
+                              Box::new($init) as Box<dyn ::autoagents::core::tool::ToolT>,
+                          }}
+                    ]
+                }
+            }
+
+            impl ::std::fmt::Debug for ${d.name} {
+                fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+                    f.write_str(${name.value})
+                }
+            }
+        }}
+    } reads {
+        ${for option in args.entries((output = $type:ty)) { note(${option.head}, agent_output); }}
+        ${for option in args.entries((tools = [$($list:tt)*])) { note(${option.head}, agent_tools); }}
+    };
+}

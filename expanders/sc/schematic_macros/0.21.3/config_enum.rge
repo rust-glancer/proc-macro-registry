@@ -1,0 +1,86 @@
+macro_rules! ConfigEnum {
+    derive() ($item:enum_item) => {
+        ${when none { for variant in item.variants
+            let kind = match variant {
+                ($(#[$attr:meta])* $name:ident $(= $discriminant:expr)?) => {};
+                _ => { unsupported };
+            }
+            let [_] = kind.entries((unsupported))
+          }
+          let custom_names = match item.name {
+              _ => {
+                  ${for option in item.options(config, (rename_all = $name:literal)) { custom, }}
+                  ${for option in item.options(serde, (rename_all = $name:literal)) { custom, }}
+                  ${for option in item.options(config, (before_parse = $name:literal)) { custom, }}
+              };
+          } {
+              impl ${item.impl_generics} schematic::Schematic for ${item.name}${item.type_generics} ${item.where_clause} {}
+
+              impl ${item.impl_generics} schematic::ConfigEnum for ${item.name}${item.type_generics} ${item.where_clause} {
+                  fn variants() -> Vec<Self> {
+                      vec![${for variant in item.variants sep(,) { Self::${variant.name} }}]
+                  }
+              }
+
+              impl ${item.impl_generics} ::std::str::FromStr for ${item.name}${item.type_generics} ${item.where_clause} {
+                  type Err = schematic::ConfigError;
+                  fn from_str(value: &str) -> Result<Self, schematic::ConfigError> {
+                      ${when any { for option in custom_names.entries((custom)) } { ::core::unimplemented!() }}
+                      ${when none { for option in custom_names.entries((custom)) } {
+                          match value {
+                              ${for variant in item.variants {
+                                  ${let [rename] = variant.options(variant, (rename = $name:literal)) { ${rename.name} }}
+                                  ${when none { let [_] = variant.options(variant, (rename = $name:literal)) } {
+                                      ${let [rename] = variant.options(serde, (rename = $name:literal)) { ${rename.name} }}
+                                      ${when none { let [_] = variant.options(serde, (rename = $name:literal)) } {
+                                          ::core::stringify!(${variant.name})
+                                      }}
+                                  }}
+                                  ${for alias in variant.options(variant, (alias = $name:literal)) { | ${alias.name} }}
+                                  ${for alias in variant.options(serde, (alias = $name:literal)) { | ${alias.name} }}
+                                  => Ok(Self::${variant.name}),
+                              }}
+                              unknown => Err(schematic::ConfigError::EnumUnknownVariant(unknown.to_owned())),
+                          }
+                      }}
+                  }
+              }
+
+              impl ${item.impl_generics} ::core::convert::TryFrom<String> for ${item.name}${item.type_generics} ${item.where_clause} {
+                  type Error = schematic::ConfigError;
+                  fn try_from(value: String) -> Result<Self, schematic::ConfigError> { ::std::str::FromStr::from_str(&value) }
+              }
+
+              impl ${item.impl_generics} ::core::convert::TryFrom<&String> for ${item.name}${item.type_generics} ${item.where_clause} {
+                  type Error = schematic::ConfigError;
+                  fn try_from(value: &String) -> Result<Self, schematic::ConfigError> { ::std::str::FromStr::from_str(value) }
+              }
+
+              impl ${item.impl_generics} ::core::convert::TryFrom<&str> for ${item.name}${item.type_generics} ${item.where_clause} {
+                  type Error = schematic::ConfigError;
+                  fn try_from(value: &str) -> Result<Self, schematic::ConfigError> { ::std::str::FromStr::from_str(value) }
+              }
+
+              impl ${item.impl_generics} ::std::fmt::Display for ${item.name}${item.type_generics} ${item.where_clause} {
+                  fn fmt(&self, fmt: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+                      ${when any { for option in custom_names.entries((custom)) } { ::core::unimplemented!() }}
+                      ${when none { for option in custom_names.entries((custom)) } {
+                          match self {
+                              ${for variant in item.variants {
+                                  Self::${variant.name} => fmt.write_str(
+                                      ${let [rename] = variant.options(variant, (rename = $name:literal)) { ${rename.name} }}
+                                      ${when none { let [_] = variant.options(variant, (rename = $name:literal)) } {
+                                          ${let [rename] = variant.options(serde, (rename = $name:literal)) { ${rename.name} }}
+                                          ${when none { let [_] = variant.options(serde, (rename = $name:literal)) } {
+                                              ::core::stringify!(${variant.name})
+                                          }}
+                                      }}
+                                  ),
+                              }}
+                          }
+                      }}
+                  }
+              }
+          }}
+    };
+}

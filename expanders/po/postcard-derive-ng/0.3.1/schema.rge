@@ -1,0 +1,133 @@
+macro_rules! Schema {
+    derive() ($d:struct_or_enum) => {
+        ${let overrides = match d.name {
+              _ => {
+                  ${for opt in d.options(postcard, (crate $($tail:tt)*)) {
+                      (crate ${opt.tail})
+                  }}
+              };
+          }
+          let runtime = match overrides {
+              () => { ::postcard_schema_ng };
+              ((crate = $path:path)) => { $path };
+              _ => {};
+          }
+          let bounds = match d.name {
+              _ => {
+                  ${for opt in d.options(postcard, (bound $($tail:tt)*)) {
+                      (bound ${opt.tail})
+                  }}
+              };
+          }
+          let generated = match runtime {
+              ($r:path) => {
+                  ${let params = match bounds {
+                        ((bound = "")) => { (${d.impl_generics}) };
+                        () => {
+                            ${let inferred = match d.impl_generics {
+                                  () => { () };
+                                  (<$t:ident>) => { (<$t: $r::Schema>) };
+                                  (<$t:ident, $u:ident>) => { (<$t: $r::Schema, $u: $r::Schema>) };
+                                  (<$lt:lifetime>) => { (<$lt>) };
+                                  (<$lt:lifetime, $t:ident>) => { (<$lt, $t: $r::Schema>) };
+                                  _ => {};
+                              } { $inferred }}
+                        };
+                        _ => {};
+                    }
+                    let [impl_params] = params.entries((($($tokens:tt)*)))
+                    let model = match d {
+                        ($(#[$attrs:meta])* $vis:vis enum $name:ident $($items:tt)*) => {
+                          &$r::schema::DataModelType::Enum {
+                              name: stringify!(${d.name}),
+                              variants: &[
+                                  ${for v in d.variants
+                                    let data = match v {
+                                        ($(#[$attr:meta])* $name:ident { $($fields:tt)* }) => {
+                                            $r::schema::Data::Struct(&[
+                                                ${for field in v.fields {
+                                                    &$r::schema::NamedField {
+                                                        name: stringify!(${field.name}),
+                                                        ty: <${field.ty} as $r::Schema>::SCHEMA,
+                                                    },
+                                                }}
+                                            ])
+                                        };
+                                        ($(#[$attr:meta])* $name:ident ($($fields:tt)*)) => {
+                                            ${let [one] = v.fields {
+                                                $r::schema::Data::Newtype(<${one.ty} as $r::Schema>::SCHEMA)
+                                            }}
+                                            ${when none { let [_] = v.fields } {
+                                                $r::schema::Data::Tuple(&[
+                                                    ${for field in v.fields {
+                                                        <${field.ty} as $r::Schema>::SCHEMA,
+                                                    }}
+                                                ])
+                                            }}
+                                        };
+                                        _ => { $r::schema::Data::Unit };
+                                    }
+                                    {
+                                        &$r::schema::Variant {
+                                            name: stringify!(${v.name}),
+                                            data: $data,
+                                        },
+                                    }}
+                              ],
+                          }
+                        };
+                        ($(#[$outer:meta])* $vis:vis struct $name:ident $(<$($param:ident),+>)? { $($fields:tt)* }) => {
+                          &$r::schema::DataModelType::Struct {
+                              name: stringify!(${d.name}),
+                              data: $r::schema::Data::Struct(&[
+                                  ${for field in d.fields {
+                                      &$r::schema::NamedField {
+                                          name: stringify!(${field.name}),
+                                          ty: <${field.ty} as $r::Schema>::SCHEMA,
+                                      },
+                                  }}
+                              ]),
+                          }
+                        };
+                        ($(#[$outer:meta])* $vis:vis struct $name:ident $(<$($param:ident),+>)? ($($fields:tt)*);) => {
+                          &$r::schema::DataModelType::Struct {
+                              name: stringify!(${d.name}),
+                              data:
+                                  ${let [one] = d.fields {
+                                      $r::schema::Data::Newtype(<${one.ty} as $r::Schema>::SCHEMA)
+                                  }}
+                                  ${when none { let [_] = d.fields } {
+                                      $r::schema::Data::Tuple(&[
+                                          ${for field in d.fields {
+                                              <${field.ty} as $r::Schema>::SCHEMA,
+                                          }}
+                                      ])
+                                  }},
+                          }
+                        };
+                        ($(#[$outer:meta])* $vis:vis struct $name:ident $(<$($param:ident),+>)?;) => {
+                          &$r::schema::DataModelType::Struct {
+                              name: stringify!(${d.name}),
+                              data: $r::schema::Data::Unit,
+                          }
+                        };
+                        _ => { ::core::unimplemented!() };
+                    }
+                    {
+                        impl ${impl_params.tokens} $r::Schema for ${d.name} ${d.type_generics} ${d.where_clause} {
+                            const SCHEMA: &'static $r::schema::DataModelType = $model;
+                        }
+                    }}
+              };
+              _ => {};
+          } { $generated }}
+    } reads {
+        ${for attr in d.attrs(#[postcard($($args:tt)*)])
+          for opt in attr.args.entries((crate = $path:path), (bound = $value:literal))
+          let hint = match opt.head {
+              (crate) => { note(${opt.head}, crate); };
+              (bound) => { note(${opt.head}, bound); };
+              _ => {};
+          } { $hint }}
+    };
+}

@@ -1,0 +1,187 @@
+macro_rules! Table {
+    derive() ($item:named_struct) => {
+        ${let refs = match item {
+            ($(#[$attrs:meta])* $vis:vis struct $name:ident {
+                $(#[$first_attrs:meta])* $first_vis:vis $first:ident: $a:ty $(,)?
+            }) => {
+                ::liter::meta::Filtered<(<$a as ::liter::Value>::References,)>
+            };
+            ($(#[$attrs:meta])* $vis:vis struct $name:ident {
+                $(#[$first_attrs:meta])* $first_vis:vis $first:ident: $a:ty,
+                $(#[$second_attrs:meta])* $second_vis:vis $second:ident: $b:ty $(,)?
+            }) => {
+                ::liter::meta::Filtered<(<$b as ::liter::Value>::References, (<$a as ::liter::Value>::References,))>
+            };
+            _ => { unsupported };
+        }
+        let implementation = match refs {
+            (unsupported) => {};
+            _ => {
+
+                ${when none { for attr in item.attrs(unique) }
+                when none { for attr in item.attrs(check) }
+                {
+                    impl ::liter::Table for ${item.name} {
+                        const NAME: &'static str = {
+                            const NAME: &str = ::core::stringify!(${item.name});
+                            const fn lowercase() -> [u8; NAME.len()] {
+                                let mut bytes = [0; NAME.len()];
+                                let mut index = 0;
+                                while index < NAME.len() {
+                                    bytes[index] = NAME.as_bytes()[index].to_ascii_lowercase();
+                                    index += 1;
+                                }
+                                bytes
+                            }
+                            const BYTES: [u8; NAME.len()] = lowercase();
+                            match ::core::str::from_utf8(&BYTES) {
+                                Ok(name) => name,
+                                Err(_) => unreachable!(),
+                            }
+                        };
+
+                        const DEFINITION: ::liter::table::TableDef = ::liter::table::TableDef {
+                            name: Self::NAME,
+                            primary_key: &[
+                                ${for field in item.fields when any { for attr in field.attrs(key) } {
+                                    ::core::stringify!(${field.name}),
+                                }}
+                            ],
+                            values: &[
+                                ${for field in item.fields {
+                                    (::core::stringify!(${field.name}), <${field.ty} as ::liter::Value>::DEFINITION
+                                        ${when any { for attr in field.attrs(unique) } { .unique() }}),
+                                }}
+                            ],
+                            key_values: &[
+                                ${for field in item.fields when any { for attr in field.attrs(key) } {
+                                    (::core::stringify!(${field.name}), <${field.ty} as ::liter::Value>::DEFINITION
+                                        ${when any { for attr in field.attrs(unique) } { .unique() }}),
+                                }}
+                            ],
+                            other_values: &[
+                                ${for field in item.fields when none { for attr in field.attrs(key) } {
+                                    (::core::stringify!(${field.name}), <${field.ty} as ::liter::Value>::DEFINITION
+                                        ${when any { for attr in field.attrs(unique) } { .unique() }}),
+                                }}
+                            ],
+                            constraints: &[],
+                        };
+
+                        ::liter::util::construe!(const CREATE_TABLE: &'static str = ${item.name}::DEFINITION.define());
+                        ::liter::table::column_names!(${item.name}::DEFINITION);
+                        type References = $refs;
+                    }
+
+                    impl ::liter::table::Entry for ${item.name} {
+                        const GET_ALL: &'static str = {
+                            const PREFIX: &[u8] = b"SELECT * FROM ";
+                            const NAME: &[u8] = <${item.name} as ::liter::Table>::NAME.as_bytes();
+                            const LENGTH: usize = PREFIX.len() + NAME.len();
+
+                            const fn query() -> [u8; LENGTH] {
+                                let mut bytes = [0; LENGTH];
+                                let mut index = 0;
+                                while index < PREFIX.len() {
+                                    bytes[index] = PREFIX[index];
+                                    index += 1;
+                                }
+                                while index < LENGTH {
+                                    bytes[index] = NAME[index - PREFIX.len()];
+                                    index += 1;
+                                }
+                                bytes
+                            }
+
+                            const BYTES: [u8; LENGTH] = query();
+                            match ::core::str::from_utf8(&BYTES) {
+                                Ok(query) => query,
+                                Err(_) => unreachable!(),
+                            }
+                        };
+                        ::liter::util::construe!(const INSERT: &'static str =
+                            ::liter::table::insert(<${item.name} as ::liter::Table>::NAME, <${item.name} as ::liter::Table>::ALL_COLUMNS.len())
+                        );
+                    }
+
+                    ${let keys = match item.name {
+                        _ => {
+                            ${for field in item.fields when any { for attr in field.attrs(key) } sep(,) {
+                                ${field.name}: ${field.ty}
+                            }}
+                        };
+                    }
+                    let key_impl = match keys {
+                        ($key:ident: $ty:ty) => {
+                            impl ::liter::table::HasKey for ${item.name} {
+                                type Key = $ty;
+                                type Marker = ::liter::meta::tuple::marker::One;
+
+                                const KEY_VALUE: ::liter::value::NestedValueDef =
+                                    ::liter::value::NestedValueDef::Value(&<$ty as ::liter::Value>::DEFINITION);
+
+                                ::liter::util::construe!(const GET_BY_KEY: &'static str =
+                                    ::liter::table::get_by_key(<${item.name} as ::liter::Table>::NAME, <${item.name} as ::liter::Table>::KEY_COLUMNS)
+                                );
+                                ::liter::util::construe!(const UPSERT: &'static str =
+                                    ::liter::table::upsert(<${item.name} as ::liter::Table>::NAME,
+                                        <${item.name} as ::liter::Table>::KEY_COLUMNS, <${item.name} as ::liter::Table>::OTHER_COLUMNS)
+                                );
+                                ::liter::util::construe!(const UPDATE: &'static str =
+                                    ::liter::table::update(<${item.name} as ::liter::Table>::NAME,
+                                        &[${for field in item.fields {
+                                            (${when any { for attr in field.attrs(key) } { true }}
+                                             ${when none { for attr in field.attrs(key) } { false }},
+                                             <${field.ty} as ::liter::Value>::COLUMN_COUNT),
+                                        }}], <${item.name} as ::liter::Table>::ALL_COLUMNS)
+                                );
+                                ::liter::util::construe!(const DELETE: &'static str =
+                                    ::liter::table::delete(<${item.name} as ::liter::Table>::NAME, <${item.name} as ::liter::Table>::KEY_COLUMNS)
+                                );
+
+                                fn get_key(&self) -> <Self::Key as ::liter::meta::tuple::Tuple<Self::Marker>>::Ref<'_> {
+                                    &self.$key
+                                }
+
+                                fn get_key_mut(&mut self) -> <Self::Key as ::liter::meta::tuple::Tuple<Self::Marker>>::Mut<'_> {
+                                    &mut self.$key
+                                }
+                            }
+                        };
+                        _ => {};
+                    } { $key_impl }}
+                }}
+
+                impl ::liter::types::Bind for ${item.name} {
+                    const COLUMNS: usize = 0 ${for field in item.fields {
+                        + <${field.ty} as ::liter::types::Bind>::COLUMNS
+                    }};
+
+                    fn bind(&self, binder: &mut ::liter::types::Binder<'_, '_>) -> ::liter::util::SqlResult<()> {
+                        ${for field in item.fields { binder.bind(&self.${field.name})?; }}
+                        Ok(())
+                    }
+                }
+
+                impl ::liter::types::Fetch for ${item.name} {
+                    fn fetch(fetcher: &mut ::liter::types::Fetcher<'_>) -> ::liter::util::SqlResult<Self> {
+                        Ok(Self {
+                            ${for field in item.fields { ${field.name}: fetcher.fetch()?, }}
+                        })
+                    }
+
+                    fn try_fetch(fetcher: &mut ::liter::types::Fetcher<'_>) ->
+                        ::liter::util::SqlResult<::core::option::Option<Self>>
+                    {
+                        if let Some((${for field in item.fields sep(,) { ${field.name} }})) = fetcher.try_fetch()? {
+                            Ok(Some(Self { ${for field in item.fields { ${field.name}, }} }))
+                        } else {
+                            Ok(None)
+                        }
+                    }
+                }
+
+            };
+        } { $implementation }}
+    };
+}

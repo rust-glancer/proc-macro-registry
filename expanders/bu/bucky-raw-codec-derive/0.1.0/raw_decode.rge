@@ -1,0 +1,53 @@
+macro_rules! RawDecode {
+    derive() ($d:struct_or_enum) => {
+        ${
+          let parameters = match d.impl_generics {
+              () => { (<'__de__>) ('__de__) () };
+              (<$lifetime:lifetime>) => { (<$lifetime>) ($lifetime) () };
+              (<$ty:ident>) => {
+                  (<'__de__, $ty>) ('__de__) ($ty: RawDecode<'__de__>,)
+              };
+              (<$lifetime:lifetime, $ty:ident>) => {
+                  (<$lifetime, $ty>) ($lifetime) ($ty: RawDecode<$lifetime>,)
+              };
+              _ => {};
+          }
+          let [decoder] = parameters.entries((($($params:tt)*)($lifetime:lifetime)($($constraints:tt)*)))
+          let written = match d.where_clause {
+              (where $($rest:tt)*) => { $rest };
+              _ => {};
+          }
+          let clauses = match decoder.constraints {
+              () => { ${d.where_clause} };
+              _ => { where ${decoder.constraints} ${written} };
+          }
+          {
+              fn ${concat(${d.name}, _call)}<'a, T: RawDecode<'a>>(buf: &'a [u8])
+                  -> ::bucky_raw_codec::CodecResult<(T, &'a [u8])>
+              {
+                  T::raw_decode(buf)
+              }
+              impl ${decoder.params} RawDecode<${decoder.lifetime}> for ${d.name}${d.type_generics} ${clauses} {
+                  fn raw_decode(buf: &${decoder.lifetime} [u8])
+                      -> ::bucky_raw_codec::CodecResult<(Self, &${decoder.lifetime} [u8])>
+                  {
+                      unimplemented!()
+                  }
+              }
+          }}
+    } reads {
+        ${for attr in d.attrs(#[bucky($($args:tt)*)])
+          for opt in attr.args.entries((optimize_option)) { note(${opt.head}, optimize_option); }}
+        ${for f in d.all_fields
+          for attr in f.attrs(#[bucky($($args:tt)*)])
+          for opt in attr.args.entries((skip), (skip_serializing), (skip_deserializing)) {
+              ${let help = match opt.head {
+                    (skip) => { note(${opt.head}, skip); };
+                    (skip_serializing) => { note(${opt.head}, skip_serializing); };
+                    (skip_deserializing) => { note(${opt.head}, skip_deserializing); };
+                    _ => {};
+                  }
+                  { ${help} }}
+          }}
+    };
+}

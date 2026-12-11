@@ -1,0 +1,70 @@
+macro_rules! zero_indexed_enum {
+    attr($($args:tt)*)
+    ($(#[$attrs:meta])* $vis:vis enum $name:ident {
+        $($(#[$variant_attr:meta])* $variant:ident $(= $value:expr)?),+ $(,)?
+    }) => {
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+        pub enum $name {
+            $($variant),+
+        }
+        impl $name {
+            pub fn len() -> usize {
+                Self::vars_array().len()
+            }
+
+            pub fn vars_vec() -> Vec<$name> {
+                Self::vars_array().to_vec()
+            }
+
+            pub fn vars_array() -> [$name; (&[$(stringify!($variant)),+] as &[&str]).len()] {
+                [$($name::$variant),+]
+            }
+
+            pub fn next(&self) -> $name {
+                let variants = Self::vars_array();
+                let index = variants.iter().position(|variant| {
+                    ::core::mem::discriminant(variant) == ::core::mem::discriminant(self)
+                }).expect("variant must be present");
+                variants[(index + 1) % variants.len()]
+            }
+
+            pub fn prev(&self) -> $name {
+                let variants = Self::vars_array();
+                let index = variants.iter().position(|variant| {
+                    ::core::mem::discriminant(variant) == ::core::mem::discriminant(self)
+                }).expect("variant must be present");
+                variants[(index + variants.len() - 1) % variants.len()]
+            }
+
+            pub fn next_in<F>(&self, predicate: F) -> $name
+            where F: Fn($name) -> bool {
+                let mut item = self.next();
+                while !predicate(item) {
+                    item = item.next();
+                }
+                item
+            }
+
+            pub fn prev_in<F>(&self, predicate: F) -> $name
+            where F: Fn($name) -> bool {
+                let mut item = self.prev();
+                while !predicate(item) {
+                    item = item.prev();
+                }
+                item
+            }
+
+            pub fn val(&self) -> usize {
+                *self as usize
+            }
+        }
+
+        impl ::core::convert::TryFrom<usize> for $name {
+            type Error = ();
+
+            fn try_from(value: usize) -> ::core::result::Result<Self, Self::Error> {
+                Self::vars_array().get(value).copied().ok_or(())
+            }
+        }
+    };
+}

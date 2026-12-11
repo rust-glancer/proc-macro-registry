@@ -1,0 +1,81 @@
+macro_rules! Redact {
+    derive() ($record:named_struct) => {
+        ${let shape = match record.impl_generics { () => { (supported) }; _ => {}; }
+          let [_] = shape.entries(((supported))) {
+            impl ::redactant::Redact for ${record.name} {
+                fn describe_at(
+                    &self,
+                    path: &[::redactant::Segment<'_>],
+                    cx: &::redactant::Context<'_>,
+                    sink: &mut dyn ::redactant::Sink,
+                ) {
+                    let mut path = path.to_vec();
+
+                    ${for field in record.fields
+                      let mode = match field {
+                         _ => {
+                             ${for attr in field.attrs(#[redact($($args:tt)*)])
+                               for opt in attr.args.entries((keep), (fingerprint), (nested), (redact)) {
+                                 (${opt.head})
+                             }}
+                             ${when none { for attr in field.attrs(redact) }
+                               when any { for opt in record.options(redact, (default = "fingerprint")) } {
+                                 (default_fingerprint)
+                             }}
+                         };
+                      }
+                      let selected = match field.ty.last_segment {
+                          (Secret<$inner:ty>) => {
+                              ${let policy = match mode {
+                                  () => { (nested) };
+                                  ((default_fingerprint)) => { (nested) };
+                                  ((keep)) => { (redact) };
+                                  _ => { $mode };
+                              } { $policy }}
+                          };
+                          _ => { $mode };
+                      }
+                      let action = match selected {
+                          ((keep)) => { sink.field(&path, ::redactant::Disposition::Kept(&self.${field.name})); };
+                          ((default_fingerprint)) => {
+                              sink.field(&path, cx.fingerprint(::core::convert::AsRef::<[u8]>::as_ref(&self.${field.name})));
+                          };
+                          ((fingerprint)) => {
+                              sink.field(&path, cx.fingerprint(::core::convert::AsRef::<[u8]>::as_ref(&self.${field.name})));
+                          };
+                          ((nested)) => { ::redactant::Redact::describe_at(&self.${field.name}, &path, cx, sink); };
+                          _ => { sink.field(&path, ::redactant::Disposition::Redacted); };
+                      }
+                      {
+                        path.push(::redactant::Segment::Field(stringify!(${field.name})));
+                        $action
+                        path.pop();
+                      }}
+                }
+
+                fn schema() -> ::std::string::String { loop {} }
+            }
+        }}
+    } reads {
+        ${for attr in record.attrs(#[redact($($args:tt)*)])
+          for opt in attr.args.entries((default = $value:literal)) {
+              note(${opt.head}, default);
+          }}
+        ${for field in record.fields {
+            ${for attr in field.attrs(#[$attribute:ident])
+              let help = match attr.attribute {
+                  (redact) => { note(${attr.attribute}, redact); };
+                  _ => {};
+              } { $help }}
+            ${for attr in field.attrs(#[redact($($args:tt)*)])
+              for opt in attr.args.entries(($option:ident))
+              let help = match opt.option {
+                  (keep) => { note(${opt.option}, keep); };
+                  (fingerprint) => { note(${opt.option}, fingerprint); };
+                  (nested) => { note(${opt.option}, nested); };
+                  (redact) => { note(${opt.option}, redact); };
+                  _ => {};
+              } { $help }}
+        }}
+    };
+}

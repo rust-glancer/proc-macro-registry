@@ -1,0 +1,77 @@
+macro_rules! R2G {
+    derive() ($s:named_struct) => {
+        ${let plain = match s.impl_generics { () => { supported }; _ => {}; }
+          let [_] = plain.entries((supported))
+          when none {
+              for f in s.fields
+              let accepted = match f.ty {
+                  (Vec<$ty:ty>) => { yes };
+                  (Option<$ty:ty>) => { yes };
+                  ($ty:ident) => { yes };
+                  _ => {};
+              }
+              let [] = accepted.entries((yes))
+          }
+          let reference = match s.name { _ => { ${concat(${s.name}, Ref)} }; }
+          {
+              #[repr(C)]
+              pub struct $reference {
+                  ${for f in s.fields
+                    let ty = match f.ty {
+                        (Vec<$inner:ty>) => { ::rust2go::ListRef };
+                        (Option<$inner:ty>) => { ::rust2go::ListRef };
+                        (String) => { ::rust2go::StringRef };
+                        (i8) => { i8 };
+                        (i16) => { i16 };
+                        (i32) => { i32 };
+                        (i64) => { i64 };
+                        (isize) => { isize };
+                        (u8) => { u8 };
+                        (u16) => { u16 };
+                        (u32) => { u32 };
+                        (u64) => { u64 };
+                        (usize) => { usize };
+                        (f32) => { f32 };
+                        (f64) => { f64 };
+                        (bool) => { bool };
+                        (char) => { char };
+                        ($nested:ident) => { ${concat($nested, Ref)} };
+                        _ => {};
+                    } { ${f.name}: $ty, }}
+              }
+
+              impl ::rust2go::ToRef for ${s.name} {
+                  const MEM_TYPE: ::rust2go::MemType = ::rust2go::max_mem_type!(
+                      ${for f in s.fields sep(,) { ${f.ty} }}
+                  );
+                  type Ref = $reference;
+
+                  fn to_size(&self, acc: &mut usize) {
+                      if matches!(Self::MEM_TYPE, ::rust2go::MemType::Complex) {
+                          ${for f in s.fields { self.${f.name}.to_size(acc); }}
+                      }
+                  }
+
+                  fn to_ref(&self, buffer: &mut ::rust2go::Writer) -> Self::Ref {
+                      $reference {
+                          ${for f in s.fields {
+                              ${f.name}: ::rust2go::ToRef::to_ref(&self.${f.name}, buffer),
+                          }}
+                      }
+                  }
+              }
+
+              impl ::rust2go::FromRef for ${s.name} {
+                  type Ref = $reference;
+
+                  fn from_ref(value: &Self::Ref) -> Self {
+                      Self {
+                          ${for f in s.fields {
+                              ${f.name}: ::rust2go::FromRef::from_ref(&value.${f.name}),
+                          }}
+                      }
+                  }
+              }
+          }}
+    };
+}

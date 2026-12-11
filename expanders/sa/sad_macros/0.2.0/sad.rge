@@ -1,0 +1,60 @@
+macro_rules! SAD {
+    derive() ($item:named_struct) => {
+        ${let temporary = match item.name { _ => { ${concat(${item.name}, TMP)} }; } {
+            #[derive(Serialize)]
+            struct $temporary ${item.impl_generics} ${item.where_clause} {
+                ${when any { for version in item.attrs(version) } {
+                    #[serde(rename = "v")]
+                    version: SerializationInfo,
+                }}
+                ${for field in item.fields sep(,) {
+                    ${field.name}:
+                        ${let [] = field.attrs(said) { ${field.ty} }}
+                        ${when any { for marker in field.attrs(said) } { String }}
+                }}
+            }
+
+            impl ${item.impl_generics} From<(&${item.name}${item.type_generics}, usize)>
+                for $temporary${item.type_generics} ${item.where_clause}
+            {
+                fn from(value: (&${item.name}${item.type_generics}, usize)) -> Self {
+                    unimplemented!()
+                }
+            }
+
+            impl ${item.impl_generics} SAD for ${item.name}${item.type_generics} ${item.where_clause} {
+                fn compute_digest(&mut self, code: &HashFunctionCode, format: &SerializationFormats) {
+                    let serialized = self.derivation_data(code, format);
+                    let digest = Some(said::derivation::HashFunction::from(code.clone()).derive(&serialized));
+                    ${for field in item.fields
+                      when any { for marker in field.attrs(said) } {
+                          self.${field.name} = digest.clone();
+                    }}
+                }
+
+                fn derivation_data(&self, code: &HashFunctionCode, format: &SerializationFormats) -> Vec<u8> {
+                    unimplemented!()
+                }
+            }
+
+            ${when any { for version in item.attrs(version) } {
+                impl ${item.impl_generics} said::version::Encode for ${item.name}${item.type_generics} ${item.where_clause} {
+                    fn encode(
+                        &self, code: &HashFunctionCode, format: &SerializationFormats,
+                    ) -> Result<Vec<u8>, said::version::error::Error> {
+                        unimplemented!()
+                    }
+                }
+            }}
+        }}
+    } reads {
+        ${for field in item.fields
+          for marker in field.attrs(#[said]) {
+              note(${field.name}, said);
+        }}
+        ${for attr in item.attrs(#[version($($args:tt)*)])
+          for protocol in attr.args.entries((protocol = $value:literal)) {
+              note(${protocol.value}, protocol);
+        }}
+    };
+}

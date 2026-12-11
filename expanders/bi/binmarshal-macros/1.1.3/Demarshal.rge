@@ -1,0 +1,99 @@
+macro_rules! Demarshal {
+    derive() ($d:named_struct) => {
+        ${let where_clause = match d.where_clause { () => { permitted }; _ => {}; }
+          let [_] = where_clause.entries((permitted))
+          when none { for unknown in d.options(marshal, (ctx = $name:literal)) }
+          let context = match d.name {
+              ($name:ident) => {
+                  ${let [] = d.options(marshal, (ctx = $ty:path)) { () }}
+                  ${let [o] = d.options(marshal, (ctx = $ty:path)) { ${o.ty} }}
+              };
+              _ => {};
+          }
+          let [_] = context.entries(($ty:ty))
+          let parameters = match d.impl_generics {
+              () => { ((<'dm>), 'dm) };
+              (<$ty:ident>) => { ((<'dm, $ty>), 'dm) };
+              (<$life:lifetime>) => { ((<$life>), $life) };
+              (<$life:lifetime, $ty:ident>) => { ((<$life, $ty>), $life) };
+              _ => {};
+          }
+          let [input] = parameters.entries(((($($parameters:tt)*), $life:lifetime)))
+          {
+              impl ${input.parameters} binmarshal::Demarshal<${input.life}, ${context}>
+                  for ${d.name}${d.type_generics}
+              {
+                  fn read(view: &mut binmarshal::rw::BitView<${input.life}>, ctx: ${context})
+                      -> core::result::Result<Self, binmarshal::MarshalError>
+                  {
+                      ${when none {
+                          for f in d.fields
+                          for c in f.options(marshal, (ctx = $mode:literal))
+                          when none { for _ in f.options(marshal, (ctx = "forward")) }
+                          when none { for _ in f.options(marshal, (bits = $n:literal)) }
+                      } {
+                          ${let [mark] = d.options(marshal, (magic = $bytes:literal)) {
+                              view.check_magic(${mark.bytes})?;
+                          }}
+                          ${for f in d.fields
+                          let wire = match f.ty {
+                              ($ty:ty) => {
+                                  ${let [bits] = f.options(marshal, (bits = $n:literal))
+                                    { (binmarshal::BitSpecification<${bits.n}>, binmarshal::BitSpecification::<${bits.n}>) }}
+                                  ${let [] = f.options(marshal, (bits = $n:literal))
+                                    let [forward] = f.options(marshal, (ctx = "forward"))
+                                    { (${context}, ctx) }}
+                                  ${let [] = f.options(marshal, (bits = $n:literal))
+                                    let [] = f.options(marshal, (ctx = $mode:literal))
+                                    { ((), ()) }}
+                              };
+                              _ => {};
+                          }
+                          let [wire] = wire.entries((($type:ty, $value:expr)))
+                            {
+                                ${let [a] = f.options(marshal, (align = $n:literal)) { view.align(${a.n}); }}
+                                let ${f.name} = <${f.ty} as binmarshal::Demarshal<${input.life}, ${wire.type}>>::read(
+                                    view, ${wire.value},
+                                )?;
+                            }}
+                          Ok(Self { ${for f in d.fields { ${f.name}, }} })
+                      }}
+                      ${when any {
+                          for f in d.fields
+                          for c in f.options(marshal, (ctx = $mode:literal))
+                          when none { for _ in f.options(marshal, (ctx = "forward")) }
+                          when none { for _ in f.options(marshal, (bits = $n:literal)) }
+                      } { unimplemented!() }}
+                  }
+              }
+          }}
+    } reads {
+        ${for a in d.attrs(#[marshal($($args:tt)*)])
+          for o in a.args.entries((ctx = $type:path)) { note(${o.head}, context); }}
+        ${for a in d.attrs(#[marshal($($args:tt)*)])
+          for o in a.args.entries((ctx = $type:literal)) {
+              note(${o.head}, context);
+              path_in_string(${o.type}, type);
+          }}
+        ${for a in d.attrs(#[marshal($($args:tt)*)])
+          for o in a.args.entries((magic = $bytes:literal)) { note(${o.head}, magic); }}
+        ${for f in d.all_fields
+          for a in f.attrs(#[marshal($($args:tt)*)])
+          for o in a.args.entries((ctx = $value:literal)) { note(${o.head}, field_context); }}
+        ${for f in d.all_fields
+          for a in f.attrs(#[marshal($($args:tt)*)])
+          for o in a.args.entries((ctx_type = $type:path)) { note(${o.head}, context_type); }}
+        ${for f in d.all_fields
+          for a in f.attrs(#[marshal($($args:tt)*)])
+          for o in a.args.entries((ctx_type = $type:literal)) {
+              note(${o.head}, context_type);
+              path_in_string(${o.type}, type);
+          }}
+        ${for f in d.all_fields
+          for a in f.attrs(#[marshal($($args:tt)*)])
+          for o in a.args.entries((bits = $value:literal)) { note(${o.head}, bits); }}
+        ${for f in d.all_fields
+          for a in f.attrs(#[marshal($($args:tt)*)])
+          for o in a.args.entries((align = $value:literal)) { note(${o.head}, align); }}
+    };
+}

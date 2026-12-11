@@ -1,0 +1,157 @@
+version = "0.0.1-alpha5"
+
+[[case]]
+export = "measure"
+name = "labeled performance measurement"
+args = "label = \"demo\""
+contains = ["#[cfg_attr(feature=\"perf\",hotpath::measure(label=\"demo\"))]fnlatency(){}"]
+input = "fn latency() {}"
+
+[[case]]
+export = "measure_block"
+name = "measured and ordinary expression"
+contains = ["#[cfg(feature=\"perf\")]", "hotpath::measure_block!", "#[cfg(not(feature=\"perf\"))]", "sample()"]
+input = "\"demo\", sample()"
+
+[[case]]
+export = "flash"
+name = "async opt-out wraps the original future"
+args = "false"
+contains = ["asyncfnread()", "::kithara_platform::flash::dynamic(false,asyncmove{work().await;}).await"]
+input = "async fn read() { work().await; }"
+
+[[case]]
+export = "flash"
+name = "real I/O region keeps its return type"
+args = "io"
+contains = ["fnread()->usize", "::kithara_platform::flash::real_io();", "{work()}"]
+input = "fn read() -> usize { work() }"
+
+[[case]]
+export = "test_utils_flash"
+name = "async opt-out wraps the original future"
+args = "false"
+contains = ["asyncfnread()", "::kithara_test_utils::kithara_platform::flash::dynamic(false,asyncmove{work().await;}).await"]
+input = "async fn read() { work().await; }"
+
+[[case]]
+export = "test_utils_flash"
+name = "real I/O region keeps its return type"
+args = "io"
+contains = ["fnread()->usize", "::kithara_test_utils::kithara_platform::flash::real_io();", "{work()}"]
+input = "fn read() -> usize { work() }"
+
+[[case]]
+export = "no_block"
+name = "CPU budget selects its per-poll watcher"
+args = "cpu_budget_ms = 7"
+contains = ["::kithara_test_utils::no_block::watch_cpu(", ",7,asyncmove{wait().await;},).await"]
+notes = ["cpu_budget_ms 7"]
+input = "async fn serve() { wait().await; }"
+
+[[case]]
+export = "no_block"
+name = "default wall-clock budget"
+args = ""
+contains = ["::kithara_test_utils::no_block::watch(", ",25,asyncmove{},).await"]
+input = "async fn serve() {}"
+
+[[case]]
+export = "no_block"
+name = "synchronous input is unsupported"
+args = ""
+miss = true
+input = "fn serve() {}"
+
+[[case]]
+export = "allow_block"
+name = "async scope uses a per-poll permit"
+args = ""
+contains = ["::kithara_test_utils::no_block::permit_poll(asyncmove{work().await;}).await"]
+input = "async fn run() { work().await; }"
+
+[[case]]
+export = "allow_block"
+name = "sync scope keeps a guard"
+args = ""
+contains = ["let__no_block_permit=::kithara_test_utils::no_block::permit();", "{work();}"]
+input = "fn run() { work(); }"
+
+[[case]]
+export = "rtsan_forbid_blocking"
+name = "runtime guard and authored body"
+args = ""
+contains = ["pubfnprocess()->u8", "let__rtsan_realtime=::kithara_test_utils::rtsan::realtime_scope();", "{f()}"]
+input = "pub fn process() -> u8 { f() }"
+
+[[case]]
+export = "rtsan_allow_blocking"
+name = "runtime guard and authored body"
+args = ""
+contains = ["pubfnprocess()->u8", "let__rtsan_permit=::kithara_test_utils::rtsan::permit();", "{f()}"]
+input = "pub fn process() -> u8 { f() }"
+
+[[case]]
+export = "fixture"
+name = "fixture dependencies become local bindings"
+args = ""
+contains = ["pubfnsubject()->usize", "letcount:usize=count();", "letlabel:String=label();", "{inspect(count,label)}"]
+input = "pub fn subject(count: usize, label: String) -> usize { inspect(count, label) }"
+
+[[case]]
+export = "hang_watchdog"
+name = "configured timeout is passed to the detector"
+args = "timeout = limit()"
+contains = ["HangDetector<::kithara_test_utils::hang::NoContext>", "\"::\",stringify!(watch)", "limit()", "{do_work();}"]
+input = "fn watch() { do_work(); }"
+
+[[case]]
+export = "mock"
+name = "mock option reaches Unimock while keeping the trait"
+args = "api = CounterMock"
+contains = ["#[cfg_attr(any(test,feature=\"mock\"),::unimock::unimock(api=CounterMock))]", "pubtraitCounter{fnnext(&self)->u8;}"]
+input = "pub trait Counter { fn next(&self) -> u8; }"
+
+[[case]]
+export = "probe"
+name = "function parameter and computed probe field remain available"
+args = "depth, limit = depth + 1, probe_return"
+forward = true
+reads = ["parameter depth", "expr depth + 1"]
+notes = ["probe_return probe_return"]
+input = "fn emit(depth: u8) -> u8 { depth }"
+
+[[case]]
+export = "probe_event"
+name = "computed event field is read in the caller"
+contains = ["()"]
+reads = ["expr data.len()"]
+notes = ["event_name ready"]
+input = "ready, size = data.len()"
+
+[[case]]
+export = "Probe"
+name = "payload signature and skipped field"
+contains = ["impl::kithara_test_utils::probe::ProbeforPayload", "fnrecord_probe(&self,name:&'staticstr,operation:u64)", "let_=&self.count;"]
+excludes = ["self.private"]
+notes = ["probe_name name", "probe_skip skip"]
+input = "struct Payload { #[probe(name = \"depth\")] count: u64, #[probe(skip)] private: u8 }"
+
+[[case]]
+export = "IntoProbeArg"
+name = "newtype round trip delegates to the inner type"
+contains = ["impl::kithara_test_utils::probe::IntoProbeArgforCount", "<u8as::kithara_test_utils::probe::IntoProbeArg>::into_probe_arg(self.0)", "Self(<u8as::kithara_test_utils::probe::IntoProbeArg>::from_probe_arg(packed))"]
+input = "struct Count(u8);"
+
+[[case]]
+export = "IntoProbeArg"
+name = "multiple fields require an explicit packed layout"
+excludes = ["impl::kithara_test_utils::probe::IntoProbeArg"]
+input = "struct Count(u8, u8);"
+
+[[case]]
+export = "test"
+name = "native async test has a sync wrapper and dedicated wasm version"
+args = ""
+contains = ["#[cfg(not(target_arch=\"wasm32\"))]#[test]fnchecks()->Result<(),Error>", "__rt.block_on(async{work().await})", "#[cfg(target_arch=\"wasm32\")]#[wasm_bindgen_test::wasm_bindgen_test]asyncfnchecks()"]
+input = "async fn checks() -> Result<(), Error> { work().await }"

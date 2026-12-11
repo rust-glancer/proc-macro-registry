@@ -1,0 +1,107 @@
+macro_rules! Serialize {
+    derive() ($d:named_struct) => {
+        ${
+          let eligible = match d.impl_generics {
+              () => { supported };
+              (<$t:ident>) => { supported };
+              _ => {};
+          }
+          let [_] = eligible.entries((supported))
+          let written = match d.where_clause {
+              (where $($predicates:tt)+) => { , $predicates };
+              _ => {};
+          }
+          let bounds = match d.impl_generics {
+              (<$t:ident>) => { where $t: microserde::Serialize $written };
+              _ => { ${d.where_clause} };
+          }
+          let [] = d.attrs(serde)
+          when none {
+              for field in d.fields
+              for opt in field.options(serde, ($written:meta))
+              let [] = opt.written.entries((rename = $name:literal), (default))
+          }
+          {
+              impl ${d.impl_generics} microserde::Serialize for ${d.name}${d.type_generics} $bounds {
+                  fn begin(&self) -> microserde::ser::Fragment { unimplemented!() }
+              }
+          }}
+    } reads {
+        ${for f in d.fields
+          for attr in f.attrs(#[serde($($args:tt)*)]) {
+              ${for opt in attr.args.entries((rename = $name:literal)) { note(${opt.head}, rename); }}
+          }}
+    };
+
+    derive() ($d:tuple_struct) => {
+        ${
+          let eligible = match d.impl_generics {
+              () => { supported };
+              (<$t:ident>) => { supported };
+              _ => {};
+          }
+          let [_] = eligible.entries((supported))
+          let written = match d.where_clause {
+              (where $($predicates:tt)+) => { , $predicates };
+              _ => {};
+          }
+          let bounds = match d.impl_generics {
+              (<$t:ident>) => { where $t: microserde::Serialize $written };
+              _ => { ${d.where_clause} };
+          }
+          let [_] = d.attrs(#[serde(transparent $(,)? )])
+          let [inner] = d.fields
+          {
+              impl ${d.impl_generics} microserde::Serialize for ${d.name}${d.type_generics} $bounds {
+                  fn begin(&self) -> microserde::ser::Fragment { self.0.begin() }
+              }
+          }}
+    } reads {
+        ${for attr in d.attrs(#[serde($($args:tt)*)])
+          for opt in attr.args.entries((transparent)) {
+              note(${opt.head}, transparent);
+          }}
+    };
+
+    derive() ($d:enum_item) => {
+        ${
+          let generic = match d.impl_generics { () => { concrete }; _ => {}; }
+          let [_] = generic.entries((concrete))
+          let bounds = match d.where_clause { () => { absent }; _ => {}; }
+          let [_] = bounds.entries((absent))
+          when none { for variant in d.variants for field in variant.fields }
+          when none {
+              for variant in d.variants
+              for opt in variant.options(serde, ($written:meta))
+              let [] = opt.written.entries((rename = $name:literal))
+          }
+          {
+              impl microserde::Serialize for ${d.name} {
+                  fn begin(&self) -> microserde::ser::Fragment {
+                      match self {
+                          ${for v in d.variants
+                            for opt in v.options(serde, (rename = $value:literal))
+                            {
+                                Self::${v.name} => microserde::ser::Fragment::Str(
+                                    microserde::export::Cow::Borrowed(${opt.value})
+                                ),
+                            }}
+                          ${for v in d.variants
+                            let [] = v.options(serde, (rename = $value:literal))
+                            {
+                                Self::${v.name} => microserde::ser::Fragment::Str(
+                                    microserde::export::Cow::Borrowed(stringify!(${v.name}))
+                                ),
+                            }}
+                      }
+                  }
+              }
+          }}
+    } reads {
+        ${for variant in d.variants
+          for attr in variant.attrs(#[serde($($args:tt)*)])
+          for opt in attr.args.entries((rename = $name:literal)) {
+              note(${opt.head}, rename);
+          }}
+    };
+}

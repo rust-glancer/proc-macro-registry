@@ -1,0 +1,53 @@
+macro_rules! From {
+    derive() ($item:enum_item) => {
+        ${let sources = match item {
+            _ => {
+                ${for a in item.attrs(#[from($($types:tt)*)])
+                  for t in a.types.entries(($path:path)) { ${t.path}, }}
+            };
+        }
+        let source_types = match sources {
+            () => { ${for a in item.attrs(#[repr($path:path)]) { ${a.path}, }} };
+            _ => { $sources };
+        }
+        let fallbacks = match item {
+            _ => {
+                ${for v in item.variants let [_] = v.fields { fallback, }}
+            };
+        }
+        let [_] = fallbacks.entries((fallback))
+        when none {
+            for v in item.variants
+            let shape = match v {
+                ($(#[$attr:meta])* $name:ident = $value:expr) => { yes };
+                ($(#[$attr:meta])* $name:ident($ty:ty $(,)?)) => { yes };
+                ($(#[$attr:meta])* $name:ident { $field:ident: $ty:ty $(,)? }) => { yes };
+                _ => {};
+            }
+            let [] = shape.entries((yes))
+        }
+        for source in source_types.entries(($ty:path)) {
+            impl ${item.impl_generics} From<${source.ty}> for ${item.name}${item.type_generics} ${item.where_clause} {
+                fn from(raw: ${source.ty}) -> Self {
+                    match raw {
+                        ${for v in item.variants
+                          let arm = match v {
+                              ($(#[$attr:meta])* $name:ident = $value:expr) => {
+                                  raw if raw == $value => Self::$name,
+                              };
+                              _ => {};
+                          } { $arm }}
+                        ${for v in item.variants
+                          let fallback = match v {
+                              ($(#[$attr:meta])* $name:ident($ty:ty $(,)?)) => { _ => Self::$name(raw.into()), };
+                              ($(#[$attr:meta])* $name:ident { $field:ident: $ty:ty $(,)? }) => {
+                                  _ => Self::$name { $field: raw.into() },
+                              };
+                              _ => {};
+                          } { $fallback }}
+                    }
+                }
+            }
+        }}
+    };
+}

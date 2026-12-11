@@ -1,0 +1,82 @@
+macro_rules! Deboog {
+    derive() ($item:named_struct) => {
+        #[automatically_derived]
+        impl ${item.impl_generics} std::fmt::Debug for ${item.name}${item.type_generics} ${item.where_clause} {
+            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.debug_struct(stringify!(${item.name}))
+                    ${for field in item.fields
+                      when none {
+                          for attr in field.attrs(#[deboog($($args:tt)*)])
+                          for opt in attr.args.entries((skip))
+                      }
+                      let mask = match field.name {
+                          _ => {
+                              ${for attr in field.attrs(#[deboog($($args:tt)*)])
+                                for opt in attr.args.entries((mask = $kind:literal)) { ${opt.kind} }}
+                          };
+                      }
+                      let value = match mask {
+                          () => { &self.${field.name} };
+                          ("all") => { &deboog::field::Masked::All(&self.${field.name}) };
+                          ("pan") => { &deboog::field::Masked::Pan(&self.${field.name}) };
+                          ("pan_suffix") => { &deboog::field::Masked::PanSuffix(&self.${field.name}) };
+                          ("hidden") => { &deboog::field::Masked::Hidden(&self.${field.name}) };
+                          _ => { unimplemented!() };
+                      } {
+                          .field(stringify!(${field.name}), $value)
+                      }}
+                    .finish()
+            }
+        }
+    } reads {
+        ${for field in item.fields for attr in field.attrs(#[deboog($($args:tt)*)])
+          for opt in attr.args.entries((skip), (mask = $kind:literal))
+          let description = match opt.head {
+              (skip) => { skip };
+              _ => { mask };
+          } { note(${opt.head}, $description); }}
+    };
+
+    derive() ($item:tuple_struct) => {
+        ${let [field] = item.fields
+          let mask = match field.ty {
+              _ => {
+                  ${for option in field.options(deboog, (mask = $kind:literal)) { ${option.kind} }}
+              };
+          }
+          let value = match mask {
+              () => { &self.0 };
+              ("all") => { &deboog::field::Masked::All(&self.0) };
+              ("pan") => { &deboog::field::Masked::Pan(&self.0) };
+              ("pan_suffix") => { &deboog::field::Masked::PanSuffix(&self.0) };
+              ("hidden") => { &deboog::field::Masked::Hidden(&self.0) };
+              _ => { unimplemented!() };
+          }
+          {
+              #[automatically_derived]
+              impl ${item.impl_generics} std::fmt::Debug for ${item.name}${item.type_generics} ${item.where_clause} {
+                  fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                      f.debug_tuple(stringify!(${item.name}))
+                          ${let [] = field.options(deboog, (skip $(= true)?)) { .field($value) }}
+                          .finish()
+                  }
+              }
+          }}
+    } reads {
+        ${for field in item.fields for attr in field.attrs(#[deboog($($args:tt)*)])
+          for opt in attr.args.entries((skip $(= $enabled:literal)?), (mask = $kind:literal))
+          let description = match opt.head {
+              (skip) => { skip };
+              _ => { mask };
+          } { note(${opt.head}, $description); }}
+    };
+
+    derive() ($item:unit_struct) => {
+        #[automatically_derived]
+        impl ${item.impl_generics} std::fmt::Debug for ${item.name}${item.type_generics} ${item.where_clause} {
+            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.debug_struct(stringify!(${item.name})).finish()
+            }
+        }
+    };
+}

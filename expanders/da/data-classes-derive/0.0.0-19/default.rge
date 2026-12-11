@@ -1,0 +1,45 @@
+macro_rules! default {
+    attr() ($d:named_struct) => {
+        ${when none { for field in d.fields for setting in field.attrs(default) } {
+            #[derive(::core::default::Default)]
+            $d
+        }}
+        ${when any { for field in d.fields for setting in field.attrs(default) }
+          let [] = d.impl_generics.entries(($($params:tt)+))
+          when none {
+              for field in d.fields
+              when any { for marker in field.attrs(default) }
+              let valid = match field {
+                  (#[default = $value:expr] $vis:vis $name:ident : $ty:ty) => { yes };
+                  _ => {};
+              }
+              let [] = valid.entries((yes))
+          }
+          {
+              ${d.outer_attrs}
+              ${d.vis} struct ${d.name} {
+                  ${for field in d.fields
+                    let retained = match field {
+                        (#[default = $value:expr] $vis:vis $name:ident : $ty:ty) => { $vis $name: $ty };
+                        _ => { $field };
+                    }
+                    { $retained, }}
+              }
+
+              impl ::core::default::Default for ${d.name} {
+                  fn default() -> Self {
+                      Self {
+                          ${for field in d.fields {
+                              ${let [entry] = field.attrs(#[default = $value:expr]) {
+                                  ${field.name}: ${entry.value},
+                              }}
+                              ${let [] = field.attrs(default) {
+                                  ${field.name}: ::core::default::Default::default(),
+                              }}
+                          }}
+                      }
+                  }
+              }
+          }}
+    };
+}

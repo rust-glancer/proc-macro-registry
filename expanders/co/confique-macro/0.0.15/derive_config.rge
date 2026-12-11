@@ -1,0 +1,92 @@
+macro_rules! Config {
+    derive() ($d:named_struct) => {
+        ${let supported = match d.impl_generics { () => { yes }; _ => {}; }
+          let [_] = supported.entries((yes))
+          let name = match d.name {
+              _ => {
+                  ${let [named] = d.options(config, (layer_name = $layer:ident)) { ${named.layer} }}
+                  ${let [] = d.options(config, (layer_name = $layer:ident)) { ${concat(${d.name}, Layer)} }}
+              };
+          }
+          let [_] = name.entries(($layer:ident))
+          {
+              #[derive(::confique::serde::Deserialize)]
+              #[serde(crate = "confique::serde")]
+              ${d.vis} struct $name {
+                  ${for field in d.fields {
+                      ${let [_] = field.options(config, (nested)) {
+                          ${d.vis} ${field.name}: <${field.ty} as ::confique::Config>::Layer,
+                      }}
+                      ${let [] = field.options(config, (nested))
+                        let inner = match field.ty {
+                            (Option<$ty:ty $(,)?>) => { $ty };
+                            ($(::)? std::option::Option<$ty:ty $(,)?>) => { $ty };
+                            ($(::)? core::option::Option<$ty:ty $(,)?>) => { $ty };
+                            _ => { ${field.ty} };
+                        }
+                        {
+                            ${d.vis} ${field.name}: ::core::option::Option<$inner>,
+                        }}
+                  }}
+              }
+
+              impl ::confique::Config for ${d.name} {
+                  type Layer = $name;
+                  const META: ::confique::meta::Meta = unimplemented!();
+                  fn from_layer(_: Self::Layer) -> ::core::result::Result<Self, ::confique::Error> {
+                      unimplemented!()
+                  }
+              }
+
+              impl ::confique::Layer for $name {
+                  fn empty() -> Self { unimplemented!() }
+                  fn default_values() -> Self { unimplemented!() }
+                  fn from_env() -> ::core::result::Result<Self, ::confique::Error> { unimplemented!() }
+                  fn with_fallback(self, _: Self) -> Self { unimplemented!() }
+                  fn is_empty(&self) -> bool { unimplemented!() }
+                  fn is_complete(&self) -> bool { unimplemented!() }
+                  fn validate(&self) -> ::core::result::Result<(), ::confique::Error> { unimplemented!() }
+              }
+
+              impl $name {
+                  ${for field in d.fields
+                    let [] = field.options(config, (nested))
+                    let inner = match field.ty {
+                        (Option<$ty:ty $(,)?>) => { $ty };
+                        ($(::)? std::option::Option<$ty:ty $(,)?>) => { $ty };
+                        ($(::)? core::option::Option<$ty:ty $(,)?>) => { $ty };
+                        _ => { ${field.ty} };
+                    } {
+                        ${d.vis} fn ${concat(validate_, ${field.name})}(value: &$inner)
+                            -> ::core::result::Result<(), ::confique::Error> { unimplemented!() }
+
+                        ${d.vis} fn ${concat(deserialize_, ${field.name})}<'de, D>(deserializer: D)
+                            -> ::core::result::Result<$inner, D::Error>
+                        where D: ::confique::serde::Deserializer<'de>,
+                        { unimplemented!() }
+                    }}
+              }
+          }}
+    } reads {
+        ${for attr in d.attrs(#[config($($args:tt)*)])
+          for option in attr.args.entries((layer_name = $name:ident), (validate = $value:path))
+          let read = match option.head {
+              (layer_name) => { note(${option.name}, layer_name); };
+              (validate) => { note(${option.head}, validate); expr(${option.value}); };
+              _ => {};
+          } { $read }}
+        ${for field in d.fields
+          for attr in field.attrs(#[config($($args:tt)*)])
+          for option in attr.args.entries((nested), (env = $key:literal),
+                                          (validate = $value:path), (parse_env = $value:path),
+                                          (deserialize_with = $value:path))
+          let read = match option.head {
+              (nested) => { note(${option.head}, nested); };
+              (env) => { note(${option.key}, env); };
+              (validate) => { note(${option.head}, validate_field); expr(${option.value}); };
+              (parse_env) => { note(${option.head}, parse_env); expr(${option.value}); };
+              (deserialize_with) => { note(${option.head}, deserialize_with); expr(${option.value}); };
+              _ => {};
+          } { $read }}
+    };
+}

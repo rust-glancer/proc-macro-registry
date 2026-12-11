@@ -1,0 +1,93 @@
+macro_rules! IntoValue {
+    derive() ($item:named_struct) => {
+        ${let bounds = match item.impl_generics {
+              () => { ${item.where_clause} };
+              _ => {
+                  ${let existing = match item.where_clause {
+                      (where $($pred:tt)*) => { $pred };
+                      _ => {};
+                  } {
+                      where
+                          ${for f in item.fields let [] = f.attrs(#[value(skip)]) {
+                              ${f.ty}: Into<netidx_value::Value>,
+                          }}
+
+                          $existing
+                  }}
+              };
+          } {
+            impl ${item.impl_generics} From<${item.name}${item.type_generics}> for netidx_value::Value $bounds {
+                fn from(v: ${item.name}${item.type_generics}) -> netidx_value::Value {
+                    let mut fields: [(netidx_value::arcstr::ArcStr, netidx_value::Value);
+                        (&[${for f in item.fields let [] = f.attrs(#[value(skip)]) sep(,) { () }}] as &[()]).len()
+                    ] = [
+                        ${for f in item.fields let [] = f.attrs(#[value(skip)])
+                          let wire = match f {
+                      _ => {
+                          ${let [a] = f.attrs(#[value(rename = $name:literal)]) { ${a.name} }}
+                          ${let [] = f.attrs(#[value(rename = $name:literal)]) { stringify!(${f.name}) }}
+                      };
+                  } {
+                            (netidx_value::arcstr::ArcStr::from($wire), Into::<netidx_value::Value>::into(v.${f.name})),
+                        }}
+                    ];
+                    fields.sort_by(|(left, _), (right, _)| left.as_str().cmp(right.as_str()));
+                    fields.into()
+                }
+            }
+        }}
+    } reads {
+        ${for f in item.fields for a in f.attrs(#[value($key:ident $($args:tt)*)])
+          let help = match a.key {
+              (skip) => { note(${a.key}, skip); };
+              (rename) => { note(${a.key}, rename); };
+              (default) => { note(${a.key}, default); };
+              _ => {};
+          } { $help }}
+    };
+
+    derive() ($item:enum_item) => {
+        ${let generics = match item.impl_generics { () => { simple }; _ => {}; }
+          let [_] = generics.entries((simple))
+          when none {
+              for v in item.variants
+              let shape = match v {
+                  ($(#[$attrs:meta])* $name:ident $(= $value:expr)?) => { unit };
+                  _ => {};
+              }
+              when none { let [_] = shape.entries((unit)) }
+          } {
+            impl From<${item.name}> for netidx_value::Value {
+                fn from(v: ${item.name}) -> netidx_value::Value {
+                    match v {
+                        ${for v in item.variants
+                          let wire = match v {
+                          _ => {
+                              ${let [a] = v.attrs(#[value(rename = $name:literal)]) { ${a.name} }}
+                              ${let [] = v.attrs(#[value(rename = $name:literal)]) { stringify!(${v.name}) }}
+                          };
+                      } {
+                            ${item.name}::${v.name} => netidx_value::Value::from($wire),
+                        }}
+                    }
+                }
+            }
+        }}
+    } reads {
+        ${for v in item.variants for a in v.attrs(#[value($key:ident = $name:literal)])
+          let help = match a.key { (rename) => { note(${a.key}, rename); }; _ => {}; } { $help }}
+    };
+
+    derive() ($d:tuple_struct) => {
+        ${let params = match d.type_generics { () => { concrete }; _ => {}; }
+          let [_] = params.entries((concrete))
+          let [field] = d.fields
+          let [] = field.attrs(value) {
+              impl From<${d.name}> for netidx_value::Value ${d.where_clause} {
+                  fn from(value: ${d.name}) -> netidx_value::Value {
+                      [Into::<netidx_value::Value>::into(value.0)].into()
+                  }
+              }
+          }}
+    };
+}

@@ -1,0 +1,42 @@
+macro_rules! NifStruct {
+    derive() ($s:named_struct) => {
+        ${let [_] = s.attrs(#[module = $name:literal])
+          let header = match s.impl_generics {
+              () => { ((<'__rustler_decode_lifetime>), (), ()) };
+              (<$life:lifetime>) => {
+                  ((<$life, '__rustler_decode_lifetime>), (),
+                   ('__rustler_decode_lifetime: $life, $life: '__rustler_decode_lifetime,))
+              };
+              (<$ty:ident>) => {
+                  ((<'__rustler_decode_lifetime, $ty>), ($ty: ::rustler::Encoder,),
+                   ($ty: '__rustler_decode_lifetime + ::rustler::Decoder<'__rustler_decode_lifetime>,))
+              };
+              _ => {};
+          }
+          let [impls] = header.entries(((($($params:tt)*), ($($encode:tt)*), ($($decode:tt)*))))
+          let written = match s.where_clause { (where $($predicates:tt)+) => { $predicates }; _ => {}; }
+          let encode_where = match impls.encode { () => { ${s.where_clause} }; _ => { where ${impls.encode} $written }; }
+          let decode_where = match impls.decode { () => { ${s.where_clause} }; _ => { where ${impls.decode} $written }; }
+          {
+              ${when none { for decode_only in s.options(rustler, (decode)) let [] = s.options(rustler, (encode)) } {
+                  impl ${s.impl_generics} ::rustler::Encoder for ${s.name}${s.type_generics} $encode_where {
+                      fn encode<'env>(&self, env: ::rustler::Env<'env>) -> ::rustler::Term<'env> {
+                          unimplemented!()
+                      }
+                  }
+              }}
+              ${when none { for encode_only in s.options(rustler, (encode)) let [] = s.options(rustler, (decode)) } {
+                  impl ${impls.params} ::rustler::Decoder<'__rustler_decode_lifetime> for ${s.name}${s.type_generics} $decode_where {
+                      fn decode(term: ::rustler::Term<'__rustler_decode_lifetime>) -> ::rustler::NifResult<Self> {
+                          unimplemented!()
+                      }
+                  }
+              }}
+          }}
+    } reads {
+        ${for attr in s.attrs(#[rustler($($options:tt)*)]) {
+            ${for opt in attr.options.entries((encode)) { note(${opt.head}, encode); }}
+            ${for opt in attr.options.entries((decode)) { note(${opt.head}, decode); }}
+        }}
+    };
+}

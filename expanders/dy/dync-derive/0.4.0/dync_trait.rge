@@ -1,0 +1,33 @@
+macro_rules! dync_trait {
+    attr($(build_vtable_only $(,)?)?) (
+        $(#[$attr:meta])* $vis:vis trait $name:ident { $($body:tt)* }
+    ) => {
+        $(#[$attr])*
+        $vis trait $name { $($body)* }
+
+        #[derive(Copy, Clone)]
+        $vis struct ${concat($name, VTable)}(dync::traits::DropFn);
+
+        impl dync::traits::HasDrop for ${concat($name, VTable)} {
+            #[inline]
+            fn drop_fn(&self) -> &dync::traits::DropFn { &self.0 }
+        }
+
+        $vis trait ${concat(Has, $name)}: dync::traits::HasDrop {}
+        impl ${concat(Has, $name)} for ${concat($name, VTable)} {}
+        dync::downcast::impl_downcast!(${concat(Has, $name)});
+
+        impl<T: $name + 'static> dync::VTable<T> for ${concat($name, VTable)} {
+            fn build_vtable() -> Self {
+                ${concat($name, VTable)}(<T as dync::traits::DropBytes>::drop_bytes)
+            }
+        }
+
+        impl From<${concat($name, VTable)}> for dync::traits::DropVTable {
+            fn from(derived: ${concat($name, VTable)}) -> Self {
+                use dync::traits::HasDrop;
+                Self(*derived.drop_fn())
+            }
+        }
+    };
+}

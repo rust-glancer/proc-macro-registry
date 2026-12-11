@@ -1,0 +1,90 @@
+macro_rules! Cord {
+    derive() ($d:struct_or_enum) => {
+        ${let generics = match d.impl_generics {
+            () => { () (<'de>) () () };
+            (<$t:ident $(,)?>) => {
+                (<$t>) (<'de, $t>) (where $t: ::serde::Serialize) (where $t: ::serde::Deserialize<'de>)
+            };
+            _ => {};
+        }
+        let [sig] = generics.entries((($($ser:tt)*) ($($de:tt)*) ($($ser_bound:tt)*) ($($de_bound:tt)*)))
+        let named = match d {
+            ($(#[$attrs:meta])* $vis:vis struct $name:ident { $($fields:tt)* }) => { record };
+            ($(#[$attrs:meta])* $vis:vis struct $name:ident <$t:ident> { $($fields:tt)* }) => { record };
+            _ => {};
+        }
+        let incomplete_indices = match d {
+            ($(#[$attrs:meta])* $vis:vis enum $name:ident $($rest:tt)*) => {
+                ${when any { for variant in d.variants for opt in variant.options(cord, (index = $value:literal)) }
+                  when any { for variant in d.variants let [] = variant.options(cord, (index = $value:literal)) }
+                  { unsupported }}
+            };
+            _ => {};
+        }
+        let [] = incomplete_indices.entries((unsupported))
+        {
+            impl ${sig.ser} ::serde::Serialize for ${d.name}${d.type_generics} ${sig.ser_bound} {
+                fn serialize<S: ::serde::Serializer>(&self, serializer: S) -> ::core::result::Result<S::Ok, S::Error> {
+                    ${let [_] = named.entries((record)) {
+                        use ::serde::ser::SerializeStruct;
+                        let count = 0usize ${for field in d.fields { + 1usize }};
+                        let mut state = serializer.serialize_struct(stringify!(${d.name}), count)?;
+                        ${for field in d.fields
+                           let wrapper = match field.name {
+                               _ => {
+                                   ${for attr in field.attrs(#[cord($($args:tt)*)])
+                                     for option in attr.args.entries((width = $bits:literal),
+                                         (evolving = $bits:literal), (varint))
+                                     let choice = match option.head {
+                                         (width) => { width ${option.bits} };
+                                         (evolving) => { evolving ${option.bits} };
+                                         (varint) => { varint };
+                                         _ => {};
+                                     }
+                                     { ${choice} }}
+                               };
+                           }
+                           let projection = match wrapper {
+                               (width 8) => { ::cord::__private::Width8Ser::new(&self.${field.name}) };
+                               (width 16) => { ::cord::__private::Width16Ser::new(&self.${field.name}) };
+                               (width 64) => { ::cord::__private::Width64Ser::new(&self.${field.name}) };
+                               (evolving 8) => { ::cord::__private::Evolving8Ser::new(&self.${field.name}) };
+                               (evolving 16) => { ::cord::__private::Evolving16Ser::new(&self.${field.name}) };
+                               (varint) => { ::cord::__private::VarIntSer::new(&self.${field.name}) };
+                               _ => { self.${field.name} };
+                           }
+                           {
+                               state.serialize_field(stringify!(${field.name}), &${projection})?;
+                           }}
+                        state.end()
+                    }}
+                    ${let [] = named.entries((record)) { unimplemented!() }}
+                }
+            }
+
+            impl ${sig.de} ::serde::Deserialize<'de> for ${d.name}${d.type_generics} ${sig.de_bound} {
+                fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> ::core::result::Result<Self, D::Error> {
+                    unimplemented!()
+                }
+            }
+        }}
+    } reads {
+        ${for field in d.all_fields for attr in field.attrs(#[cord($($args:tt)*)]) {
+            ${for opt in attr.args.entries((width = $value:literal), (evolving = $value:literal), (varint))
+                let note_value = match opt.head {
+                    (width) => { note(${opt.head}, width); };
+                    (evolving) => { note(${opt.head}, evolving); };
+                    (varint) => { note(${opt.head}, varint); };
+                    _ => {};
+                }
+                { ${note_value} }}
+        }}
+        ${let kind = match d {
+            ($(#[$a:meta])* $vis:vis enum $name:ident $($tokens:tt)*) => { enumeration };
+            _ => {};
+        }
+        let [_] = kind.entries((enumeration))
+        for variant in d.variants for attr in variant.attrs(#[cord($($args:tt)*)])
+        for opt in attr.args.entries((index = $value:literal)) { note(${opt.head}, index); }}
+    };
+}

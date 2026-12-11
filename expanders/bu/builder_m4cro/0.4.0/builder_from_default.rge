@@ -1,0 +1,61 @@
+macro_rules! BuilderFromDefault {
+    derive() ($owner:named_struct) => {
+        ${let supported = match owner.impl_generics { () => { yes }; _ => {}; }
+          let [_] = supported.entries((yes))
+          let builder = match owner.name { _ => { ${concat(${owner.name}, BuilderFromDefault)} }; }
+          {
+            impl ${owner.name} {
+                pub fn builder() -> $builder { $builder::new() }
+            }
+
+            #[derive(Default, Debug)]
+            pub struct $builder {
+                ${for field in owner.fields { ${field.name}: Option<${field.ty}>, }}
+            }
+
+            impl $builder {
+                pub fn new() -> $builder { $builder::default() }
+
+                ${for field in owner.fields
+                  let setter = match field.ty.last_segment {
+                      (Option<$inner:ty>) => {
+                          ${let text = match field.ty {
+                                (Option<String>) => { yes };
+                                (Option<std::string::String>) => { yes };
+                                (Option<::std::string::String>) => { yes };
+                                (Option<alloc::string::String>) => { yes };
+                                (Option<::alloc::string::String>) => { yes };
+                                _ => {};
+                            }
+                            let converted = match text {
+                                (yes) => { [&str] [${field.name}.to_string()] };
+                                _ => { [$inner] [${field.name}] };
+                            } { $converted }}
+                      };
+                      (String) => { [&str] [${field.name}.to_string()] };
+                      _ => { [${field.ty}] [${field.name}] };
+                  }
+                  let [input] = setter.entries(([$parameter:ty] [$value:expr]))
+                  let assignment = match field.ty.last_segment {
+                      (Option<$inner:ty>) => { Some(Some(${input.value})) };
+                      _ => { Some(${input.value}) };
+                  }
+                  {
+                    pub fn ${field.name}(&mut self, ${field.name}: ${input.parameter}) -> &mut Self {
+                        self.${field.name} = $assignment;
+                        self
+                    }
+                }}
+                pub fn build(&self) -> ${owner.name} {
+                    let mut value = ${owner.name}::default();
+                    ${for field in owner.fields {
+                        if let Some(field) = self.${field.name}.as_ref() {
+                            value.${field.name} = field.clone();
+                        }
+                    }}
+                    value
+                }
+            }
+        }}
+    };
+}

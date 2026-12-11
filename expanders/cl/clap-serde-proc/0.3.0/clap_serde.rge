@@ -1,0 +1,103 @@
+macro_rules! ClapSerde {
+    derive() ($d:struct_or_enum) => {
+        ${let non_generic = match d.type_generics { () => { yes }; _ => {}; }
+          let [_] = non_generic.entries((yes))
+          let shape = match d {
+              ($(#[$attr:meta])* $vis:vis struct $name:ident { $($fields:tt)* }) => { named };
+              ($(#[$attr:meta])* $vis:vis struct $name:ident ;) => { unit };
+              _ => {};
+          }
+          let [_] = shape.entries((named), (unit))
+          let optional = match d.name { _ => { ${concat(ClapSerdeOptional, ${d.name})} }; }
+          let fields = match shape {
+              (unit) => { ; };
+              _ => {
+                  {
+                      ${for field in d.fields
+                        let ty = match field {
+                            _ => {
+                                ${when any { for nested in field.attrs(clap_serde) } {
+                                    <${field.ty} as ::clap_serde_derive::ClapSerde>::Opt
+                                }}
+                                ${when none { for nested in field.attrs(clap_serde) } {
+                                    ::core::option::Option<${field.ty}>
+                                }}
+                            };
+                        } {
+                            ${for attr in field.attrs(#[$name:ident $($args:tt)*])
+                              let kept = match attr.name {
+                                  (default) => {};
+                                  (clap_serde) => { #[serde(default)] };
+                                  _ => { #[${attr.name} ${attr.args}] };
+                              } { $kept }}
+                            ${field.vis} ${field.name}: $ty,
+                        }}
+                  }
+              };
+          }
+          {
+              #[doc(hidden)]
+              #[derive(::clap_serde_derive::clap::Parser, ::serde::Deserialize, ::core::default::Default)]
+              ${d.outer_attrs}
+              ${d.vis} struct $optional $fields
+
+              impl ::clap_serde_derive::ClapSerde for ${d.name} {
+                  type Opt = $optional;
+
+                  fn update(&mut self, mut other: impl ::core::borrow::BorrowMut<Self::Opt>) {
+                      let other = other.borrow_mut();
+                      ${for field in d.fields
+                        when none { for nested in field.attrs(clap_serde) } {
+                            if let ::core::option::Option::Some(value) = other.${field.name}.take() {
+                                self.${field.name} = value;
+                            }
+                        }}
+                      ${for field in d.fields
+                        when any { for nested in field.attrs(clap_serde) } {
+                            self.${field.name}.update(&mut other.${field.name});
+                        }}
+                  }
+              }
+
+              impl ::core::default::Default for ${d.name} {
+                  fn default() -> Self {
+                      Self {
+                          ${for field in d.fields
+                            let value = match field {
+                                _ => {
+                                    ${let [default] = field.attrs(#[default($value:expr)]) { ${default.value} }}
+                                    ${let [] = field.attrs(#[default($value:expr)]) {
+                                        <${field.ty} as ::core::default::Default>::default()
+                                    }}
+                                };
+                            } { ${field.name}: $value, }}
+                      }
+                  }
+              }
+
+              impl ::core::convert::From<<Self as ::clap_serde_derive::ClapSerde>::Opt> for ${d.name} {
+                  fn from(data: <Self as ::clap_serde_derive::ClapSerde>::Opt) -> Self {
+                      Self::default().merge(data)
+                  }
+              }
+
+              impl ::core::convert::From<&mut <Self as ::clap_serde_derive::ClapSerde>::Opt> for ${d.name} {
+                  fn from(data: &mut <Self as ::clap_serde_derive::ClapSerde>::Opt) -> Self {
+                      Self::default().merge(data)
+                  }
+              }
+          }}
+    } reads {
+        ${for field in d.all_fields
+          for attr in field.attrs(#[default($value:expr)]) {
+              expr(${attr.value});
+          }}
+        ${for field in d.all_fields
+          for attr in field.attrs(#[$key:ident $($args:tt)*])
+          let read = match attr.key {
+              (clap_serde) => { note(${attr.key}, nested); };
+              (default) => { note(${attr.key}, default); };
+              _ => {};
+          } { $read }}
+    };
+}

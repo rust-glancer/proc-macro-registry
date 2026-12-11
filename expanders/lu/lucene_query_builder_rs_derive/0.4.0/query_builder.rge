@@ -1,0 +1,111 @@
+macro_rules! QueryBuilder {
+    derive() ($owner:named_struct) => {
+        ${let supported = match owner.impl_generics {
+            () => { yes };
+            _ => {};
+        }
+        let [_] = supported.entries((yes))
+        let builder = match owner.name {
+            ($name:ident) => { ${concat($name, LuceneQueryBuilder)} };
+            _ => {};
+        } {
+            impl ${owner.name} {
+                pub fn query_builder() -> $builder {
+                    $builder { query: Vec::new() }
+                }
+            }
+
+            pub struct $builder {
+                query: Vec<(String, ::lucene_query_builder::Operator)>,
+            }
+
+            impl $builder {
+                ${for field in owner.fields
+                  let [] = field.attrs(query_builder_ignore)
+                  let [] = field.attrs(#[query_builder_rename = $name:literal])
+                  let override_name = match field.name {
+                      _ => {
+                          ${for attr in field.attrs(#[query_builder_field = $value:literal]) {
+                              ${attr.value}
+                          }}
+                      };
+                  }
+                  let field_name = match override_name {
+                      ($value:literal) => { $value };
+                      _ => { stringify!(${field.name}) };
+                  } {
+                    pub fn ${field.name}(&mut self, value: &str) -> &mut Self {
+                        let value = ::lucene_query_builder::QueryString(value.into());
+                        let search = format!("{}:{}", $field_name, value);
+                        if let Some(last) = self.query.last_mut() {
+                            last.0 = search;
+                        } else {
+                            self.query.push((search, ::lucene_query_builder::Operator::End));
+                        }
+                        self
+                    }
+
+                    fn ${concat(${field.name}, _range)}(&mut self, from: &str, to: &str) -> &mut Self {
+                        let from = ::lucene_query_builder::QueryString(from.into());
+                        let to = ::lucene_query_builder::QueryString(to.into());
+                        let search = format!("{}:[{} TO {}]", $field_name, from, to);
+                        if let Some(last) = self.query.last_mut() {
+                            last.0 = search;
+                        } else {
+                            self.query.push((search, ::lucene_query_builder::Operator::End));
+                        }
+                        self
+                    }
+                }}
+
+                pub fn or(&mut self) -> &mut Self {
+                    if let Some(last) = self.query.last_mut() {
+                        last.1 = ::lucene_query_builder::Operator::Or;
+                    }
+                    self.query.push(("".into(), ::lucene_query_builder::Operator::End));
+                    self
+                }
+
+                pub fn and(&mut self) -> &mut Self {
+                    if let Some(last) = self.query.last_mut() {
+                        last.1 = ::lucene_query_builder::Operator::And;
+                    }
+                    self.query.push(("".into(), ::lucene_query_builder::Operator::End));
+                    self
+                }
+
+                pub fn proximity(&mut self, proximity: i32) -> &mut Self {
+                    if let Some(last) = self.query.last_mut() {
+                        last.0.push_str(&format!("~{}", proximity));
+                    }
+                    self
+                }
+
+                pub fn build(&mut self) -> String {
+                    self.to_string_query()
+                }
+
+                pub fn expr(&mut self, expression: &mut Self) -> &mut Self {
+                    let value = format!("({})", expression.to_string_query());
+                    self.query.push((value, ::lucene_query_builder::Operator::End));
+                    self
+                }
+
+                fn to_string_query(&self) -> String {
+                    self.query.iter()
+                        .map(|(value, separator)| format!("{}{}", value, separator))
+                        .collect()
+                }
+            }
+        }}
+    } reads {
+        ${for field in owner.fields
+          for attr in field.attrs(#[$name:ident $($payload:tt)*])
+          let read = match attr.name {
+              (query_builder_ignore) => { note(${attr.name}, ignore); };
+              (query_builder_rename) => { note(${attr.name}, rename); };
+              (query_builder_field) => { note(${attr.name}, field); };
+              _ => {};
+          } { $read }}
+    };
+}

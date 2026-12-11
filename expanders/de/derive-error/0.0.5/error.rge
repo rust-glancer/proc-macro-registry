@@ -1,0 +1,107 @@
+macro_rules! Error {
+    derive() ($e:enum_item) => {
+        ${when any { for _ in e.variants }
+          let variants = match e {
+            _ => {
+                ${for v in e.variants
+                  let shape = match v {
+                      ($(#[$a:meta])* $name:ident $(= $disc:expr)?) => {
+                          unit(Self::$name)
+                      };
+                      ($(#[$a:meta])* $name:ident($ty:ty $(,)?) $(= $disc:expr)?) => {
+                          payload(Self::$name(value))
+                      };
+                      ($(#[$a:meta])* $name:ident { $($fields:tt)* } $(= $disc:expr)?) => {
+                          ${let [field] = v.fields { payload(Self::$name { ${field.name}: value }) }}
+                      };
+                      _ => {};
+                  }
+                  let [variant] = shape.entries(($kind:ident($($pat:tt)*)))
+                  let message = match v {
+                      _ => {
+                          ${let [opt] = v.options(error, (msg = $text:literal)) { ${opt.text} }}
+                          ${let [] = v.options(error, (msg = $text:literal))
+                            let [doc] = v.attrs(#[doc = $text:literal]) { ${doc.text}.trim() }}
+                      };
+                  }
+                  let fallback = match message { () => { unimplemented!() }; _ => { $message }; }
+                  let display = match variant.kind {
+                      (payload) => {
+                          ${when any { for _ in v.options(error, (msg_embedded)) } { value.as_str() }}
+                          ${when none { for _ in v.options(error, (msg_embedded)) } { $fallback }}
+                      };
+                      _ => { $fallback };
+                  }
+                  let description = match variant.kind {
+                      (payload) => {
+                          ${when any { for _ in v.options(error, (non_std)) } { $display }}
+                          ${when none { for _ in v.options(error, (non_std)) } { ::std::error::Error::description(value) }}
+                      };
+                      _ => { $fallback };
+                  }
+                  let cause = match variant.kind {
+                      (payload) => {
+                          ${when any { for _ in v.options(error, (non_std)) } { None }}
+                          ${when none { for _ in v.options(error, (non_std)) } { Some(value) }}
+                      };
+                      _ => { None };
+                  }
+                  { variant((${variant.pat}) ($display) ($description) ($cause)), }}
+            };
+          } {
+            impl ${e.impl_generics} ::std::fmt::Display for ${e.name}${e.type_generics} ${e.where_clause} {
+                fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+                    match self {
+                        ${for v in variants.entries((variant(($($pat:tt)*) ($display:expr) ($description:expr) ($cause:expr)))) {
+                            ${v.pat} => f.write_str(${v.display}),
+                        }}
+                        _ => unimplemented!(),
+                    }
+                }
+            }
+
+            impl ${e.impl_generics} ::std::error::Error for ${e.name}${e.type_generics} ${e.where_clause} {
+                fn description(&self) -> &str {
+                    match self {
+                        ${for v in variants.entries((variant(($($pat:tt)*) ($display:expr) ($description:expr) ($cause:expr)))) {
+                            ${v.pat} => ${v.description},
+                        }}
+                        _ => unimplemented!(),
+                    }
+                }
+
+                fn cause(&self) -> Option<&dyn ::std::error::Error> {
+                    match self {
+                        ${for v in variants.entries((variant(($($pat:tt)*) ($display:expr) ($description:expr) ($cause:expr)))) {
+                            ${v.pat} => ${v.cause},
+                        }}
+                        _ => unimplemented!(),
+                    }
+                }
+            }
+
+            ${for v in e.variants let [field] = v.fields
+              let [] = v.options(error, (no_from))
+              let value = match field {
+                  ($(#[$a:meta])* $vis:vis $name:ident : $ty:ty) => { Self::${v.name}{ $name: value } };
+                  _ => { Self::${v.name}(value) };
+              } {
+                impl ${e.impl_generics} ::core::convert::From<${field.ty}>
+                    for ${e.name}${e.type_generics} ${e.where_clause}
+                {
+                    fn from(value: ${field.ty}) -> Self { $value }
+                }
+            }}
+        }}
+    } reads {
+        ${for v in e.variants for a in v.attrs(#[error($($args:tt)*)])
+          for opt in a.args.entries((no_from), (non_std), (msg_embedded), (msg = $text:literal))
+          let description = match opt.head {
+              (no_from) => { note(${opt.head}, no_from); };
+              (non_std) => { note(${opt.head}, non_std); };
+              (msg_embedded) => { note(${opt.head}, msg_embedded); };
+              (msg) => { note(${opt.head}, message); };
+              _ => {};
+          } { $description }}
+    };
+}

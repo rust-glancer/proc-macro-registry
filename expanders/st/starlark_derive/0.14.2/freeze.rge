@@ -1,0 +1,37 @@
+macro_rules! Freeze {
+    derive() ($d:struct_or_enum) => {
+        ${let generics = match d.impl_generics {
+              () => {};
+              (<$lt:lifetime>) => { <$lt> };
+              (<$param:ident>) => { <$param: starlark::values::Freeze> };
+              _ => { unsupported };
+          }
+          let frozen = match d.impl_generics {
+              () => { ${d.name} };
+              (<$lt:lifetime>) => { ${d.name}<'static> };
+              (<$param:ident>) => { ${d.name}<<$param as starlark::values::Freeze>::Frozen> };
+              _ => {};
+          }
+          let items = match generics {
+              (unsupported) => {};
+              _ => {
+                  ${let [] = d.options(freeze, (bounds = $($args:tt)*))
+                    let [] = d.options(freeze, (identity))
+                    {
+                        impl ${generics} starlark::values::Freeze for ${d.name}${d.type_generics} {
+                            type Frozen = ${frozen};
+                            fn freeze(self, freezer: &starlark::values::Freezer)
+                                -> starlark::values::FreezeResult<Self::Frozen> { unimplemented!() }
+                        }
+                    }}
+              };
+          }
+          { ${items} }}
+    } reads {
+        ${for attr in d.attrs(#[freeze($($args:tt)*)])
+          for opt in attr.args.entries((validator = $callback:ident)) {
+              note(${opt.head}, validator, starlark::values::Freeze::freeze);
+              expr(${opt.callback});
+          }}
+    };
+}

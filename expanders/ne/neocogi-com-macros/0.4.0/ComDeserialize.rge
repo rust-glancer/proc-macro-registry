@@ -1,0 +1,72 @@
+macro_rules! ComDeserialize {
+    derive() ($d:named_struct) => {
+        ${let [] = d.impl_generics.entries(($($generic:tt)+))
+          let accepted = match d.name {
+              ($name:ident) => {
+                  ${let [] = d.attrs(com_deserialize) { normal }}
+                  ${let [_] = d.attrs(#[com_deserialize(default $(,)?)])
+                    let [_] = d.attrs(com_deserialize)
+                    { default }}
+              };
+              _ => {};
+          }
+          let [_] = accepted.entries((normal), (default))
+          {
+              impl ::neocogi_com_sdk::ComDeserialize for ${d.name} {
+                  fn com_deserialize(reader: &mut ::neocogi_com_sdk::serialization::Deserializer<'_>) -> ::core::result::Result<Self, ::neocogi_com_sdk::NcStatus> {
+                      reader.record(<[()]>::len(&[${for f in d.fields { (), }}]), |fields| {
+                          ${let [_] = accepted.entries((normal)) {
+                              ::core::result::Result::Ok(Self {
+                                  ${for f in d.fields {
+                                      ${f.name}: {
+                                          let field_name = stringify!(${f.name});
+                                          fields.read_field(field_name.strip_prefix("r#").unwrap_or(field_name))?
+                                              .ok_or_else(|| fields.error("missing field"))?
+                                      },
+                                  }}
+                              })
+                          }}
+                          ${let [_] = accepted.entries((default)) {
+                              let mut value = <Self as ::core::default::Default>::default();
+                              ${for f in d.fields {
+                                  let field_name = stringify!(${f.name});
+                                  if let ::core::option::Option::Some(field) =
+                                      fields.read_field(field_name.strip_prefix("r#").unwrap_or(field_name))?
+                                  {
+                                      value.${f.name} = field;
+                                  }
+                              }}
+                              ::core::result::Result::Ok(value)
+                          }}
+                      })
+                  }
+              }
+          }}
+    };
+    derive() ($d:tuple_struct) => {
+        ${let [] = d.impl_generics.entries(($($generic:tt)+))
+          let [] = d.attrs(com_deserialize)
+          {
+              impl ::neocogi_com_sdk::ComDeserialize for ${d.name} {
+                  fn com_deserialize(reader: &mut ::neocogi_com_sdk::serialization::Deserializer<'_>) -> ::core::result::Result<Self, ::neocogi_com_sdk::NcStatus> {
+                      reader.sequence(|fields| ::core::result::Result::Ok(Self(
+                          ${for f in d.fields {
+                              fields.read_next::<${f.ty}>()?.ok_or_else(|| fields.error("invalid sequence length"))?,
+                          }}
+                      )))
+                  }
+              }
+          }}
+    };
+    derive() ($d:enum_item) => {
+        ${let [] = d.impl_generics.entries(($($generic:tt)+))
+          let [] = d.attrs(com_deserialize)
+          {
+              impl ::neocogi_com_sdk::ComDeserialize for ${d.name} {
+                  fn com_deserialize(reader: &mut ::neocogi_com_sdk::serialization::Deserializer<'_>) -> ::core::result::Result<Self, ::neocogi_com_sdk::NcStatus> {
+                      unimplemented!()
+                  }
+              }
+          }}
+    };
+}

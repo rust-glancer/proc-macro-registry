@@ -1,0 +1,116 @@
+macro_rules! Error {
+    derive() ($e:enum_item) => {
+        ${let supported = match e.impl_generics { () => { yes }; _ => {}; }
+          let [_] = supported.entries((yes))
+          let sources = match e {
+              _ => {
+                  ${for v in e.variants let [field] = v.fields
+                    let [_] = v.attrs(error_from)
+                    let shape = match v {
+                        ($(#[$attr:meta])* $name:ident($ty:ty $(,)?)) => { tuple };
+                        _ => {};
+                    }
+                    let [_] = shape.entries((tuple)) { source(${v.name}, (${field.ty})), }}
+              };
+          } {
+            impl std::fmt::Display for ${e.name} {
+                fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                    ${for a in e.attrs(#[error_prefix = $prefix:literal])
+                      let write = match a.prefix {
+                          ("") => {};
+                          _ => { write!(f, "{}: ", ${a.prefix})?; };
+                      } { $write }}
+                    match self {
+                        ${for v in e.variants let [field] = v.fields
+                          let shape = match v {
+                              ($(#[$attr:meta])* $name:ident($ty:ty $(,)?)) => { tuple };
+                              _ => {};
+                          }
+                          let [_] = shape.entries((tuple))
+                          let [_] = v.attrs(error_from) {
+                            ${let custom = match v {
+                                _ => {
+                                    ${for a in v.attrs(#[error_from($fmt:literal $($tail:tt)*)]) {
+                                        (${a.fmt} (${a.tail}))
+                                    }}
+                                };
+                            }
+                            let arm = match custom {
+                                () => { Self::${v.name}(i0) => write!(f, "{}", i0), };
+                                (($fmt:literal ($($args:tt)*))) => {
+                                    ${let slots = match args {
+                                        (, $($rest:tt)*) => { $rest };
+                                        _ => {};
+                                    } {
+                                        Self::${v.name}(i0) => write!(f, $fmt
+                                            ${for _ in slots.entries((0)) { , i0 }}),
+                                    }}
+                                };
+                                _ => {};
+                            } { $arm }}
+                        }}
+                        ${for v in e.variants
+                          let shape = match v {
+                              ($(#[$attr:meta])* $name:ident $(= $disc:expr)?) => { unit };
+                              ($(#[$attr:meta])* $name:ident($ty:ty $(,)?)) => { one };
+                              ($(#[$attr:meta])* $name:ident($first:ty, $second:ty $(,)?)) => { two };
+                              _ => {};
+                          }
+                          for a in v.attrs(#[error_kind($fmt:literal $($tail:tt)*)])
+                          let bindings = match shape {
+                              (unit) => { (()) };
+                              (one) => { ((i0)) };
+                              (two) => { ((i0, i1)) };
+                              _ => {};
+                          }
+                          for b in bindings.entries(((($($params:tt)*))))
+                          let args = match a.tail {
+                              (, $($rest:tt)*) => { $rest };
+                              _ => {};
+                          }
+                          let pattern = match shape {
+                              (unit) => { Self::${v.name} };
+                              _ => { Self::${v.name}(${b.params}) };
+                          } {
+                            $pattern => write!(f, ${a.fmt}
+                                ${for index in args.entries(($index:literal))
+                                  let binding = match index.index {
+                                      (0) => { , i0 };
+                                      (1) => { , i1 };
+                                      _ => {};
+                                  } { $binding }}),
+                        }}
+                        _ => unimplemented!(),
+                    }
+                }
+            }
+
+            impl std::error::Error for ${e.name} {
+                fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+                    match self {
+                        ${for item in sources.entries((source($name:ident, ($ty:ty)))) {
+                            Self::${item.name}(source) => Some(source),
+                        }}
+                        _ => None,
+                    }
+                }
+            }
+
+            impl From<${e.name}> for std::io::Error {
+                fn from(error: ${e.name}) -> Self {
+                    Self::new(std::io::ErrorKind::Other, error)
+                }
+            }
+
+            ${for item in sources.entries((source($name:ident, ($ty:ty)))) {
+                impl From<${item.ty}> for ${e.name} {
+                    fn from(error: ${item.ty}) -> Self {
+                        Self::${item.name}(error)
+                    }
+                }
+            }}
+        }}
+    } reads {
+        ${for a in e.attrs(#[error_prefix = $value:literal]) { note(${a.value}, prefix); }}
+    };
+}

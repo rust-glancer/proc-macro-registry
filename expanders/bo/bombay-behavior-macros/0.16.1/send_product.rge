@@ -1,0 +1,67 @@
+macro_rules! SendProduct {
+    derive() ($s:named_struct) => {
+        ${let generic = match s.impl_generics { () => {}; _ => { generic }; }
+          let [_] = generic.entries((generic))
+          when any { for _ in s.fields }
+          let existing = match s.where_clause { (where $($rest:tt)*) => { $rest }; _ => {}; }
+          let params = match s.impl_generics {
+              (<$a:ident $(,)?>) => { params(($a)) };
+              (<$a:ident, $b:ident $(,)?>) => { params(($a, $b)) };
+              (<$a:ident, $b:ident, $c:ident $(,)?>) => { params(($a, $b, $c)) };
+              _ => {};
+          } {
+            impl ${s.impl_generics} ::behavior::SendEffects for ${s.name}${s.type_generics}
+            where
+                ${for f in s.fields { ${f.ty}: ::behavior::SendEffects, }}
+                $existing
+            {
+                fn empty() -> Self {
+                    Self { ${for f in s.fields { ${f.name}: <${f.ty} as ::behavior::SendEffects>::empty(), }} }
+                }
+
+                fn append(&mut self, other: Self) {
+                    ${for f in s.fields {
+                        <${f.ty} as ::behavior::SendEffects>::append(&mut self.${f.name}, other.${f.name});
+                    }}
+                }
+            }
+
+            ${let [p] = params.entries((params(($($types:tt)*)))) {
+                impl<${p.types}, __Event> ::behavior::SendsFor<__Event> for ${s.name}${s.type_generics}
+                where
+                    ${for f in s.fields { ${f.ty}: ::behavior::SendsFor<__Event>, }}
+                    $existing
+                {}
+
+                ${let lanes = match s {
+                      _ => {
+                          ${let [first] = s.fields {
+                            lane(${first.name}, (${first.ty}), ((::behavior::Own, __Path))),
+                          }}
+                          ${let [first, second] = s.fields {
+                            lane(${first.name}, (${first.ty}), ((::behavior::Own, __Path))),
+                            lane(${second.name}, (${second.ty}), (::behavior::Inside<(::behavior::Own, __Path)>)),
+                          }}
+                          ${let [first, second, third] = s.fields {
+                            lane(${first.name}, (${first.ty}), ((::behavior::Own, __Path))),
+                            lane(${second.name}, (${second.ty}), (::behavior::Inside<(::behavior::Own, __Path)>)),
+                            lane(${third.name}, (${third.ty}), (::behavior::Inside<::behavior::Inside<(::behavior::Own, __Path)>>)),
+                          }}
+                      };
+                  }
+                  for lane in lanes.entries((lane($name:ident, ($ty:ty), ($path:ty)))) {
+                    impl<${p.types}, __Input, __Path> ::behavior::SendInput<__Input, ${lane.path}>
+                        for ${s.name}${s.type_generics}
+                    where
+                        ${lane.ty}: ::behavior::SendInput<__Input, __Path>,
+                        $existing
+                    {
+                        fn emit(&mut self, input: __Input) {
+                            <${lane.ty} as ::behavior::SendInput<__Input, __Path>>::emit(&mut self.${lane.name}, input);
+                        }
+                    }
+                }}
+            }}
+        }}
+    };
+}

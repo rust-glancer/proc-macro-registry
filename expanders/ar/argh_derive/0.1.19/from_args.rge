@@ -1,0 +1,80 @@
+macro_rules! FromArgs {
+    derive() ($owner:named_struct) => {
+            impl ${owner.impl_generics} argh::FromArgs for ${owner.name}${owner.type_generics} ${owner.where_clause} {
+                fn from_args(command_name: &[&str], args: &[&str]) -> ::std::result::Result<Self, argh::EarlyExit> {
+                    unimplemented!()
+                }
+                fn redact_arg_values(command_name: &[&str], args: &[&str]) -> ::std::result::Result<::std::vec::Vec<::std::string::String>, argh::EarlyExit> {
+                    unimplemented!()
+                }
+            }
+        ${let [] = owner.options(argh, (subcommand)) {
+            impl ${owner.impl_generics} argh::TopLevelCommand for ${owner.name}${owner.type_generics} ${owner.where_clause} {}
+        }}
+        ${let [_] = owner.options(argh, (subcommand))
+          let [_] = owner.options(argh, (name = $name:literal)) {
+              impl ${owner.impl_generics} argh::SubCommand for ${owner.name}${owner.type_generics} ${owner.where_clause} {
+                  const COMMAND: &'static argh::CommandInfo = unimplemented!();
+              }
+          }}
+    } reads {
+        ${for field in owner.fields for attr in field.attrs(#[argh($($options:tt)*)]) {
+            ${for opt in attr.options.entries((from_str_fn($path:path))) {
+                note(${opt.head}, from_str_fn);
+                expr(${opt.path});
+            }}
+            ${for opt in attr.options.entries((default = $value:literal)) {
+                note(${opt.head}, default);
+                path_in_string(${opt.value}, value);
+            }}
+            ${for opt in attr.options.entries((short = $value:literal)) { note(${opt.head}, short); }}
+            ${for opt in attr.options.entries((long = $value:literal)) { note(${opt.head}, long); }}
+            ${for opt in attr.options.entries((greedy)) { note(${opt.head}, greedy); }}
+            ${for opt in attr.options.entries((hidden_help)) { note(${opt.head}, hidden_help); }}
+            ${for opt in attr.options.entries((subcommand)) { note(${opt.head}, subcommand); }}
+        }}
+    };
+
+    derive() ($owner:enum_item) => {
+        ${let [_] = owner.options(argh, (subcommand))
+          when none {
+              for variant in owner.variants
+              let valid = match variant {
+                  ($(#[$attr:meta])* $name:ident ($ty:ty $(,)?)) => {};
+                  _ => { invalid };
+              }
+              for marker in valid.entries((invalid))
+          } {
+            impl ${owner.impl_generics} argh::FromArgs for ${owner.name}${owner.type_generics} ${owner.where_clause} {
+                fn from_args(command_name: &[&str], args: &[&str]) -> ::std::result::Result<Self, argh::EarlyExit> {
+                    unimplemented!()
+                }
+                fn redact_arg_values(command_name: &[&str], args: &[&str]) -> ::std::result::Result<::std::vec::Vec<::std::string::String>, argh::EarlyExit> {
+                    unimplemented!()
+                }
+            }
+
+            impl ${owner.impl_generics} argh::SubCommands for ${owner.name}${owner.type_generics} ${owner.where_clause} {
+                const COMMANDS: &'static [&'static argh::CommandInfo] = &[
+                    ${for variant in owner.variants
+                      let [] = variant.options(argh, (dynamic))
+                      let [field] = variant.fields {
+                          <${field.ty} as argh::SubCommand>::COMMAND,
+                      }}
+                ];
+                ${when any {
+                    for variant in owner.variants
+                    for opt in variant.options(argh, (dynamic))
+                } {
+                    fn dynamic_commands() -> &'static [&'static argh::CommandInfo] { unimplemented!() }
+                }}
+            }
+        }}
+    } reads {
+        ${for attr in owner.attrs(#[argh($($options:tt)*)])
+          for opt in attr.options.entries((subcommand)) { note(${opt.head}, subcommand); }}
+        ${for variant in owner.variants
+          for attr in variant.attrs(#[argh($($options:tt)*)])
+          for opt in attr.options.entries((dynamic)) { note(${opt.head}, dynamic); }}
+    };
+}

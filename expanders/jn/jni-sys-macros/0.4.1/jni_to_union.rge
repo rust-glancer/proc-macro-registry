@@ -1,0 +1,57 @@
+macro_rules! jni_to_union {
+    attr($($args:tt)*) ($(#[$attrs:meta])* $vis:vis struct $name:ident {
+        $first_vis:vis $first:ident: $first_ty:ty,
+        $($base_vis:vis $base:ident: $base_ty:ty,)*
+        $(#[jni_added("1.2")] $later_vis:vis $later:ident: $later_ty:ty),+ $(,)?
+    }) => {
+        #[allow(non_snake_case, non_camel_case_types)]
+        #[repr(C)]
+        #[derive(Copy, Clone)]
+        $vis struct ${concat($name, _1_1)} {
+            $first_vis $first: $first_ty,
+            $($base_vis $base: $base_ty,)*
+        }
+
+        #[allow(non_snake_case, non_camel_case_types)]
+        #[repr(C)]
+        #[derive(Copy, Clone)]
+        $vis struct ${concat($name, _1_2)} {
+            $first_vis $first: $first_ty,
+            $($base_vis $base: $base_ty,)*
+            $($later_vis $later: $later_ty,)+
+        }
+
+        #[repr(C)]
+        $vis union $name {
+            $vis v1_1: ${concat($name, _1_1)},
+            $vis v1_2: ${concat($name, _1_2)},
+        }
+    };
+
+    attr($($args:tt)*) ($item:named_struct) => {
+        ${let result = match item.impl_generics {
+            () => {
+                ${when none { for field in item.fields for attr in field.attrs(jni_added) }
+                when any { for field in item.fields }
+                let layout = match item.name { _ => { ${concat(${item.name}, _1_1)} }; }
+                {
+                    #[allow(non_snake_case, non_camel_case_types)]
+                    #[repr(C)]
+                    #[derive(Copy, Clone)]
+                    ${item.vis} struct $layout {
+                        ${for field in item.fields { ${field}, }}
+                    }
+
+                    #[repr(C)]
+                    ${item.vis} union ${item.name} {
+                        ${item.vis} v1_1: $layout,
+                    }
+                }}
+
+                ${when any { for field in item.fields for attr in field.attrs(jni_added) } { $item }}
+                ${when none { for field in item.fields } { $item }}
+            };
+            _ => { $item };
+        } { $result }}
+    };
+}

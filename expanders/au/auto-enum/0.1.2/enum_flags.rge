@@ -1,0 +1,103 @@
+macro_rules! enum_flags {
+    attr($($args:tt)*) ($e:enum_item) => {
+        ${when none { for v in e.variants for f in v.fields }
+          when none {
+              for v in e.variants
+              let given = match v.discriminant { (= $value:expr) => { yes }; _ => {}; }
+              let [] = given.entries((yes))
+          }
+          let requested = match args {
+              () => { backing(u32) };
+              ($name:ident $(,)?) => { backing($name) };
+              _ => {};
+          }
+          let [n] = requested.entries((backing($repr:ident)))
+          let [_] = n.repr.entries((u8), (u16), (u32), (u64), (usize)) {
+            #[repr(transparent)]
+            #[derive(Copy, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+            ${e.outer_attrs}
+            ${e.vis} struct ${e.name}(pub ${n.repr});
+
+            impl ${e.name} {
+                pub const NONE: Self = Self(0);
+
+                ${for v in e.variants
+                  let expression = match v.discriminant { (= $value:expr) => { $value }; _ => {}; }
+                  let [d] = expression.entries(($value:expr)) {
+                    ${v.outer_attrs}
+                    ${e.vis} const ${v.name}: Self = Self((${d.value}) as ${n.repr});
+                }}
+
+                pub fn is_set(self, flag: Self) -> bool {
+                    self & flag == flag
+                }
+
+                pub fn clear(&mut self, flag: Self) {
+                    *self &= !flag;
+                }
+
+                pub fn validate(self) -> bool {
+                    const MASK: ${n.repr} = 0 ${for v in e.variants { | ${e.name}::${v.name}.0 }};
+                    self.0 & !MASK == 0
+                }
+            }
+
+            impl ::std::ops::Not for ${e.name} {
+                type Output = Self;
+
+                fn not(self) -> Self { Self(!self.0) }
+            }
+
+            impl ::std::ops::BitAnd for ${e.name} {
+                type Output = Self;
+
+                fn bitand(self, rhs: Self) -> Self { Self(self.0 & rhs.0) }
+            }
+
+            impl ::std::ops::BitAndAssign for ${e.name} {
+                fn bitand_assign(&mut self, rhs: Self) { self.0 &= rhs.0; }
+            }
+
+            impl ::std::ops::BitOr for ${e.name} {
+                type Output = Self;
+
+                fn bitor(self, rhs: Self) -> Self { Self(self.0 | rhs.0) }
+            }
+
+            impl ::std::ops::BitOrAssign for ${e.name} {
+                fn bitor_assign(&mut self, rhs: Self) { self.0 |= rhs.0; }
+            }
+
+            impl ::std::ops::BitXor for ${e.name} {
+                type Output = Self;
+
+                fn bitxor(self, rhs: Self) -> Self { Self(self.0 ^ rhs.0) }
+            }
+
+            impl ::std::ops::BitXorAssign for ${e.name} {
+                fn bitxor_assign(&mut self, rhs: Self) { self.0 ^= rhs.0; }
+            }
+
+            impl ::std::fmt::Debug for ${e.name} {
+                fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+                    formatter.write_str(concat!(stringify!(${e.name}), "("))?;
+                    let mut first = true;
+                    ${for v in e.variants {
+                        if self.is_set(Self::${v.name}) {
+                            if first {
+                                first = false;
+                            } else {
+                                formatter.write_str(" | ")?;
+                            }
+                            formatter.write_str(stringify!(${v.name}))?;
+                        }
+                    }}
+                    if first {
+                        formatter.write_str("NONE")?;
+                    }
+                    formatter.write_str(")")
+                }
+            }
+        }}
+    };
+}

@@ -1,0 +1,68 @@
+macro_rules! FieldOffsets {
+    derive() ($s:named_struct) => {
+        ${let overrides = match s.name {
+            _ => {
+                ${for attr in s.attrs(#[const_field_offset($path:path)]) { (${attr.path}) }}
+            };
+        }
+        let runtime = match overrides {
+            () => { const_field_offset };
+            (($path:path)) => { $path };
+            _ => {};
+        }
+        let owner = match s.type_generics {
+            () => { $runtime };
+            _ => {};
+        }
+        let generated = match owner {
+            ($r:path) => {
+                ${s.vis} struct ${concat(${s.name}, FieldsOffsets)};
+                impl ${s.name} {
+                    pub const FIELD_OFFSETS: ${concat(${s.name}, FieldsOffsets)}
+                        = ${concat(${s.name}, FieldsOffsets)};
+                }
+                ${let pinned = match s.name {
+                    _ => {
+                        ${when any { for attr in s.attrs(#[pin]) } { pin }}
+                        ${when any { for attr in s.attrs(#[pin_drop]) } { pin }}
+                    };
+                }
+                let marker = match pinned {
+                    () => { $r::NotPinned };
+                    _ => { $r::AllowPin };
+                }
+                {
+                    impl ${concat(${s.name}, FieldsOffsets)} {
+                        ${for field in s.fields {
+                            ${field.vis} const fn ${field.name}(self)
+                                -> $r::FieldOffset<${s.name}, ${field.ty}, $marker> {
+                                unimplemented!()
+                            }
+                        }}
+                    }
+                }}
+                ${when any { for attr in s.attrs(#[pin_drop]) } {
+                    impl ::core::ops::Drop for ${s.name} {
+                        fn drop(&mut self) { unimplemented!() }
+                    }
+                }}
+            };
+            _ => {};
+        }
+        { $generated }}
+    } reads {
+        ${for attr in s.attrs(#[$key:ident($path:path)])
+          let help = match attr.key {
+              (const_field_offset) => { note(${attr.key}, crate); };
+              _ => {};
+          }
+          { $help }}
+        ${for attr in s.attrs(#[$key:ident])
+          let help = match attr.key {
+              (pin) => { note(${attr.key}, pin); };
+              (pin_drop) => { note(${attr.key}, pin_drop); };
+              _ => {};
+          }
+          { $help }}
+    };
+}

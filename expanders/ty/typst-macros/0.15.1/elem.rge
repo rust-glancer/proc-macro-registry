@@ -1,0 +1,52 @@
+macro_rules! elem {
+    attr($($args:tt)*) ($d:named_struct) => {
+        $d
+        ${
+          let generics = match d.impl_generics { () => { yes }; _ => {}; }
+          let [_] = generics.entries((yes))
+          // Only the required fields have their written types in the generated
+          // struct. Settable storage needs the field's numeric index.
+          when none {
+              for f in d.fields
+              when none {
+                  for attr in f.attrs(#[$word:ident])
+                  for opt in attr.word.entries((required), (variadic))
+              }
+          }
+          when none {
+              for f in d.fields
+              when any {
+                  for opt in f.attrs(#[$name:ident])
+                  let unexpected = match opt.name {
+                      (internal) => { reject };
+                      (ghost) => { reject };
+                      (external) => { reject };
+                      (synthesized) => { reject };
+                      _ => {};
+                  }
+                  let [_] = unexpected.entries((reject))
+              }
+          }
+          {
+              impl ${d.name} {
+                  pub fn new(${for f in d.fields sep(,) { ${f.name}: ${f.ty} }}) -> Self {
+                      unimplemented!()
+                  }
+              }
+
+              unsafe impl ::typst_library::foundations::NativeElement for ${d.name} {
+                  const ELEM: ::typst_library::foundations::Element = unimplemented!();
+              }
+          }}
+    } reads {
+        ${for f in d.fields {
+            ${for attr in f.attrs(#[$name:ident])
+              for opt in attr.name.entries((required)) { note(${opt.head}, required); }}
+            ${for attr in f.attrs(#[$name:ident($value:expr)])
+              for opt in attr.name.entries((default)) {
+                  expr(${attr.value});
+                  note(${opt.head}, default);
+              }}
+        }}
+    };
+}

@@ -1,0 +1,48 @@
+macro_rules! OperationPayloadCodec {
+    derive() ($s:named_struct) => {
+        ${let [] = s.impl_generics.entries(($($generic:tt)+))
+          when none {
+              for f in s.fields
+              let invalid = match f.ty {
+                  (u8) => {};
+                  (u16) => {};
+                  (u32) => {};
+                  _ => { invalid };
+              }
+              let [_] = invalid.entries((invalid))
+          } {
+            impl ${s.name} {
+                pub const PAYLOAD_BITS: u32 = 0 ${for f in s.fields { + <${f.ty}>::BITS }};
+
+                pub const fn encode_payload(&self) -> u64 {
+                    let mut value = 0u64;
+                    let mut offset = 0u32;
+                    ${for f in s.fields {
+                        value |= (self.${f.name} as u64) << offset;
+                        offset += <${f.ty}>::BITS;
+                    }}
+                    let _ = offset;
+                    value
+                }
+
+                pub const fn decode_payload(raw: u64) -> Result<Self, u64> {
+                    if raw >> Self::PAYLOAD_BITS != 0 { return Err(raw); }
+                    let mut remaining = raw;
+                    let value = Self {
+                        ${for f in s.fields {
+                            ${f.name}: {
+                                let value = remaining as ${f.ty};
+                                remaining >>= <${f.ty}>::BITS;
+                                value
+                            },
+                        }}
+                    };
+                    let _ = remaining;
+                    Ok(value)
+                }
+            }
+
+            const _: () = assert!(${s.name}::PAYLOAD_BITS <= 56);
+        }}
+    };
+}

@@ -1,0 +1,54 @@
+macro_rules! FromUntyped {
+    derive() ($item:named_struct) => {
+        ${when none {
+              for f in item.fields
+              for a in f.options(typed, ($flag:ident $($rest:tt)*))
+              let [_] = a.flag.entries((method), (flatten))
+          } {
+            const _: () = {
+                use ::jrsonnet_evaluator::typed::__typed_macro_prelude::*;
+
+                impl ${item.impl_generics} FromUntyped for ${item.name}${item.type_generics} ${item.where_clause} {
+                    fn from_untyped(value: Val) -> JrResult<Self> {
+                        <Self as Typed>::TYPE.check(&value)?;
+                        let obj = value.as_obj().expect("shape is correct");
+                        Self::parse(&obj)
+                    }
+                }
+
+                impl ${item.impl_generics} ParseTypedObj for ${item.name}${item.type_generics} ${item.where_clause} {
+                    fn parse(obj: &ObjValue) -> JrResult<Self> {
+                        Ok(Self {
+                            ${for f in item.fields
+                              let key = match f {
+                                  _ => {
+                                      ${for r in f.options(typed, (rename = $value:literal)) { ${r.value} }}
+                                      ${let [] = f.options(typed, (rename = $value:literal)) { stringify!(${f.name}) }}
+                                  };
+                              }
+                              let shape = match f.ty.last_segment {
+                                  (Option<$t:ty>) => { shape(($t), optional) };
+                                  _ => { shape((${f.ty}), required) };
+                              }
+                              let [atom] = shape.entries((shape(($ty:ty), $kind:ident))) {
+                                ${f.name}: {
+                                    let mut value = obj.get(($key).into())?;
+                                    ${for a in f.options(typed, (alias = $alias:literal)) {
+                                        if value.is_none() { value = obj.get(${a.alias}.into())?; }
+                                    }}
+                                    ${when any { let [_] = atom.kind.entries((optional)) } {
+                                        value.map(<${atom.ty} as FromUntyped>::from_untyped).transpose()?
+                                    }}
+                                    ${when any { let [_] = atom.kind.entries((required)) } {
+                                        let value = value.ok_or_else(|| ErrorKind::NoSuchField(($key).into(), vec![]))?;
+                                        <${atom.ty} as FromUntyped>::from_untyped(value)?
+                                    }}
+                                },
+                            }}
+                        })
+                    }
+                }
+            };
+        }}
+    };
+}

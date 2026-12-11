@@ -1,0 +1,94 @@
+macro_rules! Serialize {
+    derive() ($d:struct_or_enum) => {
+        ${let [] = d.options(pack_io, (crate = $path:literal))
+        let enumeration = match d {
+            ($(#[$attrs:meta])* $vis:vis enum $name:ident $($rest:tt)*) => { present };
+            _ => {};
+        }
+        when none {
+            let [_] = enumeration.entries((present))
+            for opt in d.options(pack_io, (version = $number:literal))
+        }
+        let generics = match d.impl_generics {
+            () => { () };
+            (<$type:ident $(,)?>) => { (<$type: ::pack_io::Serialize>) };
+            (<$borrow:lifetime $(,)?>) => { (<$borrow>) };
+            _ => {};
+        }
+        let [signature] = generics.entries((($($params:tt)*)))
+        let format = match d {
+            ($(#[$attrs:meta])* $vis:vis struct $name:ident { $($fields:tt)* }) => { ordinary };
+            _ => {};
+        }
+        let representation = match format {
+            (ordinary) => {
+                ${let [] = d.options(pack_io, (version = $number:literal))
+                  when none {
+                      for field in d.fields
+                      for attr in field.attrs(#[pack_io($($args:tt)*)])
+                      for opt in attr.args.entries((with = $path:literal), (since = $number:literal),
+                          (retired = $number:literal), (removed = $number:literal))
+                  }
+                  { ordinary }}
+            };
+            _ => {};
+        }
+        {
+            impl ${signature.params} ::pack_io::Serialize for ${d.name}${d.type_generics} ${d.where_clause} {
+                fn serialize<E: ::pack_io::Encode + ?Sized>(&self, encoder: &mut E) -> ::pack_io::Result<()> {
+                    ${let [_] = representation.entries((ordinary)) {
+                        ${for field in d.fields let [] = field.options(pack_io, (skip)) {
+                            ::pack_io::Serialize::serialize(&self.${field.name}, encoder)?;
+                        }}
+                        Ok(())
+                    }}
+                    ${let [] = representation.entries((ordinary)) { unimplemented!() }}
+                }
+
+                fn encoded_len(&self) -> ::pack_io::Result<usize> {
+                    ${let [_] = representation.entries((ordinary)) {
+                        let mut len = 0usize;
+                        ${for field in d.fields let [] = field.options(pack_io, (skip)) {
+                            len = len.saturating_add(::pack_io::Serialize::encoded_len(&self.${field.name})?);
+                        }}
+                        Ok(len)
+                    }}
+                    ${let [] = representation.entries((ordinary)) { unimplemented!() }}
+                }
+            }
+        }}
+    } reads {
+        ${for attr in d.attrs(#[pack_io($($args:tt)*)])
+          for opt in attr.args.entries((version = $number:literal), (crate = $path:literal))
+          let effect = match opt.head {
+              (version) => { note(${opt.head}, version); };
+              (crate) => { note(${opt.head}, crate_path); path_in_string(${opt.path}, module); };
+              _ => {};
+          }
+          { ${effect} }}
+
+        ${for field in d.all_fields for attr in field.attrs(#[pack_io($($args:tt)*)])
+          for opt in attr.args.entries((skip), (since = $number:literal), (retired = $number:literal),
+              (removed = $number:literal), (default), (default = $fallback:literal), (with = $path:literal))
+          let effect = match opt.head {
+              (skip) => { note(${opt.head}, skip); };
+              (since) => { note(${opt.head}, since); };
+              (retired) => { note(${opt.head}, retired); };
+              (removed) => { note(${opt.head}, removed); };
+              (default) => { note(${opt.head}, default); };
+              (with) => { note(${opt.head}, codec); path_in_string(${opt.path}, module); };
+              _ => {};
+          }
+          { ${effect} }}
+        ${for field in d.all_fields for attr in field.attrs(#[pack_io($($args:tt)*)])
+          for opt in attr.args.entries((default = $path:literal)) { path_in_string(${opt.path}, value); }}
+
+        ${let enumeration = match d {
+              ($(#[$attrs:meta])* $vis:vis enum $name:ident $($rest:tt)*) => { present };
+              _ => {};
+          }
+          let [_] = enumeration.entries((present))
+          for variant in d.variants for attr in variant.attrs(#[pack_io($($args:tt)*)])
+          for opt in attr.args.entries((index = $number:literal)) { note(${opt.head}, index); }}
+    };
+}

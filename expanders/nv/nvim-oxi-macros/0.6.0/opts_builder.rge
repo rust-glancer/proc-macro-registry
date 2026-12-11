@@ -1,0 +1,72 @@
+macro_rules! OptsBuilder {
+    derive() ($d:named_struct) => {
+        ${let builder = match d.name { _ => { ${concat(${d.name}, Builder)} }; } {
+            impl ${d.name} {
+                pub fn builder() -> $builder {
+                    $builder::default()
+                }
+            }
+
+            pub struct $builder(${d.name});
+
+            impl ::core::clone::Clone for $builder {
+                fn clone(&self) -> Self { Self(self.0.clone()) }
+            }
+
+            impl ::core::default::Default for $builder {
+                fn default() -> Self { Self(${d.name}::default()) }
+            }
+
+            impl $builder {
+                ${for field in d.fields
+                  when none {
+                      for option in field.options(builder, (mask))
+                  }
+                  when none {
+                      for option in field.options(builder, (skip))
+                  }
+                  when none {
+                      for option in field.options(builder, (method = $method:literal))
+                  }
+                  when none {
+                      for option in field.options(builder, (argtype = $ty:literal))
+                  }
+                  when none {
+                      for option in field.options(builder, (generics = $generics:literal))
+                  }
+                  let ty = match field.ty {
+                      _ => {
+                          ${when any { for option in field.options(builder, (Into)) } {
+                              impl ::core::convert::Into<${field.ty}>
+                          }}
+                          ${when none { for option in field.options(builder, (Into)) } { ${field.ty} }}
+                      };
+                  } {
+                    pub fn ${field.name}(&mut self, value: $ty) -> &mut Self { unimplemented!() }
+                }}
+
+                pub fn build(&mut self) -> ${d.name} {
+                    ::core::mem::take(&mut self.0)
+                }
+            }
+        }}
+    } reads {
+        ${for field in d.fields
+          for helper in field.attrs(#[builder($($options:tt)*)]) {
+            ${for option in helper.options.entries((mask)) { note(${option.head}, mask); }}
+            ${for option in helper.options.entries((skip)) { note(${option.head}, skip); }}
+            ${for option in helper.options.entries((Into)) { note(${option.head}, into); }}
+            ${for option in helper.options.entries((method = $name:literal)) { note(${option.head}, method); }}
+            ${for option in helper.options.entries((argtype = $ty:literal)) {
+                note(${option.head}, argtype);
+                path_in_string(${option.ty}, type);
+            }}
+            ${for option in helper.options.entries((generics = $names:literal)) { note(${option.head}, generics); }}
+            ${for option in helper.options.entries((inline = $expr:literal)) { note(${option.head}, inline); }}
+            ${for option in helper.options.entries((setter = $path:literal)) {
+                note(${option.head}, setter);
+                path_in_string(${option.path}, value);
+            }}
+        }}
+    };
+}

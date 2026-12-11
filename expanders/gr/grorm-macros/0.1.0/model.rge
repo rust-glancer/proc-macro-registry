@@ -1,0 +1,40 @@
+macro_rules! Model {
+    derive() ($s:named_struct) => {
+        ${let [] = s.impl_generics.entries(($($generic:tt)+))
+          let table = match s.name {
+              _ => {
+                  ${let [opt] = s.attrs(#[table = $name:literal]) { ${opt.name} }}
+                  ${let [] = s.attrs(#[table = $name:literal]) { ::core::unimplemented!() }}
+              };
+          }
+          let primary = match s.name {
+              _ => {
+                  ${let [opt] = s.attrs(#[primary_key = $name:literal]) { ${opt.name} }}
+                  ${let [] = s.attrs(#[primary_key = $name:literal]) { "id" }}
+              };
+          } {
+            impl ::grorm::Model for ${s.name} {
+                fn table_name() -> &'static str { $table }
+                fn primary_key() -> &'static str { $primary }
+                fn columns() -> &'static [&'static str] {
+                    &[${for f in s.fields sep(,) { stringify!(${f.name}) }}]
+                }
+                fn table_schema() -> &'static [::grorm::ColumnInfo] {
+                    ::core::unimplemented!()
+                }
+                fn from_row(row: &[::grorm::Value]) -> Result<Self, String> {
+                    let mut values = row.iter();
+                    Ok(Self {
+                        ${for f in s.fields {
+                            ${f.name}: <${f.ty} as ::grorm::FromSql>::from_sql(values.next().unwrap())
+                                .map_err(|error| format!("field '{}': {}", stringify!(${f.name}), error))?,
+                        }}
+                    })
+                }
+                fn to_values(&self) -> Vec<::grorm::Value> {
+                    vec![${for f in s.fields sep(,) { ::grorm::ToSql::to_sql(&self.${f.name}) }}]
+                }
+            }
+        }}
+    };
+}

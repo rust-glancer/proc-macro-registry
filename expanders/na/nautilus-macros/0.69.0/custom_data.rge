@@ -1,0 +1,127 @@
+macro_rules! custom_data {
+    attr($($args:tt)*) ($d:named_struct) => {
+        ${
+          let generics = match d.impl_generics { () => { concrete }; _ => {}; }
+          let [_] = generics.entries((concrete))
+          when none {
+              let [] = args.entries((pyo3))
+              for opt in args.entries((stub_module = $name:literal))
+          }
+          let names = match d.name {
+              _ => {
+                  ${for f in d.fields
+                    let role = match f.name {
+                        (ts_event) => { event };
+                        (ts_init) => { init };
+                        _ => { other };
+                    }
+                    { $role, }}
+              };
+          }
+          let timestamps = match names {
+              ($(other,)* event, init,) => { valid };
+              _ => {};
+          }
+          let [_] = timestamps.entries((valid))
+          {
+              ${d.outer_attrs}
+              ${when none {
+                  for attr in d.attrs(#[derive($($args:tt)*)])
+                  for existing in attr.args.entries((Debug), (std::fmt::Debug), (core::fmt::Debug))
+              } { #[derive(Debug)] }}
+              ${when none {
+                  for attr in d.attrs(#[derive($($args:tt)*)])
+                  for existing in attr.args.entries((Clone), (std::clone::Clone), (core::clone::Clone))
+              } { #[derive(Clone)] }}
+              ${when none {
+                  for attr in d.attrs(#[derive($($args:tt)*)])
+                  for existing in attr.args.entries((PartialEq), (std::cmp::PartialEq), (core::cmp::PartialEq))
+              } { #[derive(PartialEq)] }}
+              ${when none {
+                  for attr in d.attrs(#[derive($($args:tt)*)])
+                  for existing in attr.args.entries((Serialize), (serde::Serialize), (::serde::Serialize))
+              } { #[derive(serde::Serialize)] }}
+              ${when none {
+                  for attr in d.attrs(#[derive($($args:tt)*)])
+                  for existing in attr.args.entries((Deserialize), (serde::Deserialize), (::serde::Deserialize))
+              } { #[derive(serde::Deserialize)] }}
+              ${when any { for opt in args.entries((pyo3)) } {
+                  ${for opt in args.entries((stub_module = $name:literal)) {
+                      #[cfg_attr(feature = "python", pyo3_stub_gen::derive::gen_stub_pyclass(module = ${opt.name}))]
+                  }}
+                  #[cfg_attr(feature = "python", pyo3::pyclass(from_py_object))]
+              }}
+              ${d.vis} struct ${d.name} ${d.where_clause} {
+                  ${for field in d.fields sep(,) {
+                      ${for attr in field.attrs(#[$($contents:tt)*])
+                        let preserved = match attr.contents {
+                            (custom_data_field($($args:tt)*)) => {};
+                            _ => { #[${attr.contents}] };
+                        }
+                        { $preserved }}
+                      ${field.vis} ${field.name}: ${field.ty}
+                  }}
+              }
+
+              impl ${d.name} ${d.where_clause} {
+                  ${d.vis} fn new(${for field in d.fields sep(,) { ${field.name}: ${field.ty} }}) -> Self {
+                      Self { ${for field in d.fields sep(,) { ${field.name} }} }
+                  }
+              }
+
+              ${let [] = args.entries((no_display)) {
+                  impl ${d.name} ${d.where_clause} {
+                      pub fn repr(&self) -> String { unimplemented!() }
+                  }
+                  impl std::fmt::Display for ${d.name} ${d.where_clause} {
+                      fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                          std::write!(f, "{}", self.repr())
+                      }
+                  }
+              }}
+
+              impl nautilus_model::data::HasTsInit for ${d.name} ${d.where_clause} {
+                  fn ts_init(&self) -> nautilus_core::UnixNanos { self.ts_init }
+              }
+
+              impl nautilus_model::data::CustomDataTrait for ${d.name} ${d.where_clause} {
+                  fn type_name(&self) -> &'static str { Self::type_name_static() }
+                  fn type_name_static() -> &'static str { stringify!(${d.name}) }
+                  fn as_any(&self) -> &dyn std::any::Any { self }
+                  fn ts_event(&self) -> nautilus_core::UnixNanos { self.ts_event }
+                  fn to_json(&self) -> anyhow::Result<String> { unimplemented!() }
+                  fn clone_arc(&self) -> std::sync::Arc<dyn nautilus_model::data::CustomDataTrait> {
+                      unimplemented!()
+                  }
+                  fn eq_arc(&self, other: &dyn nautilus_model::data::CustomDataTrait) -> bool {
+                      unimplemented!()
+                  }
+                  fn from_json(value: serde_json::Value) -> anyhow::Result<std::sync::Arc<dyn nautilus_model::data::CustomDataTrait>> {
+                      unimplemented!()
+                  }
+              }
+
+              impl std::convert::From<${d.name}>
+                  for nautilus_model::data::Data ${d.where_clause} {
+                  fn from(value: ${d.name}) -> Self { unimplemented!() }
+              }
+
+              impl std::convert::TryFrom<nautilus_model::data::Data>
+                  for ${d.name} ${d.where_clause} {
+                  type Error = anyhow::Error;
+
+                  fn try_from(value: nautilus_model::data::Data) -> Result<Self, Self::Error> {
+                      unimplemented!()
+                  }
+              }
+          }}
+    } reads {
+        ${for opt in args.entries((pyo3)) { note(${opt.head}, pyo3); }}
+        ${for opt in args.entries((no_display)) { note(${opt.head}, no_display); }}
+        ${for opt in args.entries((export_fields)) { note(${opt.head}, export_fields); }}
+        ${for opt in args.entries((stub_module = $name:literal)) { note(${opt.head}, stub_module); }}
+        ${for field in d.fields
+          for attr in field.attrs(#[custom_data_field($($args:tt)*)])
+          for opt in attr.args.entries((serde)) { note(${opt.head}, serde_field); }}
+    };
+}

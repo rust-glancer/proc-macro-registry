@@ -1,0 +1,167 @@
+macro_rules! FromRow {
+    derive() ($d:named_struct) => {
+        ${let runtime = match d.name {
+              _ => {
+                  ${let [opt] = d.options(db, (crate = $path:literal))
+                    let parsed = match opt.path {
+                        ("crate") => { crate };
+                        ("::neotales_dbapi") => { ::neotales_dbapi };
+                        ("neotales_dbapi") => { neotales_dbapi };
+                        _ => {};
+                    } { $parsed }}
+                  ${let [] = d.options(db, (crate = $path:literal)) { ::neotales_dbapi }}
+              };
+          }
+          let [_] = runtime.entries(($path:path))
+          {
+              impl ${d.impl_generics} $runtime::FromRow for ${d.name}${d.type_generics} ${d.where_clause} {
+                  fn from_row(row: &$runtime::Row) -> Result<Self, $runtime::DbError> {
+                      Ok(Self {
+                          ${for field in d.fields
+                            let column = match field.name {
+                                  _ => {
+                                      ${let [opt] = field.options(db, (rename = $name:literal)) { ${opt.name} }}
+                                      ${let [] = field.options(db, (rename = $name:literal)) { ::core::stringify!(${field.name}) }}
+                                  };
+                              }
+                            let read = match field.name {
+                                _ => {
+                                    ${let [opt] = field.options(db, (try_from = $ty:literal))
+                                      let wire = match opt.ty {
+                                          ("bool") => { bool };
+                                          ("String") => { String };
+                                          ("i8") => { i8 };
+                                          ("i16") => { i16 };
+                                          ("i32") => { i32 };
+                                          ("i64") => { i64 };
+                                          ("i128") => { i128 };
+                                          ("isize") => { isize };
+                                          ("u8") => { u8 };
+                                          ("u16") => { u16 };
+                                          ("u32") => { u32 };
+                                          ("u64") => { u64 };
+                                          ("u128") => { u128 };
+                                          ("usize") => { usize };
+                                          ("f32") => { f32 };
+                                          ("f64") => { f64 };
+                                          _ => {};
+                                      }
+                                      {
+                                          ${let [_] = wire.entries(($ty:ty))
+                                            {
+                                                row.read::<$wire>($column).and_then(|raw| {
+                                                    <${field.ty} as ::core::convert::TryFrom<$wire>>::try_from(raw)
+                                                        .map_err(|_| $runtime::DbError::new($runtime::ErrorKind::Decode))
+                                                })
+                                            }}
+                                          ${let [] = wire.entries(($ty:ty))
+                                            {
+                                                {
+                                                    let result: Result<${field.ty}, $runtime::DbError> = ::core::unimplemented!();
+                                                    result
+                                                }
+                                            }}
+                                      }}
+                                    ${let [] = field.options(db, (try_from = $ty:literal))
+                                      let [_] = field.options(db, (flatten))
+                                      { <${field.ty} as $runtime::FromRow>::from_row(row) }}
+                                    ${let [] = field.options(db, (try_from = $ty:literal))
+                                      let [] = field.options(db, (flatten))
+                                      { row.read::<${field.ty}>($column) }}
+                                };
+                            }
+                            {
+                                ${field.name}:
+                                    ${let [_] = field.options(db, (default)) {
+                                        match $read {
+                                            Ok(value) => value,
+                                            Err(err) if err.kind() == $runtime::ErrorKind::Missing => Default::default(),
+                                            Err(err) => return Err(err),
+                                        }
+                                    }}
+                                    ${let [] = field.options(db, (default)) { ($read)? }},
+                            }}
+                      })
+                  }
+              }
+          }}
+    } reads {
+        ${for opt in d.options(db, ($key:ident = $value:literal))
+          let help = match opt.key {
+              (table) => { note(${opt.key}, table); };
+              (schema) => { note(${opt.key}, schema); };
+              (crate) => { note(${opt.key}, crate_path); path_in_string(${opt.value}, module); };
+              _ => {};
+          } { $help }}
+        ${for field in d.fields
+          for opt in field.options(db, ($key:ident = $value:literal))
+          let help = match opt.key {
+              (rename) => { note(${opt.key}, rename); };
+              (try_from) => { note(${opt.key}, try_from); path_in_string(${opt.value}, type); };
+              _ => {};
+          } { $help }}
+        ${for field in d.fields
+          for opt in field.options(db, ($key:ident))
+          let help = match opt.key {
+              (primary_key) => { note(${opt.key}, primary_key); };
+              (skip) => { note(${opt.key}, skip); };
+              (skip_if_none) => { note(${opt.key}, skip_if_none); };
+              (default) => { note(${opt.key}, default); };
+              (flatten) => { note(${opt.key}, flatten); };
+              _ => {};
+          } { $help }}
+    };
+    derive() ($d:tuple_struct) => {
+        ${let runtime = match d.name {
+              _ => {
+                  ${let [opt] = d.options(db, (crate = $path:literal))
+                    let parsed = match opt.path {
+                        ("crate") => { crate };
+                        ("::neotales_dbapi") => { ::neotales_dbapi };
+                        ("neotales_dbapi") => { neotales_dbapi };
+                        _ => {};
+                    } { $parsed }}
+                  ${let [] = d.options(db, (crate = $path:literal)) { ::neotales_dbapi }}
+              };
+          }
+          let [_] = runtime.entries(($path:path))
+          {
+              impl ${d.impl_generics} $runtime::FromRow for ${d.name}${d.type_generics} ${d.where_clause} {
+                  fn from_row(row: &$runtime::Row) -> Result<Self, $runtime::DbError> {
+                      ${let [field] = d.fields
+                        let [] = field.attrs(db)
+                        { Ok(Self(row.read_at::<${field.ty}>(0)?)) }}
+                      ${when none {
+                            let [field] = d.fields
+                            let [] = field.attrs(db)
+                        } { ::core::unimplemented!() }}
+                  }
+              }
+          }}
+    } reads {
+        ${for opt in d.options(db, ($key:ident = $value:literal))
+          let help = match opt.key {
+              (table) => { note(${opt.key}, table); };
+              (schema) => { note(${opt.key}, schema); };
+              (crate) => { note(${opt.key}, crate_path); path_in_string(${opt.value}, module); };
+              _ => {};
+          } { $help }}
+        ${for field in d.fields
+          for opt in field.options(db, ($key:ident = $value:literal))
+          let help = match opt.key {
+              (rename) => { note(${opt.key}, rename); };
+              (try_from) => { note(${opt.key}, try_from); path_in_string(${opt.value}, type); };
+              _ => {};
+          } { $help }}
+        ${for field in d.fields
+          for opt in field.options(db, ($key:ident))
+          let help = match opt.key {
+              (primary_key) => { note(${opt.key}, primary_key); };
+              (skip) => { note(${opt.key}, skip); };
+              (skip_if_none) => { note(${opt.key}, skip_if_none); };
+              (default) => { note(${opt.key}, default); };
+              (flatten) => { note(${opt.key}, flatten); };
+              _ => {};
+          } { $help }}
+    };
+}

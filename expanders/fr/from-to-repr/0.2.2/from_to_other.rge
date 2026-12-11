@@ -1,0 +1,99 @@
+macro_rules! from_to_other {
+    attr($($args:tt)*) ($d:enum_item) => {
+        ${let [base] = args.entries((base_type = $ty:ident))
+          let [] = d.type_generics.entries(($($params:tt)+))
+          let fallback = match d.name {
+              _ => {
+                  ${for v in d.variants
+                    let [f] = v.fields
+                    { (${v.name} ${f.ty}) }}
+              };
+          }
+          let [fallback] = fallback.entries((($name:ident $ty:ty)))
+          when none {
+              for v in d.variants
+              when none { for f in v.fields }
+              let explicit = match v.discriminant {
+                  (= $value:expr) => { yes };
+                  _ => {};
+              }
+              let [] = explicit.entries((yes))
+          }
+          {
+              ${let [_] = args.entries((derive_compare = "as_enum")) {
+                  #[derive(Eq, Hash, Ord, PartialEq, PartialOrd)]
+              }}
+              ${d.outer_attrs}
+              ${d.vis} enum ${d.name} {
+                  ${for v in d.variants {
+                      ${for attr in v.attrs(#[$meta:meta]) { #[${attr.meta}] }}
+                      ${v.name}
+                      ${let [f] = v.fields { (${f.ty}) }},
+                  }}
+              }
+
+              impl ${d.name} {
+                  pub const fn from_base_type(base_value: ${base.ty}) -> Self {
+                      ${for v in d.variants
+                        let explicit = match v.discriminant { (= $value:expr) => { ($value) }; _ => {}; }
+                        let [value] = explicit.entries((($expr:expr)))
+                        {
+                            if base_value == ${value.expr} {
+                                return Self::${v.name};
+                            }
+                        }}
+                      Self::${fallback.name}(base_value)
+                  }
+
+                  pub const fn to_base_type(&self) -> ${base.ty} {
+                      match self {
+                          ${for v in d.variants
+                            let explicit = match v.discriminant { (= $value:expr) => { ($value) }; _ => {}; }
+                            let [value] = explicit.entries((($expr:expr)))
+                            { Self::${v.name} => ${value.expr}, }}
+                          Self::${fallback.name}(value) => *value,
+                      }
+                  }
+              }
+
+              impl ::core::convert::From<${base.ty}> for ${d.name} {
+                  fn from(value: ${base.ty}) -> Self { Self::from_base_type(value) }
+              }
+
+              impl ::core::convert::From<${d.name}> for ${base.ty} {
+                  fn from(value: ${d.name}) -> Self { value.to_base_type() }
+              }
+
+              ${let [_] = args.entries((derive_compare = "as_int")) {
+                  impl ::core::cmp::PartialEq for ${d.name} {
+                      fn eq(&self, other: &Self) -> bool {
+                          ${base.ty}::from(*self).eq(&${base.ty}::from(*other))
+                      }
+                  }
+
+                  impl ::core::cmp::Eq for ${d.name} {}
+
+                  impl ::core::cmp::PartialOrd for ${d.name} {
+                      fn partial_cmp(&self, other: &Self) -> Option<::core::cmp::Ordering> {
+                          ${base.ty}::from(*self).partial_cmp(&${base.ty}::from(*other))
+                      }
+                  }
+
+                  impl ::core::cmp::Ord for ${d.name} {
+                      fn cmp(&self, other: &Self) -> ::core::cmp::Ordering {
+                          ${base.ty}::from(*self).cmp(&${base.ty}::from(*other))
+                      }
+                  }
+
+                  impl ::core::hash::Hash for ${d.name} {
+                      fn hash<H: ::core::hash::Hasher>(&self, state: &mut H) {
+                          ::core::hash::Hash::hash(&${base.ty}::from(*self), state)
+                      }
+                  }
+              }}
+          }}
+    } reads {
+        ${for opt in args.entries((base_type = $ty:ident)) { note(${opt.head}, base_type); }}
+        ${for opt in args.entries((derive_compare = $mode:literal)) { note(${opt.head}, derive_compare); }}
+    };
+}

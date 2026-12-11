@@ -1,0 +1,65 @@
+macro_rules! Fields {
+    derive() ($s:named_struct) => {
+        ${let [] = s.type_generics.entries(($($generics:tt)+))
+          let fields = match s.name {
+              _ => {
+                  ${for field in s.fields
+                    let [] = field.options(field, (skip))
+                    let name = match field.name {
+                        _ => {
+                            ${let [option] = field.options(field, (name = $value:literal)) { ${option.value} }}
+                            ${let [] = field.options(field, (name = $value:literal)) { ::core::stringify!(${field.name}) }}
+                        };
+                    }
+                    let kind = match field.ty.last_segment {
+                        (Option<$ty:ty>) => { optional };
+                        _ => { required };
+                    }
+                    { (${field.name} ($name) $kind), }}
+              };
+          }
+          {
+              impl sqlb::HasFields for ${s.name} {
+                  fn not_none_fields<'a>(self) -> Vec<sqlb::Field<'a>> {
+                      let mut fields = Vec::new();
+                      ${for field in fields.entries((($name:ident ($($column:tt)*) $kind:ident)))
+                        let [_] = field.kind.entries((required))
+                        {
+                          fields.push((${field.column}, self.${field.name}).into());
+                      }}
+                      ${for field in fields.entries((($name:ident ($($column:tt)*) $kind:ident)))
+                        let [_] = field.kind.entries((optional))
+                        {
+                          if let Some(value) = self.${field.name} {
+                              fields.push((${field.column}, value).into());
+                          }
+                      }}
+                      fields
+                  }
+
+                  fn all_fields<'a>(self) -> Vec<sqlb::Field<'a>> {
+                      let mut fields = Vec::new();
+                      ${for field in fields.entries((($name:ident ($($column:tt)*) $kind:ident))) {
+                          fields.push((${field.column}, self.${field.name}).into());
+                      }}
+                      fields
+                  }
+
+                  fn field_names() -> &'static [&'static str] {
+                      &[ ${for field in fields.entries((($name:ident ($($column:tt)*) $kind:ident))) { ${field.column}, }} ]
+                  }
+              }
+          }}
+    } reads {
+        ${for field in s.fields
+          for option in field.options(field, ($choice:ident))
+          let help = match option.choice {
+              (skip) => { note(${option.choice}, skip); };
+              _ => {};
+          }
+          { $help }}
+        ${for field in s.fields
+          for option in field.options(field, (name = $value:literal))
+          { note(${option.value}, name); }}
+    };
+}

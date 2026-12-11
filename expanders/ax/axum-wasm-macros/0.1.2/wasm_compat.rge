@@ -1,0 +1,20 @@
+macro_rules! wasm_compat {
+    attr($($args:tt)*) (
+        $(#[$attribute:meta])* $vis:vis async fn $name:ident($($params:tt)*) $(-> $result:ty)? $body:block
+    ) => {
+        #[cfg(target_arch = "wasm32")]
+        $(#[$attribute])*
+        $vis async fn $name($($params)*) $(-> $result)? {
+            let (tx, rx) = oneshot::channel();
+            wasm_bindgen_futures::spawn_local(async move {
+                let result = async move $body.await;
+                tx.send(result).unwrap();
+            });
+            rx.await.expect("Failed to send result")
+        }
+
+        #[cfg(not(target_arch = "wasm32"))]
+        $(#[$attribute])*
+        $vis async fn $name($($params)*) $(-> $result)? $body
+    };
+}

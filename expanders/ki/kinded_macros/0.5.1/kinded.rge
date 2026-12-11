@@ -1,0 +1,130 @@
+macro_rules! Kinded {
+    derive() ($e:enum_item) => {
+        ${let target = match e {
+              _ => {
+                  ${let [name] = e.options(kinded, (kind = $kind:ident)) { ${name.kind} }}
+                  ${let [] = e.options(kinded, (kind = $kind:ident)) { ${concat(${e.name}, Kind)} }}
+              };
+          }
+          let [k] = target.entries(($name:ident)) {
+            #[derive(
+                ${let [] = e.options(kinded, skip_derive, (Debug)) { Debug, }}
+                ${let [] = e.options(kinded, skip_derive, (Clone)) { Clone, }}
+                ${let [] = e.options(kinded, skip_derive, (Copy)) { Copy, }}
+                ${let [] = e.options(kinded, skip_derive, (Eq)) { Eq, }}
+                ${let [] = e.options(kinded, skip_derive, (PartialEq)) { PartialEq, }}
+                ${for attr in e.attrs(#[kinded($($args:tt)*)])
+                  for opt in attr.args.entries((derive($($traits:tt)*)))
+                  for t in opt.traits.entries(($trait:path)) { ${t.trait}, }}
+            )]
+            ${for attr in e.attrs(#[kinded($($args:tt)*)])
+              for opt in attr.args.entries((attrs($($meta:tt)*)))
+              for attr in opt.meta.entries(($value:meta)) { #[${attr.value}] }}
+            ${e.vis} enum ${k.name} {
+                ${for v in e.variants {
+                    ${for attr in v.attrs(#[kinded($($args:tt)*)])
+                      for opt in attr.args.entries((attrs($($meta:tt)*)))
+                      for attr in opt.meta.entries(($value:meta)) { #[${attr.value}] }}
+                    ${v.name},
+                }}
+            }
+
+            impl ${k.name} {
+                pub fn all() -> &'static [Self] {
+                    &[${for v in e.variants { Self::${v.name}, }}]
+                }
+
+                pub const fn as_str(&self) -> &'static str {
+                    match self {
+                        ${for v in e.variants {
+                            Self::${v.name} => {
+                                ${let [rename] = v.options(kinded, (rename = $text:literal)) { ${rename.text} }}
+                                ${let [] = v.options(kinded, (rename = $text:literal)) {
+                                    ${let [] = e.options(kinded, (display = $mode:literal)) { stringify!(${v.name}) }}
+                                    ${when any { for _ in e.options(kinded, (display = $mode:literal)) } { unimplemented!() }}
+                                }}
+                            },
+                        }}
+                    }
+                }
+            }
+
+            impl ${e.impl_generics} ${e.name}${e.type_generics} ${e.where_clause} {
+                pub const fn kind(&self) -> ${k.name} {
+                    match self {
+                        ${for v in e.variants
+                          let pattern = match v {
+                              ($(#[$a:meta])* $name:ident { $($fields:tt)* } $(= $value:expr)?) => { { .. } };
+                              ($(#[$a:meta])* $name:ident($($fields:tt)*) $(= $value:expr)?) => { (..) };
+                              _ => {};
+                          } {
+                              Self::${v.name}$pattern => ${k.name}::${v.name},
+                        }}
+                    }
+                }
+            }
+
+            impl ${e.impl_generics} ::kinded::Kinded for ${e.name}${e.type_generics} ${e.where_clause} {
+                type Kind = ${k.name};
+
+                fn kind(&self) -> Self::Kind { self.kind() }
+            }
+
+            impl ::kinded::Kind for ${k.name} {
+                fn all() -> &'static [Self] { Self::all() }
+            }
+
+            ${let [] = e.options(kinded, skip_derive, (From)) {
+                impl ${e.impl_generics} ::core::convert::From<${e.name}${e.type_generics}> for ${k.name} ${e.where_clause} {
+                    fn from(value: ${e.name}${e.type_generics}) -> Self { value.kind() }
+                }
+
+                impl ${e.impl_generics} ::core::convert::From<&${e.name}${e.type_generics}> for ${k.name} ${e.where_clause} {
+                    fn from(value: &${e.name}${e.type_generics}) -> Self { value.kind() }
+                }
+            }}
+
+            ${let [] = e.options(kinded, skip_derive, (Display)) {
+                impl ::core::fmt::Display for ${k.name} {
+                    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+                        f.write_str(self.as_str())
+                    }
+                }
+            }}
+
+            ${let [] = e.options(kinded, skip_derive, (FromStr)) {
+                impl ::core::str::FromStr for ${k.name} {
+                    type Err = ::kinded::ParseKindError;
+
+                    fn from_str(value: &str) -> Result<Self, Self::Err> {
+                        ${for v in e.variants for opt in v.options(kinded, (rename = $text:literal)) {
+                            if value == ${opt.text} { return Ok(Self::${v.name}); }
+                        }}
+                        ${for v in e.variants {
+                            if value == stringify!(${v.name}) { return Ok(Self::${v.name}); }
+                        }}
+                        extern crate alloc;
+                        use alloc::borrow::ToOwned;
+                        Err(::kinded::ParseKindError::from_type_and_string::<Self>(value.to_owned()))
+                    }
+                }
+            }}
+        }}
+    } reads {
+        ${for a in e.attrs(#[kinded($($opts:tt)*)])
+          for opt in a.opts.entries((kind = $name:ident), (derive($($traits:tt)*)), (skip_derive($($skipped:tt)*)), (attrs($($meta:tt)*)), (display = $mode:literal))
+          let help = match opt.head {
+              (kind) => { note(${opt.head}, kind); };
+              (derive) => { note(${opt.head}, derive); };
+              (skip_derive) => { note(${opt.head}, skip_derive); };
+              (attrs) => { note(${opt.head}, attrs); };
+              _ => { note(${opt.head}, display); };
+          } { $help }}
+        ${for v in e.variants for a in v.attrs(#[kinded($($opts:tt)*)])
+          for opt in a.opts.entries((rename = $text:literal), (attrs($($meta:tt)*)))
+          let help = match opt.head {
+              (rename) => { note(${opt.head}, rename); };
+              _ => { note(${opt.head}, attrs); };
+          } { $help }}
+    };
+}

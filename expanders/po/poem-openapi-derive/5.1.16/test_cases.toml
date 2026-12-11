@@ -1,0 +1,164 @@
+version = "5.1.16"
+
+[[case]]
+export = "Object"
+name = "object types expose serialization and navigation to field callbacks"
+input = '''
+#[oai(rename = "Person")]
+struct Person {
+    #[oai(default = "defaults::name", serialize_with = "codec::write")]
+    name: String,
+}
+'''
+contains = [
+    "impl::poem_openapi::types::TypeforPerson",
+    "impl::poem_openapi::types::IsObjectTypeforPerson",
+    "impl::poem_openapi::types::ParseFromJSONforPerson",
+    "impl::poem_openapi::types::ToYAMLforPerson",
+]
+reads = ['value "defaults::name"', 'value "codec::write"']
+notes = ["rename rename", "function default", "function serialize_with"]
+
+[[case]]
+export = "Enum"
+name = "enum adds schema, JSON and parameter parsing traits"
+input = '''#[oai(rename_all = "snake_case")] enum Mode { Quiet, #[oai(rename = "loud")] Loud }'''
+contains = ["impl::poem_openapi::types::TypeforMode", "impl::poem_openapi::types::ParseFromParameterforMode", "impl::poem_openapi::types::ToJSONforMode"]
+notes = ["rename rename_all", "rename rename"]
+
+[[case]]
+export = "Union"
+name = "union is an object type with JSON signatures"
+input = "enum Entry { Person(Person), Group(Group) }"
+contains = ["impl::poem_openapi::types::TypeforEntry", "impl::poem_openapi::types::IsObjectTypeforEntry", "impl::poem_openapi::types::ParseFromJSONforEntry"]
+
+[[case]]
+export = "NewType"
+name = "newtype delegates the raw schema type and honors disabled conversions"
+input = "#[oai(from_multipart = false, to_header = false)] struct UserId(String);"
+contains = [
+    "typeRawValueType=<Stringas::poem_openapi::types::Type>::RawValueType;",
+    "impl::poem_openapi::types::ParseFromJSONforUserId",
+    "impl::poem_openapi::types::ParseFromParameterforUserId",
+]
+excludes = ["ParseFromMultipartField", "ToHeader"]
+
+[[case]]
+export = "ApiResponse"
+name = "response enum has a typed conversion and resolves its bad request handler"
+input = '''
+#[oai(bad_request_handler = "errors::bad_request")]
+enum Response { #[oai(status = 200)] Data(Json<String>), #[oai(status = 400)] Invalid }
+'''
+contains = [
+    "impl::poem_openapi::ApiResponseforResponse{constBAD_REQUEST_HANDLER:bool=true;",
+    "impl::poem_openapi::__private::poem::IntoResponseforResponse",
+    "impl::std::convert::From<Response>for::poem_openapi::__private::poem::Error",
+]
+reads = ['value "errors::bad_request"']
+notes = ["function bad_request_handler"]
+
+[[case]]
+export = "ApiRequest"
+name = "request enum exposes its extractor lifetime and selected media type"
+input = '''
+enum Request {
+    #[oai(content_type = "application/json")]
+    Json(Json<String>),
+}
+'''
+contains = ["impl<'__request>::poem_openapi::ApiExtractor<'__request>forRequest", "ApiExtractorType::RequestObject", "fnrequest_meta()"]
+notes = ["content_type content_type"]
+
+[[case]]
+export = "ResponseContent"
+name = "response content exposes the alternative payload type in the caller"
+input = '''
+enum Content {
+    #[oai(content_type = "application/json", actual_type = "payload::Body")]
+    Json(Json<String>),
+}
+'''
+contains = ["impl::poem_openapi::ResponseContentforContent", "fnmedia_types()->Vec<::poem_openapi::registry::MetaMediaType>", "impl::poem_openapi::__private::poem::IntoResponseforContent"]
+reads = ['type_path "payload::Body"']
+notes = ["content_type content_type", "actual_type actual_type"]
+
+[[case]]
+export = "Multipart"
+name = "multipart derives its payload and extractor types"
+input = '''struct Form { #[oai(rename = "file")] contents: String }'''
+contains = [
+    "impl::poem_openapi::payload::PayloadforForm",
+    "impl::poem_openapi::payload::ParsePayloadforForm",
+    "impl<'__request>::poem_openapi::ApiExtractor<'__request>forForm",
+]
+notes = ["rename rename"]
+
+[[case]]
+export = "Tags"
+name = "tag variants supply the public tag trait"
+input = "enum Topic { Documentation }"
+contains = ["impl::poem_openapi::TagsforTopic", "fnname(&self)->&'staticstr"]
+
+[[case]]
+export = "OAuthScopes"
+name = "scope variants supply scope metadata"
+input = '''enum Scope { #[oai(rename = "read")] Read }'''
+contains = ["impl::poem_openapi::OAuthScopesforScope", "fnmeta()->Vec<::poem_openapi::registry::MetaOAuthScope>"]
+notes = ["rename rename"]
+
+[[case]]
+export = "SecurityScheme"
+name = "security extractor exposes a custom checker path"
+input = '''#[oai(ty = "basic", checker = "auth::check")] struct Login(Basic);'''
+contains = ["impl<'__request>::poem_openapi::ApiExtractor<'__request>forLogin", "ApiExtractorType::SecurityScheme", "fnsecurity_schemes()"]
+reads = ['value "auth::check"']
+notes = ["function checker"]
+
+[[case]]
+export = "OpenApi"
+name = "publishes the service trait and preserves the authored route methods"
+input = '''
+impl Api {
+    #[oai(path = "/greet", method = "get")]
+    async fn greet(&self) -> PlainText<String> { PlainText(self.message()) }
+    #[oai(path = "/health", method = "get")]
+    async fn health(&self) -> PlainText<String> { PlainText("ok".into()) }
+}
+'''
+contains = ["impl::poem_openapi::OpenApiforApi", "asyncfngreet(&self)->PlainText<String>{PlainText(self.message())}", "asyncfnhealth(&self)->PlainText<String>", "fnadd_routes(self,"]
+excludes = ["#[oai("]
+
+[[case]]
+export = "Webhook"
+name = "preserves webhook methods and publishes the facade implementation"
+input = '''
+pub trait Hooks: Sync {
+    #[oai(name = "events", method = "post")]
+    fn event(&self, report: Json<String>);
+}
+'''
+contains = ["pubtraitHooks:Sync{fnevent(&self,report:Json<String>);}", "impl::poem_openapi::Webhookfor&dynHooks", "fnmeta()->::std::vec::Vec<::poem_openapi::registry::MetaWebhook>"]
+excludes = ["#[oai("]
+
+[[case]]
+export = "Object"
+name = "object paths include remote conversions and container defaults"
+input = '''#[oai(remote = "models::Remote", default = "models::default_object")] struct Local { name: String }'''
+contains = ["impl::poem_openapi::types::TypeforLocal"]
+reads = ['type_path "models::Remote"', 'value "models::default_object"']
+notes = ["remote remote", "function default"]
+
+[[case]]
+export = "Enum"
+name = "enum remote names are Rust type references"
+input = '''#[oai(remote = "models::Remote")] enum Local { Quiet, Loud }'''
+contains = ["impl::poem_openapi::types::TypeforLocal"]
+reads = ['type_path "models::Remote"']
+notes = ["remote remote"]
+
+[[case]]
+export = "Enum"
+name = "payload enums are rejected by OpenAPI Enum"
+input = "enum Code { Ok(i32), Empty }"
+excludes = ["impl::poem_openapi::types::TypeforCode"]

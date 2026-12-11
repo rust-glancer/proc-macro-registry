@@ -1,0 +1,82 @@
+macro_rules! assay {
+    attr($($args:tt)*) ($f:fn_item) => {
+        ${let parts = match f {
+              ($(#[$attr:meta])* $vis:vis fn $name:ident() $body:block) => { (sync $body) };
+              ($(#[$attr:meta])* $vis:vis async fn $name:ident() $body:block) => { (asynchronous $body) };
+              _ => {};
+          }
+          let [func] = parts.entries((($execution:ident $body:block)))
+          when none {
+              for opt in args.entries(($written:meta))
+              let [] = opt.written.entries(
+                  (should_panic), (include = [$($path:literal),* $(,)?]),
+                  (env = [$(($key:literal, $val:literal)),* $(,)?]),
+                  (setup = $setup:expr), (teardown = $teardown:expr)
+              )
+          }
+          {
+              #[test]
+              ${when any { for opt in args.entries((should_panic)) } { #[should_panic] }}
+              ${f.vis} fn ${f.name}() {
+                  fn modify(_: &mut std::process::Command) {}
+
+                  fn parent(child: &mut assay::ChildWrapper, _: &mut std::fs::File) {
+                      let child = child.wait().unwrap();
+                      if !child.success() {
+                          panic!("Assay test failed")
+                      }
+                  }
+
+                  fn child() {
+                      #[allow(unreachable_code)]
+                      if let Err(e) = (|| -> Result<(), Box<dyn std::error::Error>> {
+                          use assay::{assert_eq, assert_ne};
+                          let fs = assay::PrivateFS::new()?;
+                          ${let [include] = args.entries((include = [$($paths:tt)*]))
+                            for path in include.paths.entries(($path:literal)) {
+                                fs.include(${path.path})?;
+                            }}
+                          ${let [setup] = args.entries((setup = $value:expr)) { ${setup.value}; }}
+                          ${let [env] = args.entries((env = [$($entries:tt)*]))
+                            for pair in env.entries.entries((($name:literal, $value:literal))) {
+                                std::env::set_var(${pair.name}, ${pair.value});
+                            }}
+                          ${let body = match func.execution {
+                              (asynchronous) => {
+                                  async fn inner_async() -> Result<(), Box<dyn std::error::Error>> {
+                                      ${func.body}
+                                      Ok(())
+                                  }
+                                  assay::Runtime::new()?.block_on(inner_async())?;
+                              };
+                              _ => { ${func.body} };
+                          } { ${body} }}
+                          ${let [teardown] = args.entries((teardown = $value:expr)) { ${teardown.value}; }}
+                          Ok(())
+                      })() {
+                          panic!("Error: {}", e);
+                      }
+                  }
+
+                  if std::env::var("NEXTEST").ok().as_deref() == Some("1") {
+                      child();
+                  } else {
+                      let mut name: Vec<_> = module_path!().split("::").skip(1).collect();
+                      name.push(stringify!(${f.name}));
+                      assay::fork(
+                          &name.join("::"),
+                          assay::rusty_fork_id!(),
+                          modify,
+                          parent,
+                          child,
+                      ).expect("We forked the test using assay");
+                  }
+              }
+          }}
+    } reads {
+        ${for opt in args.entries((include = [$($paths:tt)*])) { note(${opt.head}, include); }}
+        ${for opt in args.entries((env = [$($entries:tt)*])) { note(${opt.head}, env); }}
+        ${for opt in args.entries((setup = $value:expr)) { note(${opt.head}, setup); }}
+        ${for opt in args.entries((teardown = $value:expr)) { note(${opt.head}, teardown); }}
+    };
+}

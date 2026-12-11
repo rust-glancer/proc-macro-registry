@@ -1,0 +1,124 @@
+macro_rules! HashTreeRoot {
+    derive() ($d:named_struct) => {
+        ${when none {
+            for attr in d.attrs(#[ssz($($args:tt)*)])
+            for opt in attr.args.entries(($key:ident $($rest:tt)*))
+            let invalid = match opt.key {
+                (transparent) => {};
+                (progressive_container) => {};
+                (active_fields) => {};
+                (enum_behaviour) => {};
+                _ => { (invalid) };
+            }
+            let [_] = invalid.entries(((invalid)))
+        }
+        let transparent = match d.name {
+            _ => { ${when any { for opt in d.options(ssz, (transparent)) } { (transparent) }} };
+        }
+        let progressive = match d.name {
+            _ => { ${when any { for opt in d.options(ssz, (progressive_container)) } { (progressive) }} };
+        }
+        let selected = match transparent {
+            ((transparent)) => {
+                ${let [field] = d.fields
+                  let [] = progressive.entries(((progressive)))
+                  { (forward (${field.name}) (${field.ty})) }}
+            };
+            _ => { (fields) };
+        }
+        let [config] = selected.entries((($mode:ident $(($member:tt) ($ty:ty))?)))
+        {
+            impl ${d.impl_generics} libssz_merkle::HashTreeRoot for ${d.name}${d.type_generics} ${d.where_clause} {
+                ${let methods = match config.mode {
+                    (forward) => {
+                        fn hash_tree_root(&self, hasher: &impl libssz_merkle::Sha256Hasher) -> libssz_merkle::Node {
+                            libssz_merkle::HashTreeRoot::hash_tree_root(&self.${config.member}, hasher)
+                        }
+                    };
+                    _ => {
+                        fn hash_tree_root(&self, hasher: &impl libssz_merkle::Sha256Hasher) -> libssz_merkle::Node {
+                            ${let body = match progressive {
+                                ((progressive)) => { unimplemented!() };
+                                _ => {
+                                    let field_roots = [
+                                        ${for f in d.fields { libssz_merkle::HashTreeRoot::hash_tree_root(&self.${f.name}, hasher), }}
+                                    ];
+                                    libssz_merkle::merkleize(hasher, &field_roots, None)
+                                };
+                            } { $body }}
+                        }
+                    };
+                } { $methods }}
+            }
+        }}
+    } reads {
+        ${for attr in d.attrs(#[ssz($($args:tt)*)])
+          for opt in attr.args.entries((transparent), (enum_behaviour = "union"), (progressive_container), (active_fields = $bits:expr))
+          let explanation = match opt.head {
+              (transparent) => { note(${opt.head}, transparent); };
+              (enum_behaviour) => { note(${opt.head}, union); };
+              (progressive_container) => { note(${opt.head}, progressive_container); };
+              (active_fields) => { note(${opt.head}, active_fields); };
+              _ => {};
+          }
+          { $explanation }}
+    };
+
+    derive() ($d:tuple_struct) => {
+        ${let [_] = d.options(ssz, (transparent))
+        let [] = d.options(ssz, (progressive_container))
+        let [field] = d.fields
+        let selected = match d.name { _ => { (forward (0) (${field.ty})) }; }
+        let [config] = selected.entries(((forward ($member:tt) ($ty:ty))))
+        {
+            impl ${d.impl_generics} libssz_merkle::HashTreeRoot for ${d.name}${d.type_generics} ${d.where_clause} {
+                fn hash_tree_root(&self, hasher: &impl libssz_merkle::Sha256Hasher) -> libssz_merkle::Node {
+                    libssz_merkle::HashTreeRoot::hash_tree_root(&self.${config.member}, hasher)
+                }
+            }
+        }}
+    } reads {
+        ${for attr in d.attrs(#[ssz($($args:tt)*)])
+          for opt in attr.args.entries((transparent), (enum_behaviour = "union"), (progressive_container), (active_fields = $bits:expr))
+          let explanation = match opt.head {
+              (transparent) => { note(${opt.head}, transparent); };
+              (enum_behaviour) => { note(${opt.head}, union); };
+              (progressive_container) => { note(${opt.head}, progressive_container); };
+              (active_fields) => { note(${opt.head}, active_fields); };
+              _ => {};
+          }
+          { $explanation }}
+    };
+
+    derive() ($d:enum_item) => {
+        ${let [_] = d.options(ssz, (enum_behaviour = "union"))
+        let [] = d.options(ssz, (progressive_container))
+        when none {
+            for variant in d.variants
+            let bad = match variant {
+                ($(#[$attr:meta])* $name:ident ($($fields:tt)*) $($rest:tt)*) => {
+                    ${when none { let [_] = variant.fields } { (invalid) }}
+                };
+                ($(#[$attr:meta])* $name:ident {$($fields:tt)*} $($rest:tt)*) => { (invalid) };
+                _ => {};
+            }
+            let [_] = bad.entries(((invalid)))
+        }
+        {
+            impl ${d.impl_generics} libssz_merkle::HashTreeRoot for ${d.name}${d.type_generics} ${d.where_clause} {
+                fn hash_tree_root(&self, hasher: &impl libssz_merkle::Sha256Hasher) -> libssz_merkle::Node { unimplemented!() }
+            }
+        }}
+    } reads {
+        ${for attr in d.attrs(#[ssz($($args:tt)*)])
+          for opt in attr.args.entries((transparent), (enum_behaviour = "union"), (progressive_container), (active_fields = $bits:expr))
+          let explanation = match opt.head {
+              (transparent) => { note(${opt.head}, transparent); };
+              (enum_behaviour) => { note(${opt.head}, union); };
+              (progressive_container) => { note(${opt.head}, progressive_container); };
+              (active_fields) => { note(${opt.head}, active_fields); };
+              _ => {};
+          }
+          { $explanation }}
+    };
+}

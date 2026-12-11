@@ -1,0 +1,75 @@
+macro_rules! custom_node {
+    attr($($args:tt)*) ($s:struct_or_enum) => {
+        $s
+
+        ${let plain = match s.impl_generics { () => { yes }; _ => {}; }
+          let [_] = plain.entries((yes))
+          {
+              impl ::cmark_writer::ast::CustomNode for ${s.name} {
+                  ${when any { for opt in args.entries((block = true)) } {
+                      fn write_block(
+                          &self,
+                          writer: &mut ::cmark_writer::writer::BlockWriterProxy,
+                      ) -> ::cmark_writer::error::WriteResult<()> {
+                          self.write_custom(writer)
+                      }
+                  }}
+                  ${when none { for opt in args.entries((block = true)) } {
+                      fn write_inline(
+                          &self,
+                          writer: &mut ::cmark_writer::writer::InlineWriterProxy,
+                      ) -> ::cmark_writer::error::WriteResult<()> {
+                          self.write_custom(writer)
+                      }
+                  }}
+
+                  fn html_write(
+                      &self,
+                      writer: &mut ::cmark_writer::writer::HtmlWriter,
+                  ) -> ::cmark_writer::writer::HtmlWriteResult<()> {
+                      ${when any { for opt in args.entries((html_impl = true)) } {
+                          self.write_html_custom(writer)
+                      }}
+                      ${when none { for opt in args.entries((html_impl = true)) } {
+                          writer.write_trusted_html(&format!(
+                              "<!-- HTML rendering not implemented for Custom Node: {} -->",
+                              self.type_name()
+                          ))?;
+                          Ok(())
+                      }}
+                  }
+
+                  fn clone_box(&self) -> Box<dyn ::cmark_writer::ast::CustomNode> {
+                      Box::new(self.clone())
+                  }
+
+                  fn eq_box(&self, other: &dyn ::cmark_writer::ast::CustomNode) -> bool {
+                      other.as_any().downcast_ref::<Self>().is_some_and(|other| self == other)
+                  }
+
+                  fn is_block(&self) -> bool {
+                      ${let [opt] = args.entries((block = $value:literal)) { ${opt.value} }}
+                      ${let [] = args.entries((block = $value:literal)) { self.is_block_custom() }}
+                  }
+
+                  fn as_any(&self) -> &dyn ::std::any::Any { self }
+
+                  fn as_any_mut(&mut self) -> &mut dyn ::std::any::Any { self }
+              }
+
+              impl ${s.name} {
+                  pub fn matches(node: &dyn ::cmark_writer::ast::CustomNode) -> bool {
+                      node.type_name() == ::std::any::type_name::<Self>()
+                          || node.as_any().downcast_ref::<Self>().is_some()
+                  }
+
+                  pub fn extract(node: Box<dyn ::cmark_writer::ast::CustomNode>) -> Option<Self> {
+                      node.as_any().downcast_ref::<Self>().cloned()
+                  }
+              }
+          }}
+    } reads {
+        ${for opt in args.entries((block = $value:literal)) { note(${opt.head}, block); }}
+        ${for opt in args.entries((html_impl = $value:literal)) { note(${opt.head}, html_impl); }}
+    };
+}

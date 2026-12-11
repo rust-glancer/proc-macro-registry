@@ -1,0 +1,78 @@
+macro_rules! TwClass {
+    derive() ($s:named_struct) => {
+        ${let supported = match s.impl_generics { () => { yes }; _ => {}; }
+          let [_] = supported.entries((yes))
+          let builder = match s.name { _ => { ${concat(${s.name}, Builder)} }; }
+          {
+              #[derive(Copy, Clone, Default)]
+              pub struct $builder {
+                  ${for f in s.fields { ${f.name}: Option<${f.ty}>, }}
+              }
+
+              impl $builder {
+                  ${for f in s.fields {
+                      pub fn ${f.name}(mut self, value: ${f.ty}) -> Self {
+                          self.${f.name} = Some(value);
+                          self
+                      }
+                  }}
+
+                  pub fn build(self) -> ${s.name} {
+                      ${s.name} {
+                          ${for f in s.fields { ${f.name}: self.${f.name}.unwrap_or_default(), }}
+                      }
+                  }
+              }
+
+              impl IntoBuilder for ${s.name} {
+                  type Builder = $builder;
+
+                  fn builder() -> Self::Builder { Default::default() }
+                  fn into_builder(self) -> Self::Builder { self.into() }
+              }
+
+              impl From<${s.name}> for $builder {
+                  fn from(value: ${s.name}) -> Self {
+                      Self {
+                          ${for f in s.fields { ${f.name}: Some(value.${f.name}), }}
+                      }
+                  }
+              }
+
+              impl From<$builder> for ${s.name} {
+                  fn from(builder: $builder) -> Self { builder.build() }
+              }
+
+              impl IntoTailwindClass for $builder {
+                  fn to_class(&self) -> String { self.with_class("") }
+                  fn with_class(&self, class: impl AsRef<str>) -> String {
+                      (*self).build().with_class(class)
+                  }
+              }
+
+              impl IntoTailwindClass for ${s.name} {
+                  fn to_class(&self) -> String { self.with_class("") }
+                  fn with_class(&self, class: impl AsRef<str>) -> String {
+                      ${let [] = s.options(tw, (merger = $name:literal)) {
+                          TailwindMerge::compose_classes(&[
+                              ${for base in s.options(tw, (class = $value:literal)) { ${base.value}, }}
+                              ${for f in s.fields { self.${f.name}.as_class(), }}
+                              class.as_ref(),
+                          ])
+                      }}
+                      ${when any { for merger in s.options(tw, (merger = $name:literal)) } {
+                          unimplemented!()
+                      }}
+                  }
+              }
+          }}
+    } reads {
+        ${for attr in s.attrs(#[tw($($args:tt)*)]) {
+            ${for opt in attr.args.entries((class = $value:literal)) { note(${opt.head}, class); }}
+            ${for opt in attr.args.entries((merger = $value:literal)) {
+                note(${opt.head}, merger);
+                path_in_string(${opt.value}, type);
+            }}
+        }}
+    };
+}

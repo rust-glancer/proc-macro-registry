@@ -1,0 +1,116 @@
+macro_rules! parameterized {
+    attr($($args:tt)*) ($f:fn_item) => {
+        ${let harness = match f.name {
+            _ => {
+                ${let [] = f.attrs(#[parameterized_macro($meta:meta)]) { #[test] }}
+                ${let [attr] = f.attrs(#[parameterized_macro($meta:meta)]) { #[${attr.meta}] }}
+            };
+        }
+        let forwarded = match f.name {
+            _ => {
+                ${for attr in f.attrs(#[$key:ident $($rest:tt)*])
+                  let value = match attr.key {
+                      (parameterized_macro) => {};
+                      _ => { #[${attr.key} ${attr.rest}] };
+                  }
+                  { $value }}
+            };
+        }
+        let qualifier = match f {
+            ($(#[$attrs:meta])* $vis:vis async fn $($rest:tt)*) => { async };
+            _ => {};
+        }
+        let signature = match f {
+            ($(#[$attrs:meta])* $vis:vis async fn $($rest:tt)*) => { $vis fn $rest };
+            ($(#[$attrs:meta])* $vis:vis fn $($rest:tt)*) => { $vis fn $rest };
+            _ => {};
+        }
+        let generated = match signature {
+            ($vis:vis fn $name:ident($arg:ident: $ty:ty $(,)?) $(-> $result:ty)? $body:block) => {
+                ${let output = match result { () => {}; _ => { -> $result }; }
+                  let cases = match args {
+                      ($key:ident = {$expr0:expr $(,)?} $(,)?) => {
+                          $harness $forwarded
+                          $vis $qualifier fn case_0() $output {
+                              let $arg: $ty = $expr0;
+                              $body
+                          }
+                      };
+                      ($key:ident = {$expr0:expr, $expr1:expr $(,)?} $(,)?) => {
+                          $harness $forwarded
+                          $vis $qualifier fn case_0() $output {
+                              let $arg: $ty = $expr0;
+                              $body
+                          }
+                          $harness $forwarded
+                          $vis $qualifier fn case_1() $output {
+                              let $arg: $ty = $expr1;
+                              $body
+                          }
+                      };
+                      ($key:ident = {$expr0:expr, $expr1:expr, $expr2:expr $(,)?} $(,)?) => {
+                          $harness $forwarded
+                          $vis $qualifier fn case_0() $output {
+                              let $arg: $ty = $expr0;
+                              $body
+                          }
+                          $harness $forwarded
+                          $vis $qualifier fn case_1() $output {
+                              let $arg: $ty = $expr1;
+                              $body
+                          }
+                          $harness $forwarded
+                          $vis $qualifier fn case_2() $output {
+                              let $arg: $ty = $expr2;
+                              $body
+                          }
+                      };
+                      ($key:ident = {$expr0:expr, $expr1:expr, $expr2:expr, $expr3:expr $(,)?} $(,)?) => {
+                          $harness $forwarded
+                          $vis $qualifier fn case_0() $output {
+                              let $arg: $ty = $expr0;
+                              $body
+                          }
+                          $harness $forwarded
+                          $vis $qualifier fn case_1() $output {
+                              let $arg: $ty = $expr1;
+                              $body
+                          }
+                          $harness $forwarded
+                          $vis $qualifier fn case_2() $output {
+                              let $arg: $ty = $expr2;
+                              $body
+                          }
+                          $harness $forwarded
+                          $vis $qualifier fn case_3() $output {
+                              let $arg: $ty = $expr3;
+                              $body
+                          }
+                      };
+                      _ => {};
+                  }
+                  {
+                      #[cfg(test)]
+                      $vis mod $name {
+                          use super::*;
+                          $cases
+                      }
+                  }}
+            };
+            _ => { $f };
+        }
+        { $generated }}
+    } reads {
+        ${for column in args.entries(($key:ident = {$($values:tt)*}))
+          {
+              parameter(${column.key});
+              ${for value in column.values.entries(($expr:expr)) { expr(${value.expr}); }}
+          }}
+        ${for attr in f.attrs(#[$key:ident($($args:tt)*)])
+          let help = match attr.key {
+              (parameterized_macro) => { note(${attr.key}, harness); };
+              _ => {};
+          }
+          { $help }}
+    };
+}

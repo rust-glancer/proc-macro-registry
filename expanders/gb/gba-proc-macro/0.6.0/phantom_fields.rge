@@ -1,0 +1,120 @@
+macro_rules! phantom_fields {
+    (
+        self.0: $base:path,
+        $(
+            $(#[$attrs:meta])* $name:ident: $bit:literal,
+        )+
+    ) => {
+        $(
+            $(#[$attrs])*
+            pub const fn $name(self) -> bool {
+                self.0 & (1 << $bit) != 0
+            }
+
+            pub const fn ${concat(with_, $name)}(self, value: bool) -> Self {
+                let mask: $base = 1 << $bit;
+                Self((self.0 & !mask) | ((value as $base) << $bit))
+            }
+        )+
+    };
+
+    (
+        self.0: $base:path,
+        $(
+            $(#[$attrs:meta])* $name:ident: $start:literal - $end:literal,
+        )+
+    ) => {
+        $(
+            $(#[$attrs])*
+            pub const fn $name(self) -> $base {
+                let mask: $base = (((1 << ($end - $start + 1)) - 1) << $start) as $base;
+                (self.0 & mask) >> $start
+            }
+
+            pub const fn ${concat(with_, $name)}(self, value: $base) -> Self {
+                let mask: $base = (((1 << ($end - $start + 1)) - 1) << $start) as $base;
+                Self((self.0 & !mask) | ((value << $start) & mask))
+            }
+        )+
+    };
+
+    (
+        self.0: $base:path,
+        $(
+            $(#[$attrs:meta])* $name:ident: $start:literal - $end:literal = $ty:ident <$($variant:ident),+>,
+        )+
+    ) => {
+        $(
+            $(#[$attrs])*
+            pub fn $name(self) -> $ty {
+                let mask: $base = (((1 << ($end - $start + 1)) - 1) << $start) as $base;
+                let index = ((self.0 & mask) >> $start) as usize;
+                ::core::iter::IntoIterator::into_iter([$($ty::$variant),+])
+                    .nth(index)
+                    .expect("invalid enum bit field")
+            }
+
+            pub const fn ${concat(with_, $name)}(self, value: $ty) -> Self {
+                let mask: $base = (((1 << ($end - $start + 1)) - 1) << $start) as $base;
+                Self((self.0 & !mask) | (((value as $base) << $start) & mask))
+            }
+        )+
+    };
+
+    (
+        self.0: $base:path,
+        $(#[$a:meta])* $mode:ident: $start:literal - $end:literal = $ty:ident <$($variant:ident),+>,
+        $(#[$b:meta])* $flag:ident: $bit:literal,
+        $(#[$c:meta])* $number:ident: $first:literal - $last:literal,
+        $(#[$d:meta])* $alt:ident: $other_start:literal - $other_end:literal = $other_ty:ident <$($other_variant:ident),+>,
+    ) => {
+        $(#[$a])*
+        pub fn $mode(self) -> $ty {
+            let mask: $base = (((1 << ($end - $start + 1)) - 1) << $start) as $base;
+            let index = ((self.0 & mask) >> $start) as usize;
+            ::core::iter::IntoIterator::into_iter([$($ty::$variant),+])
+                .nth(index)
+                .expect("invalid enum bit field")
+        }
+
+        pub const fn ${concat(with_, $mode)}(self, value: $ty) -> Self {
+            let mask: $base = (((1 << ($end - $start + 1)) - 1) << $start) as $base;
+            Self((self.0 & !mask) | (((value as $base) << $start) & mask))
+        }
+
+        $(#[$b])*
+        pub const fn $flag(self) -> bool {
+            self.0 & (1 << $bit) != 0
+        }
+
+        pub const fn ${concat(with_, $flag)}(self, value: bool) -> Self {
+            let mask: $base = 1 << $bit;
+            Self((self.0 & !mask) | ((value as $base) << $bit))
+        }
+
+        $(#[$c])*
+        pub const fn $number(self) -> $base {
+            let mask: $base = (((1 << ($last - $first + 1)) - 1) << $first) as $base;
+            (self.0 & mask) >> $first
+        }
+
+        pub const fn ${concat(with_, $number)}(self, value: $base) -> Self {
+            let mask: $base = (((1 << ($last - $first + 1)) - 1) << $first) as $base;
+            Self((self.0 & !mask) | ((value << $first) & mask))
+        }
+
+        $(#[$d])*
+        pub fn $alt(self) -> $other_ty {
+            let mask: $base = (((1 << ($other_end - $other_start + 1)) - 1) << $other_start) as $base;
+            let index = ((self.0 & mask) >> $other_start) as usize;
+            ::core::iter::IntoIterator::into_iter([$($other_ty::$other_variant),+])
+                .nth(index)
+                .expect("invalid enum bit field")
+        }
+
+        pub const fn ${concat(with_, $alt)}(self, value: $other_ty) -> Self {
+            let mask: $base = (((1 << ($other_end - $other_start + 1)) - 1) << $other_start) as $base;
+            Self((self.0 & !mask) | (((value as $base) << $other_start) & mask))
+        }
+    };
+}

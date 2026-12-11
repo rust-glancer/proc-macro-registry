@@ -1,0 +1,147 @@
+macro_rules! bundle {
+    attr($($args:tt)*) ($item:named_struct) => {
+        ${let empty_generics = match item.impl_generics { () => { (plain) }; _ => {}; }
+          let [_] = empty_generics.entries(((plain)))
+          let [field] = item.fields
+          let builder = match item.name { _ => { ${concat(${item.name}, Builder)} }; }
+          let builder_module = match item.name { _ => { ${concat(__fundle_, ${item.name})} }; }
+          {
+              ${item.outer_attrs}
+              ${item.vis} struct ${item.name} {
+                  ${for attr in field.attrs(#[$meta:meta])
+                    let retained = match attr.meta {
+                        (forward) => {};
+                        (forward($($options:tt)*)) => {};
+                        (forward = $value:expr) => {};
+                        _ => { #[${attr.meta}] };
+                    } { $retained }}
+                  ${field.vis} ${field.name}: ${field.ty},
+              }
+
+              impl ${item.name} {
+                  pub fn builder() -> $builder<::fundle::Write, ::fundle::NotSet> {
+                      $builder::default()
+                  }
+              }
+
+              impl ::std::convert::AsRef<${field.ty}> for ${item.name} {
+                  fn as_ref(&self) -> &${field.ty} { &self.${field.name} }
+              }
+
+              impl ::fundle::exports::Exports for ${item.name} {
+                  const NUM_EXPORTS: usize = 1;
+              }
+
+              impl ::fundle::exports::Export<0> for ${item.name} {
+                  type T = ${field.ty};
+                  fn get(&self) -> &Self::T { &self.${field.name} }
+              }
+
+              mod $builder_module {
+                  use super::*;
+
+                  pub struct $builder<RW, State> {
+                      ${field.name}: ::std::option::Option<${field.ty}>,
+                      _phantom: ::std::marker::PhantomData<(RW, State)>,
+                  }
+
+                  impl ::std::default::Default for $builder<::fundle::Write, ::fundle::NotSet> {
+                      fn default() -> Self {
+                          Self { ${field.name}: None, _phantom: ::std::marker::PhantomData }
+                      }
+                  }
+
+                  impl<State> ::fundle::Writer for $builder<::fundle::Write, State> {
+                      type Reader = $builder<::fundle::Read, State>;
+                  }
+
+                  impl<State> ::fundle::Reader for $builder<::fundle::Read, State> {
+                      type Writer = $builder<::fundle::Write, State>;
+                  }
+
+                  impl<State> $builder<::fundle::Write, State> {
+                      pub fn read(self) -> $builder<::fundle::Read, State> {
+                          $builder { ${field.name}: self.${field.name}, _phantom: ::std::marker::PhantomData }
+                      }
+                  }
+
+                  impl $builder<::fundle::Write, ::fundle::NotSet> {
+                      pub fn ${field.name}(self, f: impl ::std::ops::Fn(&<Self as ::fundle::Writer>::Reader) -> ${field.ty})
+                          -> $builder<::fundle::Write, ::fundle::Set>
+                      {
+                          let read = self.read();
+                          $builder { ${field.name}: Some(f(&read)), _phantom: ::std::marker::PhantomData }
+                      }
+
+                      pub fn ${concat(${field.name}, _try)}<R: ::std::error::Error>(
+                          self, f: impl ::std::ops::Fn(&<Self as ::fundle::Writer>::Reader) -> ::std::result::Result<${field.ty}, R>,
+                      ) -> ::std::result::Result<$builder<::fundle::Write, ::fundle::Set>, R> {
+                          let read = self.read();
+                          f(&read).map(|value| $builder { ${field.name}: Some(value), _phantom: ::std::marker::PhantomData })
+                      }
+
+                      pub async fn ${concat(${field.name}, _async)}<F>(self, f: F)
+                          -> $builder<::fundle::Write, ::fundle::Set>
+                      where F: AsyncFn(&<Self as ::fundle::Writer>::Reader) -> ${field.ty} {
+                          let read = self.read();
+                          $builder { ${field.name}: Some(f(&read).await), _phantom: ::std::marker::PhantomData }
+                      }
+
+                      pub async fn ${concat(${field.name}, _try_async)}<F, R: ::std::error::Error>(self, f: F)
+                          -> ::std::result::Result<$builder<::fundle::Write, ::fundle::Set>, R>
+                      where F: AsyncFn(&<Self as ::fundle::Writer>::Reader) -> ::std::result::Result<${field.ty}, R> {
+                          let read = self.read();
+                          let value = f(&read).await?;
+                          Ok($builder { ${field.name}: Some(value), _phantom: ::std::marker::PhantomData })
+                      }
+                  }
+
+                  impl $builder<::fundle::Write, ::fundle::Set> {
+                      pub fn build(self) -> ${item.name} {
+                          ${item.name} { ${field.name}: self.${field.name}.unwrap() }
+                      }
+                  }
+
+                  impl $builder<::fundle::Read, ::fundle::Set> {
+                      pub fn ${field.name}(&self) -> &${field.ty} {
+                          self.${field.name}.as_ref().unwrap()
+                      }
+                  }
+
+                  impl<RW> ::fundle::exports::Export<0> for $builder<RW, ::fundle::Set> {
+                      type T = ${field.ty};
+                      fn get(&self) -> &Self::T { self.${field.name}.as_ref().unwrap() }
+                  }
+
+                  impl<RW> ::std::convert::AsRef<${field.ty}> for $builder<RW, ::fundle::Set> {
+                      fn as_ref(&self) -> &${field.ty} { self.${field.name}.as_ref().unwrap() }
+                  }
+
+                  ${for attr in field.attrs(#[forward($($types:tt)*)])
+                    for ty in attr.types.entries(($target:path))
+                    {
+                        impl<RW> ::std::convert::AsRef<${ty.target}> for $builder<RW, ::fundle::Set> {
+                            fn as_ref(&self) -> &${ty.target} {
+                                self.${field.name}.as_ref().unwrap().as_ref()
+                            }
+                        }
+                    }}
+              }
+
+              ${item.vis} use $builder_module::$builder;
+
+              ${for attr in field.attrs(#[forward($($types:tt)*)])
+                for ty in attr.types.entries(($target:path))
+                {
+                    impl ::std::convert::AsRef<${ty.target}> for ${item.name} {
+                        fn as_ref(&self) -> &${ty.target} { self.${field.name}.as_ref() }
+                    }
+                }}
+          }}
+    } reads {
+        ${for field in item.fields
+          for attr in field.attrs(#[forward($($types:tt)*)])
+          for ty in attr.types.entries(($target:path))
+          { ty(${ty.target}); }}
+    };
+}

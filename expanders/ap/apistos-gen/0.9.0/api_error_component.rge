@@ -1,0 +1,39 @@
+macro_rules! ApiErrorComponent {
+    derive() ($item:struct_or_enum) => {
+        ${let [attribute] = item.attrs(#[openapi_error($($options:tt)*)])
+          let incomplete = match item.name {
+              _ => {
+                  ${for status in attribute.options.entries((status($($args:tt)*)))
+                    let unsupported = match status.args {
+                        (code = $code:literal, description = $text:literal $(,)?) => {};
+                        (description = $text:literal, code = $code:literal $(,)?) => {};
+                        _ => { incomplete, };
+                    } { $unsupported }}
+              };
+          } {
+            impl ${item.impl_generics} apistos::ApiErrorComponent for ${item.name}${item.type_generics} ${item.where_clause} {
+                fn error_responses() -> Vec<(String, apistos::paths::Response)> {
+                    ${when any { for status in incomplete.entries((incomplete)) } { ::core::unimplemented!() }}
+                    ${when none { for status in incomplete.entries((incomplete)) } {
+                        vec![${for status in attribute.options.entries((status($($args:tt)*)))
+                              let args = match status.args {
+                                  (code = $code:literal, description = $text:literal $(,)?) => { ($code, $text) };
+                                  (description = $text:literal, code = $code:literal $(,)?) => { ($code, $text) };
+                                  _ => {};
+                              }
+                              let [response] = args.entries((($code:literal, $text:literal))) sep(,) {
+                                  (${response.code}.to_string(), apistos::paths::Response {
+                                      description: ${response.text}.to_string(),
+                                      ..Default::default()
+                                  })
+                              }}]
+                    }}
+                }
+
+                fn schemas_by_status_code() -> ::std::collections::BTreeMap<String, (String, apistos::reference_or::ReferenceOr<apistos::Schema>)> {
+                    ::std::collections::BTreeMap::new()
+                }
+            }
+        }}
+    };
+}

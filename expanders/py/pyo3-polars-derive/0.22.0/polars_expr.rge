@@ -1,0 +1,51 @@
+macro_rules! polars_expr {
+    attr($($args:tt)*) ($function:fn_item) => {
+        ${let mode = match args {
+              (output_type = $dtype:ident) => { fixed };
+              (output_type_func = $schema:ident) => { callback };
+              (output_type_func_with_kwargs = $schema:ident) => { callback };
+              _ => {};
+          } {
+              ${let [selected] = mode.entries(($selected:ident)) {
+                  pub unsafe extern "C" fn ${concat(_polars_plugin_field_, ${function.name})}(
+                      fields: *mut ::pyo3_polars::export::polars_arrow::ffi::ArrowSchema,
+                      len: usize,
+                      return_value: *mut ::pyo3_polars::export::polars_arrow::ffi::ArrowSchema,
+                      ${let additional = match selected.selected {
+                          (callback) => { kwargs_ptr: *const u8, kwargs_len: usize, };
+                          _ => {};
+                      } { ${additional} }}
+                  ) {
+                      ${for option in args.entries((output_type = $dtype:ident)) {
+                          let _ = ::pyo3_polars::export::polars_core::datatypes::DataType::${option.dtype};
+                      }}
+                      ${for option in args.entries(
+                          (output_type_func = $schema:ident),
+                          (output_type_func_with_kwargs = $schema:ident)
+                      ) { let _ = ${option.schema}; }}
+                      ::core::unimplemented!()
+                  }
+
+                  pub unsafe extern "C" fn ${concat(_polars_plugin_, ${function.name})}(
+                      input: *mut ::pyo3_polars::export::polars_ffi::version_0::SeriesExport,
+                      input_len: usize,
+                      kwargs_ptr: *const u8,
+                      kwargs_len: usize,
+                      return_value: *mut ::pyo3_polars::export::polars_ffi::version_0::SeriesExport,
+                      context: *mut ::pyo3_polars::export::polars_ffi::version_0::CallerContext,
+                  ) {
+                      use ::pyo3_polars::export::*;
+                      $function
+                      ::core::unimplemented!()
+                  }
+              }}
+              ${when none { for selected in mode.entries(($selected:ident)) } { $function }}
+          }}
+    } reads {
+        ${for option in args.entries((output_type = $dtype:ident)) { note(${option.head}, output_type); }}
+        ${for option in args.entries((output_type_func = $schema:ident)) { note(${option.head}, output_type_func); }}
+        ${for option in args.entries((output_type_func_with_kwargs = $schema:ident)) {
+            note(${option.head}, output_type_func_with_kwargs);
+        }}
+    };
+}

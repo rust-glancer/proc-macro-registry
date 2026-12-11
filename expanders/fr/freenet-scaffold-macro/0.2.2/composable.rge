@@ -1,0 +1,77 @@
+macro_rules! composable {
+    attr($(post_apply_delta = $method:literal $(,)?)?) (
+        $(#[$attr:meta])*
+        $vis:vis struct $owner:ident {
+            $(#[$first_attr:meta])* $first_vis:vis $first:ident: $first_ty:ty
+            $(, $(#[$field_attr:meta])* $field_vis:vis $field:ident: $field_ty:ty)*
+            $(,)?
+        }
+    ) => {
+        use freenet_scaffold::ComposableState;
+
+        $(#[$attr])*
+        $vis struct $owner {
+            $(#[$first_attr])* $first_vis $first: $first_ty,
+            $($(#[$field_attr])* $field_vis $field: $field_ty,)*
+        }
+
+        #[derive(serde::Serialize, serde::Deserialize, Clone, PartialEq, Debug)]
+        pub struct ${concat($owner, Summary)} {
+            pub $first: <$first_ty as ComposableState>::Summary,
+            $(pub $field: <$field_ty as ComposableState>::Summary,)*
+        }
+
+        #[derive(serde::Serialize, serde::Deserialize, Clone, PartialEq, Debug, Default)]
+        pub struct ${concat($owner, Delta)} {
+            pub $first: Option<<$first_ty as ComposableState>::Delta>,
+            $(pub $field: Option<<$field_ty as ComposableState>::Delta>,)*
+        }
+
+        impl ComposableState for $owner where $first_ty: ComposableState, $($field_ty: ComposableState,)* {
+            type ParentState = $owner;
+            type Summary = ${concat($owner, Summary)};
+            type Delta = ${concat($owner, Delta)};
+            type Parameters = <$first_ty as ComposableState>::Parameters;
+
+            fn verify(&self, parent_state: &Self::ParentState, parameters: &Self::Parameters) -> Result<(), String> {
+                self.$first.verify(parent_state, parameters)?;
+                $(self.$field.verify(parent_state, parameters)?;)*
+                Ok(())
+            }
+
+            fn summarize(&self, parent_state: &Self::ParentState, parameters: &Self::Parameters) -> Self::Summary {
+                ${concat($owner, Summary)} {
+                    $first: self.$first.summarize(parent_state, parameters),
+                    $($field: self.$field.summarize(parent_state, parameters),)*
+                }
+            }
+
+            fn delta(&self, parent_state: &Self::ParentState, parameters: &Self::Parameters, old_state_summary: &Self::Summary) -> Option<Self::Delta> {
+                let delta = ${concat($owner, Delta)} {
+                    $first: self.$first.delta(parent_state, parameters, &old_state_summary.$first),
+                    $($field: self.$field.delta(parent_state, parameters, &old_state_summary.$field),)*
+                };
+                if delta.$first.is_none() $(&& delta.$field.is_none())* {
+                    None
+                } else {
+                    Some(delta)
+                }
+            }
+
+            fn apply_delta(&mut self, _parent_state: &Self::ParentState, parameters: &Self::Parameters, delta: &Option<Self::Delta>) -> Result<(), String> {
+                if let Some(delta) = delta {
+                    let self_clone = self.clone();
+                    self.$first.apply_delta(&self_clone, parameters, &delta.$first)?;
+                    $(
+                        let self_clone = self.clone();
+                        self.$field.apply_delta(&self_clone, parameters, &delta.$field)?;
+                    )*
+                    $(self.${concat($method, "")}(parameters)?;)?
+                }
+                Ok(())
+            }
+        }
+    } reads {
+        $(note($method, post_apply_delta);)?
+    };
+}

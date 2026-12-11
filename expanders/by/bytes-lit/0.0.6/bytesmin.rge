@@ -1,0 +1,64 @@
+macro_rules! bytesmin {
+    ($input:literal) => {
+        const {
+            const SOURCE: &[u8] = ::core::stringify!($input).as_bytes();
+            const WIDTH: usize = {
+                ::core::assert!(SOURCE.len() > 2 && SOURCE[0] == b'0');
+                match SOURCE[1] {
+                    b'b' => 1,
+                    b'x' => 4,
+                    _ => ::core::panic!("expected a binary or hexadecimal literal"),
+                }
+            };
+
+            const fn digit(byte: u8) -> u8 {
+                match byte {
+                    b'0'..=b'9' => byte - b'0',
+                    b'a'..=b'f' => byte - b'a' + 10,
+                    b'A'..=b'F' => byte - b'A' + 10,
+                    _ => u8::MAX,
+                }
+            }
+
+            const MEASURE: (usize, usize) = {
+                let mut end = 2;
+                let mut bits = 0;
+                let mut leading = true;
+                while end < SOURCE.len() {
+                    let byte = SOURCE[end];
+                    if byte != b'_' {
+                        let value = digit(byte);
+                        if value >= (1 << WIDTH) {
+                            break;
+                        }
+                        if leading && value != 0 {
+                            bits += (8 - value.leading_zeros()) as usize;
+                            leading = false;
+                        } else if !leading {
+                            bits += WIDTH;
+                        }
+                    }
+                    end += 1;
+                }
+                (end, (bits + 7) / 8)
+            };
+
+            const LEN: usize = if MEASURE.1 == 0 { 1 } else { MEASURE.1 };
+            let mut output = [0u8; LEN];
+            let mut bit = 0;
+            let mut index = MEASURE.0;
+            // Read from the least significant digit so partial bytes align to the right.
+            while index > 2 {
+                index -= 1;
+                if SOURCE[index] != b'_' {
+                    let value = digit(SOURCE[index]);
+                    if value != 0 {
+                        output[LEN - bit / 8 - 1] |= value << (bit % 8);
+                    }
+                    bit += WIDTH;
+                }
+            }
+            output
+        }
+    };
+}

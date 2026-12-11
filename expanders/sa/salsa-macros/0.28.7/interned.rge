@@ -1,0 +1,88 @@
+macro_rules! interned {
+    attr($($args:tt)*) ($s:named_struct) => {
+        ${let lifetime = match s.impl_generics {
+              () => { 'db };
+              (<$lt:lifetime>) => { $lt };
+              _ => {};
+          }
+          let replacement = match lifetime {
+              ($lt:lifetime) => {
+                  ${let [] = args.entries((unsafe(no_lifetime)), (unsafe(no_lifetime, $($other:tt)*)), (unsafe($($other:tt)*, no_lifetime)))
+                    let constructor = match args.entry(name, (constructor = $name:ident)) {
+                        ($value:ident) => { $value };
+                        _ => { new };
+                    }
+                    let id = match args.entry(path, (id = $path:path)) {
+                        ($value:path) => { $value };
+                        _ => { ::salsa::Id };
+                    }
+                    {
+                        ${s.outer_attrs}
+                        #[derive(Copy, Clone, PartialEq, Eq, Hash)]
+                        ${s.vis} struct ${s.name}<$lifetime>($id, ::core::marker::PhantomData<fn() -> &$lifetime ()>);
+
+                        impl<$lifetime> ${s.name}<$lifetime> {
+                            pub fn $constructor<Db ${for field in s.fields { , ${concat(__SalsaArg_, ${field.name})} }}>(
+                                db: &$lifetime Db,
+                                ${for field in s.fields { ${field.name}: ${concat(__SalsaArg_, ${field.name})}, }}
+                            ) -> Self
+                            where
+                                Db: ?Sized + ::salsa::Database,
+                                ${for field in s.fields {
+                                    ${concat(__SalsaArg_, ${field.name})}: ::salsa::Lookup<${field.ty}> + ::std::hash::Hash,
+                                    ${field.ty}: ::salsa::HashEqLike<${concat(__SalsaArg_, ${field.name})}>,
+                                }}
+                            { unimplemented!() }
+
+                            ${for field in s.fields
+                                let names = match field.name { _ => {
+                                    ${let [] = field.attrs(#[get($name:ident)]) { (${field.name}) }}
+                                    ${for attr in field.attrs(#[get($name:ident)]) { (${attr.name}) }}
+                                }; }
+                                let [getter] = names.entries((($name:ident)))
+                                let modes = match field.name { _ => {
+                                    ${for attr in field.attrs(#[returns($mode:ident)]) { (${attr.mode}) }}
+                                }; }
+                                let result = match modes {
+                                    () => { &$lifetime ${field.ty} };
+                                    ((ref)) => { &$lifetime ${field.ty} };
+                                    ((copy)) => { ${field.ty} };
+                                    ((clone)) => { ${field.ty} };
+                                    ((deref)) => { &$lifetime <${field.ty} as ::core::ops::Deref>::Target };
+                                    ((as_ref)) => { <${field.ty} as ::salsa::SalsaAsRef>::AsRef<$lifetime> };
+                                    ((as_deref)) => { <${field.ty} as ::salsa::SalsaAsDeref>::AsDeref<$lifetime> };
+                                    _ => {};
+                                }
+                                let method = match result {
+                                    ($ty:ty) => {
+                                        ${field.vis} fn ${getter.name}<Db>(self, db: &$lifetime Db) -> $ty
+                                            where Db: ?Sized + ::salsa::Database { unimplemented!() }
+                                    };
+                                    _ => {};
+                                }
+                                { $method }}
+                        }
+                    }}
+              };
+              _ => {};
+          }
+          let output = match replacement {
+              () => { $s };
+              _ => { $replacement };
+          } { $output }}
+    } reads {
+        ${for opt in args.entries((constructor = $name:ident)) { note(${opt.head}, constructor); }}
+        ${for opt in args.entries((heap_size = $path:path)) { note(${opt.head}, heap_size); expr(${opt.path}); }}
+        ${for opt in args.entries((revisions = $value:expr)) { note(${opt.head}, revisions); expr(${opt.value}); }}
+        ${for opt in args.entries((id = $path:path)) { note(${opt.head}, id); ty(${opt.path}); }}
+        ${for opt in args.entries((debug)) { note(${opt.head}, debug); }}
+        ${for field in s.fields
+          for attr in field.attrs(#[$key:ident($($tokens:tt)*)])
+          let help = match attr.key {
+              (get) => { note(${attr.key}, get); };
+              (returns) => { note(${attr.key}, returns); };
+              _ => {};
+          }
+          { $help }}
+    };
+}

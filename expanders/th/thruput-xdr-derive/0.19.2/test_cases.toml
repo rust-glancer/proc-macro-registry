@@ -1,0 +1,107 @@
+version = "0.19.2"
+
+[[case]]
+export = "WriteXDR"
+name = "the writer impl also makes the type encode as itself"
+input = "struct Header<T> where T: ::xdrs::WriteXDR { inner: T }"
+contains = [
+    "impl<T>::xdrs::WriteXDRforHeader<T>whereT:::xdrs::WriteXDR",
+    "fnwrite_xdr<__F,__W:::xdrs::Writer<__F>>",
+    "unsafefnwrite_xdr_unchecked<__F,__W:::xdrs::WriterUnchecked<__F>>",
+    "::xdrs::EncodesAs<Header<T>>forHeader<T>",
+]
+
+[[case]]
+export = "WriteXDR"
+name = "a conversion option links its intermediate type"
+input = '#[xdr(via = "crate::wire::Header")] struct Header(String);'
+contains = ["impl::xdrs::WriteXDRforHeader"]
+reads = ['type_path "crate::wire::Header"']
+notes = ["via via"]
+
+[[case]]
+export = "ReadXDR"
+name = "the reader lifetime outlives the borrowed field lifetime"
+input = "struct Header<'a> { name: &'a str }"
+contains = [
+    "impl<'a,'_r:'a>::xdrs::ReadXDR<'_r>forHeader<'a>",
+    "fnread_xdr<__R:::xdrs::Reader<'_r>>",
+    "fnread_xdr_in_place<'__xdrs_s,__R:::xdrs::Reader<'_r>>",
+]
+
+[[case]]
+export = "ReadXDR"
+name = "packed fields use the trait default for in-place reading"
+input = "#[repr(C, packed)] struct Packed { value: u32 }"
+contains = ["impl<'_r>::xdrs::ReadXDR<'_r>forPacked"]
+excludes = ["fnread_xdr_in_place"]
+
+[[case]]
+export = "XDR"
+name = "fieldful unions use a separate specification and preserve the chosen wire name"
+input = '''
+#[repr(i32)]
+#[xdr(name = "PacketVariant")]
+enum Variant {
+    Empty = 0,
+    Number(u32) = 1,
+}
+'''
+contains = [
+    "impl::xdrs::xdr_repr::HasTypeDefforVariant",
+    "impl::xdrs::xdr_repr::HasSpecificationforVariant",
+    '::xdrs::xdr_repr::ident("PacketVariant")',
+]
+notes = ["name name"]
+
+[[case]]
+export = "XDR"
+name = "an XDR enum requires repr i32"
+input = "enum Variant { Empty, Number(u32) }"
+excludes = ["HasTypeDef"]
+
+[[case]]
+export = "ConstWriteXDR"
+name = "the constant writer exposes both formats and value-dependent size methods"
+input = "struct Header { flags: u32, active: bool }"
+contains = [
+    "pubconstfnconst_write_cxs<const__N:usize>(&self,w:&mut::xdrs::cxs::ConstWriter<__N>)",
+    "pubconstfnconst_write_txs<const__N:usize>(&self,w:&mut::xdrs::txs::ConstWriter<__N>)",
+    "pubconstfnconst_cxs_size(&self)->usize",
+    "pubconstfnconst_txs_size(&self)->usize",
+]
+
+[[case]]
+export = "ConstXDRSize"
+name = "the maximum size traits combine each field's bounds in both formats"
+input = "struct Header { flags: u32, active: bool }"
+contains = [
+    "impl::xdrs::cxs::ConstMaxSizeforHeader",
+    "impl::xdrs::txs::ConstMaxSizeforHeader",
+    "constMAX_SIZE:::core::option::Option<usize>",
+    "::xdrs::cxs::const_writer::max_size_add(acc,<u32as::xdrs::cxs::ConstMaxSize>::MAX_SIZE,)",
+    "::xdrs::txs::const_writer::max_size_add(acc,<boolas::xdrs::txs::ConstMaxSize>::MAX_SIZE,)",
+]
+
+[[case]]
+export = "ReadXDR"
+name = "reading through an intermediate type uses the trait default for in-place decoding"
+input = '#[xdr(from_type = "WireHeader")] struct Header { list: Vec<u8> }'
+contains = ["impl<'_r>::xdrs::ReadXDR<'_r>forHeader"]
+excludes = ["fnread_xdr_in_place"]
+reads = ['type_path "WireHeader"']
+notes = ["from_type from_type"]
+
+[[case]]
+export = "WriteXDR"
+name = "a union default variant must be trailing"
+input = '''
+#[repr(i32)]
+enum Union {
+    #[xdr(default_variant)]
+    Default(i32),
+    Named(u32),
+}
+'''
+excludes = ["::xdrs::WriteXDR"]
+notes = ["default_variant default_variant"]

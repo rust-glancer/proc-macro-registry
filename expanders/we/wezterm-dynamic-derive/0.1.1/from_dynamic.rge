@@ -1,0 +1,69 @@
+macro_rules! FromDynamic {
+    derive() ($s:named_struct) => {
+        ${let [] = s.impl_generics.entries(($($generic:tt)+)) {
+            impl ::wezterm_dynamic::FromDynamic for ${s.name} {
+                fn from_dynamic(value: &::wezterm_dynamic::Value, options: ::wezterm_dynamic::FromDynamicOptions)
+                    -> ::std::result::Result<Self, ::wezterm_dynamic::Error> {
+                    ::core::unimplemented!()
+                }
+            }
+
+            impl ${s.name} {
+                pub const fn possible_field_names() -> &'static [&'static str] {
+                    &[${for f in s.fields
+                       let [] = f.options(dynamic, (skip))
+                       let [] = f.options(dynamic, (flatten))
+                       let key = match f.name {
+                           _ => {
+                               ${let [opt] = f.options(dynamic, (rename = $name:literal)) { ${opt.name} }}
+                               ${let [] = f.options(dynamic, (rename = $name:literal)) { stringify!(${f.name}) }}
+                           };
+                       } sep(,) { $key }}]
+                }
+            }
+        }}
+    } reads {
+        ${for f in s.fields for opt in f.options(dynamic, (validate = $p:literal)) { path_in_string(${opt.p}, value); }}
+        ${for f in s.fields for opt in f.options(dynamic, (default = $p:literal)) { path_in_string(${opt.p}, value); }}
+    };
+
+    derive() ($e:enum_item) => {
+
+        ${let [] = e.impl_generics.entries(($($generic:tt)+))
+          when none {
+              for v in e.variants
+              let payload = match v {
+                  ($(#[$attrs:meta])* $name:ident $(= $disc:expr)?) => {};
+                  _ => { payload };
+              }
+              let [_] = payload.entries((payload))
+          }
+          let [] = e.options(dynamic, (try_from = $path:literal)) {
+            impl ::wezterm_dynamic::FromDynamic for ${e.name} {
+                fn from_dynamic(value: &::wezterm_dynamic::Value, options: ::wezterm_dynamic::FromDynamicOptions)
+                    -> ::std::result::Result<Self, ::wezterm_dynamic::Error> {
+                    match value {
+                        ::wezterm_dynamic::Value::String(name) => match name.as_str() {
+                            ${for v in e.variants { stringify!(${v.name}) => Ok(Self::${v.name}), }}
+                            _ => Err(::wezterm_dynamic::Error::InvalidVariantForType {
+                                variant_name: name.clone(),
+                                type_name: stringify!(${e.name}),
+                                possible: Self::variants(),
+                            }),
+                        }
+                        other => Err(::wezterm_dynamic::Error::NoConversion {
+                            source_type: other.variant_name().to_string(),
+                            dest_type: stringify!(${e.name}),
+                        }),
+                    }
+                }
+            }
+
+            impl ${e.name} {
+                pub fn variants() -> &'static [&'static str] {
+                    &[${for v in e.variants sep(,) { stringify!(${v.name}) }}]
+                }
+            }
+        }}
+    };
+}

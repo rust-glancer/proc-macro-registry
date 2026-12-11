@@ -1,0 +1,160 @@
+macro_rules! Builder {
+    derive() ($d:named_struct) => {
+        ${let projection = match d.type_generics {
+            () => {
+                ${let builder = match d.name { _ => { ${concat(${d.name}, Builder)} }; }
+                  let settings = match d.name {
+                      _ => {
+                          ${for attr in d.attrs(#[builder($($args:tt)*)])
+                            for option in attr.args.entries((mode = $mode:ident)) { ${option.mode} }}
+                      };
+                  }
+                  let result = match settings {
+                      (Result) => { ::core::result::Result<${d.name}, ::std::string::String> };
+                      _ => { ${d.name} };
+                  }
+                  let mode = match settings {
+                      (Result) => { runtime };
+                      (Panic) => { runtime };
+                      _ => { typestate };
+                  } {
+                    impl ${d.name} {
+                        pub fn builder() -> ${builder} { <${builder} as ::core::default::Default>::default() }
+                    }
+
+                    ${let implementation = match mode {
+                        (runtime) => {
+                            #[derive(Default)]
+                            ${d.vis} struct ${builder} {
+                                ${for f in d.fields { ${f.name}: ::core::option::Option<${f.ty}>, }}
+                            }
+
+                            impl ${builder} {
+                                pub fn build(self) -> ${result} { unimplemented!() }
+
+                                ${for field in d.fields
+                                  let enabled = match field.ty.last_segment {
+                                      (Option $(::)? < $ty:ty $(,)? >) => {
+                                          ${when none {
+                                              for attr in d.attrs(#[builder($($args:tt)*)])
+                                              for setting in attr.args.entries((fields($($opts:tt)*)))
+                                              for option in setting.opts.entries((Option = !))
+                                          }
+                                            when none {
+                                                for attr in field.attrs(#[builder($($args:tt)*)])
+                                                for option in attr.args.entries((Option = !))
+                                            } { optional $ty }}
+                                      };
+                                      _ => {};
+                                  }
+                                  let ty = match enabled {
+                                      (optional $ty:ty) => { $ty };
+                                      _ => { ${field.ty} };
+                                  }
+                                  let local_into = match field.name {
+                                      _ => {
+                                          ${when any {
+                                              for attr in field.attrs(#[builder($($args:tt)*)])
+                                              for opt in attr.args.entries((Into = !))
+                                          } { disabled }}
+                                          ${when any {
+                                              for attr in field.attrs(#[builder($($args:tt)*)])
+                                              for opt in attr.args.entries((Into))
+                                          } { enabled }}
+                                      };
+                                  }
+                                  let default_into = match d.name {
+                                      _ => {
+                                          ${when any {
+                                              for attr in d.attrs(#[builder($($args:tt)*)])
+                                              for setting in attr.args.entries((fields($($opts:tt)*)))
+                                              for opt in setting.opts.entries((Into = !))
+                                          } { disabled }}
+                                      };
+                                  }
+                                  let implicit_argument = match default_into {
+                                      (disabled) => { ${ty} };
+                                      _ => { impl ::core::convert::Into<${ty}> };
+                                  }
+                                  let argument = match local_into {
+                                      (disabled) => { ${ty} };
+                                      (enabled) => { impl ::core::convert::Into<${ty}> };
+                                      _ => { ${implicit_argument} };
+                                  } {
+                                      pub fn ${field.name}(mut self, value: ${argument}) -> Self { unimplemented!() }
+                                      ${let extra = match enabled {
+                                          (optional $inner:ty) => {
+                                              pub fn ${concat(${field.name}, _none)}(mut self) -> Self { unimplemented!() }
+                                              pub fn ${concat(${field.name}, _optional)}(
+                                                  mut self, value: ::core::option::Option<${argument}>,
+                                              ) -> Self { unimplemented!() }
+                                          };
+                                          _ => {};
+                                      } { $extra }}
+                                }}
+                            }
+
+                            ${let conversion = match settings {
+                                (Result) => {
+                                    impl ::core::convert::TryFrom<${builder}> for ${d.name} {
+                                        type Error = ::std::string::String;
+                                        fn try_from(value: ${builder}) -> Result<Self, Self::Error> { value.build() }
+                                    }
+                                };
+                                (Panic) => {
+                                    impl ::core::convert::From<${builder}> for ${d.name} {
+                                        fn from(value: ${builder}) -> Self { value.build() }
+                                    }
+                                };
+                                _ => {};
+                            } { $conversion }}
+                        };
+                        (typestate) => {
+                            #[derive(Default)]
+                            ${d.vis} struct ${builder}<
+                                ${for f in d.fields { ${concat(State_, ${f.name})} = (), }}
+                            > {
+                                __typestate_markers: ::core::marker::PhantomData<(
+                                    ${for f in d.fields { ${concat(State_, ${f.name})}, }}
+                                )>,
+                            }
+
+                            ${let [f] = d.fields {
+                                impl ${builder}<()> {
+                                    pub fn ${f.name}(self, value: impl ::core::convert::Into<${f.ty}>) -> ${builder}<${f.ty}> {
+                                        unimplemented!()
+                                    }
+                                }
+                                impl ${builder}<${f.ty}> {
+                                    pub fn build(self) -> ${d.name} { unimplemented!() }
+                                }
+
+                                impl ::core::convert::From<${builder}<${f.ty}>> for ${d.name} {
+                                    fn from(value: ${builder}<${f.ty}>) -> Self { value.build() }
+                                }
+                            }}
+                        };
+                        _ => {};
+                    } { $implementation }}
+                }}
+            };
+            _ => {};
+        } { $projection }}
+    } reads {
+        ${for attr in d.attrs(#[builder($($args:tt)*)])
+          for opt in attr.args.entries((mode = $mode:ident)) { note(${opt.mode}, mode); }}
+        ${for attr in d.attrs(#[builder($($args:tt)*)])
+          for opt in attr.args.entries((fields($($options:tt)*))) { note(${opt.head}, fields); }}
+        ${for attr in d.attrs(#[builder($($args:tt)*)])
+          for opt in attr.args.entries((Default), (Default = !)) { note(${opt.head}, keep); }}
+        ${for field in d.fields
+          for attr in field.attrs(#[builder($($args:tt)*)])
+          for opt in attr.args.entries((Option = !), (Option = $inner:ty), (Default), (Default = !), (Into), (Into = !))
+          let marker = match opt.head {
+              (Option) => { note(${opt.head}, option); };
+              (Default) => { note(${opt.head}, default); };
+              (Into) => { note(${opt.head}, into); };
+              _ => {};
+          } { $marker }}
+    };
+}

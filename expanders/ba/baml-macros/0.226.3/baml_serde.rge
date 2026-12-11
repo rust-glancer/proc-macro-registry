@@ -1,0 +1,101 @@
+macro_rules! BamlSerde {
+    derive() ($d:enum_item) => {
+        ${let [_] = d.options(baml, (union))
+          when none {
+              for attr in d.attrs(#[baml($($args:tt)*)])
+              for option in attr.args.entries(($written:meta))
+              let [] = option.written.entries((union), (dynamic), (name = $name:literal))
+          }
+          when none {
+              for variant in d.variants
+              for attr in variant.attrs(#[baml($($args:tt)*)])
+              for option in attr.args.entries(($written:meta))
+              let [] = option.written.entries(
+                  (name = $name:literal),
+                  (dynamic_variant),
+                  (literal_string = $value:literal),
+                  (literal_int = $value:literal),
+                  (literal_bool = $value:literal)
+              )
+          }
+          when any {
+              for variant in d.variants
+              for attr in variant.attrs(#[baml($($args:tt)*)])
+              for opt in attr.args.entries((literal_string = $value:literal), (literal_int = $value:literal), (literal_bool = $value:literal))
+          }
+          {
+              mod ${concat(__baml_serde_union_literal_, ${d.name})} {
+                  ${for variant in d.variants
+                    let [literal] = variant.options(baml, (literal_string = $value:literal))
+                    {
+                        #[allow(non_snake_case)]
+                        pub mod ${variant.name} {
+                            use ::baml::__internal::serde;
+
+                            pub fn serialize<S: serde::Serializer>(serializer: S) -> ::std::result::Result<S::Ok, S::Error> {
+                                serializer.serialize_str(${literal.value})
+                            }
+
+                            pub fn deserialize<'de, D: serde::Deserializer<'de>>(
+                                deserializer: D,
+                            ) -> ::std::result::Result<(), D::Error> {
+                                let value: String = serde::Deserialize::deserialize(deserializer)?;
+                                if value == ${literal.value} {
+                                    Ok(())
+                                } else {
+                                    Err(serde::de::Error::custom("invalid literal"))
+                                }
+                            }
+                        }
+                    }}
+                  ${for variant in d.variants
+                    let [] = variant.options(baml, (literal_string = $value:literal))
+                    let [literal] = variant.options(baml, (literal_int = $value:literal))
+                    {
+                        pub mod ${variant.name} {
+                            use ::baml::__internal::serde;
+
+                            pub fn serialize<S: serde::Serializer>(serializer: S) -> ::std::result::Result<S::Ok, S::Error> {
+                                serializer.serialize_i64(${literal.value})
+                            }
+
+                            pub fn deserialize<'de, D: serde::Deserializer<'de>>(
+                                deserializer: D,
+                            ) -> ::std::result::Result<(), D::Error> {
+                                let value: i64 = serde::Deserialize::deserialize(deserializer)?;
+                                if value == ${literal.value} {
+                                    Ok(())
+                                } else {
+                                    Err(serde::de::Error::custom("invalid literal"))
+                                }
+                            }
+                        }
+                    }}
+                  ${for variant in d.variants
+                    let [] = variant.options(baml, (literal_string = $value:literal))
+                    let [] = variant.options(baml, (literal_int = $value:literal))
+                    let [literal] = variant.options(baml, (literal_bool = $value:literal))
+                    {
+                        pub mod ${variant.name} {
+                            use ::baml::__internal::serde;
+
+                            pub fn serialize<S: serde::Serializer>(serializer: S) -> ::std::result::Result<S::Ok, S::Error> {
+                                serializer.serialize_bool(${literal.value})
+                            }
+
+                            pub fn deserialize<'de, D: serde::Deserializer<'de>>(
+                                deserializer: D,
+                            ) -> ::std::result::Result<(), D::Error> {
+                                let value: bool = serde::Deserialize::deserialize(deserializer)?;
+                                if value == ${literal.value} {
+                                    Ok(())
+                                } else {
+                                    Err(serde::de::Error::custom("invalid literal"))
+                                }
+                            }
+                        }
+                    }}
+              }
+          }}
+    };
+}

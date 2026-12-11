@@ -1,0 +1,50 @@
+macro_rules! Destructure {
+    derive() ($d:named_struct) => {
+        ${let generics = match d.impl_generics {
+            () => { () };
+            (<$t:ident $(,)?>) => { (<$t>) };
+            _ => {};
+        }
+        let [sig] = generics.entries((($($params:tt)*)))
+        let companion = match d.name { _ => { ${concat(Destruct, ${d.name})} }; }
+        {
+            pub struct ${companion}${sig.params} {
+                ${for field in d.fields {
+                    ${let [] = field.options(destructure, (skip)) { pub }}
+                    ${field.name}: ${field.ty},
+                }}
+            }
+
+            impl ${sig.params} ${d.name}${d.type_generics} {
+                pub fn into_destruct(self) -> ${companion}${d.type_generics} {
+                    ${companion} { ${for field in d.fields { ${field.name}: self.${field.name}, }} }
+                }
+
+                pub fn reconstruct(self, update: impl FnOnce(&mut ${companion}${d.type_generics})) -> Self {
+                    let mut value = self.into_destruct();
+                    update(&mut value);
+                    value.freeze()
+                }
+
+                pub fn try_reconstruct<E>(
+                    self,
+                    update: impl FnOnce(&mut ${companion}${d.type_generics}) -> Result<(), E>,
+                ) -> Result<Self, E> {
+                    let mut value = self.into_destruct();
+                    update(&mut value)?;
+                    Ok(value.freeze())
+                }
+            }
+
+            impl ${sig.params} ${companion}${d.type_generics} {
+                pub fn freeze(self) -> ${d.name}${d.type_generics} {
+                    ${d.name} { ${for field in d.fields { ${field.name}: self.${field.name}, }} }
+                }
+            }
+        }}
+    } reads {
+        ${for field in d.fields for attr in field.attrs(#[destructure($($args:tt)*)])
+          for opt in attr.args.entries((skip)) { note(${opt.head}, skip); }}
+    };
+    derive() ($d:struct_or_enum) => {};
+}

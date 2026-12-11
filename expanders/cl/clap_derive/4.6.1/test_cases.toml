@@ -1,0 +1,183 @@
+version = "4.6.1"
+
+[[case]]
+export = "Parser"
+name = "parser value is Rust"
+input = "struct Options { #[arg(value_parser = parse)] name: String }"
+reads = ["expr parse"]
+notes = ["value_parser value_parser"]
+
+[[case]]
+export = "ValueEnum"
+name = "value variants follow conditional inclusion and skipping"
+input = '''
+#[repr(u8)]
+#[value(rename_all = "snake_case")]
+enum Output {
+    PlainText = 1,
+    #[cfg(all())]
+    #[value(name = JSON_NAME, help = json_help(), alias("js"), aliases(JSON_ALIASES), hide = HIDE_JSON)]
+    Json = 2,
+    #[cfg_attr(all(), value(skip))]
+    Internal(u8) = 3,
+    #[cfg(any())]
+    Disabled(u8) = 4,
+}
+'''
+contains = [
+    "implclap::ValueEnumforOutput",
+    "fnvalue_variants<'a>()->&'a[Self]{&[Self::PlainText,Self::Json]}",
+    "fnto_possible_value(&self)->::std::option::Option<clap::builder::PossibleValue>",
+]
+reads = ['expr JSON_NAME', 'expr json_help()', 'expr "js"', 'expr JSON_ALIASES', 'expr HIDE_JSON']
+notes = [
+    "enum_value value", "rename_all rename_all",
+    "variant_value value", "name name", "help help", "alias alias", "aliases aliases", "hide hide",
+    "variant_value value", "skip skip",
+]
+
+[[case]]
+export = "ValueEnum"
+name = "legacy helpers still skip a payload variant"
+input = '''
+enum Output {
+    #[clap(name("display"))]
+    PlainText,
+    #[clap(skip)]
+    Internal {},
+}
+'''
+contains = ["fnvalue_variants<'a>()->&'a[Self]{&[Self::PlainText]}"]
+reads = ['expr "display"']
+notes = ["variant_value clap", "name name", "variant_value clap", "skip skip"]
+
+[[case]]
+export = "ValueEnum"
+name = "an unrelated attribute cannot skip a payload variant"
+input = "enum Output { Plain, #[other(skip)] Internal() }"
+excludes = ["implclap::ValueEnum"]
+
+[[case]]
+export = "ValueEnum"
+name = "the derive needs an enum"
+input = "struct Output;"
+miss = true
+
+[[case]]
+export = "ValueEnum"
+name = "the current implementation also applies at 4.6.9"
+version = "4.6.9"
+input = "enum Output { PlainText }"
+contains = ["implclap::ValueEnumforOutput"]
+
+[[case]]
+export = "ValueEnum"
+name = "the upstream impl cannot name a required generic parameter"
+input = "enum Output<const N: usize> { Plain }"
+excludes = ["implclap::ValueEnum"]
+
+[[case]]
+export = "Args"
+name = "argument group and value settings"
+input = '''
+#[group(id = GROUP)]
+struct Limits {
+    #[arg(long, value_parser = parse, default_value_t = DEFAULT, action = clap::ArgAction::Set)]
+    limit: u32,
+}
+'''
+contains = ["implclap::FromArgMatchesforLimits", "implclap::ArgsforLimits", "fnaugment_args(command:clap::Command)->clap::Command"]
+reads = ["expr GROUP", "expr parse", "expr DEFAULT", "expr clap::ArgAction::Set"]
+notes = ["group_id id", "value_parser value_parser", "default_value_t default_value_t", "action action"]
+
+[[case]]
+export = "Args"
+name = "unit structs can omit the implicit group"
+input = "#[group(skip)] struct Empty;"
+contains = ["implclap::ArgsforEmpty"]
+notes = ["group_skip skip"]
+
+[[case]]
+export = "Args"
+name = "tuple structs are unsupported"
+input = "struct Limit(u32);"
+miss = true
+
+[[case]]
+export = "Subcommand"
+name = "commands delegate and expose named arguments"
+input = '''
+enum Operation {
+    #[command(name = RESET, visible_alias("clear"))]
+    Reset { #[arg(value_parser = parse)] level: u32 },
+    #[command(flatten)]
+    More(More),
+}
+'''
+contains = ["implclap::FromArgMatchesforOperation", "implclap::SubcommandforOperation", "fnhas_subcommand(name:&str)->bool"]
+reads = ["expr RESET", 'expr "clear"', "expr parse"]
+notes = ["command_name name", "visible_alias visible_alias", "flatten flatten", "value_parser value_parser"]
+
+[[case]]
+export = "Subcommand"
+name = "structs are unsupported"
+input = "struct Operation {}"
+miss = true
+
+[[case]]
+export = "Parser"
+name = "named parsers expose the complete argument and factory interfaces"
+input = '''
+#[group(id = GROUP)]
+struct Cli {
+    #[arg(long, value_parser(parse), default_value_t = DEFAULT)]
+    level: u32,
+}
+'''
+contains = [
+    "implclap::ParserforCli",
+    "implclap::CommandFactoryforCli",
+    "fncommand()->clap::Command",
+    "fncommand_for_update()->clap::Command",
+    "implclap::FromArgMatchesforCli",
+    "implclap::ArgsforCli",
+]
+excludes = ["implclap::SubcommandforCli"]
+reads = ["expr GROUP", "expr parse", "expr DEFAULT"]
+notes = ["group_id id", "value_parser value_parser", "default_value_t default_value_t"]
+
+[[case]]
+export = "Parser"
+name = "enum parsers expose subcommands through the same factory interface"
+version = "4.6.9"
+input = '''
+enum Cli {
+    #[command(name = RUN)]
+    Run {
+        #[arg(value_parser = parse)]
+        level: u32,
+    },
+}
+'''
+contains = [
+    "implclap::ParserforCli",
+    "implclap::CommandFactoryforCli",
+    "implclap::FromArgMatchesforCli",
+    "implclap::SubcommandforCli",
+]
+excludes = ["implclap::ArgsforCli"]
+reads = ["expr RUN", "expr parse"]
+notes = ["command_name name", "value_parser value_parser"]
+
+[[case]]
+export = "Parser"
+name = "a unit parser implements Args"
+input = "struct Cli;"
+contains = ["implclap::ParserforCli", "implclap::ArgsforCli"]
+excludes = ["implclap::SubcommandforCli"]
+
+[[case]]
+export = "Parser"
+name = "tuple parsers are rejected upstream"
+input = "struct Cli(u32);"
+miss = true

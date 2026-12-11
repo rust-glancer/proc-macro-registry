@@ -1,0 +1,37 @@
+macro_rules! module_config {
+    attr($($args:tt)*) ($d:named_struct) => {
+        ${let supported = match d.impl_generics { () => { yes }; _ => {}; }
+          let [_] = supported.entries((yes))
+          {
+              ${d.outer_attrs}
+              ${d.vis} struct ${d.name} {
+                  ${for field in d.fields {
+                      ${for attr in field.attrs(#[$meta:meta])
+                        let retained = match attr.meta {
+                            (config_env) => {};
+                            (config_env($($arg:tt)*)) => {};
+                            _ => { #[${attr.meta}] };
+                        } { $retained }}
+                      ${field.vis} ${field.name}: ${field.ty},
+                  }}
+              }
+
+              ${let [name] = args.entries((name = $value:literal)) {
+                  impl ${d.name} {
+                      pub const CONFIG_SECTION_NAME: &'static str = ${name.value};
+
+                      pub fn apply_env_overrides(&mut self) {}
+
+                      pub fn load(_: impl AsRef<::std::path::Path>) -> Result<Self, ::anyhow::Error> {
+                          unimplemented!()
+                      }
+                  }
+              }}
+          }}
+    } reads {
+        ${for opt in args.entries((name = $name:literal)) { note(${opt.name}, config); }}
+        ${for f in d.fields
+          for opt in f.attrs(#[config_env($value:literal)])
+          { note(${opt.value}, env); }}
+    };
+}

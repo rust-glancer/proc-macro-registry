@@ -1,0 +1,49 @@
+macro_rules! define_intent {
+    attr($($args:tt)*) ($item:enum_item) => {
+        ${let concrete = match item.type_generics { () => { yes }; _ => {}; }
+          let [_] = concrete.entries((yes))
+          let [prompt] = item.options(intent, (prompt = $value:literal))
+          let [tag] = item.options(intent, (extractor_tag = $value:literal))
+          when none {
+              for mode in item.options(intent, (mode = $value:literal))
+              let unsupported = match mode.value { ("single") => {}; _ => { yes }; }
+              let [_] = unsupported.entries((yes))
+          }
+          when none { for variant in item.variants for attr in variant.attrs(expand) }
+          let extractor = match item.name { _ => { ${concat(${item.name}, Extractor)} }; } {
+              ${for attr in item.attrs(#[$key:ident $($tail:tt)*])
+                let retained = match attr.key {
+                    (intent) => {};
+                    (expand) => {};
+                    _ => { #[${attr.key}${attr.tail}] };
+                } { $retained }}
+              ${item.vis} enum ${item.name} {
+                  ${for variant in item.variants { $variant, }}
+              }
+
+              pub struct $extractor;
+
+              impl $extractor {
+                  pub const EXTRACTOR_TAG: &'static str = ${tag.value};
+              }
+
+              impl ::llm_toolkit::intent::IntentExtractor<${item.name}> for $extractor {
+                  fn extract_intent(
+                      &self,
+                      response: &str,
+                  ) -> Result<${item.name}, ::llm_toolkit::intent::IntentExtractionError> {
+                      ::llm_toolkit::intent::extract_intent_from_response(response, Self::EXTRACTOR_TAG)
+                  }
+              }
+          }}
+    } reads {
+        ${for attr in item.attrs(#[intent($($options:tt)*)])
+          for opt in attr.options.entries(($key:ident = $value:literal))
+          let detail = match opt.key {
+              (prompt) => { note(${opt.key}, prompt); };
+              (extractor_tag) => { note(${opt.key}, extractor_tag); };
+              (mode) => { note(${opt.key}, intent_mode); };
+              _ => {};
+          } { $detail }}
+    };
+}

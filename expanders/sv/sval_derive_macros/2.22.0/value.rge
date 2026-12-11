@@ -1,0 +1,97 @@
+macro_rules! Value {
+    derive() ($d:struct_or_enum) => {
+        const _: () = {
+            extern crate sval;
+
+            ${let bound = match d.type_generics {
+                () => { () };
+                (<$a:lifetime>) => { () };
+                (<$a:lifetime, $b:lifetime>) => { () };
+                (<$t:ident>) => { (where $t: sval::Value) };
+                (<$a:lifetime, $t:ident>) => { (where $t: sval::Value) };
+                _ => {};
+            }
+            let [bounds] = bound.entries((($($predicates:tt)*)))
+            let [] = d.where_clause.entries((where $($predicates:tt)*))
+            {
+                impl ${d.impl_generics} sval::Value for ${d.name}${d.type_generics}
+                    ${bounds.predicates}
+                {
+                    fn stream<'sval, __SvalStream: sval::Stream<'sval> + ?Sized>(
+                        &'sval self,
+                        stream: &mut __SvalStream,
+                    ) -> sval::Result {
+                        loop {}
+                    }
+
+                    ${for attr in d.attrs(#[sval($($args:tt)*)])
+                      for option in attr.args.entries((tag = $tag:path), (ref $(= $lifetime:literal)?))
+                      let tag = match option.head {
+                          (tag) => {
+                              fn tag(&self) -> sval::__private::option::Option<sval::Tag> {
+                                  sval::__private::option::Option::Some(${option.tag})
+                              }
+                          };
+                          _ => {};
+                      } { $tag }}
+                }
+            }}
+
+            ${let borrowed = match d.impl_generics {
+                (<$a:lifetime>) => { ($a) };
+                _ => {};
+            }
+            let [lifetime] = borrowed.entries((($a:lifetime)))
+            let [] = d.where_clause.entries((where $($predicates:tt)*))
+            for attr in d.attrs(#[sval($($args:tt)*)])
+            for option in attr.args.entries((ref))
+            {
+                impl<${lifetime.a}> sval_derive::extensions::r#ref::ValueRef<${lifetime.a}>
+                    for ${d.name}${d.type_generics}
+                {
+                    fn stream_ref<__SvalStream: sval::Stream<${lifetime.a}> + ?Sized>(
+                        &self,
+                        stream: &mut __SvalStream,
+                    ) -> sval::Result {
+                        loop {}
+                    }
+                }
+            }}
+        };
+    } reads {
+        ${for attr in d.attrs(#[sval($($args:tt)*)])
+          for opt in attr.args.entries((tag = $value:expr), (label = $label:literal), (ref $(= $lifetime:literal)?), (transparent))
+          let help = match opt.head {
+              (tag) => {
+                  note(${opt.head}, tag);
+                  ${let value = match opt.value {
+                      ($path:literal) => { path_in_string($path, value); };
+                      ($path:path) => { expr($path); };
+                      (($path:path)) => { expr($path); };
+                      _ => {};
+                  } { $value }}
+              };
+              (label) => { note(${opt.head}, label); };
+              (ref) => { note(${opt.head}, reference); };
+              (transparent) => { note(${opt.head}, transparent); };
+              _ => {};
+          } { $help }}
+        ${for field in d.all_fields
+          for attr in field.attrs(#[sval($($args:tt)*)])
+          for opt in attr.args.entries((data_tag = $value:expr), (label = $label:literal), (skip))
+          let help = match opt.head {
+              (data_tag) => {
+                  note(${opt.head}, data_tag);
+                  ${let value = match opt.value {
+                      ($path:literal) => { path_in_string($path, value); };
+                      ($path:path) => { expr($path); };
+                      (($path:path)) => { expr($path); };
+                      _ => {};
+                  } { $value }}
+              };
+              (label) => { note(${opt.head}, label); };
+              (skip) => { note(${opt.head}, skip); };
+              _ => {};
+          } { $help }}
+    };
+}

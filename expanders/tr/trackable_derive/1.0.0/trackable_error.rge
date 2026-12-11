@@ -1,0 +1,59 @@
+macro_rules! TrackableError {
+    derive() ($item:tuple_struct) => {
+        ${let [inner] = item.fields
+          let implementation = match item.impl_generics {
+            () => {
+                impl ::std::fmt::Display for ${item.name} {
+                    fn fmt(&self, _: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+                        unimplemented!()
+                    }
+                }
+                impl ::std::error::Error for ${item.name} {
+                    fn source(&self) -> ::std::option::Option<&(dyn ::std::error::Error + 'static)> {
+                        unimplemented!()
+                    }
+                }
+                impl ::trackable::Trackable for ${item.name} {
+                    type Event = ::trackable::Location;
+                    fn history(&self) -> Option<&::trackable::History<Self::Event>> { unimplemented!() }
+                    fn history_mut(&mut self) -> Option<&mut ::trackable::History<Self::Event>> { unimplemented!() }
+                }
+                ${let kind = match item.name {
+                    _ => {
+                        ${let [] = item.attrs(trackable) { ErrorKind }}
+                        ${let [_] = item.options(trackable, (error_kind = $path:literal))
+                          let explicit = match inner.ty.last_segment {
+                              (TrackableError<$kind:path>) => { $kind };
+                              _ => {};
+                          } { $explicit }}
+                    };
+                }
+                let [kind] = kind.entries(($path:path)) {
+                    impl ::std::ops::Deref for ${item.name} {
+                        type Target = ::trackable::error::TrackableError<${kind.path}>;
+                        fn deref(&self) -> &Self::Target { &self.0 }
+                    }
+                    impl From<::trackable::error::TrackableError<${kind.path}>> for ${item.name} {
+                        fn from(value: ::trackable::error::TrackableError<${kind.path}>) -> Self { Self(value) }
+                    }
+                    impl From<${item.name}> for ::trackable::error::TrackableError<${kind.path}> {
+                        fn from(value: ${item.name}) -> Self { value.0 }
+                    }
+                    impl From<${kind.path}> for ${item.name} {
+                        fn from(value: ${kind.path}) -> Self {
+                            use ::trackable::error::ErrorKindExt;
+                            value.error().into()
+                        }
+                    }
+                }}
+            };
+            _ => {};
+          } { $implementation }}
+    } reads {
+        ${for opt in item.options(trackable, ($key:ident = $kind:literal))
+          let detail = match opt.key {
+            (error_kind) => { note(${opt.key}, error_kind); path_in_string(${opt.kind}, type); };
+            _ => {};
+          } { $detail }}
+    };
+}

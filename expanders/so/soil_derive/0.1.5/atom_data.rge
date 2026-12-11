@@ -1,0 +1,164 @@
+macro_rules! AtomData {
+    derive() ($d:named_struct) => {
+        ${let implementation = match d.type_generics {
+            () => {
+                impl ::soil_core::AtomData for ${d.name} {
+                    fn as_any(&self) -> &dyn ::core::any::Any { self }
+                    fn as_any_mut(&mut self) -> &mut dyn ::core::any::Any { self }
+
+                    fn snapshot(&self) -> Box<dyn ::soil_core::AtomData> {
+                        Box::new(Self { ${for field in d.fields { ${field.name}: self.${field.name}.clone(), }} })
+                    }
+
+                    fn len(&self) -> usize {
+                        [${for field in d.fields { self.${field.name}.len(), }}].first().copied().unwrap_or_default()
+                    }
+
+                    unsafe fn push_default(&mut self) {
+                        ${for field in d.fields {
+                        ${let code = match field.ty {
+                            (Vec $(::)? <[f64; $n:literal] $(,)?>) => { self.${field.name}.push([0.0; $n]); };
+                            _ => { self.${field.name}.push(0.0); };
+                        } { $code }}
+                    }}
+                    }
+
+                    fn validate_rows(&self, expected: usize) -> Result<(), ::soil_core::AtomDataRegistrationError> {
+                        ${for field in d.fields {
+                            if self.${field.name}.len() != expected {
+                                return Err(::soil_core::AtomDataRegistrationError::RowCountMismatch {
+                                    type_name: ::core::any::type_name::<Self>(),
+                                    expected,
+                                    actual: self.${field.name}.len(),
+                                });
+                            }
+                        }}
+                        Ok(())
+                    }
+
+                    unsafe fn truncate(&mut self, n: usize) {
+                        ${for field in d.fields { self.${field.name}.truncate(n); }}
+                    }
+
+                    unsafe fn swap_remove(&mut self, i: usize) {
+                        ${for field in d.fields { self.${field.name}.swap_remove(i); }}
+                    }
+
+                    fn pack(&self, i: usize, buf: &mut Vec<f64>) {
+                        ${for field in d.fields {
+                        ${let code = match field.ty {
+                            (Vec $(::)? <[f64; $n:literal] $(,)?>) => { buf.extend_from_slice(&self.${field.name}[i]); };
+                            _ => { buf.push(self.${field.name}[i]); };
+                        } { $code }}
+                    }}
+                    }
+
+                    unsafe fn unpack(&mut self, buf: &[f64]) -> usize {
+                        let mut offset = 0;
+                        ${for field in d.fields {
+                        ${let code = match field.ty {
+                            (Vec $(::)? <[f64; $n:literal] $(,)?>) => { self.${field.name}.push(::core::array::from_fn(|component| buf[offset + component])); offset += $n; };
+                            _ => { self.${field.name}.push(buf[offset]); offset += 1; };
+                        } { $code }}
+                    }}
+                        offset
+                    }
+
+                    unsafe fn apply_permutation(&mut self, perm: &[usize], n: usize) {
+                        let mut visited = Vec::new();
+                        unsafe { self.apply_permutation_with_scratch(perm, n, &mut visited) };
+                    }
+
+                    unsafe fn apply_permutation_with_scratch(&mut self, perm: &[usize], n: usize, visited: &mut Vec<bool>) {
+                        ${for field in d.fields {
+                            ::soil_core::apply_permutation_in_place(&mut self.${field.name}, perm, n, visited);
+                        }}
+                    }
+
+                    ${when any { for field in d.fields for attr in field.attrs(forward) } {
+                        fn pack_forward(&self, i: usize, buf: &mut Vec<f64>) {
+                            ${for field in d.fields for attr in field.attrs(forward) {
+                        ${let code = match field.ty {
+                            (Vec $(::)? <[f64; $n:literal] $(,)?>) => { buf.extend_from_slice(&self.${field.name}[i]); };
+                            _ => { buf.push(self.${field.name}[i]); };
+                        } { $code }}
+                    }}
+                        }
+
+                        fn unpack_forward(&mut self, i: usize, buf: &[f64]) -> usize {
+                            let mut offset = 0;
+                            ${for field in d.fields for attr in field.attrs(forward) {
+                        ${let code = match field.ty {
+                            (Vec $(::)? <[f64; $n:literal] $(,)?>) => { self.${field.name}[i] = ::core::array::from_fn(|component| buf[offset + component]); offset += $n; };
+                            _ => { self.${field.name}[i] = buf[offset]; offset += 1; };
+                        } { $code }}
+                    }}
+                            offset
+                        }
+
+                        fn forward_comm_size(&self) -> usize {
+                            0 ${for field in d.fields for attr in field.attrs(forward) {
+                        ${let code = match field.ty {
+                            (Vec $(::)? <[f64; $n:literal] $(,)?>) => { + $n };
+                            _ => { + 1 };
+                        } { $code }}
+                    }}
+                        }
+                    }}
+
+                    ${when any { for field in d.fields for attr in field.attrs(reverse) } {
+                        fn pack_reverse(&self, i: usize, buf: &mut Vec<f64>) {
+                            ${for field in d.fields for attr in field.attrs(reverse) {
+                        ${let code = match field.ty {
+                            (Vec $(::)? <[f64; $n:literal] $(,)?>) => { buf.extend_from_slice(&self.${field.name}[i]); };
+                            _ => { buf.push(self.${field.name}[i]); };
+                        } { $code }}
+                    }}
+                        }
+
+                        fn unpack_reverse(&mut self, i: usize, buf: &[f64]) -> usize {
+                            let mut offset = 0;
+                            ${for field in d.fields for attr in field.attrs(reverse) {
+                        ${let code = match field.ty {
+                            (Vec $(::)? <[f64; $n:literal] $(,)?>) => { for component in 0..$n { self.${field.name}[i][component] += buf[offset + component]; } offset += $n; };
+                            _ => { self.${field.name}[i] += buf[offset]; offset += 1; };
+                        } { $code }}
+                    }}
+                            offset
+                        }
+
+                        fn reverse_comm_size(&self) -> usize {
+                            0 ${for field in d.fields for attr in field.attrs(reverse) {
+                        ${let code = match field.ty {
+                            (Vec $(::)? <[f64; $n:literal] $(,)?>) => { + $n };
+                            _ => { + 1 };
+                        } { $code }}
+                    }}
+                        }
+                    }}
+
+                    ${when any { for field in d.fields for attr in field.attrs(zero) } {
+                        fn zero(&mut self, n: usize) {
+                            ${for field in d.fields for attr in field.attrs(zero) {
+                        ${let code = match field.ty {
+                            (Vec $(::)? <[f64; $n:literal] $(,)?>) => { self.${field.name}.resize(n, [0.0; $n]); self.${field.name}[..n].fill([0.0; $n]); };
+                            _ => { self.${field.name}.resize(n, 0.0); self.${field.name}[..n].fill(0.0); };
+                        } { $code }}
+                    }}
+                        }
+                    }}
+                }
+            };
+            _ => {};
+        } { $implementation }}
+    } reads {
+        ${for field in d.fields
+          for attr in field.attrs(#[$name:ident])
+          let help = match attr.name {
+              (forward) => { note(${attr.name}, forward); };
+              (reverse) => { note(${attr.name}, reverse); };
+              (zero) => { note(${attr.name}, zero); };
+              _ => {};
+          } { $help }}
+    };
+}

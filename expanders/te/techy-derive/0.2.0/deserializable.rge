@@ -1,0 +1,80 @@
+macro_rules! DeserializableValue {
+    derive() ($d:struct_or_enum) => {
+        ${
+          let owner = match d {
+              ($(#[$attr:meta])* $vis:vis struct $name:ident { $($body:tt)* }) => {
+                  ${when none {
+                      for f in d.fields
+                      when none { let [_] = f.options(serial, (name = $wire:literal)) }
+                  } { yes }}
+              };
+              ($(#[$attr:meta])* $vis:vis enum $name:ident { $($body:tt)* }) => {
+                  ${when any { for variant in d.variants }
+                  when none {
+                      for variant in d.variants
+                      when none { let [_] = variant.options(serial, (name = $wire:literal)) }
+                  }
+                  when none {
+                      for variant in d.variants
+                      let kind = match variant {
+                          ($(#[$attr:meta])* $v:ident { $($fields:tt)* }) => {
+                              ${when none {
+                                  for f in variant.fields
+                                  when none { let [_] = f.options(serial, (name = $wire:literal)) }
+                              } { yes }}
+                          };
+                          ($(#[$attr:meta])* $v:ident ($($fields:tt)*)) => {
+                              ${let [field] = variant.fields let [] = field.attrs(serial) { yes }}
+                          };
+                          _ => { yes };
+                      }
+                      let [] = kind.entries((yes))
+                  } { yes }}
+              };
+              _ => {};
+          }
+          let [_] = owner.entries((yes))
+          let language = match d {
+              _ => {
+                  ${let [] = d.options(serial, (lang = $lang:ty)) { ((general) (__L)) }}
+                  ${let [opt] = d.options(serial, (lang = $lang:ty)) { ((specific) (${opt.lang})) }}
+              };
+          }
+          let [language] = language.entries(((( $mode:ident ) ( $ty:ty ))))
+          let params = match language.mode {
+              (general) => { <__L: ::techy::core::Lang> };
+              _ => {};
+          }
+          let clause = match language.mode {
+              (general) => { where __L: ::techy::serialize::SerializableLang };
+              _ => {};
+          }
+          {
+              impl ${params} ::techy::serialize::DeserializableValue<${language.ty}> for ${d.name} {
+                  fn deserialize_value(
+                      value: &::techy::__private::SerialValue,
+                      cx: &mut ::techy::__private::DeserializeContext<'_, ${language.ty}>,
+                  ) -> Result<Self, ::techy::__private::DeserializeError>
+                      ${clause}
+                  { unimplemented!() }
+              }
+          }}
+    } reads {
+        ${for f in d.all_fields
+          for attr in f.attrs(#[serial($($args:tt)*)])
+          for opt in attr.args.entries((name = $wire:literal)) { note(${opt.head}, name); }}
+        ${let kind = match d {
+              ($(#[$attr:meta])* $vis:vis enum $name:ident $($body:tt)*) => { enumeration };
+              _ => {};
+          }
+          let [_] = kind.entries((enumeration))
+          for variant in d.variants
+          for attr in variant.attrs(#[serial($($args:tt)*)])
+          for opt in attr.args.entries((name = $wire:literal)) { note(${opt.head}, name); }}
+        ${for attr in d.attrs(#[serial($($args:tt)*)])
+          for opt in attr.args.entries((lang = $lang:ty)) {
+              ty(${opt.lang});
+              note(${opt.head}, lang);
+          }}
+    };
+}

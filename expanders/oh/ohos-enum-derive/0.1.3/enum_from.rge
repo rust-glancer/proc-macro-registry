@@ -1,0 +1,105 @@
+macro_rules! EnumFrom {
+    derive() ($e:enum_item) => {
+        ${let valid = match e.impl_generics { () => { yes }; _ => {}; }
+          let [_] = valid.entries((yes))
+          let [a] = e.attrs(#[config($raw:ident, $prefix:literal $($extra:tt)*)])
+          when none {
+              for v in e.variants
+              let shape = match v {
+                  ($(#[$a:meta])* $name:ident $(= $value:expr)?) => { unit };
+                  ($(#[$a:meta])* $name:ident($ty:ty $(,)?) $(= $value:expr)?) => { tuple };
+                  _ => {};
+              }
+              when none { let [_] = shape.entries((unit)) }
+              when none {
+                  let [_] = shape.entries((tuple))
+                  let [_] = v.attrs(#[fallback])
+              }
+          }
+          let fallback = match e {
+              _ => {
+                  ${for v in e.variants let [_] = v.attrs(fallback) { variant, }}
+                  ${for _ in e.attrs(fallback) { container, }}
+              };
+          }
+          let valid = match fallback {
+              () => { yes };
+              ($one:ident,) => { yes };
+              _ => {};
+          }
+          let [_] = valid.entries((yes))
+          let extras = match a.extra { (, $($tail:tt)*) => { $tail }; _ => {}; }
+          let other = match e {
+              _ => {
+                  ${let [_] = e.variants
+                    for v in e.variants
+                    let [_] = v.attrs(#[fallback])
+                    let [f] = v.fields {
+                        Self::${v.name}(value as ${f.ty})
+                  }}
+                  ${let [_] = e.variants
+                    for v in e.variants
+                    let [_] = v.attrs(#[fallback(raw = $expr:expr)])
+                    let [] = v.fields {
+                        Self::${v.name}
+                  }}
+              };
+          }
+          let from = match other {
+              () => { unimplemented!() };
+              _ => { $other };
+          } {
+            impl ::core::convert::From<${a.raw}> for ${e.name} {
+                fn from(value: ${a.raw}) -> Self { $from }
+            }
+
+            impl ::core::convert::From<${e.name}> for ${a.raw} {
+                fn from(value: ${e.name}) -> Self {
+                    match value {
+                        ${for v in e.variants
+                          let [_] = v.attrs(#[fallback])
+                          let [_] = v.fields {
+                            ${e.name}::${v.name}(raw) => raw as ${a.raw},
+                        }}
+                        ${for v in e.variants
+                          let [raw] = v.attrs(#[fallback(raw = $expr:expr)])
+                          let [] = v.fields {
+                            ${e.name}::${v.name} => (${raw.expr}) as ${a.raw},
+                        }}
+                        _ => unimplemented!(),
+                    }
+                }
+            }
+
+            impl ${e.name} {
+                pub fn try_from_raw(value: ${a.raw}) -> Option<Self> {
+                    ${let body = match other { () => { unimplemented!() }; _ => { None }; } { $body }}
+                }
+            }
+
+            ${for extra in extras.entries(($ty:ty)) {
+                impl ::core::convert::From<${extra.ty}> for ${e.name} {
+                    fn from(value: ${extra.ty}) -> Self { (value as ${a.raw}).into() }
+                }
+
+                impl ::core::convert::From<${e.name}> for ${extra.ty} {
+                    fn from(value: ${e.name}) -> Self {
+                        let raw: ${a.raw} = value.into();
+                        raw as ${extra.ty}
+                    }
+                }
+            }}
+        }}
+    } reads {
+        ${for a in e.attrs(#[config($raw:ident, $prefix:literal $($tail:tt)*)]) {
+            note(${a.raw}, target);
+            ty(${a.raw});
+        }}
+        ${for v in e.variants for a in v.attrs(#[alias($name:literal)]) {
+            note(${a.name}, alias);
+            path_in_string(${a.name}, value);
+        }}
+        ${for a in e.attrs(#[fallback($expr:expr)]) { expr(${a.expr}); }}
+        ${for v in e.variants for a in v.attrs(#[fallback(raw = $expr:expr)]) { expr(${a.expr}); }}
+    };
+}

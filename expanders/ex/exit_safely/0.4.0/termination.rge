@@ -1,0 +1,56 @@
+macro_rules! Termination {
+    derive() ($d:enum_item) => {
+        ${let [repr] = d.attrs(#[repr(u8)])
+          let shape = match d.name {
+              _ => { ${for variant in d.variants { (${variant}), }} };
+          }
+          let success = match shape {
+              (($(#[$attr:meta])* $name:ident($ty:ty $(,)?) = 0), $($rest:tt)*) => { $name };
+              _ => {};
+          }
+          let [first] = success.entries(($name:ident))
+          when none {
+              for variant in d.variants
+              let accepted = match variant {
+                  ($(#[$attr:meta])* $name:ident($ty:ty $(,)?) = $code:expr) => { valid };
+                  ($(#[$attr:meta])* $name:ident = $code:expr) => { valid };
+                  _ => {};
+              }
+              let [] = accepted.entries((valid))
+          } {
+            impl ${d.impl_generics} ::std::process::Termination for ${d.name}${d.type_generics} ${d.where_clause} {
+                fn report(self) -> ::std::process::ExitCode {
+                    match self {
+                        Self::${first.name}(value) => value.report(),
+                        ${for variant in d.variants
+                          let arm = match variant {
+                              ($(#[$attr:meta])* $name:ident($ty:ty $(,)?) = 0) => {};
+                              ($(#[$attr:meta])* $name:ident($ty:ty $(,)?) = $code:expr) => {
+                                  Self::$name(message) => {
+                                      let mut stderr = ::std::io::stderr();
+                                      _ = ::std::io::Write::write_fmt(&mut stderr, ::std::format_args!("{}\n", message));
+                                      ::std::process::ExitCode::from($code)
+                                  },
+                              };
+                              ($(#[$attr:meta])* $name:ident = $code:expr) => {
+                                  Self::$name => ::std::process::ExitCode::from($code),
+                              };
+                              _ => {};
+                          } { $arm }}
+                    }
+                }
+            }
+        }}
+    } reads {
+        ${for attr in d.attrs(#[repr($repr:ident)])
+          let hint = match attr.repr {
+              (u8) => { note(${attr.repr}, repr); };
+              _ => {};
+          } { $hint }}
+        ${for variant in d.variants
+          let code = match variant.discriminant {
+              (= $value:literal) => { note($value, exit_code); };
+              _ => {};
+          } { $code }}
+    };
+}

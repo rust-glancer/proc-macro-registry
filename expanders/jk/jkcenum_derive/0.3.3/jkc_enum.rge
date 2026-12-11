@@ -1,0 +1,162 @@
+macro_rules! JkcEnum {
+    derive() ($e:enum_item) => {
+        ${let eligible = match e.impl_generics { () => { simple }; _ => {}; }
+          let [_] = eligible.entries((simple))
+          when none {
+              for v in e.variants
+              let shape = match v {
+                  ($(#[$attrs:meta])* $name:ident $(= $value:expr)?) => { unit };
+                  _ => {};
+              }
+              let [] = shape.entries((unit))
+          }
+          let flags = match e {
+              _ => {
+                  ${for a in e.attrs(#[jenum($($args:tt)*)])
+                    for opt in a.args.entries((lowercase), (uppercase), (desc), (rename_all = $value:literal))
+                    let flag = match opt.head {
+                        (lowercase) => { lower, };
+                        (uppercase) => { upper, };
+                        (desc) => { upper, };
+                        _ => {
+                            ${let result = match opt.value {
+                                ("lowercase") => { lower, };
+                                ("uppercase") => { upper, };
+                                ("UPPERCASE") => { upper, };
+                                ("desc") => { words, };
+                                _ => {};
+                            } { $result }}
+                        };
+                    } { $flag }}
+                  ${let [] = e.attrs(jenum) for a in e.options(serde, (rename_all = $value:literal))
+                    let flag = match a.value {
+                        ("lowercase") => { lower, };
+                        ("uppercase") => { upper, };
+                        ("UPPERCASE") => { upper, };
+                        ("desc") => { words, };
+                        _ => {};
+                    } { $flag }}
+              };
+          }
+          let spelling = match e {
+              _ => {
+                  ${for v in e.variants
+                    let name = match v {
+                        _ => {
+                            ${for a in v.options(jenum, (rename = $value:literal)) { ${a.value}.to_string() }}
+                            ${let [] = v.attrs(jenum) for a in v.options(serde, (rename = $value:literal)) { ${a.value}.to_string() }}
+                            ${let [] = v.options(jenum, (rename = $value:literal))
+                              when none { let [] = v.attrs(jenum) for _ in v.options(serde, (rename = $value:literal)) }
+                              let style = match flags {
+                                  _ => {
+                                      ${when any { for _ in flags.entries((lower)) } { lower }}
+                                      ${when none { for _ in flags.entries((lower)) }
+                                        when any { for _ in flags.entries((upper)) } { upper }}
+                                      ${when none { for _ in flags.entries((lower), (upper)) }
+                                        when any { for _ in flags.entries((words)) } { words }}
+                                  };
+                              }
+                              let printed = match style {
+                                  (lower) => { stringify!(${v.name}).to_lowercase() };
+                                  (upper) => { stringify!(${v.name}).to_uppercase() };
+                                  (words) => { humanize(stringify!(${v.name})) };
+                                  _ => { stringify!(${v.name}).to_string() };
+                              } { $printed }}
+                        };
+                    }
+                    let aliases = match v {
+                        _ => {
+                            ${for a in v.options(jenum, (alias = $value:literal)) { ${a.value}, }}
+                            ${let [] = v.attrs(jenum) for a in v.options(serde, (alias = $value:literal)) { ${a.value}, }}
+                        };
+                    } {
+                      variant(${v.name}, ($name), ($aliases)),
+                  }}
+              };
+          } {
+            impl ::core::fmt::Display for ${e.name} {
+                fn fmt(&self, formatter: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+                    ${when any { for _ in flags.entries((words)) } {
+                        fn humanize(name: &str) -> String {
+                            let mut result = String::new();
+                            for (index, ch) in name.chars().enumerate() {
+                                if index > 0 && ch.is_ascii_uppercase() { result.push(' '); }
+                                result.push(ch);
+                            }
+                            result
+                        }
+                    }}
+                    match self {
+                        ${for row in spelling.entries((variant($name:ident, ($($spell:tt)*), ($($aliases:tt)*)))) {
+                            Self::${row.name} => formatter.write_str(&${row.spell}),
+                        }}
+                    }
+                }
+            }
+
+            impl ::core::str::FromStr for ${e.name} {
+                type Err = jkcenum::errors::FromStrParseError;
+
+                fn from_str(value: &str) -> Result<Self, Self::Err> {
+                    ${when any { for _ in flags.entries((words)) } {
+                        fn humanize(name: &str) -> String {
+                            let mut result = String::new();
+                            for (index, ch) in name.chars().enumerate() {
+                                if index > 0 && ch.is_ascii_uppercase() { result.push(' '); }
+                                result.push(ch);
+                            }
+                            result
+                        }
+                    }}
+                    ${for row in spelling.entries((variant($name:ident, ($($spell:tt)*), ($($aliases:tt)*)))) {
+                        if value == ${row.spell} ${for alias in row.aliases.entries(($value:literal)) { || value == ${alias.value} }} {
+                            return Ok(Self::${row.name});
+                        }
+                    }}
+                    Err(Self::Err::InvalidStr(value.to_string()))
+                }
+            }
+
+            impl ${e.name} {
+                pub fn to_vec() -> Vec<Self> {
+                    vec![${for v in e.variants sep(,) { Self::${v.name} }}]
+                }
+            }
+
+            impl jkcenum::FromInt for ${e.name} {
+                type Err = jkcenum::errors::FromIntParseError;
+
+                fn from_int(value: isize) -> Result<Self, Self::Err> {
+                    ${when any { for v in e.variants for _ in v.options(jenum, (range = $bounds:literal)) } {
+                        fn in_range(value: isize, bounds: &str) -> bool {
+                            let inclusive = bounds.split_once("..=");
+                            let pair = inclusive.or_else(|| bounds.split_once(".."));
+                            let Some((start, end)) = pair else { return false; };
+                            let start = start.trim();
+                            let end = end.trim();
+                            let after_start = start.is_empty() || start.parse::<isize>().is_ok_and(|min| value >= min);
+                            let before_end = end.is_empty() || end.parse::<isize>().is_ok_and(|max| {
+                                if inclusive.is_some() { value <= max } else { value < max }
+                            });
+                            after_start && before_end
+                        }
+                    }}
+                    ${for v in e.variants
+                      let test = match v {
+                          _ => {
+                              ${let [_] = v.options(jenum, (default)) { true }}
+                              ${let [] = v.options(jenum, (default))
+                                let [range] = v.options(jenum, (range = $bounds:literal)) { in_range(value, ${range.bounds}) }}
+                              ${let [] = v.options(jenum, (default)) let [] = v.options(jenum, (range = $bounds:literal)) {
+                                  value == Self::${v.name} as isize
+                              }}
+                          };
+                      } {
+                        if $test { return Ok(Self::${v.name}); }
+                    }}
+                    Err(Self::Err::InvalidInt(value))
+                }
+            }
+        }}
+    };
+}

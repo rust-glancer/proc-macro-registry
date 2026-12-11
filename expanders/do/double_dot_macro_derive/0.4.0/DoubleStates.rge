@@ -1,0 +1,45 @@
+macro_rules! DoubleStates {
+    derive() ($item:enum_item) => {
+        ${let shape = match item.impl_generics { () => { supported }; _ => {}; }
+          let [_] = shape.entries((supported))
+          when none {
+              for variant in item.variants
+              when any { for field in variant.fields }
+          } {
+            impl DoubleStates for ${item.name} {
+                fn name(&self) -> &'static str { stringify!(${item.name}) }
+
+                fn to_string(&self) -> String { format!("{:?}", self) }
+
+                fn linear_transition(&self) -> Self {
+                    match self {
+                        ${for variant in item.variants
+                          let [linear] = variant.attrs(#[linear($next:ident $(,)? )]) {
+                            Self::${variant.name} => Self::${linear.next},
+                        }}
+                        _ => panic!("No linear transition found for {}", stringify!(${item.name})),
+                    }
+                }
+
+                fn arbitrary_transition(&self, next_state: &Self) -> Self {
+                    match (self, next_state) {
+                        ${for variant in item.variants
+                          for attrs in variant.attrs(#[arbitrary($($states:tt)*)]) {
+                            ${for target in attrs.states.entries(($next:ident)) {
+                                (Self::${variant.name}, Self::${target.next}) => next_state.clone(),
+                            }}
+                        }}
+                        _ => panic!("Arbitrary transition not found for {}", stringify!(${item.name})),
+                    }
+                }
+
+                fn parse_arbs(&self, arbs: &str) -> Vec<String> {
+                    arbs.split(',').map(|s| s.trim().to_string()).collect()
+                }
+            }
+
+            impl bevy::prelude::States for ${item.name} {}
+            impl bevy::state::state::FreelyMutableState for ${item.name} {}
+        }}
+    };
+}

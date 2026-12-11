@@ -1,0 +1,106 @@
+macro_rules! manyhow {
+    attr($($args:tt)*) ($f:fn_item) => {
+        ${let supplied = match f.name {
+              _ => {
+                  ${for kind in args.entries((proc_macro), (proc_macro_attribute)) { (${kind.head}) }}
+                  ${for kind in args.entries((proc_macro_derive($($inner:tt)*))) { (${kind.head} ${kind.inner}) }}
+              };
+          }
+          let style = match supplied {
+              ((proc_macro)) => { function #[proc_macro] };
+              ((proc_macro_attribute)) => { attribute #[proc_macro_attribute] };
+              ((proc_macro_derive $($inner:tt)*)) => { derive #[proc_macro_derive($inner)] };
+              () => {
+                  ${when any { for attr in f.attrs(#[proc_macro]) } { function }}
+                  ${when any { for attr in f.attrs(#[proc_macro_attribute]) } { attribute }}
+                  ${when any { for attr in f.attrs(#[proc_macro_derive($($inner:tt)*)]) } { derive }}
+              };
+              _ => {};
+          }
+          let generated = match f {
+              ($(#[$attrs:meta])* $vis:vis fn $name:ident ($($params:tt)*) -> $ty:ty $body:block) => {
+                  ${let helper = match f.name {
+                        _ => {
+                            ${when any { for item in args.entries((impl_fn)) } { external }}
+                        };
+                    }
+                    let target = match helper {
+                        (external) => { ${concat(${f.name}, _impl)} };
+                        _ => { ${f.name} };
+                    }
+                    let nested = match helper {
+                        () => { fn ${f.name}($params) -> $ty $body };
+                        _ => {};
+                    }
+                    let wrapper_args = match style {
+                        (function $($meta:tt)*) => {
+                            ${when any { for opt in args.entries((input_as_dummy)) } { #[as_dummy] }}
+                            __input
+                        };
+                        (attribute $($meta:tt)*) => {
+                            __input,
+                            ${when any { for opt in args.entries((item_as_dummy)) } { #[as_dummy] }}
+                            __item
+                        };
+                        (derive $($meta:tt)*) => { __input };
+                        _ => {};
+                    }
+                    let wrapper_params = match style {
+                        (attribute $($meta:tt)*) => { __item: ::proc_macro::TokenStream, };
+                        _ => {};
+                    }
+                    let wrapper = match style {
+                        ($kind:ident $($meta:tt)*) => {
+                            $meta
+                            ${f.outer_attrs}
+                            $vis fn ${f.name}(__input: ::proc_macro::TokenStream, $wrapper_params) -> ::proc_macro::TokenStream {
+                                $nested
+                                ::manyhow::$kind!($wrapper_args, $target)
+                            }
+                            ${when any { for opt in args.entries((impl_fn)) } {
+                                fn ${concat(${f.name}, _impl)}($params) -> $ty $body
+                            }}
+                        };
+                        _ => { $f };
+                    }
+                    { $wrapper }}
+              };
+              _ => { $f };
+          }
+          { $generated }}
+    } reads {
+        ${for opt in args.entries((impl_fn), (input_as_dummy), (item_as_dummy))
+          let info = match opt.head {
+              (impl_fn) => { note(${opt.head}, impl_fn); };
+              (input_as_dummy) => { note(${opt.head}, input_as_dummy); };
+              (item_as_dummy) => { note(${opt.head}, item_as_dummy); };
+              _ => {};
+          }
+          { $info }}
+    };
+
+    attr(proc_macro $(,)?) ($(#[$attr:meta])* pub use $module:ident::$function:ident;) => {
+        $(#[$attr])*
+        #[proc_macro]
+        pub fn $function(__input: ::proc_macro::TokenStream) -> ::proc_macro::TokenStream {
+            ::manyhow::function!(__input, $module::$function)
+        }
+    } reads { expr($module::$function); };
+
+    attr(proc_macro_attribute $(,)?) ($(#[$attr:meta])* pub use $module:ident::$function:ident;) => {
+        $(#[$attr])*
+        #[proc_macro_attribute]
+        pub fn $function(__input: ::proc_macro::TokenStream, __item: ::proc_macro::TokenStream)
+            -> ::proc_macro::TokenStream {
+            ::manyhow::attribute!(__input, __item, $module::$function)
+        }
+    } reads { expr($module::$function); };
+
+    attr(proc_macro_derive($($derive:tt)*) $(,)?) ($(#[$attr:meta])* pub use $module:ident::$function:ident;) => {
+        $(#[$attr])*
+        #[proc_macro_derive($($derive)*)]
+        pub fn $function(__input: ::proc_macro::TokenStream) -> ::proc_macro::TokenStream {
+            ::manyhow::derive!(__input, $module::$function)
+        }
+    } reads { expr($module::$function); };
+}

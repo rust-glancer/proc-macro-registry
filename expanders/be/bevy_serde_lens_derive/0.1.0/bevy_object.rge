@@ -1,0 +1,58 @@
+macro_rules! BevyObject {
+    derive() ($item:named_struct) => {
+        ${let shape = match item.impl_generics { () => { (supported) }; _ => {}; }
+          let [_] = shape.entries(((supported)))
+          let [field] = item.fields
+          let [] = item.options(bevy_object, (parent = $name:literal)) {
+            const _: () = {
+                #[derive(::bevy_serde_lens::serde::Serialize, ::bevy_serde_lens::serde::Deserialize)]
+                ${for attr in item.attrs(#[serde($($args:tt)*)]) { #[serde(${attr.args})] }}
+                pub struct ${concat(${item.name}, Binding)} {
+                    ${for attr in field.attrs(#[serde($($args:tt)*)]) { #[serde(${attr.args})] }}
+                    ${field.name}: <${field.ty} as ::bevy_serde_lens::BindProject>::To,
+                }
+
+                impl ::bevy_serde_lens::ZstInit for ${concat(${item.name}, Binding)} {
+                    fn init() -> Self {
+                        Self { ${field.name}: ::bevy_serde_lens::ZstInit::init() }
+                    }
+                }
+
+                impl ::bevy_serde_lens::BevyObject for ${item.name} {
+                    type Object = ${concat(${item.name}, Binding)};
+                    ${let [] = field.options(bevy_object, (no_filter)) {
+                        type Filter = (<${field.ty} as ::bevy_serde_lens::BindProject>::Filter, ());
+                    }}
+                    ${when any { for option in field.options(bevy_object, (no_filter)) } {
+                        type Filter = ();
+                    }}
+
+                    ${let [] = item.options(bevy_object, (query)) {
+                        const IS_QUERY: bool = false;
+                        type Data = ();
+                    }}
+                    ${when any { for option in item.options(bevy_object, (query)) } {
+                        const IS_QUERY: bool = true;
+                        type Data = (<${field.ty} as ::bevy_serde_lens::BindProjectQuery>::Data, ());
+
+                        fn into_ser(query_data: ::bevy_serde_lens::Item<'_, Self>) -> impl ::bevy_serde_lens::serde::Serialize {
+                            let (${field.name}, ()) = query_data;
+                            #[derive(::bevy_serde_lens::serde::Serialize)]
+                            ${for attr in item.attrs(#[serde($($args:tt)*)]) { #[serde(${attr.args})] }}
+                            struct ${item.name}<'t> {
+                                ${for attr in field.attrs(#[serde($($args:tt)*)]) { #[serde(${attr.args})] }}
+                                ${field.name}: ::bevy_serde_lens::BindItem<'t, ${field.ty}>,
+                            }
+                            ${item.name} { ${field.name} }
+                        }
+                    }}
+
+                    fn name() -> &'static str {
+                        ${let [attr] = item.options(bevy_object, (rename = $name:literal)) { ${attr.name} }}
+                        ${let [] = item.options(bevy_object, (rename = $name:literal)) { stringify!(${item.name}) }}
+                    }
+                }
+            };
+        }}
+    };
+}

@@ -1,0 +1,170 @@
+macro_rules! fatality {
+    attr($($args:tt)*) ($e:enum_item) => {
+        ${let options = match args { () => { yes }; (splitable) => { yes }; _ => {}; }
+          let [_] = options.entries((yes))
+          let kind = match e.impl_generics { () => { plain }; _ => {}; }
+          let [_] = kind.entries((plain))
+          when none { for v in e.variants for a in v.attrs(#[fatal(forward)]) }
+          let variants = match e {
+              _ => {
+                  ${for v in e.variants
+                    let mode = match v {
+                        _ => {
+                            ${when any { for a in v.attrs(#[fatal]) } { fatal }}
+                            ${when any { for a in v.attrs(#[fatal(true)]) } { fatal }}
+                            ${when any { for a in v.attrs(#[fatal(false)]) } { info }}
+                            ${let [] = v.attrs(fatal) { info }}
+                        };
+                    }
+                    let pat = match v {
+                        ($(#[$a:meta])* $name:ident { $($fields:tt)* } $(= $value:expr)?) => { { .. } };
+                        ($(#[$a:meta])* $name:ident ($($fields:tt)*) $(= $value:expr)?) => { (..) };
+                        _ => {};
+                    }
+                    let fields = match v {
+                        ($(#[$a:meta])* $name:ident { $($fields:tt)* } $(= $value:expr)?) => { { $fields } };
+                        ($(#[$a:meta])* $name:ident ($($fields:tt)*) $(= $value:expr)?) => { ($fields) };
+                        _ => {};
+                    } {
+                      entry(
+                          ${v.name},
+                          $mode,
+                          ($pat),
+                          (
+                              ${for a in v.attrs(#[$key:ident $($rest:tt)*])
+                                let [] = a.key.entries((fatal)) { #[${a.key} ${a.rest}] }}
+                              ${v.name}$fields ${v.discriminant}
+                          )
+                      ),
+                  }}
+              };
+          } {
+            #[derive(::fatality::thiserror::Error, Debug)]
+            ${e.outer_attrs}
+            ${e.vis} enum ${e.name} {
+                ${for v in variants.entries((entry($name:ident, $kind:ident, ($($pat:tt)*), ($($definition:tt)*)))) { ${v.definition}, }}
+            }
+
+            impl ::fatality::Fatality for ${e.name} {
+                fn is_fatal(&self) -> bool {
+                    match self {
+                        ${for v in variants.entries((entry($name:ident, fatal, ($($pat:tt)*), ($($body:tt)*)))) {
+                            Self::${v.name}${v.pat} => true,
+                        }}
+                        ${for v in variants.entries((entry($name:ident, info, ($($pat:tt)*), ($($body:tt)*)))) {
+                            Self::${v.name}${v.pat} => false,
+                        }}
+                    }
+                }
+            }
+
+            ${when any { for _ in args.entries((splitable)) }
+              when none { for v in e.variants for f in v.fields } {
+                #[derive(::fatality::thiserror::Error, Debug)]
+                ${e.outer_attrs}
+                ${e.vis} enum ${concat(Fatal, ${e.name})} {
+                    ${for v in variants.entries((entry($name:ident, fatal, (), ($($definition:tt)*)))) { ${v.definition}, }}
+                }
+
+                #[derive(::fatality::thiserror::Error, Debug)]
+                ${e.outer_attrs}
+                ${e.vis} enum ${concat(Jfyi, ${e.name})} {
+                    ${for v in variants.entries((entry($name:ident, info, (), ($($definition:tt)*)))) { ${v.definition}, }}
+                }
+
+                impl ::core::convert::From<${concat(Fatal, ${e.name})}> for ${e.name} {
+                    fn from(value: ${concat(Fatal, ${e.name})}) -> Self {
+                        match value {
+                            ${for v in variants.entries((entry($name:ident, fatal, (), ($($body:tt)*)))) {
+                                ${concat(Fatal, ${e.name})}::${v.name} => Self::${v.name},
+                            }}
+                        }
+                    }
+                }
+
+                impl ::core::convert::From<${concat(Jfyi, ${e.name})}> for ${e.name} {
+                    fn from(value: ${concat(Jfyi, ${e.name})}) -> Self {
+                        match value {
+                            ${for v in variants.entries((entry($name:ident, info, (), ($($body:tt)*)))) {
+                                ${concat(Jfyi, ${e.name})}::${v.name} => Self::${v.name},
+                            }}
+                        }
+                    }
+                }
+
+                impl ::fatality::Split for ${e.name} {
+                    type Fatal = ${concat(Fatal, ${e.name})};
+                    type Jfyi = ${concat(Jfyi, ${e.name})};
+
+                    fn split(self) -> ::std::result::Result<Self::Jfyi, Self::Fatal> {
+                        match self {
+                            ${for v in variants.entries((entry($name:ident, fatal, (), ($($body:tt)*)))) {
+                                Self::${v.name} => Err(${concat(Fatal, ${e.name})}::${v.name}),
+                            }}
+                            ${for v in variants.entries((entry($name:ident, info, (), ($($body:tt)*)))) {
+                                Self::${v.name} => Ok(${concat(Jfyi, ${e.name})}::${v.name}),
+                            }}
+                        }
+                    }
+                }
+            }}
+        }}
+    };
+
+    attr() ($s:named_struct) => {
+        ${let shape = match s.impl_generics { () => { plain }; _ => {}; }
+          let [_] = shape.entries((plain))
+          when none {
+              for _ in s.attrs(#[fatal(forward)])
+              let [] = s.attrs(#[error(transparent)])
+          } {
+            #[derive(::fatality::thiserror::Error, Debug)]
+            ${for a in s.attrs(#[$key:ident $($rest:tt)*])
+              let [] = a.key.entries((fatal)) { #[${a.key} ${a.rest}] }}
+            ${s.vis} struct ${s.name} {
+                ${for f in s.fields { ${f.outer_attrs} ${f.vis} ${f.name}: ${f.ty}, }}
+            }
+
+            impl ::fatality::Fatality for ${s.name} {
+                fn is_fatal(&self) -> bool {
+                    ${let [] = s.attrs(fatal) { false }}
+                    ${for a in s.attrs(#[fatal]) { true }}
+                    ${for a in s.attrs(#[fatal($value:literal)]) { ${a.value} }}
+                    ${for a in s.attrs(#[fatal(forward)])
+                      let [f] = s.fields {
+                        ::fatality::Fatality::is_fatal(&self.${f.name})
+                    }}
+                }
+            }
+        }}
+    };
+
+
+    attr() ($s:tuple_struct) => {
+        ${let shape = match s.impl_generics { () => { plain }; _ => {}; }
+          let [_] = shape.entries((plain))
+          when none {
+              for _ in s.attrs(#[fatal(forward)])
+              let [] = s.attrs(#[error(transparent)])
+          } {
+            #[derive(::fatality::thiserror::Error, Debug)]
+            ${for a in s.attrs(#[$key:ident $($rest:tt)*])
+              let [] = a.key.entries((fatal)) { #[${a.key} ${a.rest}] }}
+            ${s.vis} struct ${s.name}(
+                ${for f in s.fields { ${f.outer_attrs} ${f.vis} ${f.ty}, }}
+            );
+
+            impl ::fatality::Fatality for ${s.name} {
+                fn is_fatal(&self) -> bool {
+                    ${let [] = s.attrs(fatal) { false }}
+                    ${for a in s.attrs(#[fatal]) { true }}
+                    ${for a in s.attrs(#[fatal($value:literal)]) { ${a.value} }}
+                    ${for a in s.attrs(#[fatal(forward)])
+                      let [f] = s.fields {
+                        ::fatality::Fatality::is_fatal(&self.0)
+                    }}
+                }
+            }
+        }}
+    };
+}

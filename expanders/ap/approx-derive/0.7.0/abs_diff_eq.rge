@@ -1,0 +1,73 @@
+macro_rules! AbsDiffEq {
+    derive() ($d:unit_struct) => {};
+    derive() ($d:struct_or_enum) => {
+        ${when none {
+              for option in d.attrs(#[approx(epsilon_type = $ty:ty)])
+              when none { let [_] = d.attrs(#[approx(epsilon_type = $ty:ty)]) }
+          }
+          let fields = match d.name {
+            _ => {
+                ${for f in d.all_fields
+                  let [] = f.attrs(#[approx(skip)])
+                  let [] = f.parent.attrs(#[approx(skip)]) { (${f.ty}), }}
+            };
+          }
+          let first = match fields.entry(ty, (($ty:ty))) {
+              ($ty:ty) => { $ty };
+              _ => { f64 };
+          }
+          let specified = match d.name {
+              _ => { ${let [option] = d.attrs(#[approx(epsilon_type = $ty:ty)]) { ${option.ty} }} };
+          }
+          let parent = match specified {
+              ($ty:ty) => { $ty };
+              _ => { $first };
+          }
+          let predicates = match d.where_clause {
+              (where $($rest:tt)*) => { $rest };
+              _ => {};
+          }
+          let abs_where = match d.impl_generics {
+              () => { ${d.where_clause} };
+              _ => { where $parent: approx::AbsDiffEq + ::core::cmp::PartialEq,
+                           <$parent as approx::AbsDiffEq>::Epsilon: ::core::clone::Clone,
+                           $predicates };
+          }
+          {
+              impl ${d.impl_generics} approx::AbsDiffEq for ${d.name}${d.type_generics} $abs_where {
+                  type Epsilon = <$parent as approx::AbsDiffEq>::Epsilon;
+
+                  fn default_epsilon() -> Self::Epsilon { unimplemented!() }
+                  fn abs_diff_eq(&self, other: &Self, epsilon: Self::Epsilon) -> bool { unimplemented!() }
+              }
+          }}
+    } reads {
+        ${for opt in d.attrs(#[approx($key:ident = $ty:ty)])
+          for key in opt.key.entries((epsilon_type)) {
+            note(${key.head}, epsilon_type);
+        }}
+        ${for opt in d.attrs(#[approx($key:ident = $value:expr)])
+          let help = match opt.key {
+              (default_epsilon) => { note(${opt.key}, default_epsilon); expr(${opt.value}); };
+              _ => {};
+          } { $help }}
+        ${for field in d.all_fields
+          for opt in field.attrs(#[approx($key:ident)])
+          let help = match opt.key {
+              (skip) => { note(${opt.key}, skip); };
+              (equal) => { note(${opt.key}, equal); };
+              (cast_field) => { note(${opt.key}, cast_field); };
+              (cast_value) => { note(${opt.key}, cast_value); };
+              (into_iter) => { note(${opt.key}, into_iter); };
+              _ => {};
+          } { $help }}
+        ${for field in d.all_fields
+          for opt in field.attrs(#[approx($key:ident = $value:expr)])
+          let help = match opt.key {
+              (static_epsilon) => { note(${opt.key}, static_epsilon); expr(${opt.value}); };
+              (epsilon_map) => { note(${opt.key}, epsilon_map); expr(${opt.value}); };
+              (map) => { note(${opt.key}, map); expr(${opt.value}); };
+              _ => {};
+          } { $help }}
+    };
+}

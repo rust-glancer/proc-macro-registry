@@ -1,0 +1,44 @@
+macro_rules! FromStr {
+    derive() ($s:struct_or_enum) => {
+        ${let default_error = match s {
+            _ => {
+                ${let [] = s.all_fields { (derive_more::FromStrError) }}
+                ${let [f] = s.fields { (<${f.ty} as ::core::str::FromStr>::Err) }}
+            };
+        }
+        let [default] = default_error.entries((($ty:ty)))
+        let error = match s {
+            _ => {
+                ${let [] = s.options(from_str, (error($($args:tt)*))) { (${default.ty}) }}
+                ${let [err] = s.options(from_str, (error($ty:ty $(, $conv:expr)? $(,)?))) { (${err.ty}) }}
+            };
+        }
+        let [error] = error.entries((($ty:ty)))
+        let bounds = match s {
+            _ => {
+                ${let [] = s.all_fields { ${s.where_clause} }}
+                ${let [f] = s.fields {
+                    where ${f.ty}: ::core::str::FromStr,
+                        ${let tail = match s.where_clause {
+                            (where $($rest:tt)*) => { $rest };
+                            _ => {};
+                        } { $tail }}
+                }}
+            };
+        } {
+            impl ${s.impl_generics} ::core::str::FromStr for ${s.name}${s.type_generics} $bounds {
+                type Err = ${error.ty};
+                fn from_str(s: &str) -> ::core::result::Result<Self, Self::Err> { unimplemented!() }
+            }
+        }}
+    } reads {
+        ${for attr in s.attrs(#[from_str($($args:tt)*)]) {
+            ${for opt in attr.args.entries((error($ty:ty $(, $conv:expr)? $(,)?))) {
+                note(${opt.head}, parse_error);
+                ty(${opt.ty});
+                ${for f in opt.conv.entries(($value:expr)) { expr(${f.value}); }}
+            }}
+            ${for opt in attr.args.entries((rename_all = $case:literal)) { note(${opt.head}, parse_case); }}
+        }}
+    };
+}

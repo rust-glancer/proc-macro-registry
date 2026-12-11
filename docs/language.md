@@ -12,7 +12,7 @@ enum LoadError {
 }
 ```
 
-An expander can emit an ordinary `impl From<std::io::Error> for LoadError`. The editor's existing trait lookup can then use the impl. The second variant gets no conversion. The expander only needs to describe the difference that changes that answer. [Complete rule](../expanders/thiserror-impl/error.rge) · [Cargo caller](../upstream/thiserror-impl/lib.rs)
+An expander can emit an ordinary `impl From<std::io::Error> for LoadError`. The editor's existing trait lookup can then use the impl. The second variant gets no conversion. The expander only needs to describe the difference that changes that answer. [Complete rule](../expanders/th/thiserror-impl/1.0.69/error.rge) · [Cargo caller](../upstream/th/thiserror-impl/1.0.69/lib.rs)
 
 ## Follow the field through a rule
 
@@ -38,7 +38,7 @@ derive() ($d:struct_or_enum) => {
 4. `${f.ty}` copies the original type tokens. The three generic projections build a legal impl header for declarations with lifetimes, type parameters, defaults, const parameters or a where clause. For this enum they are empty.
 5. The generated function needs a signature for editor queries. `unimplemented!()` is an expression of the diverging type and can occupy the body. A bare `!` is a type in this position’s surrounding type grammar. It cannot be written as a function body expression.
 
-The registry rule also recognizes a source wrapped in `Option`. It matches `f.ty.last_segment` against the token pattern for `Option<Inner>` and binds `Inner` as the conversion source. A differently spelled type alias keeps its written type. [Type match and fallback](../expanders/thiserror-impl/error.rge)
+The registry rule also recognizes a source wrapped in `Option`. It matches `f.ty.last_segment` against the token pattern for `Option<Inner>` and binds `Inner` as the conversion source. A differently spelled type alias keeps its written type. [Type match and fallback](../expanders/th/thiserror-impl/1.0.69/error.rge)
 
 ## Choose what the expansion changes
 
@@ -69,9 +69,9 @@ Use `named_struct`, `tuple_struct`, `unit_struct`, `enum_item` or `struct_or_enu
 | `f.options(serde, (with = $p:literal))` | Matches among complete comma-separated options in each `#[serde(...)]` |
 | `f.options(serde, bound, (serialize = $b:literal))` | Options inside nested `bound(...)` lists |
 
-A structured substitution starts with `${` and ends with `}`. Use `${for f in s.fields sep(,) { ${f.name}: ${f.ty} }}` for a parameter list. Each row produces its body once. Separators appear only between nonempty results. A `let [one] = ...` clause requires exactly one match and names it. `let []` requires none. `when any { clauses }` or `when none { clauses }` tests a selection while keeping the outer row. This lets a derive change the default for all variants when a sibling opts in. [Sibling selection in From](../expanders/derive_more-impl/from.rge)
+A structured substitution starts with `${` and ends with `}`. Use `${for f in s.fields sep(,) { ${f.name}: ${f.ty} }}` for a parameter list. Each row produces its body once. Separators appear only between nonempty results. A `let [one] = ...` clause requires exactly one match and names it. `let []` requires none. `when any { clauses }` or `when none { clauses }` tests a selection while keeping the outer row. This lets a derive change the default for all variants when a sibling opts in. [Sibling selection in From](../expanders/de/derive_more-impl/2.1.1/from.rge)
 
-Use `let source = match f.ty.last_segment { (Option<$t:ty>) => { $t }; _ => { ${f.ty} }; }` to bind output tokens. The last arm is an explicit fallback. `${concat(set_, ${f.name})}` creates an identifier from its pieces. A name built this way belongs to the generated code. It does not give the editor an editable spelling for the whole name. [Generated input setters](../expanders/ajika_macros/input.rge)
+Use `let source = match f.ty.last_segment { (Option<$t:ty>) => { $t }; _ => { ${f.ty} }; }` to bind output tokens. The last arm is an explicit fallback. `${concat(set_, ${f.name})}` creates an identifier from its pieces. A name built this way belongs to the generated code. It does not give the editor an editable spelling for the whole name. [Generated input setters](../expanders/aj/ajika_macros/0.2.1/input.rge)
 
 ## Read an argument that disappears
 
@@ -89,7 +89,7 @@ attr(skip($($p:ident),* $(,)?) $(, $($rest:tt)*)?) ($f:item) => { $f }
 | `ty($t)` | A Rust type in the caller's scope |
 | `path_in_string($p, module)` | A path encoded in a string. The namespace can also be `type` or `value`. Each written segment can have its own target. |
 
-For `#[serde(rename = "codec", with = "codec")]`, only the second string names a Rust module. A rule selects `with = $p:literal` and emits a single module-path read. Plain and raw strings with direct byte ranges are supported. Escaped strings requiring a decoded-to-source map are left alone. [Serde rule](../expanders/serde_derive/serialize.rge)
+For `#[serde(rename = "codec", with = "codec")]`, only the second string names a Rust module. A rule selects `with = $p:literal` and emits a single module-path read. Plain and raw strings with direct byte ranges are supported. Escaped strings requiring a decoded-to-source map are left alone. [Serde rule](../expanders/se/serde_derive/1.0.228/serialize.rge)
 
 For an expression call, `($v:expr) => unknown reads { expr($v); };` exposes a bind argument without a promised result type. While typing `bind!(request.)`, the server can test one temporary member name to recognize the argument. It removes that name before asking for completions and keeps the call’s result unknown. This applies inside a selected expression and cannot publish declarations.
 

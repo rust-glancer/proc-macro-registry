@@ -1,0 +1,75 @@
+macro_rules! Exhaustive {
+    derive() ($item:named_struct) => {
+        ${let implementation = match item.impl_generics {
+            () => {
+                impl ::exhaustive::Exhaustive for ${item.name} {
+                    fn generate(u: &mut ::exhaustive::DataSourceTaker)
+                        -> Result<Self, ::exhaustive::ChoiceError>
+                    {
+                        Ok(Self { ${for field in item.fields { ${field.name}: ::exhaustive::Exhaustive::generate(u)?, }} })
+                    }
+                }
+            };
+            _ => {};
+        } { $implementation }}
+    };
+
+    derive() ($item:tuple_struct) => {
+        ${let implementation = match item.impl_generics {
+            () => {
+                impl ::exhaustive::Exhaustive for ${item.name} {
+                    fn generate(u: &mut ::exhaustive::DataSourceTaker)
+                        -> Result<Self, ::exhaustive::ChoiceError>
+                    {
+                        Ok(Self(${for field in item.fields { ::exhaustive::Exhaustive::generate(u)?, }}))
+                    }
+                }
+            };
+            _ => {};
+        } { $implementation }}
+    };
+
+    derive() ($item:unit_struct) => {
+        ${let implementation = match item.impl_generics {
+            () => {
+                impl ::exhaustive::Exhaustive for ${item.name} {
+                    fn generate(u: &mut ::exhaustive::DataSourceTaker)
+                        -> Result<Self, ::exhaustive::ChoiceError>
+                    {
+                        Ok(Self)
+                    }
+                }
+            };
+            _ => {};
+        } { $implementation }}
+    };
+
+    derive() ($item:enum_item) => {
+        ${let implementation = match item.impl_generics {
+            () => {
+                impl ::exhaustive::Exhaustive for ${item.name} {
+                    fn generate(u: &mut ::exhaustive::DataSourceTaker)
+                        -> Result<Self, ::exhaustive::ChoiceError>
+                    {
+                        let variants: &[fn(&mut ::exhaustive::DataSourceTaker) -> Result<Self, ::exhaustive::ChoiceError>] = &[
+                            ${for variant in item.variants
+                              let payload = match variant {
+                                  ($(#[$attr:meta])* $name:ident { $($fields:tt)* }) => {
+                                      { ${for field in variant.fields { ${field.name}: ::exhaustive::Exhaustive::generate(u)?, }} }
+                                  };
+                                  ($(#[$attr:meta])* $name:ident ($($fields:tt)*)) => {
+                                      (${for field in variant.fields { ::exhaustive::Exhaustive::generate(u)?, }})
+                                  };
+                                  _ => {};
+                              }
+                              { |u| Ok(Self::${variant.name} ${payload}), }}
+                        ];
+                        let choice = u.choice(variants.len())?;
+                        variants[choice](u)
+                    }
+                }
+            };
+            _ => {};
+        } { $implementation }}
+    };
+}

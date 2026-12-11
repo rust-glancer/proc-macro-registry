@@ -1,0 +1,169 @@
+macro_rules! concurrent_cached {
+    attr($($args:tt)*) ($f:fn_item) => {
+        $f
+        ${let attrs = match f {
+            _ => {
+                ${for attr in f.attrs(#[cfg($($cfg:tt)*)]) { #[cfg(${attr.cfg})] }}
+                ${for attr in f.attrs(#[cfg_attr($($cfg:tt)*)]) { #[cfg_attr(${attr.cfg})] }}
+            };
+        }
+        let visibility = match args {
+            _ => {
+                ${let [] = args.entries((companions_vis = $v:literal)) { inherit }}
+                ${let [option] = args.entries((companions_vis = $v:literal)) { ${option.v} }}
+            };
+        }
+        let compatible = match visibility {
+            (inherit) => { yes };
+            ("") => { yes };
+            ("pub") => { yes };
+            ("pub(crate)") => { yes };
+            ("pub(super)") => { yes };
+            ("pub(self)") => { yes };
+            _ => {};
+        }
+        let prime = match compatible {
+            (yes) => { ${let [] = args.entries((in_impl), (in_impl = true), (companions = false)) { yes }} };
+            _ => {};
+        }
+        let method = match compatible {
+            (yes) => { ${when any { for option in args.entries((in_impl), (in_impl = true)) } { yes }} };
+            _ => {};
+        }
+        let companion = match f {
+            ($(#[$attr:meta])* $vis:vis fn $name:ident $params:tt -> $output:ty $body:block) => {
+                ${let kind = match params {
+                    ((&self $(, $param:ident: $ty:ty)* $(,)?)) => { method };
+                    ((&mut self $(, $param:ident: $ty:ty)* $(,)?)) => { method };
+                    ((self $(, $param:ident: $ty:ty)* $(,)?)) => { method };
+                    (($($param:ident: $ty:ty),* $(,)?)) => { function };
+                    _ => {};
+                }
+                let companion_vis = match visibility {
+                    (inherit) => { $vis };
+                    ("") => {};
+                    ("pub") => { pub };
+                    ("pub(crate)") => { pub(crate) };
+                    ("pub(super)") => { pub(super) };
+                    ("pub(self)") => { pub(self) };
+                    _ => {};
+                }
+                let selected = match kind {
+                    (function) => {
+                        ${let selected = match prime {
+                            (yes) => {
+                                $attrs $companion_vis fn ${concat($name, _prime_cache)} $params -> $output { unimplemented!() }
+                            };
+                            _ => {};
+                        } { $selected }}
+                    };
+                    (method) => {
+                        ${let selected = match method {
+                            (yes) => {
+                                $attrs $companion_vis fn ${concat($name, _no_cache)} $params -> $output { unimplemented!() }
+                            };
+                            _ => {};
+                        } { $selected }}
+                    };
+                    _ => {};
+                } { $selected }}
+            };
+            ($(#[$attr:meta])* $vis:vis async fn $name:ident $params:tt -> $output:ty $body:block) => {
+                ${let kind = match params {
+                    ((&self $(, $param:ident: $ty:ty)* $(,)?)) => { method };
+                    ((&mut self $(, $param:ident: $ty:ty)* $(,)?)) => { method };
+                    ((self $(, $param:ident: $ty:ty)* $(,)?)) => { method };
+                    (($($param:ident: $ty:ty),* $(,)?)) => { function };
+                    _ => {};
+                }
+                let companion_vis = match visibility {
+                    (inherit) => { $vis };
+                    ("") => {};
+                    ("pub") => { pub };
+                    ("pub(crate)") => { pub(crate) };
+                    ("pub(super)") => { pub(super) };
+                    ("pub(self)") => { pub(self) };
+                    _ => {};
+                }
+                let selected = match kind {
+                    (function) => {
+                        ${let selected = match prime {
+                            (yes) => {
+                                $attrs $companion_vis async fn ${concat($name, _prime_cache)} $params -> $output { unimplemented!() }
+                            };
+                            _ => {};
+                        } { $selected }}
+                    };
+                    (method) => {
+                        ${let selected = match method {
+                            (yes) => {
+                                $attrs $companion_vis async fn ${concat($name, _no_cache)} $params -> $output { unimplemented!() }
+                            };
+                            _ => {};
+                        } { $selected }}
+                    };
+                    _ => {};
+                } { $selected }}
+            };
+            _ => {};
+        } { $companion }}
+    } reads {
+        ${for option in args.entries((cache_err), (cache_err = $value:literal)) { note(${option.head}, cache_err); }}
+        ${for option in args.entries((cache_none), (cache_none = $value:literal)) { note(${option.head}, cache_none); }}
+        ${for option in args.entries((cache_prefix_block = $value:literal), (cache_prefix_block = $value:expr)) { note(${option.head}, cache_prefix_block); }}
+        ${for option in args.entries((cache_prefix_block = $value:expr))
+          let read = match option.value {
+              ($literal:literal) => {};
+              _ => { expr(${option.value}); };
+          } { $read }}
+        ${for option in args.entries((companions), (companions = $value:literal)) { note(${option.head}, companions); }}
+        ${for option in args.entries((companions_vis = $value:literal)) { note(${option.head}, companions_vis); }}
+        ${for option in args.entries((convert = $value:literal), (convert = $value:expr)) { note(${option.head}, convert); }}
+        ${for option in args.entries((convert = $value:expr))
+          let read = match option.value {
+              ($literal:literal) => {};
+              _ => { expr(${option.value}); };
+          } { $read }}
+        ${for option in args.entries((create = $value:literal), (create = $value:expr)) { note(${option.head}, create); }}
+        ${for option in args.entries((create = $value:expr))
+          let read = match option.value {
+              ($literal:literal) => {};
+              _ => { expr(${option.value}); };
+          } { $read }}
+        ${for option in args.entries((disk), (disk = $value:literal)) { note(${option.head}, disk); }}
+        ${for option in args.entries((disk_dir = $value:literal)) { note(${option.head}, disk_dir); }}
+        ${for option in args.entries((expires), (expires = $value:literal)) { note(${option.head}, expires); }}
+        ${for option in args.entries((force_refresh = $value:literal), (force_refresh = $value:expr)) { note(${option.head}, force_refresh); }}
+        ${for option in args.entries((force_refresh = $value:expr))
+          let read = match option.value {
+              ($literal:literal) => {};
+              _ => { expr(${option.value}); };
+          } { $read }}
+        ${for option in args.entries((in_impl), (in_impl = $value:literal)) { note(${option.head}, in_impl); }}
+        ${for option in args.entries((key = $value:literal)) { note(${option.head}, key); }}
+        ${for option in args.entries((key = $value:literal)) { path_in_string(${option.value}, type); }}
+        ${for option in args.entries((map_error = $value:literal), (map_error = $value:expr)) { note(${option.head}, map_error); }}
+        ${for option in args.entries((map_error = $value:expr))
+          let read = match option.value {
+              ($literal:literal) => {};
+              _ => { expr(${option.value}); };
+          } { $read }}
+        ${for option in args.entries((max_size = $value:literal)) { note(${option.head}, max_size); }}
+        ${for option in args.entries((name = $value:literal)) { note(${option.head}, name); }}
+        ${for option in args.entries((redis), (redis = $value:literal)) { note(${option.head}, redis); }}
+        ${for option in args.entries((refresh), (refresh = $value:literal)) { note(${option.head}, refresh); }}
+        ${for option in args.entries((result_fallback), (result_fallback = $value:literal)) { note(${option.head}, result_fallback); }}
+        ${for option in args.entries((shards = $value:literal)) { note(${option.head}, shards); }}
+        ${for option in args.entries((ttl = $value:literal), (ttl = $value:expr)) { note(${option.head}, ttl); }}
+        ${for option in args.entries((ttl = $value:expr))
+          let read = match option.value {
+              ($literal:literal) => {};
+              _ => { expr(${option.value}); };
+          } { $read }}
+        ${for option in args.entries((ttl_millis = $value:literal)) { note(${option.head}, ttl_millis); }}
+        ${for option in args.entries((ttl_secs = $value:literal)) { note(${option.head}, ttl_secs); }}
+        ${for option in args.entries((ty = $value:literal)) { note(${option.head}, ty); }}
+        ${for option in args.entries((ty = $value:literal)) { path_in_string(${option.value}, type); }}
+        ${for option in args.entries((with_cached_flag), (with_cached_flag = $value:literal)) { note(${option.head}, with_cached_flag); }}
+    };
+}

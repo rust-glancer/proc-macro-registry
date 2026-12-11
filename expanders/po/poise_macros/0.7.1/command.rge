@@ -1,0 +1,60 @@
+macro_rules! command {
+    attr($($args:tt)*) ($f:fn_item) => {
+        ${let context = match f {
+            ($(#[$attrs:meta])* $vis:vis async fn $name:ident(
+                $ctx:ident: $alias:ident<$lifetime:lifetime> $($rest:tt)*
+            ) -> $result:ty $body:block) => { $alias<'static> };
+            ($(#[$attrs:meta])* $vis:vis async fn $name:ident(
+                $ctx:ident: poise::Context<$lifetime:lifetime, $data:ty, $err:ty> $($rest:tt)*
+            ) -> $result:ty $body:block) => { poise::Context<'static, $data, $err> };
+            _ => {};
+        }
+        let generated = match f {
+            ($(#[$attrs:meta])* $vis:vis async fn $name:ident($($params:tt)*) -> $res:ty $body:block) => {
+                ${let wrapper = match context {
+                    ($ctx:ty) => {
+                        $vis fn $name() -> ::poise::Command<
+                            <$ctx as ::poise::_GetGenerics>::U,
+                            <$ctx as ::poise::_GetGenerics>::E,
+                        > {
+                            async fn inner($params) -> $res $body
+                            unimplemented!()
+                        }
+                    };
+                    _ => { $f };
+                }
+                { $wrapper }}
+            };
+            _ => { $f };
+        }
+        { $generated }}
+    } reads {
+        ${for opt in args.entries(
+              (prefix_command), (slash_command), (rename = $value:literal),
+              (on_error = $value:literal), (on_error = $value:path),
+              (check = $value:literal), (check = $value:path), (custom_data = $value:expr)
+          )
+          let help = match opt.head {
+              (prefix_command) => { note(${opt.head}, prefix_command); };
+              (slash_command) => { note(${opt.head}, slash_command); };
+              (rename) => { note(${opt.head}, rename); };
+              (custom_data) => { note(${opt.head}, custom_data); expr(${opt.value}); };
+              (on_error) => {
+                  note(${opt.head}, on_error);
+                  ${let read = match opt.value {
+                      ($path:literal) => { path_in_string($path, value); };
+                      _ => { expr(${opt.value}); };
+                  } { $read }}
+              };
+              (check) => {
+                  note(${opt.head}, check);
+                  ${let read = match opt.value {
+                      ($path:literal) => { path_in_string($path, value); };
+                      _ => { expr(${opt.value}); };
+                  } { $read }}
+              };
+              _ => {};
+          }
+          { $help }}
+    };
+}

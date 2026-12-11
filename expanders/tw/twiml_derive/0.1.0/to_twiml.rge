@@ -1,0 +1,71 @@
+macro_rules! ToTwiML {
+    derive() ($s:named_struct) => {
+        ${let nongeneric = match s.type_generics { () => { yes }; _ => {}; }
+          let [_] = nongeneric.entries((yes))
+          {
+              impl ToTwiML for ${s.name} {
+                  fn write_xml(&self, writer: &mut ::xml::writer::EventWriter<Vec<u8>>) -> Result<(), TwilioError> {
+                      use ::xml::writer::XmlEvent;
+
+                      let mut attributes: Vec<(String, String)> = Vec::new();
+                      ${for field in s.fields
+                        for attr in field.options(xml, (attribute = $name:literal))
+                        let write = match field.ty.last_segment {
+                            (Option<$ty:ty>) => {
+                                if let Some(value) = &self.${field.name} {
+                                    attributes.push((${attr.name}.to_string(), value.to_string()));
+                                }
+                            };
+                            _ => {
+                                attributes.push((${attr.name}.to_string(), self.${field.name}.to_string()));
+                            };
+                        }
+                        { $write }}
+
+                      let mut element = XmlEvent::start_element(::core::stringify!(${s.name}));
+                      for (name, value) in &attributes {
+                          element = element.attr(name.as_str(), value.as_str());
+                      }
+                      writer.write(element)?;
+
+                      ${for field in s.fields
+                        let [_] = field.options(xml, (content))
+                        let write = match field.ty.last_segment {
+                            (String) => { writer.write(XmlEvent::Characters(&self.${field.name}))?; };
+                            (Option<String>) => {
+                                if let Some(value) = &self.${field.name} {
+                                    writer.write(XmlEvent::Characters(value))?;
+                                }
+                            };
+                            (Vec<$ty:ty>) => {
+                                for item in &self.${field.name} {
+                                    item.write_xml(writer)?;
+                                }
+                            };
+                            (Option<Vec<$ty:ty>>) => {
+                                if let Some(items) = &self.${field.name} {
+                                    for item in items {
+                                        item.write_xml(writer)?;
+                                    }
+                                }
+                            };
+                            _ => { self.${field.name}.write_xml(writer)?; };
+                        }
+                        { $write }}
+
+                      writer.write(XmlEvent::end_element())?;
+                      Ok(())
+                  }
+              }
+          }}
+    } reads {
+        ${for field in s.fields
+          for option in field.options(xml, ($key:ident = $value:literal))
+          for key in option.key.entries((attribute))
+          { note(${key.head}, attribute); }}
+        ${for field in s.fields
+          for option in field.options(xml, ($key:ident))
+          for key in option.key.entries((content))
+          { note(${key.head}, content); }}
+    };
+}

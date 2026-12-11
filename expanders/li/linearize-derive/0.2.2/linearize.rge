@@ -1,0 +1,201 @@
+macro_rules! Linearize {
+    derive() ($d:named_struct) => {
+        ${let plain = match d.impl_generics { () => { supported }; _ => {}; }
+          let [_] = plain.entries((supported))
+          let config = match d.name {
+              _ => {
+                  ${let [] = d.attrs(linearize) { ::linearize }}
+                  ${let [_] = d.attrs(linearize)
+                    for attr in d.attrs(#[linearize(crate = $path:path $(,)? )])
+                    { ${attr.path} }}
+              };
+          }
+          let [runtime] = config.entries(($path:path))
+          {
+              unsafe impl ${runtime.path}::Linearize for ${d.name} ${d.where_clause} {
+                  type Storage<T> = [T; <Self as ${runtime.path}::Linearize>::LENGTH];
+                  type CopyStorage<T> = [T; <Self as ${runtime.path}::Linearize>::LENGTH] where T: Copy;
+                  const LENGTH: usize = 1 ${for f in d.fields { * <${f.ty} as ${runtime.path}::Linearize>::LENGTH }};
+
+                  fn linearize(&self) -> usize {
+                      let mut index = 0;
+                      ${for f in d.fields {
+                          index = index * <${f.ty} as ${runtime.path}::Linearize>::LENGTH
+                              + <${f.ty} as ${runtime.path}::Linearize>::linearize(&self.${f.name});
+                      }}
+                      index
+                  }
+
+                  unsafe fn from_linear_unchecked(linear: usize) -> Self {
+                      let mut stride = <Self as ${runtime.path}::Linearize>::LENGTH;
+                      Self {
+                          ${for f in d.fields {
+                              ${f.name}: {
+                                  stride /= <${f.ty} as ${runtime.path}::Linearize>::LENGTH;
+                                  unsafe {
+                                      <${f.ty} as ${runtime.path}::Linearize>::from_linear_unchecked(
+                                          (linear / stride) % <${f.ty} as ${runtime.path}::Linearize>::LENGTH,
+                                      )
+                                  }
+                              },
+                          }}
+                      }
+                  }
+              }
+          }}
+    } reads {
+        ${for attr in d.attrs(#[linearize($($args:tt)*)])
+          for opt in attr.args.entries((crate = $path:path)) {
+              note(${opt.head}, crate_path);
+              ty(${opt.path}::Linearize);
+          }}
+    };
+
+    derive() ($d:tuple_struct) => {
+        ${let plain = match d.impl_generics { () => { supported }; _ => {}; }
+          let [_] = plain.entries((supported))
+          let config = match d.name {
+              _ => {
+                  ${let [] = d.attrs(linearize) { ::linearize }}
+                  ${let [_] = d.attrs(linearize)
+                    for attr in d.attrs(#[linearize(crate = $path:path $(,)? )])
+                    { ${attr.path} }}
+              };
+          }
+          let [runtime] = config.entries(($path:path))
+          let indices = match d {
+              _ => {
+                  ${let [] = d.fields { () }}
+                  ${let [_] = d.fields { (0) }}
+                  ${let [_, _] = d.fields { (0, 1) }}
+                  ${let [_, _, _] = d.fields { (0, 1, 2) }}
+              };
+          }
+          let [order] = indices.entries((($($index:tt)*)))
+          {
+              unsafe impl ${runtime.path}::Linearize for ${d.name} ${d.where_clause} {
+                  type Storage<T> = [T; <Self as ${runtime.path}::Linearize>::LENGTH];
+                  type CopyStorage<T> = [T; <Self as ${runtime.path}::Linearize>::LENGTH] where T: Copy;
+                  const LENGTH: usize = 1 ${for f in d.fields { * <${f.ty} as ${runtime.path}::Linearize>::LENGTH }};
+
+                  fn linearize(&self) -> usize {
+                      fn append<T: ${runtime.path}::Linearize>(index: usize, value: &T) -> usize {
+                          index * T::LENGTH + value.linearize()
+                      }
+
+                      let mut index = 0;
+                      ${for position in order.index.entries(($index:tt)) {
+                          index = append(index, &self.${position.index});
+                      }}
+                      index
+                  }
+
+                  unsafe fn from_linear_unchecked(linear: usize) -> Self {
+                      let mut stride = <Self as ${runtime.path}::Linearize>::LENGTH;
+                      Self(${for f in d.fields {
+                          {
+                              stride /= <${f.ty} as ${runtime.path}::Linearize>::LENGTH;
+                              unsafe {
+                                  <${f.ty} as ${runtime.path}::Linearize>::from_linear_unchecked(
+                                      (linear / stride) % <${f.ty} as ${runtime.path}::Linearize>::LENGTH,
+                                  )
+                              }
+                          },
+                      }})
+                  }
+              }
+          }}
+    } reads {
+        ${for attr in d.attrs(#[linearize($($args:tt)*)])
+          for opt in attr.args.entries((crate = $path:path)) {
+              note(${opt.head}, crate_path);
+              ty(${opt.path}::Linearize);
+          }}
+    };
+
+    derive() ($d:enum_item) => {
+        ${let plain = match d.impl_generics { () => { supported }; _ => {}; }
+          let [_] = plain.entries((supported))
+          let config = match d.name {
+              _ => {
+                  ${let [] = d.attrs(linearize) { ::linearize }}
+                  ${let [_] = d.attrs(linearize)
+                    for attr in d.attrs(#[linearize(crate = $path:path $(,)? )])
+                    { ${attr.path} }}
+              };
+          }
+          let [runtime] = config.entries(($path:path))
+          when none {
+              for v in d.variants
+              let unit = match v {
+                  ($(#[$attr:meta])* $name:ident $(= $disc:expr)?) => { supported };
+                  _ => {};
+              }
+              let [] = unit.entries((supported))
+          }
+          {
+              unsafe impl ${runtime.path}::Linearize for ${d.name} ${d.where_clause} {
+                  type Storage<T> = [T; <Self as ${runtime.path}::Linearize>::LENGTH];
+                  type CopyStorage<T> = [T; <Self as ${runtime.path}::Linearize>::LENGTH] where T: Copy;
+                  const LENGTH: usize = (&[${for v in d.variants { stringify!(${v.name}), }}] as &[&str]).len();
+
+                  fn linearize(&self) -> usize {
+                      let mut index = 0;
+                      ${for v in d.variants {
+                          if matches!(self, Self::${v.name}) {
+                              return index;
+                          }
+                          index += 1;
+                      }}
+                      unreachable!()
+                  }
+
+                  unsafe fn from_linear_unchecked(linear: usize) -> Self {
+                      let mut index = linear;
+                      ${for v in d.variants {
+                          if index == 0 {
+                              return Self::${v.name};
+                          }
+                          index -= 1;
+                      }}
+                      unreachable!()
+                  }
+              }
+          }}
+    } reads {
+        ${for attr in d.attrs(#[linearize($($args:tt)*)])
+          for opt in attr.args.entries((crate = $path:path)) {
+              note(${opt.head}, crate_path);
+              ty(${opt.path}::Linearize);
+          }}
+    };
+
+    derive() ($d:unit_struct) => {
+        ${let plain = match d.impl_generics { () => { supported }; _ => {}; }
+          let [_] = plain.entries((supported))
+          let config = match d.name {
+              _ => {
+                  ${let [] = d.attrs(linearize) { ::linearize }}
+                  ${let [_] = d.attrs(linearize)
+                    for attr in d.attrs(#[linearize(crate = $path:path $(,)? )])
+                    { ${attr.path} }}
+              };
+          }
+          let [runtime] = config.entries(($path:path))
+          {
+              unsafe impl ${runtime.path}::Linearize for ${d.name} ${d.where_clause} {
+                  type Storage<T> = [T; <Self as ${runtime.path}::Linearize>::LENGTH];
+                  type CopyStorage<T> = [T; <Self as ${runtime.path}::Linearize>::LENGTH] where T: Copy;
+                  const LENGTH: usize = 1;
+                  fn linearize(&self) -> usize { 0 }
+                  unsafe fn from_linear_unchecked(_: usize) -> Self { Self }
+              }
+          }}
+    } reads {
+        ${for attr in d.attrs(#[linearize($($args:tt)*)])
+          for opt in attr.args.entries((crate = $path:path)) {
+              note(${opt.head}, crate_path);
+              ty(${opt.path}::Linearize);
+          }}
+    };
+}

@@ -1,0 +1,61 @@
+macro_rules! Error {
+    derive() ($d:struct_or_enum) => {
+        ${for f in d.all_fields
+          let [_] = f.parent.fields
+          let [_] = f.attrs(#[from])
+          let source = match f.ty.last_segment {
+              (Option $(::)? < $inner:ty $(,)? >) => { $inner };
+              _ => { ${f.ty} };
+          } {
+              impl ${d.impl_generics} ::core::convert::From<$source>
+                  for ${d.name}${d.type_generics} ${d.where_clause}
+              {
+                  fn from(source: $source) -> Self { unimplemented!() }
+              }
+          }}
+        ${let eligible = match d {
+              ($(#[$a:meta])* $vis:vis enum $name:ident $($rest:tt)*) => {
+                  ${when none {
+                      for v in d.variants
+                      let [] = v.attrs(#[error($text:literal $($args:tt)*)])
+                      when none {
+                          let [_] = v.attrs(#[error(transparent)])
+                          let [_] = v.fields
+                      }
+                  } { yes }}
+              };
+              _ => {
+                  ${let [_] = d.attrs(#[error($text:literal $($args:tt)*)]) { yes, }}
+                  ${let [_] = d.attrs(#[error(transparent)])
+                    let [_] = d.fields { yes, }}
+              };
+          }
+          when any { for _ in eligible.entries((yes)) }
+          let generic = match d.impl_generics { () => { concrete }; _ => {}; }
+          let [_] = generic.entries((concrete)) {
+              impl ::core::fmt::Display for ${d.name} {
+                  fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+                      unimplemented!()
+                  }
+              }
+          }}
+    } reads {
+        ${for f in d.all_fields for a in f.attrs(#[$key:ident])
+          let help = match a.key {
+              (from) => { note(${a.key}, from); };
+              (source) => { note(${a.key}, source); };
+              _ => {};
+          } { $help }}
+        ${let helpers = match d {
+              ($(#[$a:meta])* $vis:vis enum $name:ident $($rest:tt)*) => {
+                  ${for v in d.variants for a in v.attrs(#[error($key:ident)]) { ${a.key}, }}
+              };
+              _ => { ${for a in d.attrs(#[error($key:ident)]) { ${a.key}, }} };
+          }
+          for a in helpers.entries(($key:ident))
+          let help = match a.key {
+              (transparent) => { note(${a.key}, transparent); };
+              _ => {};
+          } { $help }}
+    };
+}

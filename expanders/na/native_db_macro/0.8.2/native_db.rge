@@ -1,0 +1,95 @@
+macro_rules! native_db {
+    attr($($args:tt)*) ($d:struct_or_enum) => {
+        #[derive(::native_db::KeyAttributes)]
+        $d
+
+        ${let supported = match d.type_generics { () => { yes }; _ => {}; }
+          let [one] = supported.entries((yes))
+          let named = match d {
+              ($(#[$attrs:meta])* $vis:vis struct $name:ident { $($fields:tt)* }) => { yes };
+              _ => {};
+          }
+          let primary_field = match named {
+              (yes) => {
+                  ${for field in d.fields
+                    when any { for key in field.attrs(primary_key) }
+                    { ${field.name}, }}
+              };
+              _ => {};
+          }
+          let primary_method = match args.entry(name, (primary_key($name:ident -> $ty:ty))) {
+              ($name:ident) => { $name };
+              _ => {};
+          }
+          let primary = match primary_field {
+              ($field:ident,) => { (&self.$field).to_key() };
+              _ => {
+                  ${let key = match primary_method {
+                      ($name:ident) => { (&self.$name()).to_key() };
+                      _ => { unimplemented!() };
+                  } { $key }}
+              };
+          }
+          let enum_name = match d.name { _ => { ${concat(${d.name}, Key)} }; }
+          let field_names = match named {
+              (yes) => {
+                  ${for field in d.fields
+                    when any { for key in field.attrs(secondary_key) } { ${field.name}, }}
+              };
+              _ => {};
+          }
+          {
+              impl ::native_db::db_type::ToInput for ${d.name} {
+                  fn native_db_bincode_encode_to_vec(&self) -> ::native_db::db_type::Result<Vec<u8>> {
+                      ::native_db::bincode_encode_to_vec(self)
+                  }
+
+                  fn native_db_bincode_decode_from_slice(slice: &[u8]) -> ::native_db::db_type::Result<Self> {
+                      Ok(::native_db::bincode_decode_from_slice(slice)?.0)
+                  }
+
+                  fn native_db_primary_key(&self) -> ::native_db::db_type::Key {
+                      $primary
+                  }
+
+                  fn native_db_secondary_keys(&self)
+                      -> ::std::collections::HashMap<
+                          ::native_db::db_type::KeyDefinition<::native_db::db_type::KeyOptions>,
+                          ::native_db::db_type::KeyEntry,
+                      >
+                  {
+                      ${for option in args.entries((secondary_key($name:ident -> $ty:ty $(, $flag:ident)*))) {
+                          let _: ${option.ty} = self.${option.name}();
+                      }}
+                      unimplemented!()
+                  }
+
+                  fn native_db_model() -> ::native_db::Model { unimplemented!() }
+              }
+
+              #[allow(non_camel_case_types)]
+              pub(crate) enum $enum_name {
+                  $field_names
+                  ${for option in args.entries((secondary_key($name:ident -> $ty:ty $(, $flag:ident)*))) {
+                      ${option.name},
+                  }}
+              }
+
+              impl ::native_db::db_type::ToKeyDefinition<::native_db::db_type::KeyOptions> for $enum_name {
+                  fn key_definition(&self) -> ::native_db::db_type::KeyDefinition<::native_db::db_type::KeyOptions> {
+                      unimplemented!()
+                  }
+              }
+          }}
+    } reads {
+        ${for option in args.entries(
+              (primary_key($name:ident -> $ty:ty)),
+              (secondary_key($name:ident -> $ty:ty $(, $flag:ident)*))
+          )
+          let read = match option.head {
+              (primary_key) => { ty(${option.ty}); note(${option.name}, primary_method); };
+              (secondary_key) => { note(${option.name}, secondary_method); };
+              _ => {};
+          } { $read }}
+    };
+}

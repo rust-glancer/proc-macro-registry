@@ -1,0 +1,39 @@
+macro_rules! Parse {
+    derive() ($s:enum_item) => {
+        ${let plain = match s.impl_generics { () => { yes }; _ => {}; }
+          let [_] = plain.entries((yes))
+          when any { for v in s.variants }
+          when none {
+              for v in s.variants
+              let unit = match v {
+                  ($(#[$attrs:meta])* $name:ident $(= $value:expr)?) => { yes };
+                  _ => {};
+              }
+              let [_] = unit.entries((yes))
+          }
+          {
+              impl ::syn::parse::Parse for ${s.name} {
+                  fn parse(input: &::syn::parse::ParseBuffer) -> ::std::result::Result<Self, ::syn::Error> {
+                      use ::syn::parse::discouraged::Speculative;
+                      ${for v in s.variants
+                        let value = match v {
+                            ($(#[$attrs:meta])* $name:ident { $($fields:tt)* }) => {
+                                Self::$name { ${for field in v.fields sep(,) { ${field.name}: fork.parse()? }} }
+                            };
+                            _ => { Self::${v.name}(${for field in v.fields sep(,) { fork.parse()? }}) };
+                        }
+                        {
+                            let fork = input.fork();
+                            if let Ok(variant) = (|| {
+                                Ok($value) as ::std::result::Result<Self, ::syn::Error>
+                            })() {
+                                input.advance_to(&fork);
+                                return Ok(variant);
+                            }
+                        }}
+                      Err(::syn::Error::new(input.span(), "parse error: tokens cannot be parsed as any variant"))
+                  }
+              }
+          }}
+    };
+}

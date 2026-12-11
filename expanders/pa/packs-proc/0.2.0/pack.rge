@@ -1,0 +1,54 @@
+macro_rules! Pack {
+    derive() ($s:named_struct) => {
+        ${let [tag] = s.attrs(#[tag = $number:literal])
+          let [] = s.impl_generics.entries(($($generic:tt)+))
+          {
+              impl Pack for ${s.name} {
+                  fn encode<W: ::std::io::Write>(&self, writer: &mut W) -> Result<usize, EncodeError> {
+                      const FIELD_COUNT: usize = 0 ${for f in s.fields {
+                          ${let [] = f.attrs(#[fields = $size:literal]) { + 1 }}
+                          ${let [count] = f.attrs(#[fields = $size:literal]) { + ${count.size} }}
+                      }};
+                      let mut written = Marker::Structure(FIELD_COUNT, ${tag.number}).encode(writer)?;
+                      ${for f in s.fields {
+                          ${let [] = f.attrs(#[pack($callback:ident)]) {
+                              written += <${f.ty} as Pack>::encode(&self.${f.name}, writer)?;
+                          }}
+                          ${let [custom] = f.attrs(#[pack($callback:ident)]) {
+                              written += ${custom.callback}(&self.${f.name}, writer)?;
+                          }}
+                      }}
+                      Ok(written)
+                  }
+              }
+          }}
+    } reads {
+        ${for field in s.fields
+          for option in field.attrs(#[pack($callback:ident)])
+          { expr(${option.callback}); }}
+    };
+
+    derive() ($e:enum_item) => {
+        ${let [] = e.impl_generics.entries(($($params:tt)+))
+          when any { for variant in e.variants }
+          when none {
+              for variant in e.variants
+              let supported = match variant {
+                  ($(#[$attrs:meta])* $name:ident($ty:ty $(,)?)) => { one };
+                  _ => {};
+              }
+              let [] = supported.entries((one))
+          }
+          {
+              impl Pack for ${e.name} {
+                  fn encode<W: ::std::io::Write>(&self, writer: &mut W) -> Result<usize, EncodeError> {
+                      match self {
+                          ${for variant in e.variants let [field] = variant.fields {
+                              Self::${variant.name}(value) => <${field.ty} as Pack>::encode(value, writer),
+                          }}
+                      }
+                  }
+              }
+          }}
+    };
+}

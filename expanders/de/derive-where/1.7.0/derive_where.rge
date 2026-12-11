@@ -1,0 +1,129 @@
+macro_rules! derive_where {
+    attr($($traits:tt)*) ($d:struct_or_enum) => {
+        $d
+        ${
+          let kind = match d {
+              ($(#[$($attr:tt)*])* $vis:vis enum $name:ident $($rest:tt)*) => { enum_item };
+              _ => { struct_item };
+          }
+          when any { for f in d.all_fields }
+          let requirements = match traits {
+              ($($trait:ident),+ $(,)? ; $ty:ty : $bound:path $(,)?) => { (written ($ty) ($bound)) };
+              ($($trait:ident),+ $(,)? ; $first:ty, $second:ty $(,)?) => { (derived ($first) ($second)) };
+              ($($trait:ident),+ $(,)? ; $ty:ty $(,)?) => { (derived ($ty)) };
+              ($($trait:ident),+ $(,)? ;) => { (plain) };
+              ($($trait:ident),+ $(,)?) => { (plain) };
+              _ => {};
+          }
+          let [_] = requirements.entries((($($policy:tt)*)))
+          let written = match d.where_clause {
+              (where $($predicates:tt)+) => { $predicates };
+              _ => {};
+          }
+          let can_default = match kind {
+              (struct_item) => { yes };
+              (enum_item) => {
+                  ${let defaults = match d.name {
+                      _ => {
+                          ${for v in d.variants
+                            let [_] = v.attrs(#[derive_where(default)])
+                            { marked, }}
+                      };
+                  }
+                  let [_] = defaults.entries((marked)) { yes }}
+              };
+              _ => {};
+          }
+          for requested in traits.entries(
+              ($trait:ident ; $ty:ty : $bound:path), ($trait:ident ; $first:ty, $second:ty),
+              ($trait:ident ; $ty:ty), ($trait:ident ;), ($trait:ident)
+          )
+          let may_generate = match requested.trait {
+              (Default) => { ${can_default} };
+              _ => { yes };
+          }
+          let [_] = may_generate.entries((yes))
+          let signature = match requested.trait {
+              (Clone) => { ((::core::clone::Clone) { fn clone(&self) -> Self { unimplemented!() } }) };
+              (Copy) => { ((::core::marker::Copy) {  }) };
+              (Debug) => { ((::core::fmt::Debug) { fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result { unimplemented!() } }) };
+              (Default) => { ((::core::default::Default) { fn default() -> Self { unimplemented!() } }) };
+              (Hash) => { ((::core::hash::Hash) { fn hash<H: ::core::hash::Hasher>(&self, state: &mut H) { unimplemented!() } }) };
+              (PartialEq) => { ((::core::cmp::PartialEq) { fn eq(&self, other: &Self) -> bool { unimplemented!() } }) };
+              (Eq) => { ((::core::cmp::Eq) {  }) };
+              (PartialOrd) => { ((::core::cmp::PartialOrd) { fn partial_cmp(&self, other: &Self) -> ::core::option::Option<::core::cmp::Ordering> { unimplemented!() } }) };
+              (Ord) => { ((::core::cmp::Ord) { fn cmp(&self, other: &Self) -> ::core::cmp::Ordering { unimplemented!() } }) };
+              _ => {};
+          }
+          let [spec] = signature.entries(((($path:path) { $($body:tt)* })))
+          let predicates = match requirements {
+              ((written ($ty:ty) ($bound:path))) => { $ty: $bound, };
+              ((derived ($ty:ty))) => { $ty: ${spec.path}, };
+              ((derived ($first:ty) ($second:ty))) => { $first: ${spec.path}, $second: ${spec.path}, };
+              _ => {};
+          }
+          {
+              impl ${d.impl_generics} ${spec.path}
+                  for ${d.name}${d.type_generics}
+              where ${predicates} ${written}
+              {
+                  ${spec.body}
+              }
+          }}
+    } reads {
+        ${for option in traits.entries((crate = $path:path)) {
+            ty(${option.path});
+            note(${option.head}, runtime_path);
+        }}
+        ${for option in traits.entries(($trait:ident ; $ty:ty : $bound:path)) {
+            ty(${option.ty});
+            ty(${option.bound});
+        }}
+        ${for option in traits.entries(($trait:ident ; $ty:ty)) { ty(${option.ty}); }}
+        ${for option in traits.entries(($trait:ident ; $first:ty, $second:ty)) { ty(${option.second}); }}
+        ${for requested in traits.entries(
+              ($trait:ident ; $ty:ty : $bound:path), ($trait:ident ; $first:ty, $second:ty),
+              ($trait:ident ; $ty:ty), ($trait:ident ;), ($trait:ident)
+          )
+          let path = match requested.trait {
+              (Clone) => { (::core::clone::Clone) };
+              (Copy) => { (::core::marker::Copy) };
+              (Debug) => { (::core::fmt::Debug) };
+              (Default) => { (::core::default::Default) };
+              (Hash) => { (::core::hash::Hash) };
+              (PartialEq) => { (::core::cmp::PartialEq) };
+              (Eq) => { (::core::cmp::Eq) };
+              (PartialOrd) => { (::core::cmp::PartialOrd) };
+              (Ord) => { (::core::cmp::Ord) };
+              _ => {};
+          }
+          let [trait] = path.entries((($path:path))) {
+              note(${requested.head}, standard_trait, ${trait.path});
+          }}
+        ${for attr in d.attrs(#[derive_where($($options:tt)*)]) {
+            ${for opt in attr.options.entries((skip_inner), (skip_inner($($traits:tt)*))) {
+                note(${opt.head}, skip_inner);
+            }}
+            ${for opt in attr.options.entries((incomparable)) { note(${opt.head}, incomparable); }}
+        }}
+        ${for f in d.all_fields
+          for attr in f.attrs(#[derive_where($($options:tt)*)])
+          for opt in attr.options.entries((skip), (skip($($traits:tt)*))) {
+              note(${opt.head}, skip);
+          }}
+        ${
+          let kind = match d {
+              ($(#[$($attr:tt)*])* $vis:vis enum $name:ident $($rest:tt)*) => { enum_item };
+              _ => { struct_item };
+          }
+          let [_] = kind.entries((enum_item))
+          for v in d.variants
+          for attr in v.attrs(#[derive_where($($options:tt)*)]) {
+              ${for opt in attr.options.entries((default)) { note(${opt.head}, default_variant); }}
+              ${for opt in attr.options.entries((incomparable)) { note(${opt.head}, incomparable); }}
+              ${for opt in attr.options.entries((skip_inner), (skip_inner($($traits:tt)*))) {
+                  note(${opt.head}, skip_inner);
+              }}
+          }}
+    };
+}

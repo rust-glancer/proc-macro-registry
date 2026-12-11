@@ -1,0 +1,53 @@
+macro_rules! com_shim {
+    ($(#[$attr:meta])* struct $name:ident $(: $first:ident $(+ $base:ident)*)? { $($members:tt)* }) => {
+        $(#[$attr])*
+        pub struct $name {
+            inner: ::com_shim::IDispatch,
+        }
+
+        impl ::com_shim::HasIDispatch for $name {
+            fn get_idispatch(&self) -> &::com_shim::IDispatch {
+                &self.inner
+            }
+        }
+
+        pub trait ${concat($name, Ext)}<T: ::com_shim::HasIDispatch = Self>: ::com_shim::HasIDispatch<T> {}
+
+        impl ${concat($name, Ext)} for $name {}
+
+        $(
+            impl ${concat($first, Ext)} for $name {}
+            impl ::com_shim::IsA<$first> for $name {
+                fn upcast(&self) -> $first {
+                    $first::from(self.inner.clone())
+                }
+            }
+        $(
+            impl ${concat($base, Ext)} for $name {}
+            impl ::com_shim::IsA<$base> for $name {
+                fn upcast(&self) -> $base {
+                    $base::from(self.inner.clone())
+                }
+            }
+        )* )?
+
+        impl ::std::convert::From<::com_shim::IDispatch> for $name {
+            fn from(value: ::com_shim::IDispatch) -> Self {
+                Self { inner: value }
+            }
+        }
+
+        impl ::com_shim::VariantTypeExt<'_, $name> for ::com_shim::VARIANT {
+            fn variant_from(value: $name) -> ::com_shim::VARIANT {
+                let idisp = &value.inner;
+                ::com_shim::VARIANT::variant_from(idisp)
+            }
+
+            fn variant_into(&'_ self) -> ::com_shim::Result<$name> {
+                let idisp = <::com_shim::VARIANT as ::com_shim::VariantTypeExt<'_, &::com_shim::IDispatch>>
+                    ::variant_into(self)?.clone();
+                ::std::result::Result::Ok($name::from(idisp))
+            }
+        }
+    };
+}

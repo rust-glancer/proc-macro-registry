@@ -1,0 +1,43 @@
+macro_rules! Deserialized {
+    derive() ($s:struct_or_enum) => {
+        ${let [] = s.attrs(wire)
+          let owner = match s.impl_generics { (<$life:lifetime>) => { lifetime }; _ => {}; }
+          let [_] = owner.entries((lifetime))
+          let [field] = s.fields
+          let borrowing = match field.ty { (&$life:lifetime [u8]) => { bytes }; _ => {}; }
+          let [_] = borrowing.entries((bytes))
+          let constructor = match field {
+              ($(#[$($attrs:tt)*])* $vis:vis $name:ident : $ty:ty) => { ${s.name} { $name: payload } };
+              _ => { ${s.name}(payload) };
+          }
+          {
+              impl ::ruststream::runtime::Deserialized for ${s.name}<'_> {
+                  type Output<'__rs_out> = ${s.name}<'__rs_out>;
+                  type Error = ::core::convert::Infallible;
+                  fn from_payload(payload: &[u8]) -> ::core::result::Result<${s.name}<'_>, Self::Error> {
+                      Ok($constructor)
+                  }
+              }
+              impl ::ruststream::runtime::Input for ${s.name}<'_> {
+                  type Axis = ::ruststream::runtime::SoloDeserialized<${s.name}<'static>>;
+              }
+          }}
+        ${let owner = match s.impl_generics { () => { owned }; _ => {}; }
+          let [_] = owner.entries((owned))
+          let [decoder] = s.options(wire, (decode = $path:path))
+          {
+              impl ::ruststream::runtime::Deserialized for ${s.name} {
+                  type Output<'__rs_out> = Self;
+                  type Error = ::std::boxed::Box<dyn ::std::error::Error + Send + Sync>;
+                  fn from_payload(payload: &[u8]) -> ::core::result::Result<Self, Self::Error> {
+                      ::ruststream::runtime::DecodeOutcome::finish(${decoder.path}(payload))
+                  }
+              }
+              impl ::ruststream::runtime::Input for ${s.name} {
+                  type Axis = ::ruststream::runtime::SoloDeserialized<${s.name}>;
+              }
+          }}
+    } reads {
+        ${for decoder in s.options(wire, (decode = $path:path)) { expr(${decoder.path}); }}
+    };
+}

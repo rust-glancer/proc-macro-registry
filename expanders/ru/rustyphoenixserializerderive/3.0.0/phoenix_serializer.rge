@@ -1,0 +1,50 @@
+macro_rules! PhoenixSerializer {
+    derive() ($item:named_struct) => {
+        ${let shape = match item.impl_generics { () => { (supported) }; _ => {}; }
+          let [_] = shape.entries(((supported))) {
+            impl Serializer for ${item.name} {
+                fn write_file(&self, file: &mut File) -> std::io::Result<()> {
+                    ${for field in item.fields { self.${field.name}.write_file(file)?; }}
+                    Ok(())
+                }
+
+                fn read_file(&mut self, file: &mut File) -> std::io::Result<()> {
+                    ${for field in item.fields { self.${field.name}.read_file(file)?; }}
+                    Ok(())
+                }
+
+                fn get_size(&self) -> usize {
+                    0 ${for field in item.fields { + self.${field.name}.get_size() }}
+                }
+
+                fn write_message(&self, iter: &mut SerializeIterMut) {
+                    ${for field in item.fields { self.${field.name}.write_message(iter); }}
+                }
+
+                fn read_message(&mut self, iter: &mut SerializeIter) {
+                    ${for field in item.fields { self.${field.name}.read_message(iter); }}
+                }
+            }
+        }}
+    };
+
+    derive() ($item:enum_item) => {
+        ${when none { for variant in item.variants for field in variant.fields } {
+            impl DataToInt for ${item.name} {
+                fn to_int(&self) -> i32 {
+                    let values = [${for variant in item.variants sep(,) { Self::${variant.name} }}];
+                    values.iter().position(|value| {
+                        ::core::mem::discriminant(value) == ::core::mem::discriminant(self)
+                    }).expect("known enum variant") as i32
+                }
+            }
+
+            impl DataFromInt for ${item.name} {
+                fn from_int(value: i32) -> Self {
+                    [${for variant in item.variants sep(,) { Self::${variant.name} }}]
+                        .into_iter().nth(value as usize).expect("known enum variant")
+                }
+            }
+        }}
+    };
+}

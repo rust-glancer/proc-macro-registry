@@ -1,0 +1,154 @@
+macro_rules! Epserde {
+    derive() ($d:struct_or_enum) => {
+        ${
+          let accepted = match d.where_clause { () => { yes }; _ => {}; }
+          let [_] = accepted.entries((yes))
+          let mode = match d.name {
+              _ => {
+                  ${let [_] = d.options(epserde, (zero_copy))
+                    let [] = d.options(epserde, (deep_copy))
+                    when any { for opt in d.options(repr, (C)) } { zero }}
+                  ${let [] = d.options(epserde, (zero_copy)) { deep }}
+              };
+          }
+          let [_] = mode.entries((zero), (deep))
+          let params = match d.impl_generics {
+              () => { yes };
+              (<$(const $name:ident : $ty:ty),+ $(,)?>) => { yes };
+              _ => {};
+          }
+          let [_] = params.entries((yes))
+          when none {
+              for a in d.attrs(#[epserde($($args:tt)*)])
+              for opt in a.args.entries((bound($($ignored:tt)*)), (full_copy($($ignored:tt)*)), (phantom($($ignored:tt)*)))
+          }
+          let validation = match mode {
+              (zero) => {
+                  ${when none { for f in d.all_fields for opt in f.options(epserde, (force_full_copy)) } { yes }}
+              };
+              _ => { yes };
+          }
+          let [_] = validation.entries((yes))
+          let copy_kind = match mode {
+              (zero) => { ::epserde::traits::Zero };
+              _ => { ::epserde::traits::Deep };
+          }
+          let deser_type = match mode {
+              (zero) => { &'a Self };
+              _ => { Self };
+          }
+          let ser_fields = match d.name {
+              _ => {
+                  ${for f in d.all_fields
+                    let bound = match mode {
+                        (zero) => { ::epserde::traits::copy_type::ZeroCopy };
+                        _ => { ::epserde::ser::SerInner };
+                    }
+                    { ${f.ty}: ${bound}, }}
+              };
+          }
+          let deser_fields = match d.name {
+              _ => { ${for f in d.all_fields { ${f.ty}: ::epserde::deser::DeserInner, }} };
+          }
+          let ser_where = match ser_fields { () => {}; _ => { where ${ser_fields} }; }
+          let deser_where = match deser_fields { () => {}; _ => { where ${deser_fields} }; }
+          let zero_compatible = match d.name {
+              _ => {
+                  ${when any { for opt in d.options(repr, (C)) } {
+                      true ${for f in d.all_fields { && <${f.ty} as ::epserde::ser::SerInner>::IS_ZERO_COPY }}
+                  }}
+                  ${when none { for opt in d.options(repr, (C)) } { false }}
+              };
+          }
+          {
+              unsafe impl ${d.impl_generics} ::epserde::traits::CopyType for ${d.name}${d.type_generics} {
+                  type Copy = ${copy_kind};
+              }
+              impl ${d.impl_generics} ::epserde::ser::SerInner for ${d.name}${d.type_generics} ${ser_where} {
+                  type SerType = Self;
+                  const IS_ZERO_COPY: bool = ${zero_compatible};
+                  unsafe fn _ser_inner(&self, backend: &mut impl ::epserde::ser::WriteWithNames) -> ::epserde::ser::Result<()> {
+                      unimplemented!()
+                  }
+              }
+              impl ${d.impl_generics} ::epserde::deser::DeserInner for ${d.name}${d.type_generics} ${deser_where} {
+                  type DeserType<'a> = ${deser_type};
+                  fn __check_covariance<'long: 'short, 'short>(
+                      proof: ::epserde::deser::CovariantProof<Self::DeserType<'long>>,
+                  ) -> ::epserde::deser::CovariantProof<Self::DeserType<'short>> {
+                      proof
+                  }
+                  unsafe fn _deser_full_inner(backend: &mut impl ::epserde::deser::ReadWithPos)
+                      -> ::core::result::Result<Self, ::epserde::deser::Error>
+                  {
+                      unimplemented!()
+                  }
+                  unsafe fn _deser_eps_inner<'a>(backend: &mut ::epserde::deser::SliceWithPos<'a>)
+                      -> ::core::result::Result<Self::DeserType<'a>, ::epserde::deser::Error>
+                  {
+                      unimplemented!()
+                  }
+              }
+              ${let fields = match d.name {
+                    _ => {
+                        ${for f in d.all_fields
+                          let bound = match mode {
+                              (zero) => { ::epserde::traits::TypeHash };
+                              _ => { ::epserde::ser::SerInner<SerType: ::epserde::traits::TypeHash> };
+                          }
+                          { ${f.ty}: ${bound}, }}
+                    };
+                }
+                let where_clause = match fields { () => {}; _ => { where ${fields} }; }
+                {
+                    impl ${d.impl_generics} ::epserde::traits::TypeHash for ${d.name}${d.type_generics} ${where_clause} {
+                        fn type_hash(hasher: &mut impl ::core::hash::Hasher) { unimplemented!() }
+                    }
+                }}
+              ${let fields = match d.name {
+                    _ => {
+                        ${for f in d.all_fields
+                          let bound = match mode {
+                              (zero) => { ::epserde::traits::AlignHash };
+                              _ => { ::epserde::ser::SerInner<SerType: ::epserde::traits::AlignHash> };
+                          }
+                          { ${f.ty}: ${bound}, }}
+                    };
+                }
+                let where_clause = match fields { () => {}; _ => { where ${fields} }; }
+                {
+                    impl ${d.impl_generics} ::epserde::traits::AlignHash for ${d.name}${d.type_generics} ${where_clause} {
+                        fn align_hash(hasher: &mut impl ::core::hash::Hasher, offset: &mut usize) { unimplemented!() }
+                    }
+                }}
+              ${let [_] = mode.entries((zero))
+                let fields = match d.name {
+                    _ => { ${for f in d.all_fields { ${f.ty}: ::epserde::traits::PadTo, }} };
+                }
+                let where_clause = match fields { () => {}; _ => { where ${fields} }; }
+                {
+                    impl ${d.impl_generics} ::epserde::traits::PadTo for ${d.name}${d.type_generics} ${where_clause} {
+                        fn pad_to() -> usize { unimplemented!() }
+                    }
+                }}
+          }}
+    } reads {
+        ${for a in d.attrs(#[epserde($($args:tt)*)]) {
+            ${for opt in a.args.entries((zero_copy)) { note(${opt.head}, zero_copy); }}
+            ${for opt in a.args.entries((deep_copy)) { note(${opt.head}, deep_copy); }}
+        }}
+        ${for a in d.attrs(#[epserde($($args:tt)*)]) {
+            ${for opt in a.args.entries((full_copy($($types:tt)*))) {
+                note(${opt.head}, full_copy);
+                ${for member in opt.types.entries(($ty:ident)) { ty(${member.ty}); }}
+            }}
+            ${for opt in a.args.entries((phantom($($types:tt)*))) {
+                note(${opt.head}, phantom);
+                ${for member in opt.types.entries(($ty:ident)) { ty(${member.ty}); }}
+            }}
+            ${for opt in a.args.entries((bound($($predicates:tt)*))) { note(${opt.head}, bound); }}
+        }}
+        ${for f in d.all_fields for a in f.attrs(#[epserde($($args:tt)*)])
+          for opt in a.args.entries((force_full_copy)) { note(${opt.head}, force_full_copy); }}
+    };
+}

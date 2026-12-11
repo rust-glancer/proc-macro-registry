@@ -1,0 +1,53 @@
+macro_rules! test {
+    attr($($args:tt)*) ($f:fn_item) => {
+        ${let runtime = match args.entry(runtime, (nvim_oxi = $runtime:path)) {
+            ($runtime:path) => { $runtime };
+            _ => { ::nvim_oxi };
+        }
+        let cmd = match args.entry(script, (cmd = $script:literal)) {
+            ($script:literal) => { ::core::option::Option::Some($script) };
+            _ => { ::core::option::Option::None };
+        }
+        let body = match f {
+            ($(#[$attr:meta])* $vis:vis fn $name:ident() -> $ret:ty $body:block) => { fn __test_fn() -> $ret $body };
+            ($(#[$attr:meta])* $vis:vis fn $name:ident() $body:block) => { fn __test_fn() $body };
+            _ => {};
+        }
+        let projection = match body {
+            (fn __test_fn() $($body_tokens:tt)*) => {
+                ${when none { for attr in f.attrs(should_panic) } {
+                    #[test]
+                    ${f.outer_attrs}
+                    fn ${f.name}() -> ::core::result::Result<(), ::std::string::String> {
+                        $runtime::tests::test_macro::test_body(
+                            env!("CARGO_MANIFEST_PATH"),
+                            stringify!(${concat(__, ${f.name})}),
+                            $cmd,
+                        )
+                    }
+                }}
+                ${when any { for attr in f.attrs(should_panic) } {
+                    #[test]
+                    ${f.outer_attrs}
+                    fn ${f.name}() {
+                        let _ = $runtime::tests::test_macro::test_body(
+                            env!("CARGO_MANIFEST_PATH"),
+                            stringify!(${concat(__, ${f.name})}),
+                            $cmd,
+                        );
+                    }
+                }}
+
+                #[$runtime::plugin(nvim_oxi = $runtime)]
+                fn ${concat(__, ${f.name})}() {
+                    $body
+                    $runtime::tests::test_macro::plugin_body(__test_fn)
+                }
+            };
+            _ => { $f };
+        } { $projection }}
+    } reads {
+        ${for option in args.entries((nvim_oxi = $path:path)) { note(${option.head}, nvim_oxi); }}
+        ${for option in args.entries((cmd = $script:literal)) { note(${option.head}, cmd); }}
+    };
+}

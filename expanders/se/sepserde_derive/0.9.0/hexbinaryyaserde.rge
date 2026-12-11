@@ -1,0 +1,47 @@
+macro_rules! HexBinaryYaSerde {
+    derive() ($item:struct_or_enum) => {
+        ${let [] = item.impl_generics.entries((<$($generics:tt)*>)) {
+            impl ::std::fmt::Display for ${item.name} {
+                fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+                    let bits = self.bits();
+                    let significant = ::std::mem::size_of_val(&bits) * 8 - bits.leading_zeros() as usize;
+                    let width = ::std::cmp::max(1, significant.div_ceil(8)) * 2;
+                    write!(formatter, "{:0width$X}", bits, width = width)
+                }
+            }
+
+            impl ::std::str::FromStr for ${item.name} {
+                type Err = String;
+
+                fn from_str(source: &str) -> Result<Self, Self::Err> {
+                    if !source.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+                        return Err(String::from("Failed to parse Bitflag integer"));
+                    }
+                    let bits = u64::from_str_radix(source, 16)
+                        .map_err(|_| String::from("Failed to parse Bitflag integer"))?;
+                    let narrowed = ::std::convert::TryInto::try_into(bits)
+                        .map_err(|_| String::from("Bitflag value out of range"))?;
+                    Self::from_bits(narrowed).ok_or(String::from("Unknown bits were set in Bitflag"))
+                }
+            }
+            impl ${item.impl_generics} ::sepserde::YaSerialize
+                for ${item.name}${item.type_generics} ${item.where_clause} {
+                fn name() -> &'static str { stringify!(${item.name}) }
+                fn serialize<W: ::std::io::Write>(
+                    &self, writer: &mut ::sepserde::ser::Serializer<W>,
+                ) -> Result<(), String> { ::sepserde::primitives::serialize_primitives(self, stringify!(${item.name}), writer, |s| s.to_string()) }
+                fn serialize_attributes(
+                    &self, attributes: Vec<::xml::attribute::OwnedAttribute>,
+                    namespace: ::xml::namespace::Namespace,
+                ) -> Result<(Vec<::xml::attribute::OwnedAttribute>,
+                    ::xml::namespace::Namespace), String> { Ok((attributes, namespace)) }
+            }
+            impl ${item.impl_generics} ::sepserde::YaDeserialize
+                for ${item.name}${item.type_generics} ${item.where_clause} {
+                fn deserialize<R: ::std::io::Read>(
+                    reader: &mut ::sepserde::de::Deserializer<R>,
+                ) -> Result<Self, String> { ::sepserde::primitives::deserialize_primitives(reader, |s| <Self as ::std::str::FromStr>::from_str(s).map_err(|e| e.to_string())) }
+            }
+        }}
+    };
+}

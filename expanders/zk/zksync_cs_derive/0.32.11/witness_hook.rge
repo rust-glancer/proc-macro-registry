@@ -1,0 +1,40 @@
+macro_rules! WitnessHookable {
+    derive() ($d:named_struct) => {
+        ${let params = match d.impl_generics {
+            (<F: SmallField $(,)?>) => { (supported) };
+            (<F: SmallField, const $n:ident : usize $(,)?>) => { (supported) };
+            _ => {};
+        }
+        let [_] = params.entries(((supported)))
+        let [] = d.attrs(WitnessHookBound)
+        when none {
+            for f in d.fields
+            let unsupported = match f.ty {
+                ($path:path) => {};
+                ([$item:ty; $len:expr]) => {};
+                _ => { (unsupported) };
+            }
+            let [_] = unsupported.entries(((unsupported)))
+        }
+        {
+            impl ${d.impl_generics} WitnessHookable<F> for ${d.name}${d.type_generics} ${d.where_clause} {
+                fn witness_hook<CS: ConstraintSystem<F>>(&self, cs: &CS)
+                    -> Box<dyn FnOnce() -> Option<Self::Witness> + 'static>
+                {
+                    ${for field in d.fields {
+                        let ${field.name} = WitnessHookable::<F>::witness_hook(&self.${field.name}, cs);
+                    }}
+                    Box::new(move || {
+                        Some(Self::Witness {
+                            ${for field in d.fields { ${field.name}: (${field.name})()?, }}
+                        })
+                    })
+                }
+            }
+        }}
+    } reads {
+        ${for attr in d.attrs(#[WitnessHookBound($value:literal $(, $($tail:tt)*)?)]) {
+            note(${attr.value}, custom_bound);
+        }}
+    };
+}

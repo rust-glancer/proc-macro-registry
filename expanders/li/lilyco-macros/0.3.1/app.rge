@@ -1,0 +1,191 @@
+macro_rules! App {
+    derive() ($s:named_struct) => {
+        ${let selected = match s.name {
+              _ => {
+                  ${let [] = s.options(app, (crate = $name:literal)) { ::lilyco::__core }}
+                  ${let [_] = s.options(app, (crate = "lilyco_core")) { ::lilyco_core }}
+              };
+          }
+          let [api] = selected.entries(($path:path)) {
+            impl ${api.path}::App for ${s.name} {
+                fn schema() -> ${api.path}::schema::CommandSchema {
+                    ${api.path}::schema::CommandSchema {
+                        name: ${let [option] = s.options(app, (name = $name:literal)) { ${option.name}.into() }}
+                            ${let [] = s.options(app, (name = $name:literal)) { stringify!(${s.name}).into() }},
+                        about: ${let [option] = s.options(app, (about = $value:literal)) { ${option.value}.into() }}
+                            ${let [] = s.options(app, (about = $value:literal)) { stringify!(${s.name}).into() }},
+                        subcommands: vec![],
+                        safety: {
+                            let value = ${let [option] = s.options(app, (safety = $value:literal)) { ${option.value} }}
+                                ${let [] = s.options(app, (safety = $value:literal)) { "t0" }};
+                            match value.trim().to_ascii_lowercase().as_str() {
+                                "t0" | "read_only" | "readonly" | "read" | "open" => ${api.path}::safety::SafetyTier::ReadOnly,
+                                "t1" | "confirm" | "confirmation" => ${api.path}::safety::SafetyTier::Confirm,
+                                "t2" | "token" | "capability" => ${api.path}::safety::SafetyTier::Token,
+                                "t3" | "never_auto" | "neverauto" | "never" | "forbidden" => ${api.path}::safety::SafetyTier::NeverAuto,
+                                _ => panic!("unknown safety tier"),
+                            }
+                        },
+                        args: vec![
+                            ${for f in s.fields
+                              let flavor = match f.ty.last_segment {
+                          (Option<$inner:ty>) => { $inner };
+                          _ => { ${f.ty.last_segment} };
+                      }
+                      let kind = match flavor {
+                          (bool) => { flag };
+                          (String) => { text };
+                          (PathBuf) => { path };
+                          (Vec<String>) => { list };
+                          (u8) => { number };
+                          (u16) => { number };
+                          (u32) => { number };
+                          (u64) => { number };
+                          (i8) => { number };
+                          (i16) => { number };
+                          (i32) => { number };
+                          (i64) => { number };
+                          (f32) => { number };
+                          (f64) => { number };
+                          (usize) => { number };
+                          (isize) => { number };
+                          _ => { enumeration };
+                      }
+                              let argument = match kind {
+                                  (flag) => { ${api.path}::schema::ArgKind::Flag };
+                                  (text) => { ${api.path}::schema::ArgKind::Text };
+                                  (path) => {
+                                      ${api.path}::schema::ArgKind::Path {
+                                          must_exist: ${let [option] = f.options(arg, (must_exist = $value:literal)) { ${option.value} }}
+                                              ${let [] = f.options(arg, (must_exist = $value:literal)) { false }},
+                                      }
+                                  };
+                                  (list) => { ${api.path}::schema::ArgKind::List { item: Box::new(${api.path}::schema::ArgKind::Text) } };
+                                  (number) => {
+                                      ${api.path}::schema::ArgKind::Number {
+                                          min: ${let [option] = f.options(arg, (min = $val:expr)) { Some(${option.val} as f64) }}
+                                      ${let [] = f.options(arg, (min = $val:expr)) {
+                                          ${let [option] = f.options(arg, (range = $min:literal ..= $max:literal)) { Some(${option.min} as f64) }}
+                                          ${let [] = f.options(arg, (range = $min:literal ..= $max:literal)) { None }}
+                                      }},
+                                          max: ${let [option] = f.options(arg, (max = $val:expr)) { Some(${option.val} as f64) }}
+                                      ${let [] = f.options(arg, (max = $val:expr)) {
+                                          ${let [option] = f.options(arg, (range = $min:literal ..= $max:literal)) { Some(${option.max} as f64) }}
+                                          ${let [] = f.options(arg, (range = $min:literal ..= $max:literal)) { None }}
+                                      }},
+                                      }
+                                  };
+                                  _ => {
+                                      ${api.path}::schema::ArgKind::Enum {
+                                          values: <$flavor as ${api.path}::schema::ValueEnum>::variants()
+                                              .into_iter().map(str::to_owned).collect(),
+                                      }
+                                  };
+                              }
+                              let required = match f.ty.last_segment {
+                                  (bool) => { false };
+                                  (Option<$ty:ty>) => { false };
+                                  _ => { true };
+                              } {
+                                ${api.path}::schema::ArgSchema {
+                                    name: stringify!(${f.name}).replace('_', "-"),
+                                    about: ${let [option] = f.options(arg, (about = $value:literal)) { ${option.value}.into() }}
+                                        ${let [] = f.options(arg, (about = $value:literal)) { stringify!(${f.name}).replace('_', "-") }},
+                                    kind: $argument,
+                                    required: ${let [_] = f.options(arg, (default = $value:expr)) { false }}
+                                        ${let [] = f.options(arg, (default = $value:expr)) { $required }},
+                                    default: ${let [option] = f.options(arg, (default = $value:expr)) { Some(serde_json::to_value(${option.value}).unwrap()) }}
+                                        ${let [] = f.options(arg, (default = $value:expr)) { None }},
+                                },
+                            }}
+                        ],
+                    }
+                }
+
+                fn from_args(args: &std::collections::HashMap<String, serde_json::Value>) -> Result<Self, ${api.path}::AppError> {
+                    Ok(Self {
+                        ${for f in s.fields
+                          let flavor = match f.ty.last_segment {
+                          (Option<$inner:ty>) => { $inner };
+                          _ => { ${f.ty.last_segment} };
+                      }
+                      let kind = match flavor {
+                          (bool) => { flag };
+                          (String) => { text };
+                          (PathBuf) => { path };
+                          (Vec<String>) => { list };
+                          (u8) => { number };
+                          (u16) => { number };
+                          (u32) => { number };
+                          (u64) => { number };
+                          (i8) => { number };
+                          (i16) => { number };
+                          (i32) => { number };
+                          (i64) => { number };
+                          (f32) => { number };
+                          (f64) => { number };
+                          (usize) => { number };
+                          (isize) => { number };
+                          _ => { enumeration };
+                      }
+                          let parse = match kind {
+                              (flag) => { input.and_then(serde_json::Value::as_bool).unwrap_or(false) };
+                              (text) => { input.and_then(serde_json::Value::as_str).unwrap_or("").to_owned() };
+                              (number) => { input.and_then(serde_json::Value::as_f64).unwrap_or(0.0) as $flavor };
+                              (path) => { std::path::PathBuf::from(input.and_then(serde_json::Value::as_str).unwrap_or("")) };
+                              (list) => {
+                                  input.and_then(serde_json::Value::as_array)
+                                      .map(|items| items.iter().filter_map(serde_json::Value::as_str).map(str::to_owned).collect())
+                                      .unwrap_or_default()
+                              };
+                              _ => {
+                                  {
+                                      let value = input.and_then(serde_json::Value::as_str).unwrap_or("");
+                                      <$flavor as ${api.path}::schema::ValueEnum>::from_str(value).ok_or_else(|| {
+                                          ${api.path}::AppError::InvalidArg(format!("invalid value for {}: {}", key, value))
+                                      })?
+                                  }
+                              };
+                          }
+                          let result = match f.ty.last_segment {
+                              (Option<$ty:ty>) => { if input.is_some() { Some($parse) } else { None } };
+                              _ => { $parse };
+                          } {
+                            ${f.name}: {
+                                let key = stringify!(${f.name}).replace('_', "-");
+                                let input = args.get(&key);
+                                $result
+                            },
+                        }}
+                    })
+                }
+
+                fn run(&self, _ctx: &${api.path}::Context) -> Result<serde_json::Value, ${api.path}::AppError> {
+                    unimplemented!()
+                }
+
+                ${when any { for a in s.attrs(view) } {
+                    fn views() -> Vec<${api.path}::view::ViewSlot> {
+                        vec![
+                            ${for a in s.attrs(#[view($($options:tt)*)])
+                              let [id] = a.options.entries((id = $value:literal)) {
+                                ${api.path}::view::ViewSlot {
+                                    id: ${id.value}.into(),
+                                    title: ${let [option] = a.options.entries((title = $value:literal)) { Some(${option.value}.into()) }}
+                                        ${let [] = a.options.entries((title = $value:literal)) { None }},
+                                    kind: ${let [option] = a.options.entries((kind = $value:literal)) { Some(${option.value}.into()) }}
+                                        ${let [] = a.options.entries((kind = $value:literal)) { None }},
+                                },
+                            }}
+                        ]
+                    }
+                }}
+            }
+        }}
+    } reads {
+        ${for option in s.options(app, (run = $path:literal)) { path_in_string(${option.path}, value); }}
+        ${for option in s.options(app, (crate = $path:literal)) { path_in_string(${option.path}, module); }}
+    };
+
+    derive() ($item:item) => {};
+}

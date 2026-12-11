@@ -1,0 +1,160 @@
+version = "0.5.1"
+
+[[case]]
+export = "FromRef"
+name = "one implementation per named field, with a skipped field and an empty helper"
+input = "struct AppState { token: AuthToken, #[from_ref()] pool: Pool, #[from_ref(skip,)] secret: Secret }"
+contains = [
+    "::axum::extract::FromRef<AppState>forAuthToken",
+    "::axum::extract::FromRef<AppState>forPool",
+    "fnfrom_ref(state:&AppState)->Self",
+]
+excludes = ["FromRef<AppState>forSecret"]
+notes = ["from_ref from_ref", "from_ref from_ref", "skip skip"]
+
+[[case]]
+export = "FromRef"
+name = "tuple field types and cfg-gated skip"
+input = '''struct AppState(#[cfg_attr(feature = "omit_pool", from_ref(skip))] Pool, &'static str);'''
+features = ["omit_pool"]
+contains = ["::axum::extract::FromRef<AppState>for&'staticstr"]
+excludes = ["FromRef<AppState>forPool"]
+notes = ["from_ref from_ref", "skip skip"]
+
+[[case]]
+export = "FromRef"
+name = "invalid helper only prevents an implementation for its field"
+input = "struct AppState { #[from_ref(ignore)] secret: Secret, auth: AuthToken }"
+contains = ["FromRef<AppState>forAuthToken"]
+excludes = ["FromRef<AppState>forSecret"]
+notes = ["from_ref from_ref"]
+
+[[case]]
+export = "FromRef"
+name = "the derive rejects generic structs"
+input = "struct AppState<T>(T);"
+excludes = ["FromRef"]
+
+[[case]]
+export = "FromRef"
+name = "enum variants are not state fields"
+input = "enum AppState { Pool(Pool) }"
+excludes = ["FromRef"]
+
+[[case]]
+export = "debug_handler"
+name = "handler keeps its written body with an explicit state type"
+input = "pub async fn handler(State(pool): State<Pool>) -> String { pool.name() }"
+args = "state = crate::AppState<Pool, Config>,"
+forward = true
+reads = ["ty crate::AppState<Pool, Config>"]
+notes = ["state state"]
+
+[[case]]
+export = "debug_handler"
+name = "default state keeps the handler"
+input = "async fn handler() {}"
+forward = true
+
+[[case]]
+export = "debug_handler"
+name = "other keys do not name the state type"
+input = "async fn handler() {}"
+args = "body = Obsolete"
+forward = true
+
+[[case]]
+export = "debug_handler"
+name = "attribute does not expand a struct"
+input = "struct AppState;"
+args = "state = AppState"
+miss = true
+
+[[case]]
+export = "debug_middleware"
+name = "explicit state checks extractors and keeps the middleware function"
+input = "async fn auth(req: Request, next: Next) -> Response { next.run(req).await }"
+args = "state = crate::AppState"
+forward = true
+reads = ["ty crate::AppState"]
+notes = ["middleware_state state"]
+
+[[case]]
+export = "FromRequest"
+name = "default generic state for regular extractors"
+input = "struct Extractor { bytes: axum::body::Bytes }"
+contains = ["impl<S>::axum::extract::FromRequest<S>forExtractor", "typeRejection=::axum::response::Response", "asyncfnfrom_request"]
+
+[[case]]
+export = "FromRequestParts"
+name = "explicit state and rejection take precedence"
+input = """
+#[from_request(rejection(CustomRejection), state(crate::AppState))]
+struct Extractor(Option<State<UserState>>);
+"""
+contains = ["::axum::extract::FromRequestParts<crate::AppState>forExtractor", "typeRejection=CustomRejection", "asyncfnfrom_request_parts"]
+reads = ["ty CustomRejection", "ty crate::AppState"]
+notes = ["rejection rejection", "request_state state"]
+
+[[case]]
+export = "FromRequestParts"
+name = "a direct State extractor supplies the inferred state type"
+input = "struct Extractor { state: axum::extract::State<AppState> }"
+contains = ["::axum::extract::FromRequestParts<AppState>forExtractor"]
+
+[[case]]
+export = "FromRequest"
+name = "a unit extractor never reads the request"
+input = "struct Extractor;"
+contains = ["::axum::extract::FromRequest<S>forExtractor", "typeRejection=::core::convert::Infallible"]
+
+[[case]]
+export = "FromRequest"
+name = "JSON delegation binds the container extractor"
+input = "#[from_request(via(axum::Json))] struct Extractor { field: u64 }"
+contains = ["impl<S>::axum::extract::FromRequest<S>forExtractor", "axum::Json<Self>:::axum::extract::FromRequest<S>", "typeRejection=::axum::response::Response"]
+reads = ["ty axum::Json"]
+notes = ["via via"]
+
+[[case]]
+export = "FromRequestParts"
+name = "conflicting inferred state types do not produce an implementation"
+input = "struct Extractor(State<One>, State<Two>);"
+excludes = ["impl"]
+
+[[case]]
+export = "TypedPath"
+name = "static route exposes the path constant, formatting, and status rejection"
+input = '#[typed_path("/health")] struct Health;'
+contains = ["::axum_extra::routing::TypedPathforHealth", '''constPATH:&'staticstr="/health"''', "::std::fmt::DisplayforHealth", "typeRejection=::axum::http::StatusCode"]
+notes = ['typed_path "/health"']
+
+[[case]]
+export = "TypedPath"
+name = "route with named captures and a custom rejection"
+input = '#[typed_path("/users/{id}", rejection(ParseError))] struct User { id: u64 }'
+contains = ["::axum_extra::routing::TypedPathforUser", "::axum::extract::FromRequestParts<S>forUser", "typeRejection=ParseError"]
+reads = ["ty ParseError"]
+notes = ['typed_path "/users/{id}"', "rejection rejection"]
+
+[[case]]
+export = "TypedPath"
+name = "route needs a path template"
+input = "struct Health;"
+excludes = ["impl"]
+
+[[case]]
+export = "FromRequestParts"
+name = "query delegation keeps the explicitly selected rejection"
+input = "#[from_request(via(axum::extract::Query), rejection(QueryRejection), state(AppState))] struct Extractor { page: u64 }"
+contains = ["::axum::extract::FromRequestParts<AppState>forExtractor", "axum::extract::Query<Self>:::axum::extract::FromRequestParts<AppState>", "QueryRejection:::core::convert::From<", "typeRejection=QueryRejection"]
+reads = ["ty axum::extract::Query", "ty QueryRejection", "ty AppState"]
+notes = ["via via", "rejection rejection", "request_state state"]
+
+[[case]]
+export = "FromRequest"
+name = "state delegation stays unknown until its marker can be represented"
+input = "#[from_request(via(axum::extract::State))] struct AppState;"
+excludes = ["impl"]
+reads = ["ty axum::extract::State"]
+notes = ["via via"]

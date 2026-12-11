@@ -1,0 +1,83 @@
+macro_rules! FromZeros {
+    derive() ($d:enum_item) => {
+        ${let [] = d.options(zerocopy, (crate = $path:literal))
+          when none {
+              for field in d.all_fields
+              for invariant in field.options(zerocopy, (invariant($($expr:tt)*)))
+          }
+          let [_] = d.attrs(repr)
+          let [repr] = d.attrs(#[repr($mode:ident $(,)?)])
+          let [_] = repr.mode.entries((C), (u8), (i8), (u16), (i16), (u32), (i32),
+                                         (u64), (i64), (u128), (i128), (usize), (isize))
+          let [] = d.all_fields
+          when any { for v in d.variants }
+          let zero = match d.name {
+              _ => {
+                  ${when none {
+                        for v in d.variants
+                        let explicit = match v.discriminant { () => {}; _ => { written }; }
+                        let [_] = explicit.entries((written))
+                    } { zero }}
+                  ${for v in d.variants
+                    let explicit = match v.discriminant { (= 0) => { zero }; _ => {}; }
+                    let [_] = explicit.entries((zero)) { zero }}
+              };
+          }
+          let [_] = zero.entries((zero))
+          let predicates = match d.where_clause {
+              (where $($rest:tt)*) => { $rest };
+              _ => {};
+          }
+          {
+              unsafe impl ${d.impl_generics} ::zerocopy::TryFromBytes for ${d.name}${d.type_generics}
+              where
+                  ${for field in d.all_fields { ${field.ty}: ::zerocopy::TryFromBytes, }}
+                  $predicates
+              {}
+              unsafe impl ${d.impl_generics} ::zerocopy::FromZeros for ${d.name}${d.type_generics}
+              where
+                  ${for field in d.all_fields { ${field.ty}: ::zerocopy::FromZeros, }}
+                  $predicates
+              {}
+          }}
+    } reads {
+        ${for option in d.options(zerocopy, ($key:ident = $path:literal))
+          for key in option.key.entries((crate)) {
+            note(${key.head}, runtime);
+            path_in_string(${option.path}, module);
+        }}
+        ${for option in d.options(zerocopy, ($key:ident = $value:literal))
+          for key in option.key.entries((on_error)) { note(${key.head}, on_error); }}
+    };
+    derive() ($d:struct_or_enum) => {
+        ${let [] = d.options(zerocopy, (crate = $path:literal))
+          when none {
+              for field in d.all_fields
+              for invariant in field.options(zerocopy, (invariant($($expr:tt)*)))
+          }
+          let predicates = match d.where_clause {
+              (where $($rest:tt)*) => { $rest };
+              _ => {};
+          }
+          {
+              unsafe impl ${d.impl_generics} ::zerocopy::TryFromBytes for ${d.name}${d.type_generics}
+              where
+                  ${for field in d.all_fields { ${field.ty}: ::zerocopy::TryFromBytes, }}
+                  $predicates
+              {}
+              unsafe impl ${d.impl_generics} ::zerocopy::FromZeros for ${d.name}${d.type_generics}
+              where
+                  ${for field in d.all_fields { ${field.ty}: ::zerocopy::FromZeros, }}
+                  $predicates
+              {}
+          }}
+    } reads {
+        ${for option in d.options(zerocopy, ($key:ident = $path:literal))
+          for key in option.key.entries((crate)) {
+            note(${key.head}, runtime);
+            path_in_string(${option.path}, module);
+        }}
+        ${for option in d.options(zerocopy, ($key:ident = $value:literal))
+          for key in option.key.entries((on_error)) { note(${key.head}, on_error); }}
+    };
+}

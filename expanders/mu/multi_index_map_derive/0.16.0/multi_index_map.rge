@@ -1,0 +1,140 @@
+macro_rules! MultiIndexMap {
+    derive() ($d:named_struct) => {
+        ${let map = match d.name { _ => { ${concat(MultiIndex, ${d.name}, Map)} }; }
+          let iterator = match d.name { _ => { ${concat(${d.name}, IterMut)} }; }
+          let projection = match d.type_generics {
+            () => {
+                ${for helper in d.attrs(#[multi_index_derive($($traits:tt)*)])
+                  for option in helper.traits.entries(($bound:ident))
+                  let attribute = match option.bound {
+                      (Default) => {};
+                      _ => { #[derive(${option.bound})] };
+                  } { $attribute }}
+                ${d.vis} struct $map {
+                    _store: ::multi_index_map::slab::Slab<${d.name}>,
+                }
+
+                impl ::core::default::Default for $map {
+                    fn default() -> Self { Self { _store: ::multi_index_map::slab::Slab::default() } }
+                }
+
+                ${d.vis} struct $iterator<'a>(::multi_index_map::slab::IterMut<'a, ${d.name}>);
+
+                impl<'a> ::core::iter::Iterator for $iterator<'a> {
+                    type Item = (${for field in d.fields let [] = field.attrs(multi_index) { &'a mut ${field.ty}, }});
+
+                    fn next(&mut self) -> Option<Self::Item> {
+                        self.0.next().map(|(_, item)| {
+                            (${for field in d.fields let [] = field.attrs(multi_index) { &mut item.${field.name}, }})
+                        })
+                    }
+                }
+
+                impl<'a> ::core::iter::DoubleEndedIterator for $iterator<'a> {
+                    fn next_back(&mut self) -> Option<Self::Item> {
+                        self.0.next_back().map(|(_, item)| {
+                            (${for field in d.fields let [] = field.attrs(multi_index) { &mut item.${field.name}, }})
+                        })
+                    }
+                }
+
+                impl<'a> ::core::iter::ExactSizeIterator for $iterator<'a> {
+                    fn len(&self) -> usize { self.0.len() }
+                }
+
+                impl<'a> ::core::iter::FusedIterator for $iterator<'a> {}
+
+                impl $map {
+                    ${d.vis} fn with_capacity(capacity: usize) -> Self {
+                        Self { _store: ::multi_index_map::slab::Slab::with_capacity(capacity) }
+                    }
+                    ${d.vis} fn capacity(&self) -> usize { self._store.capacity() }
+                    ${d.vis} fn len(&self) -> usize { self._store.len() }
+                    ${d.vis} fn is_empty(&self) -> bool { self._store.is_empty() }
+                    ${d.vis} fn reserve(&mut self, additional: usize) { self._store.reserve(additional); }
+                    ${d.vis} fn shrink_to_fit(&mut self) { self._store.shrink_to_fit(); }
+                    ${d.vis} fn clear(&mut self) { self._store.clear(); }
+
+                    ${d.vis} fn try_insert(&mut self, elem: ${d.name}) -> Result<&${d.name}, ::multi_index_map::UniquenessError<${d.name}>> {
+                        unimplemented!()
+                    }
+                    ${d.vis} fn insert(&mut self, elem: ${d.name}) -> &${d.name} {
+                        self.try_insert(elem).expect("Unable to insert element")
+                    }
+                    ${d.vis} fn iter(&self) -> ::multi_index_map::slab::Iter<${d.name}> {
+                        self._store.iter()
+                    }
+                    ${d.vis} fn iter_mut(&mut self) -> $iterator<'_> {
+                        $iterator(self._store.iter_mut())
+                    }
+
+                    ${for field in d.fields
+                      for option in field.options(multi_index, ($kind:ident))
+                      let key = match option.kind {
+                          (hashed_unique) => { ::std::hash::Hash + Eq + ?Sized };
+                          (hashed_non_unique) => { ::std::hash::Hash + Eq + ?Sized };
+                          (ordered_unique) => { Ord + ?Sized };
+                          (ordered_non_unique) => { Ord + ?Sized };
+                          _ => { ?Sized };
+                      }
+                      let result = match option.kind {
+                          (hashed_unique) => { Option };
+                          (ordered_unique) => { Option };
+                          _ => { Vec };
+                      }
+                      let update = match option.kind {
+                          (hashed_unique) => { FnOnce };
+                          (ordered_unique) => { FnOnce };
+                          _ => { FnMut };
+                      } {
+                        ${field.vis} fn ${concat(get_by_, ${field.name})}<Key>(&self, key: &Key) -> $result<&${d.name}>
+                        where ${field.ty}: ::std::borrow::Borrow<Key>, Key: $key
+                        {
+                            unimplemented!()
+                        }
+
+                        ${field.vis} fn ${concat(get_mut_by_, ${field.name})}<Key>(&mut self, key: &Key) -> $result<(
+                            ${for other in d.fields let [] = other.attrs(multi_index) { &mut ${other.ty}, }}
+                        )>
+                        where ${field.ty}: ::std::borrow::Borrow<Key>, Key: $key
+                        {
+                            unimplemented!()
+                        }
+
+                        ${field.vis} fn ${concat(remove_by_, ${field.name})}<Key>(&mut self, key: &Key) -> $result<${d.name}>
+                        where ${field.ty}: ::std::borrow::Borrow<Key>, Key: $key
+                        {
+                            unimplemented!()
+                        }
+
+                        ${field.vis} fn ${concat(update_by_, ${field.name})}<Key>(&mut self, key: &Key, f: impl $update(
+                            ${for other in d.fields let [] = other.attrs(multi_index) { &mut ${other.ty}, }}
+                        )) -> $result<&${d.name}>
+                        where ${field.ty}: ::std::borrow::Borrow<Key>, Key: $key
+                        {
+                            unimplemented!()
+                        }
+
+                        ${field.vis} fn ${concat(modify_by_, ${field.name})}<Key>(&mut self, key: &Key, f: impl $update(&mut ${d.name})) -> $result<&${d.name}>
+                        where ${field.ty}: ::std::borrow::Borrow<Key>, Key: $key
+                        {
+                            unimplemented!()
+                        }
+                    }}
+                }
+            };
+            _ => {};
+          } { $projection }}
+    } reads {
+        ${for field in d.fields
+          for option in field.options(multi_index, ($kind:ident))
+          let note = match option.kind {
+              (hashed_unique) => { note(${option.kind}, hashed_unique); };
+              (hashed_non_unique) => { note(${option.kind}, hashed_non_unique); };
+              (ordered_unique) => { note(${option.kind}, ordered_unique); };
+              (ordered_non_unique) => { note(${option.kind}, ordered_non_unique); };
+              _ => {};
+          } { $note }}
+        ${for attr in d.attrs(#[multi_index_hash($hash:path)]) { ty(${attr.hash}); }}
+    };
+}

@@ -1,0 +1,112 @@
+macro_rules! Dbg {
+    derive() ($d:named_struct) => {
+        ${when none {
+              for field in d.fields
+              for attr in field.attrs(#[dbg($($args:tt)*)])
+              for option in attr.args.entries(($written:meta))
+              let [] = option.written.entries((skip), (alias = $value:literal), (placeholder = $value:literal), (fmt = $value:literal))
+          }
+          let display = match d.name {
+              _ => {
+                  ${let [] = d.options(dbg, (alias = $value:literal)) { stringify!(${d.name}) }}
+                  ${let [alias] = d.options(dbg, (alias = $value:literal)) { ${alias.value} }}
+              };
+          }
+          {
+              impl ${d.impl_generics} ::std::fmt::Debug for ${d.name}${d.type_generics} ${d.where_clause} {
+                  fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+                      f.debug_struct(${display})
+                          ${for field in d.fields
+                            let [] = field.options(dbg, (skip))
+                            let label = match field.name {
+                                _ => {
+                                    ${let [] = field.options(dbg, (alias = $value:literal)) { stringify!(${field.name}) }}
+                                    ${let [alias] = field.options(dbg, (alias = $value:literal)) { ${alias.value} }}
+                                };
+                            }
+                            let output = match field.name {
+                                _ => {
+                                    ${let [] = field.options(dbg, (fmt = $value:literal))
+                                      let [] = field.options(dbg, (placeholder = $value:literal))
+                                      { &self.${field.name} }}
+                                    ${let [fmt] = field.options(dbg, (fmt = $value:literal)) {
+                                        &format_args!(${fmt.value}, self.${field.name})
+                                    }}
+                                    ${let [replacement] = field.options(dbg, (placeholder = $value:literal)) {
+                                        &format_args!(${replacement.value})
+                                    }}
+                                };
+                            }
+                            { .field(${label}, ${output}) }}
+                          .finish()
+                  }
+              }
+          }}
+    } reads {
+        ${for attr in d.attrs(#[dbg($($args:tt)*)])
+          for opt in attr.args.entries((alias = $value:literal)) {
+              note(${opt.head}, alias);
+          }}
+        ${for field in d.fields for attr in field.attrs(#[dbg($($args:tt)*)]) {
+            ${for opt in attr.args.entries((alias = $value:literal)) { note(${opt.head}, alias); }}
+            ${for opt in attr.args.entries((skip)) { note(${opt.head}, skip); }}
+            ${for opt in attr.args.entries((placeholder = $value:literal)) { note(${opt.head}, placeholder); }}
+            ${for opt in attr.args.entries((fmt = $value:literal)) { note(${opt.head}, fmt); }}
+            ${for opt in attr.args.entries((formatter = $path:literal)) {
+                note(${opt.head}, formatter);
+                path_in_string(${opt.path}, value);
+            }}
+        }}
+    };
+
+    derive() ($d:unit_struct) => {
+        ${let name = match d.name {
+              _ => {
+                  ${let [] = d.options(dbg, (alias = $value:literal)) { stringify!(${d.name}) }}
+                  ${let [alias] = d.options(dbg, (alias = $value:literal)) { ${alias.value} }}
+              };
+          } {
+              impl ${d.impl_generics} ::std::fmt::Debug for ${d.name}${d.type_generics} ${d.where_clause} {
+                  fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+                      f.debug_struct(${name}).finish()
+                  }
+              }
+          }}
+    } reads {
+        ${for attr in d.attrs(#[dbg($($args:tt)*)])
+          for opt in attr.args.entries((alias = $value:literal)) { note(${opt.head}, alias); }}
+    };
+
+    derive() ($d:enum_item) => {
+        ${when any { for v in d.variants }
+          when none {
+              for v in d.variants
+              let unit = match v {
+                  ($(#[$attr:meta])* $name:ident $(= $value:expr)?) => { supported };
+                  _ => {};
+              }
+              let [] = unit.entries((supported))
+          }
+          {
+              impl ${d.impl_generics} ::std::fmt::Debug for ${d.name}${d.type_generics} ${d.where_clause} {
+                  fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+                      match self {
+                          ${for v in d.variants
+                            let label = match v.name {
+                                _ => {
+                                    ${let [] = v.options(dbg, (alias = $value:literal)) { stringify!(${v.name}) }}
+                                    ${let [alias] = v.options(dbg, (alias = $value:literal)) { ${alias.value} }}
+                                };
+                            }
+                            { Self::${v.name} => write!(f, ${label}), }}
+                      }
+                  }
+              }
+          }}
+    } reads {
+        ${for v in d.variants for attr in v.attrs(#[dbg($($args:tt)*)])
+          for opt in attr.args.entries((alias = $value:literal)) {
+              note(${opt.head}, alias);
+          }}
+    };
+}

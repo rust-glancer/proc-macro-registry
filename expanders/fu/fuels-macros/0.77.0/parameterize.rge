@@ -1,0 +1,71 @@
+macro_rules! Parameterize {
+    derive() ($s:named_struct) => {
+        ${let [] = s.attrs(FuelsCorePath)
+          let [] = s.attrs(FuelsTypesPath)
+          let supported = match s.type_generics {
+              () => { yes };
+              (<$($types:ident),+>) => { yes };
+              _ => {};
+          }
+          let [_] = supported.entries((yes))
+          let storage = match s.name {
+              _ => {
+                  ${let [] = s.attrs(NoStd) { ::std }}
+                  ${when any { for opt in s.attrs(NoStd) } { ::alloc }}
+              };
+          }
+          {
+              impl ${s.impl_generics} ::fuels::core::traits::Parameterize for ${s.name}${s.type_generics} ${s.where_clause} {
+                  fn param_type() -> ::fuels::types::param_types::ParamType {
+                      ${let shape = match s.type_generics { () => { plain }; _ => {}; }
+                        let [_] = shape.entries((plain))
+                        {
+                            ::fuels::types::param_types::ParamType::Struct {
+                                name: $storage::string::String::from(::core::stringify!(${s.name})),
+                                fields: $storage::vec![
+                                    ${for f in s.fields let [] = f.attrs(#[Ignore]) sep(,) {
+                                        ($storage::string::String::from(::core::stringify!(${f.name})),
+                                         <${f.ty} as ::fuels::core::traits::Parameterize>::param_type())
+                                    }}
+                                ],
+                                generics: $storage::vec![],
+                            }
+                        }}
+                      ${let shape = match s.type_generics { () => {}; _ => { generic }; }
+                        let [_] = shape.entries((generic)) { unimplemented!() }}
+                  }
+              }
+          }}
+    } reads {
+        ${for opt in s.attrs(#[FuelsCorePath = $path:literal]) { path_in_string(${opt.path}, module); }}
+        ${for opt in s.attrs(#[FuelsTypesPath = $path:literal]) { path_in_string(${opt.path}, module); }}
+        ${for f in s.fields
+          for opt in f.attrs(#[$marker:ident])
+          let option = match opt.marker { (Ignore) => { found }; _ => {}; }
+          let [_] = option.entries((found)) { note(${opt.marker}, ignore); }}
+    };
+    derive() ($s:enum_item) => {
+        ${let [] = s.attrs(FuelsCorePath)
+          let [] = s.attrs(FuelsTypesPath)
+          let supported = match s.type_generics { () => { yes }; (<$($types:ident),+>) => { yes }; _ => {}; }
+          let [_] = supported.entries((yes))
+          when none {
+              for v in s.variants
+              let [] = v.attrs(#[Ignore])
+              let shape = match v {
+                  ($(#[$($attrs:tt)*])* $name:ident $(= $value:expr)?) => {};
+                  ($(#[$($attrs:tt)*])* $name:ident ($ty:ty $(,)?)) => {};
+                  _ => { unsupported };
+              }
+              let [_] = shape.entries((unsupported))
+          }
+          {
+              impl ${s.impl_generics} ::fuels::core::traits::Parameterize for ${s.name}${s.type_generics} ${s.where_clause} {
+                  fn param_type() -> ::fuels::types::param_types::ParamType { unimplemented!() }
+              }
+          }}
+    } reads {
+        ${for opt in s.attrs(#[FuelsCorePath = $path:literal]) { path_in_string(${opt.path}, module); }}
+        ${for opt in s.attrs(#[FuelsTypesPath = $path:literal]) { path_in_string(${opt.path}, module); }}
+    };
+}

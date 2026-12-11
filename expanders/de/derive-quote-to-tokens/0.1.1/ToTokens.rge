@@ -1,0 +1,49 @@
+macro_rules! ToTokens {
+    derive() ($record:named_struct) => {
+        #[automatically_derived]
+        impl ${record.impl_generics} ::quote::ToTokens for ${record.name}${record.type_generics} ${record.where_clause} {
+            fn to_tokens(&self, tokens: &mut ::proc_macro2::TokenStream) {
+                ${for field in record.fields {
+                    ::quote::ToTokens::to_tokens(&self.${field.name}, tokens);
+                }}
+            }
+        }
+    };
+
+    derive() ($record:tuple_struct) => {
+        #[automatically_derived]
+        impl ${record.impl_generics} ::quote::ToTokens for ${record.name}${record.type_generics} ${record.where_clause} {
+            fn to_tokens(&self, tokens: &mut ::proc_macro2::TokenStream) {
+                ${let [_] = record.fields { ::quote::ToTokens::to_tokens(&self.0, tokens); }}
+            }
+        }
+    };
+
+    derive() ($item:enum_item) => {
+        #[automatically_derived]
+        impl ${item.impl_generics} ::quote::ToTokens for ${item.name}${item.type_generics} ${item.where_clause} {
+            fn to_tokens(&self, tokens: &mut ::proc_macro2::TokenStream) {
+                match self {
+                    ${for variant in item.variants
+                      let branch = match variant {
+                          ($(#[$attr:meta])* $name:ident($ty:ty $(,)?)) => {
+                              Self::$name(value) => { ::quote::ToTokens::to_tokens(value, tokens); },
+                          };
+                          ($(#[$attr:meta])* $name:ident { $($fields:tt)* }) => {
+                              Self::$name { ${for field in variant.fields {
+                                  ${field.name}: ${concat(__quote_, ${field.name})},
+                              }} } => {
+                                  ${for field in variant.fields {
+                                      ::quote::ToTokens::to_tokens(${concat(__quote_, ${field.name})}, tokens);
+                                  }}
+                              },
+                          };
+                          _ => {};
+                      }
+                      { $branch }}
+                    _ => {},
+                }
+            }
+        }
+    };
+}

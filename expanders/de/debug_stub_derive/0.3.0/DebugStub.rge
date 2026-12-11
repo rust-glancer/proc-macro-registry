@@ -1,0 +1,57 @@
+macro_rules! DebugStub {
+    derive() ($s:named_struct) => {
+        impl ${s.impl_generics} ::std::fmt::Debug for ${s.name}${s.type_generics} ${s.where_clause} {
+            fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+                let mut f = f.debug_struct(stringify!(${s.name}));
+                ${for field in s.fields {
+                    ${let output = match field {
+                        _ => {
+                            ${let [override_text] = field.attrs(#[debug_stub = $swap:literal]) {
+                                f.field(stringify!(${field.name}), &format_args!("{}", ${override_text.swap}));
+                            }}
+                            ${let [replacement] = field.options(debug_stub, (some = $swap:literal)) {
+                                if self.${field.name}.is_some() {
+                                    f.field(stringify!(${field.name}), &Some(format_args!("{}", ${replacement.swap})));
+                                } else {
+                                    f.field(stringify!(${field.name}), &format_args!("None"));
+                                }
+                            }}
+                            ${when none { for attr in field.attrs(debug_stub) } {
+                                f.field(stringify!(${field.name}), &self.${field.name});
+                            }}
+                        };
+                    } { $output }}
+                }}
+                f.finish()
+            }
+        }
+    } reads {
+        ${for field in s.fields {
+            ${for attr in field.attrs(#[$key:ident = $value:literal])
+              let help = match attr.key {
+                  (debug_stub) => { note(${attr.key}, replacement); };
+                  _ => {};
+              } { $help }}
+            ${for attr in field.attrs(#[debug_stub($($args:tt)*)])
+              for opt in attr.args.entries(($key:ident = $value:literal))
+              let help = match opt.key {
+                  (some) => { note(${opt.key}, some); };
+                  (ok) => { note(${opt.key}, ok); };
+                  (err) => { note(${opt.key}, err); };
+                  _ => {};
+              } { $help }}
+        }}
+    };
+
+    derive() ($e:enum_item) => {
+        impl ${e.impl_generics} ::std::fmt::Debug for ${e.name}${e.type_generics} ${e.where_clause} {
+            fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+                match *self {
+                    ${for variant in e.variants {
+                        Self::${variant.name} { .. } => f.debug_struct(stringify!(${variant.name})).finish(),
+                    }}
+                }
+            }
+        }
+    };
+}

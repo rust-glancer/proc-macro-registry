@@ -1,0 +1,73 @@
+macro_rules! Service {
+    derive() ($item:named_struct) => {
+        ${when none { for attr in item.attrs(service) } {
+            impl ::summer::plugin::service::Service for ${item.name} {
+                fn build<R>(app: &R) -> ::summer::error::Result<Self>
+                where
+                    R: ::summer::plugin::ComponentRegistry + ::summer::config::ConfigRegistry,
+                {
+                    ${for field in item.fields {
+                        ${when any { for attr in field.attrs(#[inject(component)]) }
+                          let value = match field.ty.last_segment {
+                              (Option<$ty:ty $(,)?>) => { app.get_component::<$ty>() };
+                              _ => { app.try_get_component::<${field.ty}>()? };
+                          } {
+                              let ${field.name}: ${field.ty} = $value;
+                          }}
+                        ${when any { for attr in field.attrs(#[inject(config)]) } {
+                            let ${field.name}: ${field.ty} = app.get_config::<${field.ty}>()?;
+                        }}
+                        ${when none { for attr in field.attrs(inject) }
+                          let value = match field.ty.last_segment {
+                              (Option<$ty:ty $(,)?>) => { None };
+                              (LazyComponent<$ty:ty $(,)?>) => { ::summer::plugin::LazyComponent::<$ty>::new() };
+                              (ComponentRef<$ty:ty $(,)?>) => { app.try_get_component_ref::<$ty>()? };
+                              (ConfigRef<$ty:ty $(,)?>) => { ::summer::config::ConfigRef::new(app.get_config::<$ty>()?) };
+                              _ => { ::core::unimplemented!() };
+                          } {
+                              let ${field.name}: ${field.ty} = $value;
+                          }}
+                    }}
+                    ${for field in item.fields
+                      when none { for attr in field.attrs(#[inject(component)]) }
+                      when none { for attr in field.attrs(#[inject(config)]) }
+                      let [factory] = field.attrs(#[inject($create:expr)]) {
+                          let ${field.name}: ${field.ty} = ${factory.create};
+                      }}
+                    Ok(Self { ${for field in item.fields sep(,) { ${field.name} }} })
+                }
+            }
+
+            #[allow(non_camel_case_types)]
+            struct ${concat(__ServiceRegistrarFor_, ${item.name})};
+
+            impl ::summer::plugin::service::ServiceRegistrar for ${concat(__ServiceRegistrarFor_, ${item.name})} {
+                fn install_service(&self, app: &mut ::summer::app::AppBuilder) -> ::summer::error::Result<()> {
+                    use ::summer::plugin::MutableComponentRegistry;
+                    app.add_component(${item.name}::build(app)?);
+                    Ok(())
+                }
+            }
+
+            ::summer::submit_service!(${concat(__ServiceRegistrarFor_, ${item.name})});
+        }}
+        ${let [_] = item.options(service, (prototype))
+          when none { for field in item.fields for attr in field.attrs(inject) }
+          when none {
+              for field in item.fields
+              let implicit = match field.ty.last_segment {
+                  (LazyComponent<$ty:ty $(,)?>) => { yes };
+                  (ComponentRef<$ty:ty $(,)?>) => { yes };
+                  (ConfigRef<$ty:ty $(,)?>) => { yes };
+                  _ => {};
+              }
+              let [_] = implicit.entries((yes))
+          } {
+              impl ${item.impl_generics} ${item.name}${item.type_generics} ${item.where_clause} {
+                  pub fn build(${for field in item.fields sep(,) { ${field.name}: ${field.ty} }}) -> ::summer::error::Result<Self> {
+                      Ok(Self { ${for field in item.fields sep(,) { ${field.name} }} })
+                  }
+              }
+          }}
+    };
+}

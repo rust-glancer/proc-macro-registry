@@ -1,0 +1,53 @@
+macro_rules! message_bundle {
+    attr($($args:tt)*) ($item:unit_struct) => {
+        ${let valid = match args {
+              (resources = [$($r:tt)*], default_language = $language:literal $(,)?) => { supported };
+              (default_language = $language:literal, resources = [$($r:tt)*] $(,)?) => { supported };
+              _ => {};
+          }
+          let [_] = valid.entries((supported))
+          let [source] = args.entries((resources = [$($files:tt)*]))
+          let [fallback] = args.entries((default_language = $language:literal))
+          when any { for resource in source.files.entries((($file:literal, $lang:literal))) } {
+            #[doc(hidden)]
+            mod __resource_tracking {
+                ${for resource in source.files.entries((($file:literal, $lang:literal))) {
+                    const _: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/", ${resource.file}));
+                }}
+            }
+
+            #[derive(Debug, Clone)]
+            pub struct ${item.name} {
+                language: &'static str,
+                formatter: Option<::fluent_static::formatter::FormatterFn>,
+                use_isolating: bool,
+            }
+
+            impl ::fluent_static::LanguageAware for ${item.name} {
+                fn language_id(&self) -> &str { self.language }
+            }
+
+            impl ::fluent_static::MessageBundle for ${item.name} {
+                fn get(language_id: &str) -> Option<Self> {
+                    Self::supported_language_ids().iter().find(|id| **id == language_id)
+                        .map(|language| Self { language: *language, ..Self::default() })
+                }
+                fn default_language_id() -> &'static str { ${fallback.language} }
+                fn supported_language_ids() -> &'static [&'static str] { &[${for resource in source.files.entries((($file:literal, $lang:literal))) sep(,) { ${resource.lang} }}] }
+            }
+
+            impl ::core::default::Default for ${item.name} {
+                fn default() -> Self {
+                    Self { language: ${fallback.language}, formatter: None, use_isolating: true }
+                }
+            }
+
+            impl ${item.name} {
+                pub fn set_use_isolating(&mut self, value: bool) { self.use_isolating = value; }
+                pub fn set_value_formatter(&mut self, formatter_fn: Option<::fluent_static::formatter::FormatterFn>) {
+                    self.formatter = formatter_fn;
+                }
+            }
+        }}
+    };
+}

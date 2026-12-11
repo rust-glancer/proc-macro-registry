@@ -1,0 +1,201 @@
+macro_rules! Diagnostic {
+    derive() ($d:struct_or_enum) => {
+        ${let invalid = match d {
+            ($(#[$attr:meta])* $vis:vis enum $name:ident $($rest:tt)*) => {
+                ${for v in d.variants { ${when any { for _ in v.options(diagnostic, (transparent)) }
+  when none { let [_] = v.fields } { invalid, }} }}
+                ${when any { for _ in d.options(diagnostic, (transparent)) }
+                  for v in d.variants when none { let [_] = v.fields } { invalid, }}
+            };
+            _ => { ${when any { for _ in d.options(diagnostic, (transparent)) }
+  when none { let [_] = d.fields } { invalid, }} };
+        }
+        let [] = invalid.entries((invalid))
+        let attrs = match d {
+            _ => {
+                ${for attr in d.attrs(#[$head:ident($($args:tt)*)])
+                  let list = match attr.head {
+                      (diagnostic) => { (${attr.head} (${attr.args})), };
+                      _ => {};
+                  } { $list }}
+                ${let variants = match d {
+                    ($(#[$attr:meta])* $vis:vis enum $enum:ident $($tail:tt)*) => {
+                        ${for v in d.variants { ${for attr in v.attrs(#[$head:ident($($args:tt)*)])
+                  let list = match attr.head {
+                      (diagnostic) => { (${attr.head} (${attr.args})), };
+                      _ => {};
+                  } { $list }} }}
+                    };
+                    _ => {};
+                } { $variants }}
+            };
+        }
+        // A transparent wrapper forwards all methods to its single field.
+        let transparent = match d {
+            ($(#[$attr:meta])* $vis:vis struct $name:ident $($rest:tt)*) => {
+                ${let [_] = d.attrs(#[diagnostic(transparent)])
+                  let [field] = d.fields
+                  let member = match field {
+                      ($(#[$attr:meta])* $vis:vis $name:ident : $ty:ty) => { $name };
+                      _ => { 0 };
+                  }
+                  { $member }}
+            };
+            _ => {};
+        }
+        // Preserve the field spelling when a struct inherits help from it.
+        let help_field = match d {
+            ($(#[$attr:meta])* $vis:vis struct $name:ident $($rest:tt)*) => {
+                ${let [opt] = d.options(diagnostic, (forward($field:tt))) { (${opt.field}) }}
+            };
+            _ => {};
+        }
+        let flags = match attrs {
+            _ => {
+                ${for attr in attrs.entries((($key:ident ($($args:tt)*))))
+                  for opt in attr.args.entries((code($($args:tt)*)), (code = $lit:literal), (help($($args:tt)*)), (help = $lit:literal), (url($($args:tt)*)), (url = $lit:literal), (severity($($args:tt)*)), (severity = $lit:literal), (forward($member:tt)), (transparent))
+                  let flag = match opt.head {
+                      (transparent) => { forward };
+                      _ => { ${opt.head} };
+                  } { $flag, }}
+                ${when any { for f in d.all_fields for _ in f.attrs(source_code) } { source_code, }}
+                ${when any { for f in d.all_fields for _ in f.attrs(label) } { labels, }}
+                ${when any { for f in d.all_fields for _ in f.attrs(related) } { related, }}
+                ${when any { for f in d.all_fields for _ in f.attrs(help) } { help, }}
+                ${when any { for f in d.all_fields for _ in f.attrs(diagnostic_source) } { diagnostic_source, }}
+            };
+        } {
+            impl ${d.impl_generics} miette::Diagnostic for ${d.name}${d.type_generics} ${d.where_clause} {
+                ${for target in transparent.entries(($member:tt))
+                  let methods = match d.name {
+                      _ => {
+                          (code -> ::std::boxed::Box<dyn ::std::fmt::Display + '_>),
+                          (help -> ::std::boxed::Box<dyn ::std::fmt::Display + '_>),
+                          (url -> ::std::boxed::Box<dyn ::std::fmt::Display + '_>),
+                          (severity -> miette::Severity),
+                          (source_code -> &dyn miette::SourceCode),
+                          (labels -> ::std::boxed::Box<dyn ::std::iter::Iterator<Item = miette::LabeledSpan> + '_>),
+                          (related -> ::std::boxed::Box<dyn ::std::iter::Iterator<Item = &dyn miette::Diagnostic> + '_>),
+                          (diagnostic_source -> &dyn miette::Diagnostic),
+                      };
+                  }
+                  for method in methods.entries((($name:ident -> $ty:ty))) {
+                      fn ${method.name}(&self) -> ::core::option::Option<${method.ty}> {
+                          self.${target.member}.${method.name}()
+                      }
+                  }}
+                ${when none { for target in transparent.entries(($member:tt)) } {
+                    ${when any { for _ in flags.entries((code), (forward)) } {
+                        fn code(&self) -> ::core::option::Option<::std::boxed::Box<dyn ::std::fmt::Display + '_>> { unimplemented!() }
+                    }}
+                    ${when any { for _ in flags.entries((help), (forward)) } {
+                        fn help(&self) -> ::core::option::Option<::std::boxed::Box<dyn ::std::fmt::Display + '_>> {
+                            ${let body = match help_field {
+                                (($field:tt)) => {
+                                    ${when none { for _ in flags.entries((help)) } { self.$field.help() }}
+                                    ${when any { for _ in flags.entries((help)) } { unimplemented!() }}
+                                };
+                                _ => { unimplemented!() };
+                            } { $body }}
+                        }
+                    }}
+                    ${when any { for _ in flags.entries((url), (forward)) } {
+                        fn url(&self) -> ::core::option::Option<::std::boxed::Box<dyn ::std::fmt::Display + '_>> { unimplemented!() }
+                    }}
+                    ${when any { for _ in flags.entries((severity), (forward)) } {
+                        fn severity(&self) -> ::core::option::Option<miette::Severity> { unimplemented!() }
+                    }}
+                    ${when any { for _ in flags.entries((source_code), (forward)) } {
+                        fn source_code(&self) -> ::core::option::Option<&dyn miette::SourceCode> { unimplemented!() }
+                    }}
+                    ${when any { for _ in flags.entries((labels), (forward)) } {
+                        fn labels(&self) -> ::core::option::Option<::std::boxed::Box<dyn ::std::iter::Iterator<Item = miette::LabeledSpan> + '_>> { unimplemented!() }
+                    }}
+                    ${when any { for _ in flags.entries((related), (forward)) } {
+                        fn related(&self) -> ::core::option::Option<::std::boxed::Box<dyn ::std::iter::Iterator<Item = &dyn miette::Diagnostic> + '_>> { unimplemented!() }
+                    }}
+                    ${when any { for _ in flags.entries((diagnostic_source), (forward)) } {
+                        fn diagnostic_source(&self) -> ::core::option::Option<&dyn miette::Diagnostic> { unimplemented!() }
+                    }}
+                }}
+            }
+        }}
+    } reads {
+        ${let attrs = match d {
+            _ => {
+                ${for attr in d.attrs(#[$head:ident($($args:tt)*)])
+                  let list = match attr.head {
+                      (diagnostic) => { (${attr.head} (${attr.args})), };
+                      _ => {};
+                  } { $list }}
+                ${let variants = match d {
+                    ($(#[$attr:meta])* $vis:vis enum $enum:ident $($tail:tt)*) => {
+                        ${for v in d.variants { ${for attr in v.attrs(#[$head:ident($($args:tt)*)])
+                  let list = match attr.head {
+                      (diagnostic) => { (${attr.head} (${attr.args})), };
+                      _ => {};
+                  } { $list }} }}
+                    };
+                    _ => {};
+                } { $variants }}
+            };
+        }
+        for attr in attrs.entries((($key:ident ($($args:tt)*)))) {
+            note(${attr.key}, diagnostic);
+            ${for opt in attr.args.entries((code($($args:tt)*)), (code = $lit:literal), (help($($args:tt)*)), (help = $lit:literal), (url($($args:tt)*)), (url = $lit:literal), (severity($($args:tt)*)), (severity = $lit:literal), (forward($member:tt)), (transparent))
+              let help = match opt.head {
+                  (code) => { note(${opt.head}, code); };
+                  (help) => { note(${opt.head}, help); };
+                  (url) => { note(${opt.head}, url); };
+                  (severity) => { note(${opt.head}, severity); };
+                  (forward) => { note(${opt.head}, forward); };
+                  (transparent) => { note(${opt.head}, transparent); };
+                  _ => {};
+              } { $help }}
+            ${for opt in attr.args.entries((url($value:ident)))
+              let help = match opt.value {
+                  (docsrs) => { note(${opt.value}, docsrs); };
+                  _ => {};
+              } { $help }}
+            ${for opt in attr.args.entries((severity($level:ident)), (severity($level:literal)), (severity = $level:literal))
+              let help = match opt.level {
+                  (error) => { note(${opt.level}, severity_error, miette::Severity::Error); };
+                  (Error) => { note(${opt.level}, severity_error, miette::Severity::Error); };
+                  (err) => { note(${opt.level}, severity_error, miette::Severity::Error); };
+                  ("error") => { note(${opt.level}, severity_error, miette::Severity::Error); };
+                  ("Error") => { note(${opt.level}, severity_error, miette::Severity::Error); };
+                  ("err") => { note(${opt.level}, severity_error, miette::Severity::Error); };
+                  (warning) => { note(${opt.level}, severity_warning, miette::Severity::Warning); };
+                  (Warning) => { note(${opt.level}, severity_warning, miette::Severity::Warning); };
+                  (warn) => { note(${opt.level}, severity_warning, miette::Severity::Warning); };
+                  ("warning") => { note(${opt.level}, severity_warning, miette::Severity::Warning); };
+                  ("Warning") => { note(${opt.level}, severity_warning, miette::Severity::Warning); };
+                  ("warn") => { note(${opt.level}, severity_warning, miette::Severity::Warning); };
+                  (advice) => { note(${opt.level}, severity_advice, miette::Severity::Advice); };
+                  (Advice) => { note(${opt.level}, severity_advice, miette::Severity::Advice); };
+                  (adv) => { note(${opt.level}, severity_advice, miette::Severity::Advice); };
+                  (info) => { note(${opt.level}, severity_advice, miette::Severity::Advice); };
+                  ("advice") => { note(${opt.level}, severity_advice, miette::Severity::Advice); };
+                  ("Advice") => { note(${opt.level}, severity_advice, miette::Severity::Advice); };
+                  ("adv") => { note(${opt.level}, severity_advice, miette::Severity::Advice); };
+                  ("info") => { note(${opt.level}, severity_advice, miette::Severity::Advice); };
+                  _ => {};
+              } { $help }}
+        }}
+        ${for f in d.all_fields for attr in f.attrs(#[$key:ident $($args:tt)*])
+          let help = match attr.key {
+              (source_code) => { note(${attr.key}, source_code); };
+              (label) => { note(${attr.key}, label); };
+              (related) => { note(${attr.key}, related); };
+              (help) => { note(${attr.key}, help); };
+              (diagnostic_source) => { note(${attr.key}, diagnostic_source); };
+              _ => {};
+          } { $help }}
+        ${for f in d.all_fields for attr in f.attrs(#[label($flag:ident $($args:tt)*)])
+          let help = match attr.flag {
+              (primary) => { note(${attr.flag}, primary); };
+              (collection) => { note(${attr.flag}, collection); };
+              _ => {};
+          } { $help }}
+    };
+}

@@ -1,0 +1,46 @@
+macro_rules! CheckedBitPattern {
+    derive() ($d:enum_item) => {
+        ${let [] = d.all_fields
+          when none {
+              for v in d.variants
+              let unexpected = match v {
+                  ($(#[$attr:meta])* $name:ident $(= $value:expr)?) => {};
+                  _ => { data_variant };
+              }
+              let [_] = unexpected.entries((data_variant))
+          }
+          let [] = d.attrs(bytemuck)
+          let [_] = d.attrs(repr)
+          let [repr] = d.attrs(#[repr($integer:ident $(,)?)])
+          let [_] = repr.integer.entries((u8), (u16), (u32), (u64), (u128), (usize),
+                                          (i8), (i16), (i32), (i64), (i128), (isize))
+          {
+              unsafe impl ::bytemuck::CheckedBitPattern for ${d.name} {
+                  type Bits = ${repr.integer};
+                  fn is_valid_bit_pattern(bits: &Self::Bits) -> bool { unimplemented!() }
+              }
+          }}
+    };
+    derive() ($d:named_struct) => {
+        ${let [_] = d.attrs(repr)
+          let [repr] = d.attrs(#[repr($mode:ident $(,)?)])
+          let [_] = repr.mode.entries((C), (transparent))
+          let type_params = match d.type_generics {
+              () => { concrete };
+              _ => {};
+          }
+          let [_] = type_params.entries((concrete))
+          {
+              #[repr(${repr.mode})]
+              #[derive(Clone, Copy, ::bytemuck::AnyBitPattern)]
+              pub struct ${concat(${d.name}, Bits)} {
+                  ${for f in d.fields { ${f.name}: <${f.ty} as ::bytemuck::CheckedBitPattern>::Bits, }}
+              }
+
+              unsafe impl ::bytemuck::CheckedBitPattern for ${d.name} {
+                  type Bits = ${concat(${d.name}, Bits)};
+                  fn is_valid_bit_pattern(bits: &Self::Bits) -> bool { unimplemented!() }
+              }
+          }}
+    };
+}

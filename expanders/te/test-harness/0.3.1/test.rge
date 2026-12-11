@@ -1,0 +1,53 @@
+macro_rules! test {
+    attr() ($f:item) => {
+        #[::core::prelude::v1::test]
+        $f
+    };
+
+    attr($($args:tt)+) ($f:fn_item) => {
+        ${let harness = match args {
+              (harness = $path:path) => { $path };
+              (harness) => { harness };
+              _ => {};
+          }
+          let [_] = harness.entries(($path:path))
+          let signature = match f {
+              ($(#[$attrs:meta])* $vis:vis fn $name:ident $params:tt -> $ret:ty $body:block) => {
+                  () $params (-> $ret) $body
+              };
+              ($(#[$attrs:meta])* $vis:vis fn $name:ident $params:tt $body:block) => {
+                  () $params () $body
+              };
+              ($(#[$attrs:meta])* $vis:vis async fn $name:ident $params:tt -> $ret:ty $body:block) => {
+                  (async) $params (-> $ret) $body
+              };
+              ($(#[$attrs:meta])* $vis:vis async fn $name:ident $params:tt $body:block) => {
+                  (async) $params () $body
+              };
+              _ => {};
+          }
+          let rewritten = match signature {
+              (($($qualifiers:tt)*) $params:tt ($($ret:tt)*) $body:block) => {
+                  #[::core::prelude::v1::test]
+                  ${f.outer_attrs}
+                  ${f.vis} fn ${f.name}()
+                      ${when none { for attr in f.attrs(should_panic) } { -> impl ::std::process::Termination }}
+                  {
+                      $qualifiers fn ${f.name} $params $ret $body
+                      $harness(${f.name})
+                  }
+              };
+              _ => { $f };
+          }
+          { $rewritten }}
+    } reads {
+        ${for opt in args.entries((harness = $path:path)) {
+            note(${opt.head}, harness);
+            expr(${opt.path});
+        }}
+        ${for opt in args.entries((harness)) {
+            note(${opt.head}, harness);
+            expr(${opt.head});
+        }}
+    };
+}

@@ -1,0 +1,43 @@
+macro_rules! arguments {
+    ([$params:expr] mandatory(1): literal, optional($name:literal): literal $(,)?) => {{
+        let mut rules = crate::parse::macros::ArgRules::new();
+
+        {
+            fn position<'a>(pattern: &Box<dyn crate::parse::macros::ArgMatcher + 'a>) -> bool {
+                matches!(pattern.into(), Some(1))
+            }
+            rules.register(position, crate::parse::macros::Arg::Mandatory(
+                crate::parse::macros::ArgType::Literal(vec![])
+            ));
+        }
+
+        {
+            fn position<'a>(pattern: &Box<dyn crate::parse::macros::ArgMatcher + 'a>) -> bool {
+                matches!(pattern.into(), Some($name))
+            }
+            rules.register(position, crate::parse::macros::Arg::Optional(
+                crate::parse::macros::ArgType::Literal(vec![])
+            ));
+        }
+
+        #[derive(Clone, Debug)]
+        struct Arguments<'a> {
+            number: ((), crate::parse::parser::Node<'a>),
+            ${concat($name, "")}: Option<crate::parse::parser::Node<'a>>,
+            rest: (),
+        }
+
+        let parser_result = crate::parse::macros::ArgParser::new(rules, &node, $params);
+        match parser_result {
+            Ok(parser) => {
+                let required: crate::parse::parser::Node<'_> = (*parser.get(1)?).clone().try_into()
+                    .expect("node type-checked but unwrap failed");
+                let optional: Option<crate::parse::parser::Node<'_>> = parser.get_optional($name).map(|value| {
+                    (*value).clone().try_into().expect("node type-checked but unwrap failed")
+                });
+                Ok((parser, Arguments { number: ((), required), ${concat($name, "")}: optional, rest: () }))
+            }
+            Err(error) => Err(error),
+        }
+    }};
+}

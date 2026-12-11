@@ -1,0 +1,43 @@
+macro_rules! DerefMut {
+    derive() ($s:struct_or_enum) => {
+        ${let chosen = match s {
+            _ => {
+                ${when any { for f in s.fields let [_] = f.attrs(#[deref_mut]) }
+                  for f in s.fields let [_] = f.attrs(#[deref_mut]) { (${f.ty}), }}
+                ${when none { for f in s.fields let [_] = f.attrs(#[deref_mut]) }
+                  for f in s.fields let [] = f.options(deref_mut, (ignore))
+                  let [] = f.options(deref_mut, (skip))
+                  let [] = f.options(deref_mut, (forward))
+                  { (${f.ty}), }}
+            };
+        }
+        let [field] = chosen.entries((($ty:ty)))
+        {
+            ${let mode = match s {
+                _ => {
+                    ${let [] = s.attrs(deref_mut) { direct }}
+                    ${let [_] = s.attrs(#[deref_mut(forward)]) { forward }}
+                };
+            }
+            let implementation = match mode {
+                (direct) => {
+                    impl ${s.impl_generics} ::core::ops::DerefMut for ${s.name}${s.type_generics} ${s.where_clause} {
+                        fn deref_mut(&mut self) -> &mut Self::Target { unimplemented!() }
+                    }
+                };
+                (forward) => {
+                    impl ${s.impl_generics} ::core::ops::DerefMut for ${s.name}${s.type_generics} where ${field.ty}: ::core::ops::DerefMut,
+                        ${let bounds = match s.where_clause { (where $($tail:tt)*) => { $tail }; _ => {}; } { $bounds }} {
+                        fn deref_mut(&mut self) -> &mut Self::Target { unimplemented!() }
+                    }
+                };
+                _ => {};
+            } { $implementation }}
+        }}
+    } reads {
+        ${for a in s.attrs(#[deref_mut($($opts:tt)*)])
+          for opt in a.opts.entries((forward)) { note(${opt.head}, forward); }}
+        ${for f in s.all_fields for a in f.attrs(#[deref_mut($($opts:tt)*)])
+          for opt in a.opts.entries((ignore), (skip)) { note(${opt.head}, skip_field); }}
+    };
+}

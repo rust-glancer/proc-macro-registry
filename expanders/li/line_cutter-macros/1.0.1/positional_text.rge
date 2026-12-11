@@ -1,0 +1,56 @@
+macro_rules! PositionalText {
+    derive() (
+        $(#[$attr:meta])* $vis:vis struct $name:ident {
+            $(
+                #[positional_field(start = $start:literal, size = $size:literal $(,)?)]
+                $field_vis:vis $field:ident: String
+            ),+ $(,)?
+        }
+    ) => {
+        #[automatically_derived]
+        impl line_cutter::PositionalEncoded for $name {
+            fn decode(s: &str) -> Result<Self, line_cutter::DecodeError> {
+                let record_len = [$($start - 1 + $size),*].into_iter().max().unwrap_or(0);
+                let mut chars: Vec<char> = s.chars().collect();
+                if chars.len() > record_len {
+                    return Err(line_cutter::DecodeError {
+                        start: 0,
+                        end: chars.len(),
+                        input_value: s.to_string(),
+                        field_name: None,
+                        record_name: Some(stringify!($name).to_string()),
+                        error: format!("Invalid record length. Expected {} but found {}.", record_len, chars.len()),
+                    });
+                }
+                chars.resize(record_len, ' ');
+                Ok(Self {
+                    $(
+                        $field: {
+                            let text: String = chars[$start - 1..$start - 1 + $size].iter().collect();
+                            text.trim().to_string()
+                        },
+                    )*
+                })
+            }
+
+            fn encode(&self) -> String {
+                let mut result = String::new();
+                $(result.push_str(&format!("{:<width$}", self.$field, width = $size));)*
+                result
+            }
+
+            fn validate(&self) -> Result<(), Vec<line_cutter::ValidationError>> {
+                let mut errors = Vec::new();
+                $(
+                    if self.$field.len() > $size {
+                        errors.push(line_cutter::ValidationError {
+                            field_name: stringify!($field).to_string(),
+                            message: format!("max length is {} but found {}", $size, self.$field.len()),
+                        });
+                    }
+                )*
+                if errors.is_empty() { Ok(()) } else { Err(errors) }
+            }
+        }
+    };
+}

@@ -1,0 +1,112 @@
+macro_rules! make_ule {
+    attr($($args:tt)*) ($d:struct_or_enum) => {
+        $d
+
+        ${let [info] = args.entries(($output:ident))
+          let concrete = match d.type_generics { () => { yes }; _ => {}; }
+          let [_] = concrete.entries((yes))
+          let repr = match d.name {
+              _ => {
+                  ${let [field] = d.fields { transparent }}
+                  ${when any { for field in d.fields }
+                    let count = match d.name { _ => { ${for field in d.fields { @ }} }; }
+                    let multiple = match count { (@ @ $($rest:tt)*) => { yes }; _ => {}; }
+                    let [_] = multiple.entries((yes))
+                    { C, packed }}
+              };
+          }
+          let declaration = match d {
+              ($(#[$attr:meta])* $vis:vis struct $name:ident {$($rest:tt)*}) => {
+                  ${when any { for field in d.fields } {
+                      #[repr($repr)]
+                      #[derive(Copy, Clone, PartialEq, Eq)]
+                      ${d.vis} struct ${info.output} {
+                          ${for field in d.fields { ${field.vis} ${field.name}: <${field.ty} as zerovec::ule::AsULE>::ULE, }}
+                      }
+                  }}
+              };
+              ($(#[$attr:meta])* $vis:vis struct $name:ident ($($rest:tt)*);) => {
+                  ${when any { for field in d.fields } {
+                      #[repr($repr)]
+                      #[derive(Copy, Clone, PartialEq, Eq)]
+                      ${d.vis} struct ${info.output}(${for field in d.fields sep(,) { ${field.vis} <${field.ty} as zerovec::ule::AsULE>::ULE }});
+                  }}
+              };
+              ($(#[$attr:meta])* $vis:vis enum $name:ident {$($rest:tt)*}) => {
+                  ${let [_] = d.options(repr, (u8))
+                    when any { for variant in d.variants }
+                    when none { for variant in d.variants for field in variant.fields }
+                    when none {
+                        for variant in d.variants
+                        let literal = match variant.discriminant { (= $n:literal) => { yes }; _ => {}; }
+                        let [] = literal.entries((yes))
+                    }
+                    {
+                        #[repr(transparent)]
+                        #[derive(Copy, Clone, PartialEq, Eq)]
+                        ${d.vis} struct ${info.output}(u8);
+
+                        impl ${d.name} {
+                            pub(crate) fn new_from_u8(value: u8) -> Option<Self> { unimplemented!() }
+                        }
+                    }}
+              };
+              _ => {};
+          }
+          let generated = match declaration { () => {}; _ => { yes }; }
+          let [_] = generated.entries((yes))
+          {
+              $declaration
+
+              unsafe impl zerovec::ule::ULE for ${info.output} {
+                  fn validate_bytes(bytes: &[u8]) -> Result<(), zerovec::ule::UleError> { unimplemented!() }
+              }
+
+              impl zerovec::ule::AsULE for ${d.name} {
+                  type ULE = ${info.output};
+                  fn to_unaligned(self) -> Self::ULE { unimplemented!() }
+                  fn from_unaligned(unaligned: Self::ULE) -> Self { unimplemented!() }
+              }
+
+              ${when none {
+                  for attr in d.attrs(#[zerovec::skip_derive($($choices:tt)*)])
+                  for opt in attr.choices.entries((ZeroMapKV))
+              } {
+                  impl<'a> zerovec::maps::ZeroMapKV<'a> for ${d.name} {
+                      type Container = zerovec::ZeroVec<'a, ${d.name}>;
+                      type Slice = zerovec::ZeroSlice<${d.name}>;
+                      type GetType = ${info.output};
+                      type OwnedType = ${d.name};
+                  }
+              }}
+
+              ${when none {
+                  for attr in d.attrs(#[zerovec::skip_derive($($choices:tt)*)])
+                  for opt in attr.choices.entries((Ord))
+              } {
+                  impl core::cmp::PartialOrd for ${info.output} {
+                      fn partial_cmp(&self, other: &Self) -> Option<core::cmp::Ordering> { unimplemented!() }
+                  }
+                  impl core::cmp::Ord for ${info.output} {
+                      fn cmp(&self, other: &Self) -> core::cmp::Ordering { unimplemented!() }
+                  }
+              }}
+
+              ${when any {
+                  for attr in d.attrs(#[zerovec::derive($($choices:tt)*)])
+                  for opt in attr.choices.entries((Debug))
+              } {
+                  impl core::fmt::Debug for ${info.output} {
+                      fn fmt(&self, f: &mut core::fmt::Formatter) -> core::fmt::Result { unimplemented!() }
+                  }
+              }}
+          }}
+    } reads {
+        ${for opt in d.attrs(#[zerovec::$key:ident($($args:tt)*)])
+          let help = match opt.key {
+              (skip_derive) => { note(${opt.key}, skip_derive); };
+              (derive) => { note(${opt.key}, extra_derive); };
+              _ => {};
+          } { $help }}
+    };
+}

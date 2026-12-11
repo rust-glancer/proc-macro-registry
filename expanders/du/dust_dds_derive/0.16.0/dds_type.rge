@@ -1,0 +1,116 @@
+macro_rules! DdsType {
+    derive() ($item:struct_or_enum) => {
+        ${let unsupported = match item {
+              ($(#[$attrs:meta])* $vis:vis struct $name:ident { $($fields:tt)* }) => {
+                  ${when any {
+                      for opt in item.options(dust_dds, (extensibility = "mutable"))
+                  } { yes, }}
+                  ${when any {
+                      for opt in item.options(dust_dds, (autoid = $kind:literal))
+                  } { yes, }}
+                  ${for field in item.fields
+                    for attr in field.attrs(#[dust_dds($($options:tt)*)])
+                    when any { for opt in attr.options.entries((external), (hashid), (hashid = $hash:literal), (non_serialized), (try_construct = $kind:literal)) }
+                    { yes, }}
+              };
+              _ => { yes, };
+          } {
+              ${let [] = unsupported.entries((yes)) {
+                  #[allow(non_camel_case_types)]
+                  enum ${concat(__DustDdsFieldIndexFor, ${item.name})} {
+                      ${for field in item.fields { ${field.name}, }}
+                  }
+              }}
+
+              impl ${item.impl_generics} dust_dds::xtypes::type_support::Type for ${item.name}${item.type_generics} ${item.where_clause} {
+                  const TYPE: dust_dds::xtypes::dynamic_type::DynamicType<'static> = {
+                      ${when any { for opt in unsupported.entries((yes)) } { ::core::unimplemented!() }}
+                      ${let [] = unsupported.entries((yes)) {
+                          use dust_dds::xtypes::dynamic_type::{
+                              DynamicType, DynamicTypeMember, ExtensibilityKind, MemberDescriptor,
+                              TryConstructKind, TypeDescriptor, TypeKind,
+                          };
+
+                          DynamicType {
+                              descriptor: &TypeDescriptor {
+                                  kind: TypeKind::STRUCTURE,
+                                  name: ${let [opt] = item.options(dust_dds, (name = $name:literal)) { ${opt.name} }}
+                                      ${let [] = item.options(dust_dds, (name = $name:literal)) { ::core::stringify!(${item.name}) }},
+                                  base_type: ${let [opt] = item.options(dust_dds, (base_type = $ty:ty)) {
+                                          Some(<${opt.ty} as dust_dds::xtypes::type_support::Type>::TYPE)
+                                      }}
+                                      ${let [] = item.options(dust_dds, (base_type = $ty:ty)) { None }},
+                                  discriminator_type: None,
+                                  bound: &[],
+                                  element_type: None,
+                                  key_element_type: None,
+                                  extensibility_kind: ${let [_] = item.options(dust_dds, (extensibility = "appendable")) { ExtensibilityKind::Appendable }}
+                                      ${let [] = item.options(dust_dds, (extensibility = "appendable")) { ExtensibilityKind::Final }},
+                                  is_nested: ${let [_] = item.options(dust_dds, (nested)) { true }}
+                                      ${let [] = item.options(dust_dds, (nested)) { false }},
+                                  is_autoid_hash: false,
+                              },
+                              member_list: &[
+                                  ${for field in item.fields
+                                    let key = match field.name {
+                                        _ => {
+                                            ${let [_] = field.options(dust_dds, (key)) { true }}
+                                            ${let [] = field.options(dust_dds, (key)) { false }}
+                                        };
+                                    } {
+                                        DynamicTypeMember {
+                                            descriptor: MemberDescriptor {
+                                                name: ::core::stringify!(${field.name}),
+                                                id: ${concat(__DustDdsFieldIndexFor, ${item.name})}::${field.name} as u32,
+                                                r#type: <${field.ty} as dust_dds::xtypes::type_support::Type>::TYPE,
+                                                default_value: None,
+                                                index: ${concat(__DustDdsFieldIndexFor, ${item.name})}::${field.name} as u32,
+                                                try_construct_kind: TryConstructKind::Discard,
+                                                label: &[],
+                                                is_key: $key,
+                                                is_optional: ${let [_] = field.options(dust_dds, (optional)) { true }}
+                                                    ${let [] = field.options(dust_dds, (optional)) { false }},
+                                                is_must_understand: $key,
+                                                is_shared: false,
+                                                is_default_label: false,
+                                                is_external: false,
+                                            },
+                                        },
+                                    }}
+                              ],
+                          }
+                      }}
+                  };
+              }
+
+              impl ${item.impl_generics} dust_dds::xtypes::type_support::TypeSupport for ${item.name}${item.type_generics} ${item.where_clause} {
+                  fn create_sample(src: &mut dust_dds::xtypes::dynamic_type::DynamicData<'static>) -> Option<Self> {
+                      ::core::unimplemented!()
+                  }
+
+                  fn create_dynamic_sample(self) -> dust_dds::xtypes::dynamic_type::DynamicData<'static> {
+                      ::core::unimplemented!()
+                  }
+              }
+          }}
+    } reads {
+        ${for attr in item.attrs(#[dust_dds($($options:tt)*)]) {
+            ${for opt in attr.options.entries((name = $value:literal)) { note(${opt.head}, name); }}
+            ${for opt in attr.options.entries((extensibility = $value:literal)) { note(${opt.head}, extensibility); }}
+            ${for opt in attr.options.entries((base_type = $value:ty)) { ty(${opt.value}); }}
+        }}
+        ${for field in item.all_fields
+          for attr in field.attrs(#[dust_dds($($options:tt)*)]) {
+              ${for opt in attr.options.entries((key)) { note(${opt.head}, key); }}
+              ${for opt in attr.options.entries((optional)) { note(${opt.head}, optional); }}
+              ${for opt in attr.options.entries((id = $value:expr)) {
+                  note(${opt.head}, id);
+                  expr(${opt.value});
+              }}
+              ${for opt in attr.options.entries((default_value = $value:expr)) {
+                  note(${opt.head}, default_value);
+                  expr(${opt.value});
+              }}
+          }}
+    };
+}

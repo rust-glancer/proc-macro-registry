@@ -1,0 +1,101 @@
+macro_rules! extends {
+    attr($($args:tt)*) ($d:named_struct) => {
+        ${
+          let concrete = match d.impl_generics { () => { yes }; _ => {}; }
+          let [_] = concrete.entries((yes))
+          let base = match args {
+              ($base:ty) => { $base };
+              _ => { gdnative::api::Object };
+          }
+          when none {
+              for f in d.fields
+              for attr in f.attrs(export_path)
+              let invalid = match f.ty {
+                  (Option<Ref<$target:ty>>) => {};
+                  (Option<Instance<$target:ty>>) => {};
+                  (Vec<Ref<$target:ty>>) => {};
+                  (Vec<Instance<$target:ty>>) => {};
+                  _ => { invalid };
+              }
+              let [_] = invalid.entries((invalid))
+          }
+          {
+              #[derive(gdnative::prelude::NativeClass, Default)]
+              #[inherit(${base})]
+              ${d.outer_attrs}
+              ${d.vis} struct ${d.name} ${d.where_clause} {
+                  ${for f in d.fields
+                    when any { for a in f.attrs(export_path) }
+                    let path_type = match f.ty {
+                        (Vec<Ref<$target:ty>>) => { Vec<gdnative::prelude::NodePath> };
+                        (Vec<Instance<$target:ty>>) => { Vec<gdnative::prelude::NodePath> };
+                        _ => { gdnative::prelude::NodePath };
+                    }
+                    {
+                        #[property] ${concat(path_, ${f.name})}: ${path_type},
+                    }}
+                  ${for f in d.fields {
+                      ${for a in f.attrs(#[$meta:meta])
+                        let keep = match a.meta {
+                            (default($($args:tt)*)) => {};
+                            (export_path $($args:tt)*) => {};
+                            _ => { #[${a.meta}] };
+                        }
+                        { ${keep} }}
+                      ${f.vis} ${f.name}: ${f.ty},
+                  }}
+              }
+
+              impl ${d.name} {
+                  fn new(_owner: &${base}) -> Self { Self::default() }
+
+                  fn grab_nodes_by_path(&mut self, owner: &${base}) {
+                      ${for f in d.fields
+                        when any { for a in f.attrs(export_path) }
+                        let path = match f.name { _ => { ${concat(path_, ${f.name})} }; }
+                        let lookup = match f.ty {
+                            (Option<Ref<$target:ty>>) => {
+                                self.${f.name} = Some(unsafe {
+                                    owner.get_node_as::<$target>(self.${path}.new_ref()).unwrap().assume_shared()
+                                });
+                            };
+                            (Option<Instance<$target:ty>>) => {
+                                self.${f.name} = Some(unsafe {
+                                    owner.get_node_as_instance::<$target>(self.${path}.new_ref()).unwrap().claim()
+                                });
+                            };
+                            (Vec<Ref<$target:ty>>) => {
+                                for path in self.${path}.iter() {
+                                    self.${f.name}.push(unsafe {
+                                        owner.get_node_as::<$target>(path.new_ref()).unwrap().assume_shared()
+                                    });
+                                }
+                            };
+                            (Vec<Instance<$target:ty>>) => {
+                                for path in self.${path}.iter() {
+                                    self.${f.name}.push(unsafe {
+                                        owner.get_node_as_instance::<$target>(path.new_ref()).unwrap().claim()
+                                    });
+                                }
+                            };
+                            _ => {};
+                        }
+                        { ${lookup} }}
+                  }
+              }
+          }}
+    } reads {
+        ${for f in d.fields {
+            ${for attr in f.attrs(#[$key:ident]) let help = match attr.key {
+                  (export_path) => { note(${attr.key}, export_path); };
+                  _ => {};
+                }
+                { ${help} }}
+            ${for attr in f.attrs(#[$key:ident($value:expr)]) let help = match attr.key {
+                  (default) => { note(${attr.key}, default); };
+                  _ => {};
+                }
+                { ${help} }}
+        }}
+    };
+}

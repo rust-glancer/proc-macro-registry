@@ -1,0 +1,72 @@
+macro_rules! when_opened {
+    attr($($args:tt)*) ($f:fn_item) => {
+        ${let output = match f {
+              ($(#[$attribute:meta])* $vis:vis fn $name:ident ($($params:tt)*) $(-> $ret:ty)? $body:block) => {
+                  ${let valid = match args {
+                        ($($opts:tt)*) => {
+                            ${when none {
+                                  for item in args.entries(($meta:meta))
+                                  let known = match item.meta {
+                                      (storage = "persistent") => { yes };
+                                      (storage = "temporary") => { yes };
+                                      (storage = "instance") => { yes };
+                                      (trigger = true) => { yes };
+                                      (trigger = false) => { yes };
+                                      _ => {};
+                                  }
+                                  let [] = known.entries((yes))
+                              }
+                              { yes }}
+                        };
+                        _ => {};
+                    }
+                    {
+                        ${let [] = valid.entries((yes)) { ${f} }}
+                        ${let [_] = valid.entries((yes)) {
+                            ${f.outer_attrs}
+                            $vis fn $name($params) ${let result = match ret {
+                                ($out:ty) => { -> $out }; _ => {};
+                            } { $result }} {
+                                ${let target = match args {
+                                      ($($input:tt)*) => {
+                                          ${for opt in args.entries((trigger = true)) { false }}
+                                          ${when none { for opt in args.entries((trigger = true)) } { true }}
+                                      };
+                                      _ => {};
+                                  }
+                                  let mode = match args {
+                                      ($($input:tt)*) => {
+                                          ${for opt in args.entries((storage = "persistent")) { Persistent }}
+                                          ${for opt in args.entries((storage = "temporary")) { Temporary }}
+                                          ${when none { for opt in args.entries((storage = "persistent"), (storage = "temporary")) }
+                                            { Instance }}
+                                      };
+                                      _ => {};
+                                  }
+                                  let trigger = match args {
+                                      ($($input:tt)*) => {
+                                          ${for opt in args.entries((trigger = true)) { true }}
+                                          ${when none { for opt in args.entries((trigger = true)) } { false }}
+                                      };
+                                      _ => {};
+                                  }
+                                  {
+                                      soroban_tools::impl_circuit_breaker_state_machine!(
+                                          self, env, ${trigger}, soroban_tools::fsm::StorageType::${mode},
+                                          bool, ${target}
+                                      );
+                                  }}
+                                $body
+                            }
+                        }}
+                    }}
+              };
+              _ => { ${f} };
+          }
+          { $output }}
+    } reads {
+        ${for opt in args.entries((trigger = $value:literal)) { note(${opt.head}, trigger); }}
+        ${for opt in args.entries((storage = $value:literal)) { note(${opt.head}, storage_kind); }}
+        ${for opt in args.entries((region = $value:literal)) { note(${opt.head}, region); }}
+    };
+}

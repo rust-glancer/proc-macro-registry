@@ -1,0 +1,81 @@
+macro_rules! TypeInfo {
+    derive() ($d:struct_or_enum) => {
+        ${
+          let alternates = match d.name {
+              _ => { ${for opt in d.options(scale_info, (crate = $path:path)) { (${opt.path}), }} };
+          }
+          let runtime = match alternates {
+              () => { (::scale_info) };
+              (($path:path),) => { ($path) };
+              _ => {};
+          }
+          let [runtime] = runtime.entries((($path:path)))
+          let written = match d.where_clause {
+              (where $($predicates:tt)+) => { $predicates };
+              _ => {};
+          }
+          let custom = match d.name {
+              _ => {
+                  ${for opt in d.options(scale_info, (bounds($($predicates:tt)*))) {
+                      (${opt.predicates}),
+                  }}
+              };
+          }
+          let previous = match d.where_clause { () => { empty }; _ => { present }; }
+          let headers = match d.impl_generics {
+              () => {
+                  ${let [] = custom.entries((($($predicates:tt)*))) { (ok ${d.where_clause}) }}
+                  ${let [_] = previous.entries((empty))
+                    let [list] = custom.entries((($($predicates:tt)*)))
+                    { (ok where ${list.predicates}) }}
+              };
+              (<$l:lifetime>) => {
+                  ${let [] = custom.entries((($($predicates:tt)*)))
+                    { (ok where $l: 'static, ${written}) }}
+              };
+              (<$(const $n:ident : $ty:ty),+ $(,)?>) => {
+                  ${let [] = custom.entries((($($predicates:tt)*))) { (ok ${d.where_clause}) }}
+              };
+              // A custom list is already Rust syntax. Include the derive's
+              // required 'static bound for the type parameter.
+              (<$t:ident>) => {
+                  ${let [_] = previous.entries((empty))
+                    let [list] = custom.entries((($($predicates:tt)*)))
+                    { (ok where $t: 'static, ${list.predicates}) }}
+                  ${let [_] = previous.entries((present))
+                    let [bound] = custom.entries((($ty:ty : $requirement:path $(,)?)))
+                    { (ok where $t: 'static, ${bound.ty}: ${bound.requirement}, $written) }}
+              };
+              _ => {};
+          }
+          let [header] = headers.entries(((ok $($bounds:tt)*)))
+          {
+              impl ${d.impl_generics} ${runtime.path}::TypeInfo
+                  for ${d.name}${d.type_generics} ${header.bounds} {
+                  type Identity = Self;
+
+                  fn type_info() -> ${runtime.path}::Type { unimplemented!() }
+              }
+          }}
+    } reads {
+        ${for attr in d.attrs(#[scale_info($($args:tt)*)]) {
+            ${for opt in attr.args.entries((crate = $path:path)) {
+                ty(${opt.path});
+                note(${opt.head}, crate_path);
+            }}
+            ${for opt in attr.args.entries((bounds($($predicates:tt)*))) { note(${opt.head}, bounds); }}
+            ${for opt in attr.args.entries((skip_type_params($($names:tt)*))) {
+                note(${opt.head}, skip_type_params);
+            }}
+            ${for opt in attr.args.entries((capture_docs = $mode:literal)) { note(${opt.head}, capture_docs); }}
+            ${for opt in attr.args.entries((replace_segment($from:literal, $to:literal))) {
+                note(${opt.head}, replace_segment);
+            }}
+        }}
+        ${for f in d.all_fields
+          for attr in f.attrs(#[codec($($args:tt)*)]) {
+              ${for opt in attr.args.entries((skip)) { note(${opt.head}, skip); }}
+              ${for opt in attr.args.entries((compact)) { note(${opt.head}, compact); }}
+          }}
+    };
+}

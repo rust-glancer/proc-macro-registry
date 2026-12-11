@@ -1,0 +1,57 @@
+macro_rules! LuaUserData {
+    derive() ($item:struct_or_enum) => {
+        ${let shape = match item {
+              ($(#[$attrs:meta])* $vis:vis struct $($body:tt)*) => { supported };
+              _ => {};
+          }
+          let [_] = shape.entries((supported))
+          let generics = match item.impl_generics { () => { supported }; _ => {}; }
+          let [_] = generics.entries((supported))
+          let [] = item.attrs(lua_impl) {
+            impl ::omnilua::UserData for ${item.name} {
+                fn add_methods<__M: ::omnilua::UserDataMethods<Self>>(__m: &mut __M) {
+                    ${let shape = match item {
+                          ($(#[$attrs:meta])* $vis:vis struct $name:ident { $($body:tt)* }) => { named };
+                          _ => {};
+                      }
+                      let [_] = shape.entries((named)) {
+                        ${for field in item.all_fields
+                          let [] = field.options(lua, (skip))
+                          let visibility = match field.vis { (pub) => {}; _ => { hidden }; }
+                          when none {
+                              for marker in visibility.entries((hidden))
+                              let [] = field.options(lua, (field))
+                          } {
+                            __m.add_field_method_get(
+                                ${let [name] = field.options(lua, (name = $value:literal)) { ${name.value} }}
+                                ${let [] = field.options(lua, (name = $value:literal)) { stringify!(${field.name}) }},
+                                |_, __this| ::core::result::Result::Ok(::core::clone::Clone::clone(&__this.${field.name})),
+                            );
+                            ${let [] = field.options(lua, (readonly)) {
+                                __m.add_field_method_set(
+                                    ${let [name] = field.options(lua, (name = $value:literal)) { ${name.value} }}
+                                    ${let [] = field.options(lua, (name = $value:literal)) { stringify!(${field.name}) }},
+                                    |_, __this, __value: ${field.ty}| {
+                                        __this.${field.name} = __value;
+                                        ::core::result::Result::Ok(())
+                                    },
+                                );
+                            }}
+                        }}
+                    }}
+                    ${let [_] = item.options(lua, (methods)) { <Self>::__lua_register_methods(__m); }}
+                }
+            }
+        }}
+    } reads {
+        ${for attr in item.attrs(#[lua($($args:tt)*)])
+          for option in attr.args.entries((methods)) { note(${option.head}, methods); }}
+        ${for field in item.all_fields
+          for attr in field.attrs(#[lua($($args:tt)*)]) {
+            ${for option in attr.args.entries((field)) { note(${option.head}, field); }}
+            ${for option in attr.args.entries((skip)) { note(${option.head}, skip); }}
+            ${for option in attr.args.entries((readonly)) { note(${option.head}, readonly); }}
+            ${for option in attr.args.entries((name = $value:literal)) { note(${option.head}, name); }}
+        }}
+    };
+}

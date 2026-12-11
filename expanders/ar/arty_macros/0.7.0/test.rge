@@ -1,0 +1,102 @@
+macro_rules! test {
+    attr($($args:tt)*) ($f:fn_item) => {
+        ${let workers = match f.name { _ => {
+            ${when any { for opt in args.entries((workers = all)) } {
+                .workers(::arty::runtime::policy::WorkersPolicy::all())
+            }}
+            ${for opt in args.entries((workers = $count:literal)) {
+                .workers(::arty::runtime::policy::WorkersPolicy::exactly(${opt.count}))
+            }}
+        }; }
+        let monitor = match f.name { _ => {
+            ${when any { for opt in args.entries((monitor = enabled)) } {
+                .monitor(::arty::runtime::policy::MonitorPolicy::enabled())
+            }}
+            ${when any { for opt in args.entries((monitor = disabled)) } {
+                .monitor(::arty::runtime::policy::MonitorPolicy::disabled())
+            }}
+        }; }
+        let panic = match f.name { _ => {
+            ${when any { for opt in args.entries((panic = shutdown)) } {
+                .on(::arty::runtime::hook::TaskPanic::shutdown())
+            }}
+            ${when any { for opt in args.entries((panic = ignore)) } {
+                .on(::arty::runtime::hook::TaskPanic::ignore())
+            }}
+        }; }
+        let policies = match f.name { _ => { $workers $monitor $panic }; }
+        let runtime = match policies {
+            () => { ::arty::runtime::Runtime::new() };
+            _ => { ::arty::runtime::Runtime::builder()$policies.build() };
+        }
+        let generated = match f {
+            ($(#[$attrs:meta])* $vis:vis async fn $name:ident () $(-> $result:ty)? $body:block) => {
+                ${let output = match result { () => {}; _ => { -> $result }; }
+                  {
+                      ${for attr in f.attrs(#[$meta:meta]) { #[${attr.meta}] }}
+                      #[::core::prelude::v1::test]
+                      $vis fn $name() $output {
+                          let __arty_runtime = $runtime
+                              .expect("failed to create the runtime for the entry point");
+                          let __arty_result = __arty_runtime.scheduler().block_on(async move |_| {
+                              $body
+                          });
+                          let __arty_shutdown = __arty_runtime.stop();
+                          __arty_result
+                              .and_then(|value| __arty_shutdown.map(|()| value))
+                              .unwrap_or_else(|error| ::arty::runtime::__private::resume_error(error))
+                      }
+                  }}
+            };
+            ($(#[$attrs:meta])* $vis:vis async fn $name:ident ($cx:ident : $cx_ty:ty $(,)?) $(-> $result:ty)? $body:block) => {
+                ${let output = match result { () => {}; _ => { -> $result }; }
+                  {
+                      ${for attr in f.attrs(#[$meta:meta]) { #[${attr.meta}] }}
+                      #[::core::prelude::v1::test]
+                      $vis fn $name() $output {
+                          let __arty_runtime = $runtime
+                              .expect("failed to create the runtime for the entry point");
+                          let __arty_result = __arty_runtime.scheduler().block_on(async move |$cx: $cx_ty| {
+                              $body
+                          });
+                          let __arty_shutdown = __arty_runtime.stop();
+                          __arty_result
+                              .and_then(|value| __arty_shutdown.map(|()| value))
+                              .unwrap_or_else(|error| ::arty::runtime::__private::resume_error(error))
+                      }
+                  }}
+            };
+            ($(#[$attrs:meta])* $vis:vis async fn $name:ident ($cx:ident : $cx_ty:ty, $clock:ident : $clock_ty:ty $(,)?) $(-> $result:ty)? $body:block) => {
+                ${let output = match result { () => {}; _ => { -> $result }; }
+                  {
+                      ${for attr in f.attrs(#[$meta:meta]) { #[${attr.meta}] }}
+                      #[::core::prelude::v1::test]
+                      $vis fn $name() $output {
+                          let __arty_clock_control = ::arty::runtime::__private::ClockControl::new();
+                          let __arty_runtime = ::arty::runtime::Runtime::builder()$policies.clock(::core::clone::Clone::clone(&__arty_clock_control)).build()
+                              .expect("failed to create the runtime for the entry point");
+                          let __arty_result = __arty_runtime.scheduler().block_on(async move |$cx: $cx_ty| {
+                              let $clock: $clock_ty = __arty_clock_control;
+                              $body
+                          });
+                          let __arty_shutdown = __arty_runtime.stop();
+                          __arty_result
+                              .and_then(|value| __arty_shutdown.map(|()| value))
+                              .unwrap_or_else(|error| ::arty::runtime::__private::resume_error(error))
+                      }
+                  }}
+            };
+            _ => { $f };
+        }
+        { $generated }}
+    } reads {
+        ${for opt in args.entries(($key:ident = $value:tt))
+          let help = match opt.head {
+              (workers) => { note(${opt.head}, workers); };
+              (monitor) => { note(${opt.head}, monitor); };
+              (panic) => { note(${opt.head}, panic); };
+              _ => {};
+          }
+          { $help }}
+    };
+}

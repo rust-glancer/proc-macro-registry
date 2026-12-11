@@ -1,0 +1,95 @@
+macro_rules! CompactZstd {
+    derive() ($d:struct_or_enum) => {
+        ${
+          let shape = match d {
+              ($(#[$attr:meta])* $vis:vis struct $name:ident { $($fields:tt)* }) => { yes };
+              ($(#[$attr:meta])* $vis:vis struct $name:ident ($($fields:tt)*);) => {
+                  ${let [_] = d.fields { yes }}
+              };
+              ($(#[$attr:meta])* $vis:vis enum $name:ident { $($variants:tt)* }) => {
+                  ${when none {
+                    for v in d.variants
+                    let invalid = match v {
+                        ($(#[$attrs:meta])* $name:ident $(= $discriminant:expr)?) => {};
+                        ($(#[$attrs:meta])* $name:ident ($field:ty $(,)?)) => {};
+                        _ => { invalid };
+                    }
+                    let [_] = invalid.entries((invalid))
+                  }
+                  { yes }}
+              };
+              _ => {};
+          }
+          let [_] = shape.entries((yes))
+          when none {
+              for f in d.all_fields
+              let invalid = match f.ty {
+                  ($stored:path) => {};
+                  (& $($lifetime:lifetime)? $(mut)? $stored:path) => {};
+                  _ => { invalid };
+              }
+              let [_] = invalid.entries((invalid))
+          }
+          let override_path = match d.name {
+              _ => { ${for opt in d.options(reth_codecs, (crate = $path:literal)) { ${opt.path}, }} };
+          }
+          let runtime = match override_path {
+              () => { reth_codecs };
+              ("crate",) => { crate };
+              ("reth_codecs",) => { reth_codecs };
+              _ => {};
+          }
+          let [_] = runtime.entries(($p:path))
+          let [_] = d.options(reth_zstd, (compressor = $path:path))
+          let [_] = d.options(reth_zstd, (decompressor = $path:path))
+
+          let flags = match d.name { _ => { ${concat(${d.name}, Flags)} }; }
+          {
+              impl ${runtime}::Compact for ${d.name} {
+                  fn to_compact<B>(&self, buf: &mut B) -> usize
+                  where B: ${runtime}::__private::bytes::BufMut + AsMut<[u8]>,
+                  { unimplemented!() }
+
+                  fn from_compact(mut buf: &[u8], len: usize) -> (Self, &[u8]) {
+                      unimplemented!()
+                  }
+              }
+
+              impl ${d.name} {
+                  pub const fn bitflag_encoded_bytes() -> usize { unimplemented!() }
+                  pub const fn bitflag_unused_bits() -> usize { unimplemented!() }
+              }
+
+              pub struct ${flags} {
+                  _private: (),
+              }
+
+              impl ${flags} {
+                  pub fn from(mut buf: &[u8]) -> (Self, &[u8]) { unimplemented!() }
+              }
+          }}
+    } reads {
+        ${for attr in d.attrs(#[reth_codecs($($args:tt)*)])
+          for opt in attr.args.entries((crate = $runtime:literal)) {
+              path_in_string(${opt.runtime}, module);
+              note(${opt.head}, crate);
+          }}
+        ${for f in d.all_fields for a in f.attrs(#[$name:ident])
+          let help = match a.name {
+              (maybe_zero) => { note(${a.name}, maybe_zero); };
+              _ => {};
+          }
+          { ${help} }}
+
+        ${for attr in d.attrs(#[reth_zstd($($args:tt)*)])
+          for opt in attr.args.entries((compressor = $path:path), (decompressor = $path:path)) {
+              expr(${opt.path});
+              ${let help = match opt.head {
+                    (compressor) => { note(${opt.head}, compressor); };
+                    (decompressor) => { note(${opt.head}, decompressor); };
+                    _ => {};
+                }
+                { ${help} }}
+          }}
+    };
+}

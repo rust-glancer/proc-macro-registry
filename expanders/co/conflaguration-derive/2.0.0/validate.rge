@@ -1,0 +1,32 @@
+macro_rules! Validate {
+    derive() ($s:named_struct) => {
+        impl ${s.impl_generics} ::conflaguration::Validate for ${s.name} ${s.type_generics} ${s.where_clause} {
+            fn validate(&self) -> ::conflaguration::Result<()> {
+                let mut errors: Vec<::conflaguration::ValidationMessage> = vec![];
+                ${for f in s.fields when any {
+                    for option in f.attrs(#[setting($($args:tt)*)])
+                    for entry in option.args.entries((nested), (flatten))
+                } {
+                    if let Err(error) = ::conflaguration::Validate::validate(&self.${f.name}) {
+                        match error {
+                            ::conflaguration::Error::Validation { errors: inner } => {
+                                for mut message in inner {
+                                    message.prepend_path(stringify!(${f.name}));
+                                    errors.push(message);
+                                }
+                            }
+                            error => return Err(error),
+                        }
+                    }
+                }}
+                if errors.is_empty() {
+                    Ok(())
+                } else {
+                    Err(::conflaguration::Error::Validation { errors })
+                }
+            }
+        }
+    };
+
+    derive() ($item:item) => {};
+}

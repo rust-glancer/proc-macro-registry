@@ -1,0 +1,88 @@
+macro_rules! Serialize {
+    derive() ($d:named_struct) => {
+        ${
+          let params = match d.impl_generics { () => { concrete }; _ => {}; }
+          let [_] = params.entries((concrete))
+          {
+              impl edn_rs::Serialize for ${d.name} {
+                  fn serialize(&self) -> std::string::String {
+                      fn __edn_keyword(field: &str) -> std::string::String {
+                          let keyword = field.replace("___", "/").replace("__", ".").replace('_', "-");
+                          format!(":{}", keyword.to_lowercase())
+                      }
+
+                      let mut encoded = std::string::String::from("{ ");
+                      ${for field in d.fields {
+                          let key = __edn_keyword(stringify!(${field.name}));
+                          encoded.push_str(&format!("{} {}, ", key, edn_rs::Serialize::serialize(&self.${field.name})));
+                      }}
+                      encoded.push_str("}");
+                      encoded
+                  }
+              }
+          }}
+    };
+
+    derive() ($d:tuple_struct) => {
+        ${
+          let params = match d.impl_generics { () => { concrete }; _ => {}; }
+          let [_] = params.entries((concrete))
+          {
+              impl edn_rs::Serialize for ${d.name} {
+                  fn serialize(&self) -> std::string::String {
+                      unimplemented!()
+                  }
+              }
+          }}
+    };
+
+    derive() ($d:unit_struct) => {
+        ${
+          let params = match d.impl_generics { () => { concrete }; _ => {}; }
+          let [_] = params.entries((concrete))
+          {
+              impl edn_rs::Serialize for ${d.name} {
+                  fn serialize(&self) -> std::string::String {
+                      std::string::String::from("nil")
+                  }
+              }
+          }}
+    };
+
+    derive() ($d:enum_item) => {
+        ${
+          let params = match d.impl_generics { () => { concrete }; _ => {}; }
+          let [_] = params.entries((concrete))
+          when none {
+              for variant in d.variants
+              let shape = match variant {
+                  ($(#[$attr:meta])* $name:ident $(= $discriminant:expr)?) => { unit_variant };
+                  _ => {};
+              }
+              let [] = shape.entries((unit_variant))
+          }
+          {
+              impl edn_rs::Serialize for ${d.name} {
+                  fn serialize(&self) -> std::string::String {
+                      fn __edn_kebab(name: &str) -> std::string::String {
+                          let mut out = std::string::String::new();
+                          for (index, ch) in name.chars().enumerate() {
+                              if index != 0 && ch.is_uppercase() {
+                                  out.push('-');
+                              }
+                              out.extend(ch.to_lowercase());
+                          }
+                          out
+                      }
+
+                      let namespace = __edn_kebab(stringify!(${d.name}));
+                      match self {
+                          ${for v in d.variants {
+                              Self::${v.name} => format!(":{}/{}", namespace, __edn_kebab(stringify!(${v.name}))),
+                          }}
+                      }
+                  }
+              }
+          }}
+    };
+}

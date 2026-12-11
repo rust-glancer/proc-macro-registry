@@ -1,0 +1,102 @@
+macro_rules! cli_settings {
+    attr($($args:tt)*) ($d:named_struct) => {
+        ${let file = match d.name { _ => { ${concat(File, ${d.name})} }; }
+          let clap = match d.name { _ => { ${concat(Clap, ${d.name})} }; } {
+            ${for attr in d.attrs(#[$key:ident $($tail:tt)*])
+              let retained = match attr.key {
+                  (cli_settings_file) => {};
+                  (cli_settings_clap) => {};
+                  _ => { #[${attr.key} ${attr.tail}] };
+              } { $retained }}
+            ${d.vis} struct ${d.name} {
+                ${for f in d.fields {
+                    ${for attr in f.attrs(#[$key:ident $($tail:tt)*])
+                      let retained = match attr.key {
+                          (cli_settings_file) => {};
+                          (cli_settings_clap) => {};
+                          (cli_settings_mandatory) => {};
+                          (cli_settings_default) => {};
+                          _ => { #[${attr.key} ${attr.tail}] };
+                      } { $retained }}
+                    ${f.vis} ${f.name}: ${f.ty},
+                }}
+            }
+
+            impl Default for ${d.name} {
+                fn default() -> Self {
+                    Self {
+                        ${for f in d.fields {
+                            ${f.name}:
+                            ${when any { for attr in f.attrs(cli_settings_default) } { unimplemented!() }}
+                            ${when none { for attr in f.attrs(cli_settings_default) } { Default::default() }},
+                        }}
+                    }
+                }
+            }
+
+            impl ${d.name} {
+                pub fn build<F, I, T>(cfg_files: F, args: I) -> anyhow::Result<Self>
+                where
+                    F: IntoIterator<Item = std::path::PathBuf>,
+                    I: IntoIterator<Item = T>,
+                    T: Into<std::ffi::OsString> + Clone,
+                {
+                    let mut cfg = Self::default();
+                    for file in cfg_files {
+                        _cli_settings_derive::load_file(&file, &mut cfg)?;
+                    }
+                    _cli_settings_derive::parse_cli_args(args, &mut cfg)?;
+                    Ok(cfg)
+                }
+            }
+
+            mod _cli_settings_derive {
+                use super::*;
+
+                struct ${file} {
+                    ${for f in d.fields
+                      when any { for attr in f.attrs(cli_settings_file) } {
+                        ${f.vis} ${f.name}:
+                        ${when any { for attr in f.attrs(cli_settings_mandatory) } { ${f.ty} }}
+                        ${when none { for attr in f.attrs(cli_settings_mandatory) } { Option<${f.ty}> }},
+                    }}
+                }
+
+                struct ${clap} {
+                    ${for f in d.fields
+                      when any { for attr in f.attrs(cli_settings_clap) } {
+                        ${f.vis} ${f.name}:
+                        ${when any { for attr in f.attrs(cli_settings_mandatory) } { ${f.ty} }}
+                        ${when none { for attr in f.attrs(cli_settings_mandatory) } { Option<${f.ty}> }},
+                    }}
+                }
+
+                pub fn load_file(path: &std::path::Path, cfg: &mut super::${d.name}) -> anyhow::Result<()> {
+                    unimplemented!()
+                }
+
+                pub fn parse_cli_args<I, T>(args: I, cfg: &mut super::${d.name}) -> anyhow::Result<()>
+                where I: IntoIterator<Item = T>, T: Into<std::ffi::OsString> + Clone {
+                    unimplemented!()
+                }
+            }
+        }}
+    } reads {
+        ${for attr in d.attrs(#[cli_settings_file = $value:literal]) { note(${attr.value}, file_attributes); }}
+        ${for attr in d.attrs(#[cli_settings_clap = $value:literal]) { note(${attr.value}, clap_attributes); }}
+        ${for f in d.fields {
+            ${for attr in f.attrs(#[$name:ident]) let note = match attr.name {
+                (cli_settings_file) => { note(${attr.name}, file); };
+                (cli_settings_mandatory) => { note(${attr.name}, mandatory); };
+                (cli_settings_clap) => { note(${attr.name}, clap); };
+                _ => {};
+            } { $note }}
+            ${for attr in f.attrs(#[cli_settings_file = $value:literal]) { note(${attr.value}, file); }}
+            ${for attr in f.attrs(#[cli_settings_clap = $value:literal]) { note(${attr.value}, clap); }}
+            ${for attr in f.attrs(#[cli_settings_default = $value:literal]) {
+                note(${attr.value}, default);
+                path_in_string(${attr.value}, value);
+            }}
+        }}
+    };
+}

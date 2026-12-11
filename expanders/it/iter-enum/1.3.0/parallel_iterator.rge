@@ -1,0 +1,70 @@
+macro_rules! ParallelIterator {
+    derive() ($e:enum_item) => {
+        ${when any { for _ in e.variants }
+          let invalid = match e {
+              _ => {
+                  ${for v in e.variants let shape = match v {
+                      ($(#[$a:meta])* $name:ident ($(#[$f:meta])* $ty:ty $(,)?)) => {};
+                      _ => { invalid, };
+                  } { $shape }}
+              };
+          }
+          let [] = invalid.entries((invalid))
+          let predicates = match e.where_clause {
+              (where $($rest:tt)*) => { $rest };
+              _ => {};
+          }
+          let arms = match e {
+              _ => {
+                  ${for v in e.variants let [f] = v.fields {
+                      variant((Self::${v.name}(value)), ${f.ty}),
+                  }}
+              };
+          }
+          let types = match e {
+              _ => { ${for v in e.variants let [f] = v.fields { payload(${f.ty}), }} };
+          }
+          let first = match types {
+              (payload($ty:ty), $($rest:tt)*) => { item($ty, ($rest)) };
+              _ => {};
+          }
+          let [payload] = first.entries((item($ty:ty, ($($rest:tt)*))))
+          let bounds = match e.impl_generics {
+              () => { ${e.where_clause} };
+              _ => {
+                  where
+                      ${payload.ty}: ::rayon::iter::ParallelIterator,
+                      ${for f in payload.rest.entries((payload($ty:ty))) {
+                          ${f.ty}: ::rayon::iter::ParallelIterator<Item = <${payload.ty} as ::rayon::iter::ParallelIterator>::Item>,
+                      }}
+                      $predicates
+              };
+          } {
+            impl ${e.impl_generics} ::rayon::iter::ParallelIterator for ${e.name}${e.type_generics}
+            $bounds
+            {
+                type Item = <${payload.ty} as ::rayon::iter::ParallelIterator>::Item;
+
+                fn drive_unindexed<__C>(self, consumer: __C) -> __C::Result
+                where __C: ::rayon::iter::plumbing::UnindexedConsumer<Self::Item>
+                {
+                    match self {
+                        ${for v in arms.entries((variant(($($pattern:tt)*), $ty:ty))) {
+                            ${v.pattern} => <${v.ty} as ::rayon::iter::ParallelIterator>::drive_unindexed(value, consumer),
+                        }}
+                    }
+                }
+
+                fn opt_len(&self) -> ::core::option::Option<usize>
+                {
+                    match self {
+                        ${for v in arms.entries((variant(($($pattern:tt)*), $ty:ty))) {
+                            ${v.pattern} => <${v.ty} as ::rayon::iter::ParallelIterator>::opt_len(value),
+                        }}
+                    }
+                }
+
+            }
+        }}
+    };
+}

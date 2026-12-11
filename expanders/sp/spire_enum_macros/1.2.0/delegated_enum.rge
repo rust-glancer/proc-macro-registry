@@ -1,0 +1,143 @@
+macro_rules! delegated_enum {
+    attr($($args:tt)*) ($e:enum_item) => {
+        ${let simple = match e.impl_generics { () => { simple }; _ => {}; }
+          let [_] = simple.entries((simple))
+          let extracting = match args {
+              _ => {
+                  ${when any { for _ in args.entries((extract_variants), (extract_variants($($opts:tt)*))) } { extract }}
+              };
+          } {
+            ${for v in e.variants
+              let structure = match v {
+                  ($(#[$attrs:meta])* $name:ident ($($members:tt)*) $(= $value:expr)?) => {
+                      (${for f in v.fields { ${f.outer_attrs} pub ${f.ty}, }});
+                  };
+                  ($(#[$attrs:meta])* $name:ident {$($members:tt)*} $(= $value:expr)?) => {
+                      { ${for f in v.fields { ${f.outer_attrs} pub ${f.name}: ${f.ty}, }} }
+                  };
+                  _ => { ; };
+              }
+              let [_] = extracting.entries((extract))
+              let [] = v.attrs(dont_extract) {
+                ${for opt in args.entries((extract_variants($($opts:tt)*)))
+                  for a in opt.opts.entries((derive($($traits:tt)*))) { #[derive(${a.traits})] }}
+                ${for opt in args.entries((extract_variants($($opts:tt)*)))
+                  for group in opt.opts.entries((attrs($($attrs:tt)*)))
+                  for a in group.attrs.entries(($attr:meta)) { #[${a.attr}] }}
+                ${when any { for a in args.entries((extract_variants($($opts:tt)*)))
+                             for _ in a.opts.entries((inherit_enum_derives)) }
+                  for attr in e.attrs(#[derive($($traits:tt)*)]) { #[derive(${attr.traits})] }}
+                ${e.vis} struct ${v.name} $structure
+            }}
+
+            ${e.outer_attrs}
+            ${e.vis} enum ${e.name} {
+                ${for v in e.variants
+                  let payload = match v {
+                      ($(#[$attrs:meta])* $name:ident $($rest:tt)*) => { $rest };
+                      _ => {};
+                  } {
+                    ${for a in v.attrs(#[$name:ident $($rest:tt)*])
+                      let attribute = match a.name {
+                          (dont_extract) => {};
+                          (dont_impl_conversions) => {};
+                          (delegate_via) => {};
+                          _ => { #[${a.name} ${a.rest}] };
+                      } { $attribute }}
+                    ${v.name}
+                    ${let [_] = extracting.entries((extract)) let [] = v.attrs(dont_extract) { (${v.name}) }}
+                    ${let [] = extracting.entries((extract)) { $payload }}
+                    ${let [_] = extracting.entries((extract)) when any { for _ in v.attrs(dont_extract) } { $payload }},
+                }}
+            }
+
+            ${when any { for _ in args.entries((impl_conversions), (impl_enum_try_into_variants)) } {
+                impl ::spire_enum::prelude::EnumExtensions for ${e.name} {}
+
+                impl ::spire_enum::prelude::FromEnum<${e.name}> for ${e.name} {
+                    fn from_enum(input: ${e.name}) -> Result<Self, ${e.name}> { Ok(input) }
+                }
+
+                impl ::spire_enum::prelude::FromEnumRef<${e.name}> for ${e.name} {
+                    fn from_enum_ref(input: &${e.name}) -> Option<&Self> { Some(input) }
+                }
+
+                impl ::spire_enum::prelude::FromEnumMut<${e.name}> for ${e.name} {
+                    fn from_enum_mut(input: &mut ${e.name}) -> Option<&mut Self> { Some(input) }
+                }
+            }}
+
+            ${for v in e.variants let [] = v.attrs(dont_impl_conversions)
+              let binding = match v {
+                  ($(#[$attrs:meta])* $name:ident ($($members:tt)*) $(= $value:expr)?) => { (value) };
+                  ($(#[$attrs:meta])* $name:ident {$($members:tt)*} $(= $value:expr)?) => {
+                      { ${for f in v.fields { ${f.name}: value, }} }
+                  };
+                  _ => {};
+              }
+              let target = match v {
+                  _ => {
+                      ${let [_] = extracting.entries((extract)) let [] = v.attrs(dont_extract) {
+                          conversion((${v.name}), ((value)))
+                      }}
+                      ${when none { let [_] = extracting.entries((extract)) let [] = v.attrs(dont_extract) }
+                        let [f] = v.fields { conversion((${f.ty}), ($binding)) }}
+                  };
+              }
+              let [part] = target.entries((conversion(($ty:ty), ($($binding:tt)*)))) {
+                ${when any { for _ in args.entries((impl_conversions), (impl_variants_into_enum)) } {
+                    impl ::core::convert::From<${part.ty}> for ${e.name} {
+                        fn from(value: ${part.ty}) -> Self {
+                            Self::${v.name}${part.binding}
+                        }
+                    }
+                }}
+                ${when any { for _ in args.entries((impl_conversions), (impl_enum_try_into_variants)) } {
+                    impl ::core::convert::TryFrom<${e.name}> for ${part.ty} {
+                        type Error = ${e.name};
+
+                        fn try_from(input: ${e.name}) -> Result<Self, Self::Error> {
+                            match input {
+                                ${e.name}::${v.name}${part.binding} => Ok(value),
+                                other => Err(other),
+                            }
+                        }
+                    }
+
+                    impl ::spire_enum::prelude::FromEnum<${e.name}> for ${part.ty} {
+                        fn from_enum(input: ${e.name}) -> Result<Self, ${e.name}> {
+                            ::core::convert::TryFrom::try_from(input)
+                        }
+                    }
+
+                    impl ::spire_enum::prelude::FromEnumRef<${e.name}> for ${part.ty} {
+                        fn from_enum_ref(input: &${e.name}) -> Option<&Self> {
+                            match input {
+                                ${e.name}::${v.name}${part.binding} => Some(value),
+                                _ => None,
+                            }
+                        }
+                    }
+
+                    impl ::spire_enum::prelude::FromEnumMut<${e.name}> for ${part.ty} {
+                        fn from_enum_mut(input: &mut ${e.name}) -> Option<&mut Self> {
+                            match input {
+                                ${e.name}::${v.name}${part.binding} => Some(value),
+                                _ => None,
+                            }
+                        }
+                    }
+                }}
+            }}
+        }}
+
+        ${let generic = match e.impl_generics { () => {}; _ => { generic }; }
+          let [_] = generic.entries((generic)) { $e }}
+    } reads {
+        ${for a in args.entries((extract_variants), (extract_variants($($opts:tt)*)), (impl_conversions), (impl_variants_into_enum), (impl_enum_try_into_variants))
+          let help = match a.head {
+              (extract_variants) => { note(${a.head}, extract); };
+              _ => { note(${a.head}, conversions); };
+          } { $help }}
+    };
+}

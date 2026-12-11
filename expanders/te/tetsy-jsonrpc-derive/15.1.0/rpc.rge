@@ -1,0 +1,58 @@
+macro_rules! rpc {
+    attr(server $(,)?) (
+        $(#[$attrs:meta])* $vis:vis trait $name:ident {
+            $(
+                #[rpc(name = $wire_name:literal $(,)?) ]
+                fn $method:ident(&self $(, $arg:ident : $ty:ty)* $(,)?) -> $ret:ty;
+            )+
+        }
+    ) => {
+        $(#[$attrs])*
+        $vis trait $name: Sized + Send + Sync + 'static {
+            $(fn $method(&self $(, $arg: $ty)*) -> $ret;)+
+
+            fn to_delegate<M: ::tetsy_jsonrpc_core::Metadata>(
+                self,
+            ) -> ::tetsy_jsonrpc_core::IoDelegate<Self, M> {
+                ::core::unimplemented!()
+            }
+        }
+    };
+
+    attr(client $(,)?) (
+        $(#[$attrs:meta])* $vis:vis trait $name:ident {
+            $(
+                #[rpc(name = $wire_name:literal $(,)?) ]
+                fn $method:ident(&self $(, $arg:ident : $ty:ty)* $(,)?) -> Result<$ret:ty>;
+            )+
+        }
+    ) => {
+        pub mod gen_client {
+            use super::*;
+
+            #[derive(Clone)]
+            pub struct Client {
+                inner: ::tetsy_jsonrpc_core_client::TypedClient,
+            }
+
+            impl Client {
+                pub fn new(sender: ::tetsy_jsonrpc_core_client::RpcChannel) -> Self {
+                    Self { inner: sender.into() }
+                }
+
+                $(pub fn $method(&self $(, $arg: $ty)*) -> impl ::tetsy_jsonrpc_core::futures::Future<
+                    Item = $ret,
+                    Error = ::tetsy_jsonrpc_core_client::RpcError,
+                > {
+                    ::tetsy_jsonrpc_core::futures::future::empty()
+                })+
+            }
+
+            impl From<::tetsy_jsonrpc_core_client::RpcChannel> for Client {
+                fn from(channel: ::tetsy_jsonrpc_core_client::RpcChannel) -> Self {
+                    Self::new(channel)
+                }
+            }
+        }
+    };
+}

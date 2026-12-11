@@ -1,0 +1,55 @@
+macro_rules! NamedArgs {
+    derive() ($owner:named_struct) => {
+        ${let implementation = match owner.type_generics {
+            () => {
+                ${when any { for f in owner.fields }
+                  let builder = match owner.name { _ => { ${concat(${owner.name}, Builder)} }; }
+                  let params = match owner.name {
+                      _ => { ${for field in owner.fields sep(,) { ${concat(Field_, ${field.name})} }} };
+                  }
+                  let initial = match owner.name {
+                      _ => {
+                          ${for field in owner.fields
+                            let state = match field.name {
+                                _ => {
+                                    ${when any { for opt in field.options(named_args, (default = $value:expr)) } { ::binrw::__private::Optional }}
+                                    ${let [] = field.options(named_args, (default = $value:expr)) { ::binrw::__private::Needed }}
+                                };
+                            } sep(,) { ${state} }}
+                      };
+                  } {
+                      ${owner.vis} struct ${builder}<${params}> {
+                          _state: ::core::marker::PhantomData<(${params},)>,
+                      }
+                      impl ${owner.name} {
+                          ${owner.vis} fn builder() -> ${builder}<${initial}> { unimplemented!() }
+                      }
+                      impl ::binrw::NamedArgs for ${owner.name} {
+                          type Builder = ${builder}<${initial}>;
+                          fn builder() -> Self::Builder { unimplemented!() }
+                      }
+                      ${let [field] = owner.fields {
+                          impl ${builder}<${initial}> {
+                              ${owner.vis} fn ${field.name}(self, value: ${field.ty}) -> ${builder}<::binrw::__private::Satisfied> {
+                                  unimplemented!()
+                              }
+                          }
+                      }}
+                      impl<${for field in owner.fields sep(,) {
+                          ${concat(Field_, ${field.name})}: ::binrw::__private::SatisfiedOrOptional
+                      }}> ${builder}<${params}> {
+                          ${owner.vis} fn finalize(self) -> ${owner.name} { unimplemented!() }
+                      }
+                  }}
+            };
+            _ => {};
+        } { $implementation }}
+    } reads {
+        ${for field in owner.fields
+          for attr in field.attrs(#[named_args($($options:tt)*)])
+          for opt in attr.options.entries((default = $value:expr)) {
+              note(${opt.head}, default);
+              expr(${opt.value});
+          }}
+    };
+}

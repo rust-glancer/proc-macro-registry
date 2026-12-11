@@ -1,0 +1,55 @@
+macro_rules! auto_enum {
+    attr($($args:tt)*) ($e:enum_item) => {
+        ${when none { for v in e.variants for f in v.fields }
+          let shape = match e.impl_generics { () => { concrete }; _ => {}; }
+          let [_] = shape.entries((concrete))
+          let requested = match args {
+              () => { backing(u32) };
+              (checked $(,)?) => { backing(u32) };
+              ($name:ident $(,)?) => { backing($name) };
+              ($name:ident, checked $(,)?) => { backing($name) };
+              (checked, $name:ident $(,)?) => { backing($name) };
+              _ => {};
+          }
+          let [n] = requested.entries((backing($repr:ident)))
+          let [_] = n.repr.entries((u8), (u16), (u32), (u64), (usize)) {
+            #[repr(${n.repr})]
+            #[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+            ${e.outer_attrs}
+            ${e.vis} enum ${e.name} {
+                ${for v in e.variants { ${v.outer_attrs} ${v.name}${v.discriminant}, }}
+            }
+
+            impl ${e.name} {
+                #[inline(always)]
+                ${e.vis} fn ${concat(to_, ${n.repr})}(self) -> ${n.repr} {
+                    self as ${n.repr}
+                }
+
+                #[inline]
+                ${e.vis} fn ${concat(from_, ${n.repr})}(value: ${n.repr}) -> Option<Self> {
+                    match value {
+                        ${for v in e.variants {
+                            value if value == Self::${v.name} as ${n.repr} => Some(Self::${v.name}),
+                        }}
+                        _ => None,
+                    }
+                }
+            }
+
+            ${when any { for _ in args.entries((checked)) } {
+                impl ::checked_enum::CheckedEnum for ${e.name} {
+                    type Storage = ${n.repr};
+
+                    fn try_from_storage(value: Self::Storage) -> Option<Self> {
+                        Self::${concat(from_, ${n.repr})}(value)
+                    }
+
+                    fn to_storage(self) -> Self::Storage {
+                        self.${concat(to_, ${n.repr})}()
+                    }
+                }
+            }}
+        }}
+    };
+}

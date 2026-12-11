@@ -1,0 +1,70 @@
+macro_rules! Deserialize {
+    derive() ($d:struct_or_enum) => {
+        ${
+          let written_module = match d.name {
+              _ => { ${for opt in d.options(sats, (crate = $path:path)) { ${opt.path}, }} };
+          }
+          let module = match written_module {
+              () => { spacetimedb_lib };
+              ($path:path,) => { $path };
+              _ => {};
+          }
+          let [runtime] = module.entries(($path:path))
+          let krate = match runtime.path { _ => { ${runtime.path} }; }
+          when none {
+              for opt in d.options(sats, ($written:meta))
+              let [] = opt.written.entries((crate = $path:path), (name = $name:literal))
+          }
+          let shape = match d {
+              ($(#[$attr:meta])* $vis:vis enum $name:ident $($body:tt)*) => { enumeration };
+              _ => {};
+          }
+          when none {
+              let [_] = shape.entries((enumeration))
+              for variant in d.variants
+              let allowed = match variant {
+                  ($(#[$attr:meta])* $name:ident $(= $discrim:expr)?) => { yes };
+                  ($(#[$attr:meta])* $name:ident ($ty:ty $(,)?)) => { yes };
+                  ($(#[$attr:meta])* $name:ident { $(#[$field_attr:meta])* $field:ident : $ty:ty $(,)? }) => { yes };
+                  _ => {};
+              }
+              let [] = allowed.entries((yes))
+          }
+          let syntax = match d.impl_generics {
+              () => { yes };
+              (<$param:ident>) => { yes };
+              (<const $param:ident : $ty:ty>) => { yes };
+              _ => {};
+          }
+          let [_] = syntax.entries((yes))
+          let existing = match d.where_clause {
+              (where $($predicates:tt)+) => { , $predicates };
+              _ => {};
+          }
+          let bounds = match d.impl_generics {
+              (<$param:ident>) => { where $param: $krate::de::Deserialize<'de> $existing };
+              _ => { ${d.where_clause} };
+          }
+          let de_params = match d.impl_generics {
+              (<$param:ident>) => { <'de, $param> };
+              (<const $param:ident : $ty:ty>) => { <'de, const $param: $ty> };
+              _ => { <'de> };
+          }
+          {
+              impl $de_params $krate::de::Deserialize<'de> for ${d.name}${d.type_generics} $bounds {
+                  fn deserialize<D: $krate::de::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+                      unimplemented!()
+                  }
+
+                  fn validate<D: $krate::de::Deserializer<'de>>(deserializer: D) -> Result<(), D::Error> {
+                      unimplemented!()
+                  }
+              }
+          }}
+    } reads {
+        ${for attr in d.attrs(#[sats($($args:tt)*)]) {
+            ${for opt in attr.args.entries((name = $value:literal)) { note(${opt.head}, sats_name); }}
+            ${for opt in attr.args.entries((crate = $path:path)) { note(${opt.head}, sats_crate); }}
+        }}
+    };
+}

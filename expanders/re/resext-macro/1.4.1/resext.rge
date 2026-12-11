@@ -1,0 +1,135 @@
+macro_rules! resext {
+    attr($($args:tt)*) ($item:enum_item) => {
+        ${let fallback = match item.impl_generics {
+            () => {
+                ${when any { for alias in args.entries((alias = $name:literal)) } { $item }}
+            };
+            _ => { $item };
+        } { $fallback }}
+
+        ${let supported = match item.impl_generics { () => { yes }; _ => {}; }
+        for entry in supported.entries((yes))
+        when none { for alias in args.entries((alias = $name:literal)) }
+        let alias = match item.name {
+            _ => {
+                ${let [] = args.entries((alias = $name:ident)) { Res }}
+                ${let [option] = args.entries((alias = $name:ident)) { ${option.name} }}
+            };
+        }
+        let err = match item.name { _ => { ${concat($alias, Err)} }; }
+        let ext = match item.name { _ => { ${concat($alias, Ext)} }; }
+        {
+            #[derive(Debug)]
+            $item
+
+            impl ::core::fmt::Display for ${item.name} {
+                fn fmt(&self, formatter: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+                    ::core::unimplemented!()
+                }
+            }
+
+            #[doc(hidden)]
+            ${item.vis} struct $err {
+                ${item.vis} source: ${item.name},
+            }
+
+            impl ::core::fmt::Debug for $err {
+                fn fmt(&self, formatter: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+                    ::core::fmt::Debug::fmt(&self.source, formatter)
+                }
+            }
+
+            impl ::core::fmt::Display for $err {
+                fn fmt(&self, formatter: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+                    ::core::fmt::Display::fmt(&self.source, formatter)
+                }
+            }
+
+            impl ::core::error::Error for $err {}
+
+            impl ::core::fmt::Write for $err {
+                fn write_str(&mut self, value: &str) -> ::core::fmt::Result {
+                    ::core::unimplemented!()
+                }
+            }
+
+            impl $err {
+                ${item.vis} fn new<E>(msg: &str, source: E) -> Self
+                where ${item.name}: ::core::convert::From<E> {
+                    Self { source: ${item.name}::from(source) }
+                }
+
+                ${item.vis} fn from_args<E, F: FnOnce(Self, &str, &str, &str) -> Self>(msg: F, source: E) -> Self
+                where ${item.name}: ::core::convert::From<E> {
+                    msg(Self { source: ${item.name}::from(source) }, "", "", "")
+                }
+            }
+
+            impl ::core::convert::From<${item.name}> for $err {
+                fn from(source: ${item.name}) -> Self {
+                    Self { source }
+                }
+            }
+
+            ${for variant in item.variants
+            let conversions = match variant {
+                ($(#[$attrs:meta])* $variant:ident($ty:ty $(,)?)) => {
+                    impl ::core::convert::From<$ty> for ${item.name} {
+                        fn from(value: $ty) -> Self { Self::$variant(value) }
+                    }
+
+                    impl ::core::convert::From<$ty> for $err {
+                        fn from(value: $ty) -> Self { Self { source: ${item.name}::$variant(value) } }
+                    }
+                };
+                ($(#[$attrs:meta])* $variant:ident { $member:ident: $ty:ty $(,)? }) => {
+                    impl ::core::convert::From<$ty> for ${item.name} {
+                        fn from(value: $ty) -> Self { Self::$variant { $member: value } }
+                    }
+
+                    impl ::core::convert::From<$ty> for $err {
+                        fn from(value: $ty) -> Self {
+                            Self { source: ${item.name}::$variant { $member: value } }
+                        }
+                    }
+                };
+                _ => {};
+            } { $conversions }}
+
+            #[doc(hidden)]
+            ${item.vis} trait $ext<T, S> {
+                fn context(self, msg: S) -> ::core::result::Result<T, $err>;
+            }
+
+            impl<T> $ext<T, &str> for ::core::result::Result<T, $err> {
+                fn context(self, msg: &str) -> ::core::result::Result<T, $err> {
+                    ::core::unimplemented!()
+                }
+            }
+
+            impl<T, E> $ext<T, &str> for ::core::result::Result<T, E>
+            where ${item.name}: ::core::convert::From<E> {
+                fn context(self, msg: &str) -> ::core::result::Result<T, $err> {
+                    self.map_err(|source| $err::new(msg, source))
+                }
+            }
+
+            impl<'a, T, F> $ext<T, F> for ::core::result::Result<T, $err>
+            where F: FnOnce($err, &'a str, &'a str, &'a str) -> $err {
+                fn context(self, msg: F) -> ::core::result::Result<T, $err> {
+                    ::core::unimplemented!()
+                }
+            }
+
+            impl<'a, T, E, F> $ext<T, F> for ::core::result::Result<T, E>
+            where F: FnOnce($err, &'a str, &'a str, &'a str) -> $err,
+                  ${item.name}: ::core::convert::From<E> {
+                fn context(self, msg: F) -> ::core::result::Result<T, $err> {
+                    ::core::unimplemented!()
+                }
+            }
+
+            ${item.vis} type $alias<T> = ::core::result::Result<T, $err>;
+        }}
+    };
+}

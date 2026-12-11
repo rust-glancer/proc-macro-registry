@@ -1,0 +1,86 @@
+macro_rules! BinRead {
+    derive() ($owner:struct_or_enum) => {
+        ${let options = match owner.name {
+            _ => {
+                ${for attr in owner.attrs(#[$helper:ident($($options:tt)*)])
+                  let accepted = match attr.helper {
+                      (br) => { yes };
+                      (brw) => { yes };
+                      _ => {};
+                  }
+                  for marker in accepted.entries((yes))
+                  for opt in attr.options.entries(
+                      (import($($args:tt)*)), (import_raw($id:ident: $ty:ty)), (import{$($named:tt)*}),
+                      (big), (little), (is_big = $value:expr), (is_little = $value:expr)
+                  )
+                  let option = match opt.head {
+                      (import) => {
+                          ${let chosen = match attr.options {
+                              _ => {
+                                  ${for entry in attr.options.entries((import($($args:tt)*))) { tuple(${entry.args}), }}
+                                  ${for entry in attr.options.entries((import{$($args:tt)*})) { named, }}
+                              };
+                          } { $chosen }}
+                      };
+                      (import_raw) => { raw(${opt.ty}), };
+                      (big) => { endian(::binrw::meta::EndianKind::Endian(::binrw::Endian::Big)), };
+                      (little) => { endian(::binrw::meta::EndianKind::Endian(::binrw::Endian::Little)), };
+                      (is_big) => { endian(::binrw::meta::EndianKind::Runtime), };
+                      (is_little) => { endian(::binrw::meta::EndianKind::Runtime), };
+                      _ => {};
+                  } { $option }}
+            };
+        }
+          let [] = options.entries((named))
+          let imported = match owner.name {
+              _ => {
+                  ${for opt in options.entries((raw($ty:ty))) {
+                      ${let ty = match opt.ty {
+                          (& mut $inner:ty) => { &'args mut $inner };
+                          (& $inner:ty) => { &'args $inner };
+                          _ => { ${opt.ty} };
+                      } { $ty }}
+                  }}
+                  ${for opt in options.entries((tuple($($args:tt)*))) {
+                      (${for arg in opt.args.entries(($name:ident: $ty:ty))
+                        let ty = match arg.ty {
+                            (& mut $inner:ty) => { &'args mut $inner };
+                            (& $inner:ty) => { &'args $inner };
+                            _ => { ${arg.ty} };
+                        } { ${ty}, }})
+                  }}
+                  ${let [] = options.entries((raw($ty:ty)), (tuple($($args:tt)*))) { () }}
+              };
+          } {
+              impl ${owner.impl_generics} ::binrw::BinRead for ${owner.name}${owner.type_generics} ${owner.where_clause} {
+                  type Args<'args> = ${imported};
+                  fn read_options<Stream: ::binrw::io::Read + ::binrw::io::Seek>(
+                      stream: &mut Stream, endian: ::binrw::Endian, args: Self::Args<'_>,
+                  ) -> ::binrw::BinResult<Self> { unimplemented!() }
+              }
+              ${let [opt] = options.entries((endian($value:expr))) {
+                  impl ${owner.impl_generics} ::binrw::meta::ReadEndian for ${owner.name}${owner.type_generics} ${owner.where_clause} {
+                      const ENDIAN: ::binrw::meta::EndianKind = ${opt.value};
+                  }
+              }}
+          }}
+    } reads {
+        ${for field in owner.all_fields
+          for attr in field.attrs(#[$helper:ident($($options:tt)*)])
+          let options = match attr.helper {
+              (br) => { ${attr.options} };
+              (brw) => { ${attr.options} };
+              _ => {};
+          }
+          for opt in options.entries(($name:ident = $value:expr), ($name:ident($value:expr $(,)?)))
+          let read = match opt.name {
+              (count) => { note(${opt.name}, count); expr(${opt.value}); };
+              (parse_with) => { note(${opt.name}, parse_with); expr(${opt.value}); };
+              (write_with) => { note(${opt.name}, write_with); expr(${opt.value}); };
+              (calc) => { note(${opt.name}, calc); expr(${opt.value}); };
+              (try_calc) => { note(${opt.name}, calc); expr(${opt.value}); };
+              (map) => { note(${opt.name}, map); expr(${opt.value}); };
+              _ => {};
+          } { $read }}
+    };
+}

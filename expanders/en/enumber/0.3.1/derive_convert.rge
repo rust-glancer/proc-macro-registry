@@ -1,0 +1,118 @@
+macro_rules! Convert {
+    derive() ($item:enum_item) => {
+        ${let [] = item.attrs(exhaustive)
+          when none { for v in item.variants let [] = v.attrs(default) for f in v.fields }
+          when none { for v in item.variants let [] = v.attrs(default) let [] = v.attrs(#[value($code:expr)]) }
+          let fallback = match item {
+              _ => {
+                  ${for v in item.variants let [_] = v.attrs(default) let [f] = v.fields {
+                      variant(${v.name}, (${f.ty})),
+                  }}
+              };
+          }
+          let target = match fallback {
+              (variant($name:ident, ($ty:ty)),) => { target($ty) };
+              () => { ${for a in item.attrs(#[repr($ty:ty)]) { target(${a.ty}) }} };
+              _ => {};
+          }
+          let [n] = target.entries((target($ty:ty)))
+          let data = match item {
+              _ => {
+                  ${for v in item.variants let [a] = v.attrs(#[value($value:expr)])
+                    let kind = match v {
+                        ($(#[$a:meta])* $n:ident ($($types:tt)*)) => { tuple };
+                        _ => { unit };
+                    } { row(${v.name}, (${a.value}), $kind), }}
+              };
+          }
+          {
+            impl ::std::convert::From<&${item.name}> for ${n.ty} {
+                fn from(item: &${item.name}) -> ${n.ty} {
+                    match item {
+                        ${for v in data.entries((row($name:ident, ($value:expr), unit))) {
+                            ${item.name}::${v.name} => ${v.value},
+                        }}
+                        ${for v in fallback.entries((variant($name:ident, ($ty:ty)))) {
+                            ${item.name}::${v.name}(value) => *value,
+                        }}
+                    }
+                }
+            }
+
+            impl ::std::convert::From<${item.name}> for ${n.ty} {
+                fn from(item: ${item.name}) -> ${n.ty} { (&item).into() }
+            }
+
+            ${let [] = fallback.entries((variant($name:ident, ($ty:ty)))) {
+                impl ::std::convert::TryFrom<${n.ty}> for ${item.name} {
+                    type Error = ${n.ty};
+
+                    fn try_from(value: ${n.ty}) -> ::std::result::Result<Self, ${n.ty}> {
+                        #[deny(unreachable_patterns)]
+                        match value {
+                            ${for v in data.entries((row($name:ident, ($value:expr), unit))) {
+                                ${v.value} => Ok(Self::${v.name}),
+                            }}
+                            other => Err(other),
+                        }
+                    }
+                }
+            }}
+
+            ${for default in fallback.entries((variant($name:ident, ($ty:ty)))) {
+                impl ::std::convert::From<${n.ty}> for ${item.name} {
+                    fn from(value: ${n.ty}) -> Self {
+                        #[deny(unreachable_patterns)]
+                        match value {
+                            ${for v in data.entries((row($name:ident, ($value:expr), unit))) {
+                                ${v.value} => Self::${v.name},
+                            }}
+                            other => Self::${default.name}(other),
+                        }
+                    }
+                }
+            }}
+
+            impl ::std::fmt::Display for ${item.name} {
+                fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+                    match self {
+                        ${for v in data.entries((row($name:ident, ($value:expr), unit))) {
+                            Self::${v.name} => f.write_str(stringify!(${v.name})),
+                        }}
+                        ${for v in fallback.entries((variant($name:ident, ($ty:ty)))) {
+                            Self::${v.name}(value) => write!(f, "{}({})", stringify!(${v.name}), value),
+                        }}
+                    }
+                }
+            }
+
+            #[derive(Debug)]
+            ${item.vis} enum ${concat(Parse, ${item.name}, Error)} {
+                UnknownName(::std::string::String),
+                UnknownValue(${n.ty}),
+            }
+
+            impl ::std::str::FromStr for ${item.name} {
+                type Err = ${concat(Parse, ${item.name}, Error)};
+
+                fn from_str(s: &str) -> ::std::result::Result<Self, Self::Err> {
+                    ${for v in data.entries((row($name:ident, ($value:expr), unit))) {
+                        if s.eq_ignore_ascii_case(stringify!(${v.name})) { return Ok(Self::${v.name}); }
+                    }}
+                    let other = s.to_ascii_lowercase();
+                    let value: ${n.ty} = if let Some(rest) = other.strip_prefix("0x") {
+                        <${n.ty}>::from_str_radix(rest, 16)
+                    } else if let Some(rest) = other.strip_prefix("0o") {
+                        <${n.ty}>::from_str_radix(rest, 8)
+                    } else {
+                        other.parse()
+                    }.map_err(|_| Self::Err::UnknownName(s.into()))?;
+                    <Self as ::std::convert::TryFrom<${n.ty}>>::try_from(value)
+                        .map_err(|_| Self::Err::UnknownValue(value))
+                }
+            }
+        }}
+    };
+
+    derive() ($item:item) => {};
+}

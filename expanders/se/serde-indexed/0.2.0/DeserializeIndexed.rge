@@ -1,0 +1,73 @@
+macro_rules! DeserializeIndexed {
+    derive() ($d:named_struct) => {
+        ${
+            let automatic = match d.name {
+                _ => {
+                    ${for a in d.attrs(#[$attr:ident($($args:tt)*)])
+                      let kind = match a.attr {
+                          (serde) => { yes };
+                          (serde_indexed) => { yes };
+                          _ => {};
+                      }
+                      let [_] = kind.entries((yes))
+                      for opt in a.args.entries((auto_index)) { auto, }}
+                };
+            }
+            let mode = match automatic { () => { explicit }; _ => { auto }; }
+            when none {
+                for f in d.fields
+                for opt in f.options(serde, (index = $number:literal))
+                let [_] = mode.entries((auto))
+            }
+            when none {
+                for f in d.fields
+                let [] = f.options(serde, (index = $n:literal))
+                let [] = f.options(serde, (skip))
+                let [] = f.options(serde, (skip(no_increment)))
+                let [] = mode.entries((auto))
+            }
+            let header = match d.impl_generics {
+                () => { (<'de>) };
+                (<$lt:lifetime>) => { (<'de: $lt, $lt>) };
+                (<$t:ident>) => { (<'de, $t: ::serde::Deserialize<'de>>) };
+                (<$t:ident : $bound:path>) => { (<'de, $t: $bound + ::serde::Deserialize<'de>>) };
+                (<$t:ident, $u:ident>) => { (<'de, $t: ::serde::Deserialize<'de>, $u: ::serde::Deserialize<'de>>) };
+                (<$lt:lifetime, $t:ident>) => { (<'de: $lt, $lt, $t: ::serde::Deserialize<'de>>) };
+                (<const $n:ident : $ty:ty>) => { (<'de, const $n: $ty>) };
+                _ => {};
+            }
+            let [params] = header.entries((($($decl:tt)*)))
+            {
+                impl ${params.decl} ::serde::Deserialize<'de> for ${d.name}${d.type_generics} ${d.where_clause} {
+                    fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> ::core::result::Result<Self, D::Error> {
+                        unimplemented!()
+                    }
+                }
+            }
+        }
+    } reads {
+        ${for attr in d.attrs(#[$name:ident($($args:tt)*)])
+          let kind = match attr.name {
+              (serde) => { yes };
+              (serde_indexed) => { yes };
+              _ => {};
+          }
+          let [_] = kind.entries((yes)) {
+              ${for opt in attr.args.entries((auto_index)) { note(${opt.head}, auto_index); }}
+              ${for opt in attr.args.entries((offset = $value:literal)) { note(${opt.head}, offset); }}
+        }}
+        ${for field in d.fields for attr in field.attrs(#[serde($($args:tt)*)]) {
+            ${for opt in attr.args.entries((index = $key:literal)) { note(${opt.head}, index); }}
+            ${for opt in attr.args.entries((skip)) { note(${opt.head}, skip); }}
+            ${for opt in attr.args.entries((skip(no_increment))) { note(${opt.head}, skip_no_increment); }}
+            ${for opt in attr.args.entries((with = $path:literal)) {
+                path_in_string(${opt.path}, module);
+                note(${opt.head}, with);
+            }}
+            ${for opt in attr.args.entries((deserialize_with = $path:literal)) {
+                path_in_string(${opt.path}, value);
+                note(${opt.head}, deserialize_with);
+            }}
+        }}
+    };
+}

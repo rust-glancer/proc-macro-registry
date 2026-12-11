@@ -1,0 +1,126 @@
+macro_rules! Model {
+    derive() ($s:named_struct) => {
+        ${let plain = match s.impl_generics { () => { yes }; _ => {}; }
+          let [_] = plain.entries((yes))
+          let table = match s.name {
+              _ => {
+                  ${for attr in s.attrs(#[model($($opts:tt)*)])
+                    for opt in attr.opts.entries((table = $value:literal)) sep(,) { ${opt.value} }}
+              };
+          }
+          let [table] = table.entries(($value:literal))
+          when none {
+              for attr in s.attrs(#[model($($opts:tt)*)])
+              for opt in attr.opts.entries(
+                  (external = $alias:literal), (index($($args:tt)*)), (unique($($args:tt)*)),
+                  (fts($($args:tt)*)), (spatial($($args:tt)*))
+              )
+          }
+          when none {
+              for f in s.fields
+              for attr in f.attrs(#[model($($opts:tt)*)])
+              for opt in attr.opts.entries(
+                  (relation($($args:tt)*)), (link($($args:tt)*)), (json), (with = $codec:ty)
+              )
+          }
+          when none {
+              for f in s.fields
+              let blob = match f.ty.last_segment {
+                  (Blob) => { yes };
+                  (Option<Blob>) => { yes };
+                  _ => {};
+              }
+              let [_] = blob.entries((yes))
+          }
+          let keys = match s.name {
+              _ => {
+                  ${for f in s.fields for attr in f.attrs(#[model($($opts:tt)*)])
+                    for opt in attr.opts.entries((id)) sep(,) { ${f.name} }}
+              };
+          }
+          let [_] = keys.entries(($id:ident))
+          for key in s.fields
+          let [] = key.attrs(#[obs(skip)])
+          for key_attr in key.attrs(#[model($($opts:tt)*)])
+          let [_] = key_attr.opts.entries((id))
+          let [] = key_attr.opts.entries((transient))
+          let key_col = match key.name {
+              _ => {
+                  ${let [opt] = key_attr.opts.entries((column = $name:literal)) { ${opt.name} }}
+                  ${let [] = key_attr.opts.entries((column = $name:literal)) { stringify!(${key.name}) }}
+              };
+          }
+          {
+              day_persistence::__observable_impls! {
+                  struct ${s.name} {
+                      ${for f in s.fields let [] = f.attrs(#[obs(skip)]) {
+                          ${when any {
+                              for attr in f.attrs(#[model($($opts:tt)*)])
+                              for opt in attr.opts.entries((id))
+                          } { #[obs(key)] }}
+                          ${f.name}: ${f.ty},
+                      }}
+                  }
+              }
+
+              impl ${s.name} {
+                  ${for f in s.fields let [] = f.attrs(#[obs(skip)])
+                    when none {
+                        for attr in f.attrs(#[model($($opts:tt)*)])
+                        for opt in attr.opts.entries((transient))
+                    }
+                    {
+                        pub fn ${f.name}() -> day_persistence::Col<${f.ty}> {
+                            unimplemented!()
+                        }
+                    }}
+              }
+
+              impl day_persistence::Model for ${s.name} {
+                  const TABLE: &'static str = ${table.value};
+                  const KEY: &'static str = $key_col;
+                  const KEY_SQL: day_persistence::SqlType = <${key.ty} as day_persistence::ColumnValue>::SQL_TYPE;
+                  const COLUMNS: &'static [day_persistence::ColumnDef] = &[
+                      ${for f in s.fields let [] = f.attrs(#[obs(skip)])
+                        let settings = match f.name {
+                            _ => { ${for attr in f.attrs(#[model($($opts:tt)*)]) sep(,) { ${attr.opts} }} };
+                        }
+                        let [] = settings.entries((transient))
+                        let not_null = match f.ty { (Option<$ty:ty>) => { false }; _ => { true }; }
+                        {
+                            day_persistence::ColumnDef {
+                                name: ${let [opt] = settings.entries((column = $name:literal)) { ${opt.name} }}
+                                      ${let [] = settings.entries((column = $name:literal)) { stringify!(${f.name}) }},
+                                field: stringify!(${f.name}),
+                                sql: <${f.ty} as day_persistence::ColumnValue>::SQL_TYPE,
+                                not_null: $not_null,
+                                unique: ${when any { for opt in settings.entries((unique)) } { true }}
+                                        ${when none { for opt in settings.entries((unique)) } { false }},
+                                indexed: ${when any { for opt in settings.entries((index)) } { true }}
+                                         ${when none { for opt in settings.entries((index)) } { false }},
+                                lazy: false,
+                            },
+                        }}
+                  ];
+
+                  fn to_row(&self) -> Vec<day_persistence::Value> { unimplemented!() }
+
+                  fn from_row(row: &dyn day_persistence::Row) -> Result<Self, day_persistence::DbError> {
+                      unimplemented!()
+                  }
+
+                  fn default_row() -> Vec<day_persistence::Value> { unimplemented!() }
+              }
+          }}
+    } reads {
+        ${for attr in s.attrs(#[model($($opts:tt)*)])
+          for opt in attr.opts.entries((table = $value:literal)) { note(${opt.head}, table); }}
+        ${for f in s.fields for attr in f.attrs(#[model($($opts:tt)*)])
+          for opt in attr.opts.entries((id)) { note(${opt.head}, id); }}
+        ${for f in s.fields for attr in f.attrs(#[model($($opts:tt)*)])
+          for opt in attr.opts.entries((with = $ty:ty)) {
+              note(${opt.head}, codec);
+              ty(${opt.ty});
+          }}
+    };
+}

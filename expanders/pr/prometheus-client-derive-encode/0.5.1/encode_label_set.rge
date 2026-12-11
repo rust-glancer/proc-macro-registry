@@ -1,0 +1,49 @@
+macro_rules! EncodeLabelSet {
+    derive() ($labels:named_struct) => {
+        ${let implementation = match labels.type_generics {
+            () => {
+                ${when none {
+                    for field in labels.fields
+                    for attr in field.attrs(prometheus)
+                    let [] = field.attrs(#[prometheus(flatten)])
+                } {
+                    impl ::prometheus_client::encoding::EncodeLabelSet for ${labels.name} {
+                        fn encode(
+                            &self,
+                            encoder: &mut ::prometheus_client::encoding::LabelSetEncoder<'_>,
+                        ) -> ::core::result::Result<(), ::core::fmt::Error> {
+                            ${for field in labels.fields {
+                                ${let [_] = field.attrs(#[prometheus(flatten)]) {
+                                    ::prometheus_client::encoding::EncodeLabelSet::encode(
+                                        &self.${field.name}, encoder,
+                                    )?;
+                                }}
+                                ${let [] = field.attrs(prometheus) {
+                                    let mut label_encoder = encoder.encode_label();
+                                    let mut key_encoder = label_encoder.encode_label_key()?;
+                                    ::prometheus_client::encoding::EncodeLabelKey::encode(
+                                        &stringify!(${field.name}), &mut key_encoder,
+                                    )?;
+                                    let mut value_encoder = key_encoder.encode_label_value()?;
+                                    ::prometheus_client::encoding::EncodeLabelValue::encode(
+                                        &self.${field.name}, &mut value_encoder,
+                                    )?;
+                                    value_encoder.finish()?;
+                                }}
+                            }}
+                            ::core::result::Result::Ok(())
+                        }
+                    }
+                }}
+            };
+            _ => {};
+        } { $implementation }}
+    } reads {
+        ${for field in labels.fields
+          for attr in field.attrs(#[prometheus($key:ident)])
+          let read = match attr.key {
+              (flatten) => { note(${attr.key}, flatten, ::prometheus_client::encoding::EncodeLabelSet); };
+              _ => {};
+          } { $read }}
+    };
+}

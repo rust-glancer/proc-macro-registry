@@ -1,0 +1,65 @@
+macro_rules! PacketComponent {
+    derive() ($item:enum_item) => {
+        ${let commands = match item.name {
+              _ => {
+                  ${for variant in item.variants
+                    let [target] = variant.options(command, (target = $id:literal))
+                    let mode = match variant.name {
+                        _ => {
+                            ${for opt in variant.options(command, (notify)) { (true), }}
+                            ${for opt in variant.options(command, (notify = $flag:literal)) { (${opt.flag}), }}
+                        };
+                    }
+                    let notify = match mode {
+                        () => { false };
+                        ((true),) => { true };
+                        ((false),) => { false };
+                        _ => {};
+                    }
+                    let [mode] = notify.entries(($enabled:literal))
+                    { command(${variant.name}, ${target.id}, ${mode.enabled}), }}
+              };
+          }
+          let declaration = match item.impl_generics {
+              () => {
+                  impl ::blaze_pk::packet::PacketComponent for ${item.name} {
+                      fn command(&self) -> u16 {
+                          match self {
+                              ${for variant in item.variants
+                                let [opt] = variant.options(command, (target = $id:literal)) {
+                                    Self::${variant.name} => ${opt.id},
+                                }}
+                          }
+                      }
+
+                      fn from_value(value: u16, notify: bool) -> Option<Self> {
+                          match (value, notify) {
+                              ${for cmd in commands.entries((command($name:ident, $id:literal, $notify:literal))) {
+                                  (${cmd.id}, ${cmd.notify}) => Some(Self::${cmd.name}),
+                              }}
+                              _ => None,
+                          }
+                      }
+                  }
+              };
+              _ => {};
+          } { $declaration }}
+    } reads {
+        ${for variant in item.variants
+          for opt in variant.options(command, (target = $id:literal)) {
+              note(${opt.id}, command_target);
+          }}
+        ${for variant in item.variants
+          for opt in variant.options(command, ($key:ident))
+          let detail = match opt.key {
+              (notify) => { note(${opt.key}, notify); };
+              _ => {};
+          } { $detail }}
+        ${for variant in item.variants
+          for opt in variant.options(command, ($key:ident = $value:literal))
+          let detail = match opt.key {
+              (notify) => { note(${opt.key}, notify); };
+              _ => {};
+          } { $detail }}
+    };
+}

@@ -1,0 +1,58 @@
+macro_rules! BitStore {
+    derive() ($s:named_struct) => {
+        ${let nongeneric = match s.type_generics { () => { yes }; _ => {}; }
+          let [_] = nongeneric.entries((yes))
+          let [] = s.options(bit, (align_enum))
+          let [] = s.options(bit, (align_enum = $alignment:literal))
+          {
+              impl ::bit_manager::data::BitStore for ${s.name} {
+                  fn read_from<R: ::bit_manager::BitRead>(reader: &mut R) -> ::bit_manager::Result<Self> {
+                      Ok(Self {
+                          ${for field in s.fields { ${field.name}: reader.read()?, }}
+                      })
+                  }
+
+                  fn write_to<W: ::bit_manager::BitWrite>(&self, writer: &mut W) -> ::bit_manager::Result<()> {
+                      ${for field in s.fields { writer.write(&self.${field.name})?; }}
+                      Ok(())
+                  }
+              }
+          }}
+    } reads {
+        ${for option in s.options(bit, ($key:ident))
+          let marker = match option.key {
+              (align_enum) => { note(${option.key}, align_enum); };
+              (verbose) => { note(${option.key}, verbose); };
+              _ => {};
+          }
+          { $marker }}
+        ${for option in s.options(bit, ($key:ident = $alignment:literal))
+          for marker in option.key.entries((align_enum))
+          { note(${marker.head}, align_enum); }}
+    };
+
+    derive() ($(#[$attr:meta])* $vis:vis struct $name:ident($($(#[$field_attr:meta])* $field_vis:vis $field:ty),* $(,)?);) => {
+        impl ::bit_manager::data::BitStore for $name {
+            fn read_from<R: ::bit_manager::BitRead>(reader: &mut R) -> ::bit_manager::Result<Self> {
+                Ok(Self($(${ignore($field)} reader.read()?,)*))
+            }
+
+            fn write_to<W: ::bit_manager::BitWrite>(&self, writer: &mut W) -> ::bit_manager::Result<()> {
+                $(${ignore($field)} writer.write(&self.${index()})?;)*
+                Ok(())
+            }
+        }
+    };
+
+    derive() ($(#[$attr:meta])* $vis:vis struct $name:ident;) => {
+        impl ::bit_manager::data::BitStore for $name {
+            fn read_from<R: ::bit_manager::BitRead>(_: &mut R) -> ::bit_manager::Result<Self> {
+                Ok(Self)
+            }
+
+            fn write_to<W: ::bit_manager::BitWrite>(&self, _: &mut W) -> ::bit_manager::Result<()> {
+                Ok(())
+            }
+        }
+    };
+}

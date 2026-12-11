@@ -1,0 +1,173 @@
+macro_rules! pack {
+    attr($($args:tt)*) ($d:struct_or_enum) => {
+        ${let [] = d.type_generics.entries(($($params:tt)+))
+          let shape = match d {
+              ($(#[$attrs:meta])* $vis:vis struct $name:ident { $($fields:tt)* }) => { named };
+              ($(#[$attrs:meta])* $vis:vis struct $name:ident ($($fields:tt)*) ;) => { tuple };
+              _ => {};
+          }
+          let [_] = shape.entries(($shape:ident))
+          let container = match d.name {
+              _ => {
+                  ${for arg in args.entries(($key:ident))
+                    let option = match arg.key {
+                        (u8) => { (u8, 1) };
+                        (u16) => { (u16, 2) };
+                        (u32) => { (u32, 4) };
+                        (u64) => { (u64, 8) };
+                        (u128) => { (u128, 16) };
+                        _ => {};
+                    }
+                    { $option }}
+                  ${for arg in args.entries((bytes = $length:literal)) { (bytes, ${arg.length}) }}
+              };
+          }
+          let size = match container {
+              () => { (u8, 1) };
+              _ => { $container };
+          }
+          let [config] = size.entries((($carrier:ident, $length:literal)))
+          let carrier = match config.carrier { (bytes) => {}; _ => { ${config.carrier} }; }
+          let custom = match d.name {
+              _ => {
+                  ${for f in d.fields
+                    let choice = match f.ty {
+                        (bool) => {};
+                        (u8) => {};
+                        (i8) => {};
+                        (u16) => {};
+                        (i16) => {};
+                        (u32) => {};
+                        (i32) => {};
+                        (u64) => {};
+                        (i64) => {};
+                        (u128) => {};
+                        (i128) => {};
+                        _ => { custom, };
+                    }
+                    { $choice }}
+              };
+          }
+          {
+              ${let [_] = shape.entries((named)) {
+                  ${d.outer_attrs}
+                  ${d.vis} struct ${d.name} {
+                    ${for f in d.fields {
+                        ${for a in f.attrs(#[$($tokens:tt)*])
+                          let kept = match a.tokens {
+                              (bits($($value:tt)*)) => {};
+                              (skip($($value:tt)*)) => {};
+                              _ => { #[${a.tokens}] };
+                          }
+                          { $kept }}
+                        ${f.vis} ${f.name}: ${f.ty},
+                    }}
+                  }
+              }}
+
+              ${let [_] = shape.entries((tuple)) {
+                  ${d.outer_attrs}
+                  ${d.vis} struct ${d.name}(
+                    ${for f in d.fields {
+                        ${for a in f.attrs(#[$($tokens:tt)*])
+                          let kept = match a.tokens {
+                              (bits($($value:tt)*)) => {};
+                              (skip($($value:tt)*)) => {};
+                              _ => { #[${a.tokens}] };
+                          }
+                          { $kept }}
+                        ${f.vis} ${f.ty},
+                    }}
+                  );
+              }}
+
+              ${when none { for c in custom.entries((custom)) }
+                {
+
+                      impl ::core::convert::From<${d.name}> for [u8; ${config.length}] {
+                          fn from(value: ${d.name}) -> Self {
+                              ::core::unimplemented!()
+                          }
+                      }
+
+                      impl ::core::convert::From<[u8; ${config.length}]> for ${d.name} {
+                          fn from(value: [u8; ${config.length}]) -> Self {
+                              ::core::unimplemented!()
+                          }
+                      }
+                  ${let [c] = carrier.entries(($word:ident))
+                    {
+
+                      impl ::core::convert::From<${d.name}> for ${c.word} {
+                          fn from(value: ${d.name}) -> Self {
+                              ${c.word}::from_le_bytes(<[u8; ${config.length}]>::from(value))
+                          }
+                      }
+
+                      impl ::core::convert::From<${c.word}> for ${d.name} {
+                          fn from(value: ${c.word}) -> Self {
+                              Self::from(value.to_le_bytes())
+                          }
+                      }
+                    }}
+                }}
+
+              ${when any { for c in custom.entries((custom)) }
+                {
+
+                      impl ::core::convert::TryFrom<${d.name}> for [u8; ${config.length}] {
+                          type Error = &'static str;
+
+                          fn try_from(value: ${d.name}) -> Result<Self, Self::Error> {
+                              ::core::unimplemented!()
+                          }
+                      }
+
+                      impl ::core::convert::TryFrom<[u8; ${config.length}]> for ${d.name} {
+                          type Error = &'static str;
+
+                          fn try_from(value: [u8; ${config.length}]) -> Result<Self, Self::Error> {
+                              ::core::unimplemented!()
+                          }
+                      }
+                  ${let [c] = carrier.entries(($word:ident))
+                    {
+
+                      impl ::core::convert::TryFrom<${d.name}> for ${c.word} {
+                          type Error = &'static str;
+
+                          fn try_from(value: ${d.name}) -> Result<Self, Self::Error> {
+                              Ok(${c.word}::from_le_bytes(<[u8; ${config.length}]>::try_from(value)?))
+                          }
+                      }
+
+                      impl ::core::convert::TryFrom<${c.word}> for ${d.name} {
+                          type Error = &'static str;
+
+                          fn try_from(value: ${c.word}) -> Result<Self, Self::Error> {
+                              Self::try_from(value.to_le_bytes())
+                          }
+                      }
+                    }}
+                }}
+          }}
+    } reads {
+        ${for arg in args.entries(($key:ident = $length:literal))
+          let help = match arg.key { (bytes) => { note(${arg.key}, bytes); }; _ => {}; }
+          { $help }}
+        ${for arg in args.entries(($key:ident))
+          let help = match arg.key {
+              (lsb) => { note(${arg.key}, order); };
+              (msb) => { note(${arg.key}, order); };
+              _ => {};
+          }
+          { $help }}
+        ${for f in d.all_fields for a in f.attrs(#[$key:ident($value:literal)])
+          let help = match a.key {
+              (bits) => { note(${a.key}, bits); };
+              (skip) => { note(${a.key}, skip); };
+              _ => {};
+          }
+          { $help }}
+    };
+}

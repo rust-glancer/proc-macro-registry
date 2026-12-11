@@ -1,0 +1,61 @@
+macro_rules! IntoUntyped {
+    derive() ($item:named_struct) => {
+        ${when none {
+              for f in item.fields
+              for a in f.options(typed, ($flag:ident $($rest:tt)*))
+              let [_] = a.flag.entries((method), (flatten))
+          } {
+            const _: () = {
+                use ::jrsonnet_evaluator::typed::__typed_macro_prelude::*;
+
+                impl ${item.impl_generics} IntoUntyped for ${item.name}${item.type_generics} ${item.where_clause} {
+                    fn into_untyped(value: Self) -> JrResult<Val> {
+                        let mut out = ObjValueBuilder::new();
+                        value.serialize(&mut out)?;
+                        Ok(Val::Obj(out.build()))
+                    }
+                }
+
+                impl ${item.impl_generics} SerializeTypedObj for ${item.name}${item.type_generics} ${item.where_clause} {
+                    fn serialize(self, out: &mut ObjValueBuilder) -> JrResult<()> {
+                        ${for f in item.fields
+                          let key = match f {
+                              _ => {
+                                  ${for r in f.options(typed, (rename = $value:literal)) { ${r.value} }}
+                                  ${let [] = f.options(typed, (rename = $value:literal)) { stringify!(${f.name}) }}
+                              };
+                          }
+                          let shape = match f.ty.last_segment {
+                              (Option<$t:ty>) => { shape(($t), optional) };
+                              _ => { shape((${f.ty}), mandatory) };
+                          }
+                          let [value] = shape.entries((shape(($ty:ty), $kind:ident)))
+                          let action = match value.ty {
+                              (Thunk<$t:ty>) => { .try_thunk(<${value.ty} as IntoUntyped>::into_lazy_untyped(value))?; };
+                              _ => { .try_value(<${value.ty} as IntoUntyped>::into_untyped(value)?)?; };
+                          }
+                          let write = match f {
+                              _ => {
+                                  out.field($key)
+                                      ${for a in f.options(typed, (hide)) { .hide() }}
+                                      ${for a in f.options(typed, (add)) { .add() }}
+                                      $action
+                              };
+                          } {
+                            ${when any { let [_] = value.kind.entries((optional)) } {
+                                if let Some(value) = self.${f.name} { $write }
+                            }}
+                            ${when any { let [_] = value.kind.entries((mandatory)) } {
+                                {
+                                    let value = self.${f.name};
+                                    $write
+                                }
+                            }}
+                        }}
+                        Ok(())
+                    }
+                }
+            };
+        }}
+    };
+}

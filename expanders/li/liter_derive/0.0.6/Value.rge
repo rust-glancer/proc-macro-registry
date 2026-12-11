@@ -1,0 +1,78 @@
+macro_rules! Value {
+    derive() ($item:named_struct) => {
+        ${let refs = match item {
+            ($(#[$attrs:meta])* $vis:vis struct $name:ident {
+                $(#[$first_attrs:meta])* $first_vis:vis $first:ident: $a:ty $(,)?
+            }) => {
+                ::liter::meta::Filtered<(<$a as ::liter::Value>::References,)>
+            };
+            ($(#[$attrs:meta])* $vis:vis struct $name:ident {
+                $(#[$first_attrs:meta])* $first_vis:vis $first:ident: $a:ty,
+                $(#[$second_attrs:meta])* $second_vis:vis $second:ident: $b:ty $(,)?
+            }) => {
+                ::liter::meta::Filtered<(<$b as ::liter::Value>::References, (<$a as ::liter::Value>::References,))>
+            };
+            _ => { unsupported };
+        }
+        let implementation = match refs {
+            (unsupported) => {};
+            _ => {
+
+                ${let inner = match item {
+                    ($(#[$attrs:meta])* $vis:vis struct $name:ident {
+                        $(#[$field_attrs:meta])* $field_vis:vis $field:ident: $ty:ty $(,)?
+                    }) => { ::liter::value::NestedValueDef::Value(&<$ty as ::liter::Value>::DEFINITION) };
+                    _ => {
+                        ::liter::value::NestedValueDef::Values(&[
+                            ${for field in item.fields {
+                                (::core::stringify!(${field.name}), <${field.ty} as ::liter::Value>::DEFINITION),
+                            }}
+                        ])
+                    };
+                } {
+                    impl ::liter::Value for ${item.name} {
+                        const DEFINITION: ::liter::value::ValueDef = ::liter::value::ValueDef {
+                            unique: false,
+                            nullable: false,
+                            inner: $inner,
+                            reference: None,
+                            checks: &[],
+                        };
+
+                        type References = $refs;
+                    }
+                }}
+
+                impl ::liter::types::Bind for ${item.name} {
+                    const COLUMNS: usize = 0 ${for field in item.fields {
+                        + <${field.ty} as ::liter::types::Bind>::COLUMNS
+                    }};
+
+                    fn bind(&self, binder: &mut ::liter::types::Binder<'_, '_>) -> ::liter::util::SqlResult<()> {
+                        ${for field in item.fields { binder.bind(&self.${field.name})?; }}
+                        Ok(())
+                    }
+                }
+
+                impl ::liter::types::Fetch for ${item.name} {
+                    fn fetch(fetcher: &mut ::liter::types::Fetcher<'_>) -> ::liter::util::SqlResult<Self> {
+                        Ok(Self {
+                            ${for field in item.fields { ${field.name}: fetcher.fetch()?, }}
+                        })
+                    }
+
+                    fn try_fetch(fetcher: &mut ::liter::types::Fetcher<'_>) ->
+                        ::liter::util::SqlResult<::core::option::Option<Self>>
+                    {
+                        if let Some((${for field in item.fields sep(,) { ${field.name} }})) = fetcher.try_fetch()? {
+                            Ok(Some(Self { ${for field in item.fields { ${field.name}, }} }))
+                        } else {
+                            Ok(None)
+                        }
+                    }
+                }
+
+            };
+        } { $implementation }}
+    };
+}

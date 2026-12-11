@@ -1,0 +1,106 @@
+macro_rules! TypeHash {
+    derive() ($record:named_struct) => {
+        ${let params = match record.impl_generics {
+            () => { () };
+            (<$t:ident>) => { (<$t: type_hash::TypeHash>) };
+            (<$t:ident, $u:ident>) => { (<$t: type_hash::TypeHash, $u: type_hash::TypeHash>) };
+            _ => {};
+        }
+        let [p] = params.entries((($($params:tt)*)))
+        {
+            impl ${p.params} type_hash::TypeHash for ${record.name}${record.type_generics} ${record.where_clause} {
+                fn write_hash(hasher: &mut impl std::hash::Hasher) {
+                    hasher.write(stringify!(${record.name}).as_bytes());
+                    ${for field in record.fields {
+                        ${when none { for opt in field.attrs(type_hash) } {
+                            hasher.write(stringify!(${field.name}).as_bytes());
+                            <${field.ty} as type_hash::TypeHash>::write_hash(hasher);
+                        }}
+                        ${for opt in field.attrs(#[type_hash(foreign_type)]) {
+                            hasher.write(stringify!(${field.name}).as_bytes());
+                            hasher.write(stringify!(${field.ty}).as_bytes());
+                        }}
+                        ${for opt in field.attrs(#[type_hash(as = $name:literal)]) {
+                            hasher.write(stringify!(${field.name}).as_bytes());
+                        }}
+                    }}
+                }
+            }
+        }}
+    } reads {
+        ${for field in record.fields
+          for attr in field.attrs(#[type_hash($($args:tt)*)])
+          for opt in attr.args.entries((skip), (foreign_type), (as = $other:literal))
+          let info = match opt.head {
+              (skip) => { note(${opt.head}, skip); };
+              (foreign_type) => { note(${opt.head}, foreign_type); };
+              (as) => {
+                  note(${opt.head}, substitute);
+                  path_in_string(${opt.other}, type);
+              };
+              _ => {};
+          } { $info }}
+    };
+
+    derive() ($record:tuple_struct) => {
+        ${let params = match record.impl_generics {
+            () => { () };
+            (<$t:ident>) => { (<$t: type_hash::TypeHash>) };
+            (<$t:ident, $u:ident>) => { (<$t: type_hash::TypeHash, $u: type_hash::TypeHash>) };
+            _ => {};
+        }
+        let [p] = params.entries((($($params:tt)*)))
+        {
+            impl ${p.params} type_hash::TypeHash for ${record.name}${record.type_generics} ${record.where_clause} {
+                fn write_hash(hasher: &mut impl std::hash::Hasher) {
+                    hasher.write(stringify!(${record.name}).as_bytes());
+                    ${for field in record.fields { <${field.ty} as type_hash::TypeHash>::write_hash(hasher); }}
+                }
+            }
+        }}
+    };
+
+    derive() ($record:unit_struct) => {
+        ${let params = match record.impl_generics {
+            () => { () };
+            (<$t:ident>) => { (<$t: type_hash::TypeHash>) };
+            (<$t:ident, $u:ident>) => { (<$t: type_hash::TypeHash, $u: type_hash::TypeHash>) };
+            _ => {};
+        }
+        let [p] = params.entries((($($params:tt)*)))
+        {
+            impl ${p.params} type_hash::TypeHash for ${record.name}${record.type_generics} ${record.where_clause} {
+                fn write_hash(hasher: &mut impl std::hash::Hasher) {
+                    hasher.write(stringify!(${record.name}).as_bytes());
+                }
+            }
+        }}
+    };
+
+    derive() ($record:enum_item) => {
+        ${let params = match record.impl_generics {
+            () => { () };
+            (<$t:ident>) => { (<$t: type_hash::TypeHash>) };
+            (<$t:ident, $u:ident>) => { (<$t: type_hash::TypeHash, $u: type_hash::TypeHash>) };
+            _ => {};
+        }
+        let [p] = params.entries((($($params:tt)*)))
+        {
+            impl ${p.params} type_hash::TypeHash for ${record.name}${record.type_generics} ${record.where_clause} {
+                fn write_hash(hasher: &mut impl std::hash::Hasher) {
+                    hasher.write(stringify!(${record.name}).as_bytes());
+                    ${for v in record.variants
+                      let discriminant = match v.discriminant {
+                          (= $value:expr) => { std::hash::Hash::hash(&($value as isize), hasher); };
+                          _ => {};
+                      }
+                      { $discriminant }}
+                    ${for field in record.all_fields
+                      when none { for opt in field.attrs(type_hash) } {
+                        <${field.ty} as type_hash::TypeHash>::write_hash(hasher);
+                    }}
+                }
+            }
+        }}
+    };
+}

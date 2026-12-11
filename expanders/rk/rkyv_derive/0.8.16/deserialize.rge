@@ -1,0 +1,103 @@
+macro_rules! Deserialize {
+    derive() ($d:struct_or_enum) => {
+        ${
+          let override_path = match d.name {
+              _ => {
+                  ${for attr in d.attrs(#[rkyv($($args:tt)*)]) {
+                      ${for opt in attr.args.entries((crate = $path:path)) { (${opt.path}), }}
+                      ${for opt in attr.args.entries((crate)) { (crate), }}
+                  }}
+              };
+          }
+          let runtime = match override_path {
+              () => { (::rkyv) };
+              (($path:path),) => { ($path) };
+              _ => {};
+          }
+          let [r] = runtime.entries((($path:path)))
+          let written = match d.where_clause {
+              (where $($terms:tt)+) => { $terms };
+              _ => {};
+          }
+          when none {
+              for attr in d.attrs(#[rkyv($($args:tt)*)])
+              for opt in attr.args.entries((remote = $ty:path))
+          }
+          when none {
+              for attr in d.attrs(#[rkyv($($args:tt)*)])
+              for opt in attr.args.entries((archive_bounds($($terms:tt)*)))
+              let supported = match opt.terms {
+                  ($source:ty : $bound:path $(,)?) => { yes };
+                  _ => {};
+              }
+              when none { for _ in supported.entries((yes)) }
+          }
+          when none {
+              for attr in d.attrs(#[rkyv($($args:tt)*)])
+              for opt in attr.args.entries((deserialize_bounds($($terms:tt)*)))
+              let supported = match opt.terms {
+                  ($source:ty : $bound:path $(,)?) => { yes };
+                  _ => {};
+              }
+              when none { for _ in supported.entries((yes)) }
+          }
+          let parameters = match d.impl_generics {
+              () => { (<__D: ${r.path}::rancor::Fallible + ?Sized>) };
+              (<__D>) => {};
+              (<$type:ident>) => { (<__D: ${r.path}::rancor::Fallible + ?Sized, $type>) };
+              (<$type:ident : $bound:path>) => { (<__D: ${r.path}::rancor::Fallible + ?Sized, $type: $bound>) };
+              (<$l:lifetime>) => { (<$l, __D: ${r.path}::rancor::Fallible + ?Sized>) };
+              _ => {};
+          }
+          let [generics] = parameters.entries((($($params:tt)*)))
+          {
+              impl ${generics.params} ${r.path}::Deserialize<${d.name}${d.type_generics}, __D>
+                  for ${r.path}::Archived<${d.name}${d.type_generics}>
+              where
+                  ${for f in d.all_fields let [] = f.options(rkyv, (omit_bounds)) {
+                      ${let [] = f.options(rkyv, (with = $ty:ty)) { ${f.ty}: ${r.path}::Archive, }}
+                      ${let [w] = f.options(rkyv, (with = $ty:ty)) { ${w.ty}: ${r.path}::with::ArchiveWith<${f.ty}>, }}
+                  }}
+                  ${for f in d.all_fields let [] = f.options(rkyv, (omit_bounds)) {
+                      ${let [] = f.options(rkyv, (with = $ty:ty)) { ${r.path}::Archived<${f.ty}>: ${r.path}::Deserialize<${f.ty}, __D>, }}
+                      ${let [w] = f.options(rkyv, (with = $ty:ty)) { ${w.ty}: ${r.path}::with::DeserializeWith<
+                                                <${w.ty} as ${r.path}::with::ArchiveWith<${f.ty}>>::Archived, ${f.ty}, __D>, }}
+                  }}
+                  ${for attr in d.attrs(#[rkyv($($args:tt)*)])
+                    for opt in attr.args.entries((archive_bounds($source:ty : $bound:path $(,)?))) {
+                      ${opt.source}: ${opt.bound},
+                  }}
+                  ${for attr in d.attrs(#[rkyv($($args:tt)*)])
+                    for opt in attr.args.entries((deserialize_bounds($source:ty : $bound:path $(,)?))) {
+                      ${opt.source}: ${opt.bound},
+                  }}
+                  ${written}
+              {
+                  fn deserialize(
+                      &self,
+                      deserializer: &mut __D,
+                  ) -> ::core::result::Result<${d.name}${d.type_generics}, __D::Error> {
+                      unimplemented!()
+                  }
+              }
+          }}
+    } reads {
+        ${for attr in d.attrs(#[rkyv($($args:tt)*)]) for opt in attr.args.entries((archive_bounds($($terms:tt)*))) { note(${opt.head}, archive_bounds); }}
+        ${for attr in d.attrs(#[rkyv($($args:tt)*)]) for opt in attr.args.entries((deserialize_bounds($($terms:tt)*))) { note(${opt.head}, deserialize_bounds); }}
+        ${for attr in d.attrs(#[rkyv($($args:tt)*)]) {
+            ${for opt in attr.args.entries((crate = $path:path)) {
+                ty(${opt.path});
+                note(${opt.head}, crate_path);
+            }}
+            ${for opt in attr.args.entries((crate)) { note(${opt.head}, crate_path); }}
+        }}
+        ${for f in d.all_fields
+          for attr in f.attrs(#[rkyv($($args:tt)*)]) {
+              ${for opt in attr.args.entries((with = $type:ty)) {
+                  ty(${opt.type});
+                  note(${opt.head}, with);
+              }}
+              ${for opt in attr.args.entries((omit_bounds)) { note(${opt.head}, omit_bounds); }}
+          }}
+    };
+}

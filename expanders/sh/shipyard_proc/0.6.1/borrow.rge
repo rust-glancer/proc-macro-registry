@@ -1,0 +1,44 @@
+macro_rules! Borrow {
+    derive() ($d:named_struct) => {
+        ${let owner = match d.type_generics {
+              () => { plain };
+              (<$lt:lifetime>) => { borrowed };
+              _ => {};
+          }
+          let [shape] = owner.entries((plain), (borrowed))
+          let view = match shape.head {
+              (borrowed) => { <'__view> };
+              _ => {};
+          }
+          {
+              impl ${d.impl_generics} ::shipyard::borrow::Borrow for ${d.name}${d.type_generics} ${d.where_clause} {
+                  type View<'__view> = ${d.name}${view};
+
+                  fn borrow<'__a>(
+                      all_storages: &'__a ::shipyard::all_storages::AllStorages,
+                      all_borrow: Option<::shipyard::advanced::atomic_refcell::SharedBorrow<'__a>>,
+                      last_run: Option<::shipyard::advanced::tracking::TrackingTimestamp>,
+                      current: ::shipyard::advanced::tracking::TrackingTimestamp,
+                  ) -> ::core::result::Result<Self::View<'__a>, ::shipyard::error::GetStorage> {
+                      Ok(${d.name} {
+                          ${for field in d.fields {
+                              ${field.name}:
+                                  ${when any { for opt in field.options(shipyard, (default)) } {
+                                      ::core::default::Default::default()
+                                  }}
+                                  ${when none { for opt in field.options(shipyard, (default)) } {
+                                      <${field.ty} as ::shipyard::borrow::Borrow>::borrow(all_storages, all_borrow.clone(), last_run, current)?
+                                  }},
+                          }}
+                      })
+                  }
+              }
+          }}
+    } reads {
+        ${for field in d.fields
+          for attr in field.attrs(#[shipyard($($args:tt)*)])
+          for opt in attr.args.entries((default)) {
+              note(${opt.head}, default, ::core::default::Default);
+          }}
+    };
+}

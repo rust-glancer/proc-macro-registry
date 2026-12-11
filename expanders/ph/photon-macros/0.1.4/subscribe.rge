@@ -1,0 +1,31 @@
+macro_rules! subscribe {
+    attr(topic = $topic:literal, durable = $durable:literal $(,)?)
+    ($(#[$attrs:meta])* $vis:vis async fn $name:ident(
+        $actor:ident: Box<dyn Actor>, $event:ident: $payload:ty $(,)?
+    ) -> $result:ty $body:block) => {
+        $(#[$attrs])*
+        $vis async fn $name($actor: Box<dyn Actor>, $event: $payload) -> $result $body
+
+        fn ${concat(__photon_subscribe_, $name)}<'a>(
+            identity: &'a dyn photon_core::IdentityFactory,
+            event: &'a photon::Event,
+        ) -> std::pin::Pin<Box<dyn std::future::Future<Output = photon::Result<()>> + Send + 'a>> {
+            Box::pin(async move {
+                let actor_json = event.actor_json.to_string();
+                let $actor = identity.reconstruct(&actor_json).map_err(photon::PhotonError::from)?;
+                let payload: $payload = serde_json::from_value(event.payload_json.clone())
+                    .map_err(photon::PhotonError::from)?;
+                $name($actor, payload).await
+            })
+        }
+
+        photon::inventory::submit! {
+            photon::HandlerDescriptor::new(
+                $topic,
+                $durable,
+                concat!($topic, ":", $durable),
+                ${concat(__photon_subscribe_, $name)},
+            )
+        }
+    };
+}

@@ -1,0 +1,163 @@
+macro_rules! FromInputs {
+    derive() ($d:named_struct) => {
+        ${let plain = match d.impl_generics { () => { supported }; _ => {}; }
+          let [_] = plain.entries((supported))
+          let plain = match d.where_clause { () => { supported }; _ => {}; }
+          let [_] = plain.entries((supported))
+          let [] = d.attrs(input)
+          let [] = d.attrs(local)
+          let runtime = match d.name {
+              _ => {
+                  ${let [] = d.attrs(from_inputs) { ::fusor }}
+                  ${let [attr] = d.attrs(#[from_inputs(crate = $runtime:path $(,)?)]) { ${attr.runtime} }}
+              };
+          }
+          let inputs = match d.name {
+              _ => { ${concat(${d.name}, Inputs)} };
+          }
+          let builder = match d.name {
+              _ => { ${concat(${d.name}, InputsBuilder)} };
+          }
+          when none {
+              for field in d.fields
+              when none {
+                  let [attr] = field.attrs(#[local(init = $init:expr $(,)?)])
+                  let [] = field.attrs(input)
+              }
+              when none {
+                  let [attr] = field.attrs(input)
+                  let [] = field.attrs(local)
+                  let supported = match field.name {
+                      _ => {
+                          ${let [_] = field.attrs(#[input]) { supported }}
+                          ${let [_] = field.attrs(#[input(required $(,)?)]) { supported }}
+                          ${let [_] = field.attrs(#[input(default $(,)?)]) { supported }}
+                          ${let [_] = field.attrs(#[input(default = $value:expr $(,)?)]) { supported }}
+                      };
+                  }
+                  let [_] = supported.entries((supported))
+              }
+          }
+          when none {
+              for field in d.fields
+              let [_] = field.attrs(input)
+              let blocked = match field.name { (build) => { blocked }; _ => {}; }
+              let [_] = blocked.entries((blocked))
+          }
+          let required = match d.name {
+              _ => {
+                  ${for field in d.fields let [_] = field.attrs(#[input(required $(,)?)])
+                    { (${field.name}, ${field.ty}), }}
+                  ${for field in d.fields let [_] = field.attrs(#[input])
+                    let required = match field.ty {
+                        (Option<$value:ty>) => {};
+                        ($(::)? core::option::Option<$value:ty>) => {};
+                        ($(::)? std::option::Option<$value:ty>) => {};
+                        _ => { yes };
+                    }
+                    let [_] = required.entries((yes))
+                    { (${field.name}, ${field.ty}), }}
+              };
+          }
+          let optional = match d.name {
+              _ => {
+                  ${for field in d.fields let [_] = field.attrs(#[input(default $(,)?)])
+                    { (${field.name}, ${field.ty}), }}
+                  ${for field in d.fields let [_] = field.attrs(#[input(default = $value:expr $(,)?)])
+                    { (${field.name}, ${field.ty}), }}
+                  ${for field in d.fields let [_] = field.attrs(#[input])
+                    let optional = match field.ty {
+                        (Option<$value:ty>) => { yes };
+                        ($(::)? core::option::Option<$value:ty>) => { yes };
+                        ($(::)? std::option::Option<$value:ty>) => { yes };
+                        _ => {};
+                    }
+                    let [_] = optional.entries((yes))
+                    { (${field.name}, ${field.ty}), }}
+              };
+          }
+          let api = match d.name {
+              _ => {
+                  ${let [] = required.entries((($name:ident, $ty:ty))) {
+                      const _: () = {
+                          ${d.vis} struct ${builder};
+
+                          impl ${runtime}::Inputs for ${inputs} {
+                              type Builder = ${builder};
+                              fn builder() -> Self::Builder { unimplemented!() }
+                          }
+
+                          impl ${builder} {
+                              ${for field in optional.entries((($name:ident, $ty:ty))) {
+                                  pub fn ${field.name}(self, value: ${field.ty}) -> Self { unimplemented!() }
+                              }}
+                              ${d.vis} fn build(self) -> ${inputs} { unimplemented!() }
+                          }
+                      };
+                  }}
+                  ${let [field] = required.entries((($name:ident, $ty:ty))) {
+                      const _: () = {
+                          pub struct __FusorUnset;
+                          pub struct __FusorSet<Value>(Value);
+                          ${d.vis} struct ${builder}<State>(State);
+
+                          impl ${runtime}::Inputs for ${inputs} {
+                              type Builder = ${builder}<__FusorUnset>;
+                              fn builder() -> Self::Builder { unimplemented!() }
+                          }
+
+                          impl<State> ${builder}<State> {
+                              pub fn ${field.name}(self, value: ${field.ty}) -> ${builder}<__FusorSet<${field.ty}>> {
+                                  unimplemented!()
+                              }
+                              ${for option in optional.entries((($name:ident, $ty:ty))) {
+                                  pub fn ${option.name}(self, value: ${option.ty}) -> Self { unimplemented!() }
+                              }}
+                          }
+
+                          impl ${builder}<__FusorSet<${field.ty}>> {
+                              ${d.vis} fn build(self) -> ${inputs} { unimplemented!() }
+                          }
+                      };
+                  }}
+              };
+          }
+          let emit = match d.name {
+              _ => {
+                  ${let [] = required.entries((($name:ident, $ty:ty))) { yes }}
+                  ${let [_] = required.entries((($name:ident, $ty:ty))) { yes }}
+              };
+          }
+          let [_] = emit.entries((yes))
+          {
+              ${when none { for field in d.fields let [_] = field.attrs(input) } {
+                  ${d.vis} struct ${inputs};
+              }}
+              ${when any { for field in d.fields let [_] = field.attrs(input) } {
+                  ${d.vis} struct ${inputs} {
+                      ${for field in d.fields let [_] = field.attrs(input) {
+                          ${for attr in field.attrs(#[doc = $text:literal]) { #[doc = ${attr.text}] }}
+                          pub ${field.name}: ${field.ty},
+                      }}
+                  }
+              }}
+              ${api}
+              impl ${runtime}::FromInputs for ${d.name} {
+                  type Inputs = ${inputs};
+                  type Error = ::core::convert::Infallible;
+                  fn from_inputs(inputs: Self::Inputs, owner: ${runtime}::OwnerHandle) -> ::core::result::Result<Self, Self::Error> {
+                      ::core::result::Result::Ok(Self {
+                          ${for field in d.fields {
+                              ${let [_] = field.attrs(input) {
+                                  ${field.name}: inputs.${field.name},
+                              }}
+                              ${let [attr] = field.attrs(#[local(init = $init:expr $(,)?)]) {
+                                  ${field.name}: { ${attr.init} },
+                              }}
+                          }}
+                      })
+                  }
+              }
+          }}
+    };
+}

@@ -1,0 +1,152 @@
+macro_rules! Derivative {
+    derive() ($s:struct_or_enum) => {
+        ${for attr in s.attrs(#[derivative($($opts:tt)*)])
+          for flag in attr.opts.entries(($trait:ident $(($($args:tt)*))?))
+          // The macro infers trait bounds for generic inputs. An explicit empty
+          // bound is the one override we can apply without parsing a string.
+          let requested = match flag.args {
+              _ => {
+                  ${let [_] = flag.args.entries((bound = "")) { yes }}
+                  ${let [] = flag.args.entries((bound = $bound:literal))
+                    let ordinary = match s.type_generics { () => { yes }; _ => {}; }
+                    { $ordinary }}
+              };
+          }
+          let [_] = requested.entries((yes))
+          let output = match flag.trait {
+              (Clone) => {
+                  impl ${s.impl_generics} ::core::clone::Clone for ${s.name}${s.type_generics} ${s.where_clause} {
+                      fn clone(&self) -> Self { unimplemented!() }
+                      ${when any { for _ in flag.args.entries((clone_from), (clone_from = "true"))
+                            when none {
+                                let ordinary = match s.type_generics { () => { yes }; _ => {}; }
+                                let [_] = ordinary.entries((yes))
+                                for _ in s.options(derivative, (Copy))
+                            }
+                        } {
+                          fn clone_from(&mut self, source: &Self) { unimplemented!() }
+                      }}
+                  }
+              };
+              (Copy) => {
+                  impl ${s.impl_generics} ::core::marker::Copy for ${s.name}${s.type_generics} ${s.where_clause} {}
+              };
+              (Debug) => {
+                  impl ${s.impl_generics} ::core::fmt::Debug for ${s.name}${s.type_generics} ${s.where_clause} {
+                      fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result { unimplemented!() }
+                  }
+              };
+              (Hash) => {
+                  impl ${s.impl_generics} ::core::hash::Hash for ${s.name}${s.type_generics} ${s.where_clause} {
+                      fn hash<H: ::core::hash::Hasher>(&self, state: &mut H) { unimplemented!() }
+                  }
+              };
+              (PartialEq) => {
+                  impl ${s.impl_generics} ::core::cmp::PartialEq for ${s.name}${s.type_generics} ${s.where_clause} {
+                      fn eq(&self, other: &Self) -> bool { unimplemented!() }
+                  }
+              };
+              (Eq) => {
+                  impl ${s.impl_generics} ::core::cmp::Eq for ${s.name}${s.type_generics} ${s.where_clause} {}
+              };
+              (PartialOrd) => {
+                  ${when any {
+                      let eligible = match s {
+                          ($(#[$a:meta])* $vis:vis enum $name:ident $($rest:tt)*) => {
+                              ${when any {
+                                  for _ in flag.args.entries((feature_allow_slow_enum), (feature_allow_slow_enum = "true"))
+                              } { yes }}
+                          };
+                          _ => { yes };
+                      }
+                      for _ in eligible.entries((yes))
+                  } {
+                      impl ${s.impl_generics} ::core::cmp::PartialOrd for ${s.name}${s.type_generics} ${s.where_clause} {
+                          fn partial_cmp(&self, other: &Self) -> ::core::option::Option<::core::cmp::Ordering> { unimplemented!() }
+                      }
+                  }}
+              };
+              (Ord) => {
+                  ${when any {
+                      let eligible = match s {
+                          ($(#[$a:meta])* $vis:vis enum $name:ident $($rest:tt)*) => {
+                              ${when any {
+                                  for _ in flag.args.entries((feature_allow_slow_enum), (feature_allow_slow_enum = "true"))
+                              } { yes }}
+                          };
+                          _ => { yes };
+                      }
+                      for _ in eligible.entries((yes))
+                  } {
+                      impl ${s.impl_generics} ::core::cmp::Ord for ${s.name}${s.type_generics} ${s.where_clause} {
+                          fn cmp(&self, other: &Self) -> ::core::cmp::Ordering { unimplemented!() }
+                      }
+                  }}
+              };
+              (Default) => {
+                  ${when any {
+                      let eligible = match s {
+                          ($(#[$a:meta])* $vis:vis enum $name:ident $($rest:tt)*) => {
+                              ${let variants = match s {
+                                  _ => { ${for v in s.variants let [_] = v.options(derivative, (Default)) { selected, }} };
+                              }
+                              let [_] = variants.entries((selected)) { yes }}
+                          };
+                          _ => { yes };
+                      }
+                      for _ in eligible.entries((yes))
+                  } {
+                      impl ${s.impl_generics} ::core::default::Default for ${s.name}${s.type_generics} ${s.where_clause} {
+                          fn default() -> Self { unimplemented!() }
+                      }
+                      ${when any { for _ in flag.args.entries((new), (new = "true")) } {
+                          impl ${s.impl_generics} ${s.name}${s.type_generics} ${s.where_clause} {
+                              pub fn new() -> Self { <Self as ::core::default::Default>::default() }
+                          }
+                      }}
+                  }}
+              };
+              _ => {};
+          } { $output }}
+    } reads {
+        ${let attrs = match s {
+            _ => {
+                ${for a in s.attrs(#[$head:ident($($opts:tt)*)]) {
+                    ${let attr = match a.head {
+                        (derivative) => { (${a.head} (${a.opts})), };
+                        _ => {};
+                    } { $attr }}
+                }}
+                ${for f in s.all_fields for a in f.attrs(#[derivative($($opts:tt)*)]) { (field (${a.opts})), }}
+            };
+        }
+        for a in attrs.entries((($key:ident ($($opts:tt)*))))
+        let intro = match a.key {
+            (derivative) => { note(${a.key}, derive_traits); };
+            _ => {};
+        } {
+            $intro
+            ${for trait_ in a.opts.entries(($trait:ident $(($($args:tt)*))?)) {
+                ${for opt in trait_.args.entries(($key:ident $(= $value:literal)?))
+                  let description = match opt.key {
+                      (bound) => { note(${opt.head}, bound); };
+                      (new) => { note(${opt.head}, new); };
+                      (clone_from) => { note(${opt.head}, clone_from); };
+                      (ignore) => { note(${opt.head}, ignore); };
+                      (transparent) => { note(${opt.head}, transparent); };
+                      (feature_allow_slow_enum) => { note(${opt.head}, slow_enum); };
+                      (clone_with) => { note(${opt.head}, clone_with); };
+                      (format_with) => { note(${opt.head}, format_with); };
+                      (hash_with) => { note(${opt.head}, hash_with); };
+                      (compare_with) => { note(${opt.head}, compare_with); };
+                      (value) => { note(${opt.head}, default_value); };
+                      _ => {};
+                  } { $description }}
+                ${for opt in trait_.args.entries((clone_with = $p:literal)) { path_in_string(${opt.p}, value); }}
+                ${for opt in trait_.args.entries((format_with = $p:literal)) { path_in_string(${opt.p}, value); }}
+                ${for opt in trait_.args.entries((hash_with = $p:literal)) { path_in_string(${opt.p}, value); }}
+                ${for opt in trait_.args.entries((compare_with = $p:literal)) { path_in_string(${opt.p}, value); }}
+            }}
+        }}
+    };
+}

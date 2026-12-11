@@ -1,0 +1,52 @@
+macro_rules! ColsRef {
+    derive() ($s:named_struct) => {
+        ${let [config] = s.attrs(#[config($bound:ident)])
+          let generic = match s.impl_generics {
+              (<T>) => { yes };
+              _ => {};
+          }
+          let [_] = generic.entries((yes))
+          when any { for field in s.fields }
+          when none { for field in s.fields for attr in field.attrs(aligned_borrow) }
+          when none {
+              for field in s.fields
+              let scalar = match field.ty { (T) => { yes }; _ => {}; }
+              let [] = scalar.entries((yes))
+          }
+          let shared = match s.name { _ => { ${concat(${s.name}, Ref)} }; }
+          let mutable = match s.name { _ => { ${concat(${s.name}, RefMut)} }; }
+          let width = match s.name {
+              _ => { 0 ${for field in s.fields { + { let _ = stringify!(${field.name}); 1 } }} };
+          }
+          {
+              #[derive(Clone, Debug)]
+              ${s.vis} struct $shared<'a, T> {
+                  ${for field in s.fields { pub ${field.name}: &'a T, }}
+              }
+
+              #[derive(Debug)]
+              ${s.vis} struct $mutable<'a, T> {
+                  ${for field in s.fields { pub ${field.name}: &'a mut T, }}
+              }
+
+              impl<'a, T> $shared<'a, T> {
+                  pub fn from<C: ${config.bound}>(slice: &'a [T]) -> Self { unimplemented!() }
+                  pub const fn width<C: ${config.bound}>() -> usize { $width }
+              }
+
+              impl<'b, T> $shared<'b, T> {
+                  pub fn from_mut<'a, C: ${config.bound}>(other: &'b $mutable<'a, T>) -> Self { unimplemented!() }
+              }
+
+              impl<'a, T> $mutable<'a, T> {
+                  pub fn from<C: ${config.bound}>(slice: &'a mut [T]) -> Self { unimplemented!() }
+                  pub const fn width<C: ${config.bound}>() -> usize { $width }
+              }
+          }}
+    } reads {
+        ${for config in s.attrs(#[config($bound:ident)]) {
+            note(${config.bound}, column_config);
+            ty(${config.bound});
+        }}
+    };
+}

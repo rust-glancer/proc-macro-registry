@@ -1,0 +1,86 @@
+macro_rules! implement {
+    attr($api:path) ($s:named_struct) => {
+        ${let plain = match s.impl_generics { () => { supported }; _ => {}; }
+          let tagged_client = match s.name {
+              _ => {
+                  ${for f in s.fields for opt in f.options(jsonrpc_client, (inner)) {
+                      (${f.name}: ${f.ty})
+                  }}
+              };
+          }
+          let client = match s.name {
+              _ => {
+                  $tagged_client
+                  ${let [] = tagged_client.entries((($name:ident : $ty:ty)))
+                    for f in s.fields
+                    let candidate = match f.name { (inner) => { yes }; _ => {}; }
+                    let [_] = candidate.entries((yes))
+                    { (${f.name}: ${f.ty}) }}
+              };
+          }
+          let tagged_url = match s.name {
+              _ => {
+                  ${for f in s.fields for opt in f.options(jsonrpc_client, (base_url)) {
+                      ${f.name}
+                  }}
+              };
+          }
+          let url = match s.name {
+              _ => {
+                  $tagged_url
+                  ${let [] = tagged_url.entries(($name:ident))
+                    for f in s.fields
+                    let candidate = match f.name { (base_url) => { yes }; _ => {}; }
+                    let [_] = candidate.entries((yes))
+                    { ${f.name} }}
+              };
+          }
+          {
+              ${when none {
+                  let [_] = plain.entries((supported))
+                  let [_] = client.entries((($name:ident : $ty:ty)))
+                  let [_] = url.entries(($name:ident))
+              } { $s }}
+              ${let [_] = plain.entries((supported))
+                let [transport] = client.entries((($name:ident : $ty:ty)))
+                let [endpoint] = url.entries(($name:ident))
+                {
+                    ${s.outer_attrs}
+                    ${s.vis} struct ${s.name} {
+                        ${for f in s.fields
+                          let vis = match f {
+                              ($(#[$($attrs:tt)*])* $vis:vis $name:ident : $ty:ty) => { $vis };
+                              _ => {};
+                          }
+                          {
+                              ${for attr in f.attrs(#[$($tokens:tt)*])
+                                let kept = match attr.tokens {
+                                    (jsonrpc_client($($opts:tt)*)) => {};
+                                    _ => { #[${attr.tokens}] };
+                                } { $kept }}
+                              $vis ${f.name}: ${f.ty},
+                          }}
+                    }
+
+                    #[::jsonrpc_client::export::async_trait::async_trait]
+                    impl $api<${transport.ty}> for ${s.name} {
+                        async fn send_request<P: ::jsonrpc_client::export::serde::de::DeserializeOwned>(
+                            &self,
+                            request: String,
+                        ) -> Result<::jsonrpc_client::Response<P>, <${transport.ty} as ::jsonrpc_client::SendRequest>::Error> {
+                            ::jsonrpc_client::SendRequest::send_request(
+                                &self.${transport.name},
+                                self.${endpoint.name}.clone(),
+                                request,
+                            ).await
+                        }
+                    }
+                }}
+          }}
+    } reads {
+        ${for f in s.fields for attr in f.attrs(#[jsonrpc_client($($args:tt)*)]) {
+            ${for opt in attr.args.entries((inner)) { note(${opt.head}, inner); }}
+            ${for opt in attr.args.entries((base_url)) { note(${opt.head}, base_url); }}
+        }}
+    };
+}

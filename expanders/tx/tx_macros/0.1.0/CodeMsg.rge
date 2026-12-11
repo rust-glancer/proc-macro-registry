@@ -1,0 +1,65 @@
+macro_rules! CodeMsg {
+    derive() ($item:enum_item) => {
+        ${let generics = match item.impl_generics { () => { supported }; _ => {}; }
+          let [_] = generics.entries((supported))
+          let domains = match item.name {
+              _ => {
+                  ${for attr in item.attrs(#[err($name:literal)]) { ${attr.name}, }}
+                  ${for attr in item.attrs(#[err(domain = $name:literal)]) { ${attr.name}, }}
+              };
+          }
+          let [domain] = domains.entries(($name:literal))
+          when none {
+            for variant in item.variants
+            let [] = variant.attrs(#[err($text:literal)])
+            let [] = variant.attrs(#[err($code:literal, $text:literal)])
+            let [] = variant.attrs(#[err(code = $code:literal, msg = $text:literal $(,)?)])
+            let [] = variant.attrs(#[err(msg = $text:literal, code = $code:literal $(,)?)])
+          } {
+            impl tx_error::CodeMsg for ${item.name} {
+                fn err_code(self) -> tx_error::AppErrCode {
+                    let domain = ${domain.name};
+                    match self {
+                        ${for variant in item.variants {
+                            ${let [err] = variant.attrs(#[err($text:literal)]) {
+                                Self::${variant.name} => tx_error::AppErrCode::new(domain, -1, ${err.text}),
+                            }}
+                            ${let [err] = variant.attrs(#[err($code:literal, $text:literal)]) {
+                                Self::${variant.name} => tx_error::AppErrCode::new(domain, ${err.code}, ${err.text}),
+                            }}
+                            ${let [err] = variant.attrs(#[err(code = $code:literal, msg = $text:literal $(,)?)]) {
+                                Self::${variant.name} => tx_error::AppErrCode::new(domain, ${err.code}, ${err.text}),
+                            }}
+                            ${let [err] = variant.attrs(#[err(msg = $text:literal, code = $code:literal $(,)?)]) {
+                                Self::${variant.name} => tx_error::AppErrCode::new(domain, ${err.code}, ${err.text}),
+                            }}
+                        }}
+                    }
+                }
+            }
+
+            impl std::fmt::Display for ${item.name} {
+                fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                    let code = <Self as tx_error::CodeMsg>::err_code(*self);
+                    write!(f, "{code}")
+                }
+            }
+
+            impl From<${item.name}> for tx_error::AppError {
+                fn from(error: ${item.name}) -> Self {
+                    tx_error::AppError::from_code(error)
+                }
+            }
+
+            impl std::error::Error for ${item.name} {}
+
+            ${let [ie] = item.attrs(#[ie($ty:path)]) {
+                impl From<${item.name}> for ${ie.ty} {
+                    fn from(error: ${item.name}) -> Self {
+                        <${ie.ty}>::Business(<${item.name} as tx_error::CodeMsg>::err_code(error))
+                    }
+                }
+            }}
+        }}
+    };
+}

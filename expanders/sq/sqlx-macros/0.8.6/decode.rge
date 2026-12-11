@@ -1,0 +1,62 @@
+macro_rules! Decode {
+    derive() ($s:tuple_struct) => {
+        ${let [f] = s.fields
+          let [] = s.options(sqlx, (rename_all = $rename:literal))
+          let [] = f.options(sqlx, (rename = $rename:literal))
+          let params = match s.impl_generics {
+              () => { () };
+              (<DB>) => {};
+              (<r#DB>) => {};
+              (<$t:ident>) => { (, $t) };
+              _ => {};
+          }
+          let [generic] = params.entries((($($args:tt)*)))
+          let written = match s.where_clause {
+              (where $($predicates:tt)+) => { $predicates };
+              _ => {};
+          } {
+              impl<'r, DB: ::sqlx::Database${generic.args}> ::sqlx::Decode<'r, DB> for ${s.name}${s.type_generics}
+              where ${f.ty}: ::sqlx::Decode<'r, DB>, $written
+              {
+                  fn decode(value: DB::ValueRef<'r>)
+                      -> ::core::result::Result<Self, ::sqlx::error::BoxDynError>
+                  { unimplemented!() }
+              }
+          }}
+    };
+
+    derive() ($s:enum_item) => {
+        ${let [repr] = s.attrs(#[repr($ty:ident)])
+          let allowed = match repr.ty {
+              (i8) => { i8 }; (i16) => { i16 }; (i32) => { i32 }; (i64) => { i64 };
+              (i128) => { i128 }; (isize) => { isize };
+              (u8) => { u8 }; (u16) => { u16 }; (u32) => { u32 }; (u64) => { u64 };
+              (u128) => { u128 }; (usize) => { usize };
+              _ => {};
+          }
+          let [_] = allowed.entries(($integer:ident))
+          let [] = s.options(sqlx, (transparent))
+          let [] = s.options(sqlx, (rename_all = $rename:literal))
+          when none {
+              for v in s.variants
+              for rename in v.options(sqlx, (rename = $name:literal))
+          }
+          when none {
+              for v in s.variants
+              let form = match v {
+                  ($(#[$($attrs:tt)*])* $name:ident $(= $value:expr)?) => {};
+                  _ => { data };
+              }
+              let [_] = form.entries((data))
+          }
+          {
+              impl<'r, DB: ::sqlx::Database> ::sqlx::Decode<'r, DB> for ${s.name}
+              where ${repr.ty}: ::sqlx::Decode<'r, DB>
+              {
+                  fn decode(value: DB::ValueRef<'r>)
+                      -> ::core::result::Result<Self, ::sqlx::error::BoxDynError>
+                  { unimplemented!() }
+              }
+          }}
+    };
+}

@@ -1,0 +1,66 @@
+macro_rules! ConvertSaveload {
+    derive() ($d:struct_or_enum) => {
+        ${let bounds = match d.name {
+              _ => {
+                  where MA: ::serde::Serialize + ::serde::de::DeserializeOwned + Marker,
+                        for<'deser> MA: ::serde::Deserialize<'deser>
+              };
+          }
+          let shape = match d {
+              ($(#[$a:meta])* $v:vis struct $n:ident { $($fields:tt)* }) => {
+                  struct ${concat(${d.name}, SaveloadData)}<MA> ${bounds} {
+                      ${for field in d.fields sep(,) {
+                          ${field.vis} ${field.name}: <${field.ty} as ConvertSaveload<MA>>::Data
+                      }}
+                  }
+              };
+              ($(#[$a:meta])* $v:vis struct $n:ident ($($fields:tt)*);) => {
+                  struct ${concat(${d.name}, SaveloadData)}<MA>(
+                      ${for field in d.fields sep(,) {
+                          ${field.vis} <${field.ty} as ConvertSaveload<MA>>::Data
+                      }}
+                  ) ${bounds};
+              };
+              _ => {};
+          }
+          {
+              ${when any { for field in d.all_fields }
+                when none {
+                    for field in d.all_fields
+                    let supported = match field.ty {
+                        ($path:path) => { path };
+                        _ => {};
+                    }
+                    let [] = supported.entries((path))
+                }
+                let model = match shape {
+                    (struct $name:ident $($tokens:tt)*) => {
+                        #[derive(Serialize, Deserialize, Clone)]
+                        #[serde(bound = "MA: Marker")]
+                        pub struct $name $tokens
+
+                        impl<MA> ConvertSaveload<MA> for ${d.name} ${bounds} {
+                            type Data = $name<MA>;
+                            type Error = NoError;
+
+                            fn convert_into<F>(&self, ids: F) -> Result<Self::Data, Self::Error>
+                            where
+                                F: FnMut(Entity) -> Option<MA>,
+                            {
+                                unimplemented!()
+                            }
+
+                            fn convert_from<F>(data: Self::Data, ids: F) -> Result<Self, Self::Error>
+                            where
+                                F: FnMut(MA) -> Option<Entity>,
+                            {
+                                unimplemented!()
+                            }
+                        }
+                    };
+                    _ => {};
+                }
+                { ${model} }}
+          }}
+    };
+}

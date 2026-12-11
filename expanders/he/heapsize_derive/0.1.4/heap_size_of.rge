@@ -1,0 +1,52 @@
+macro_rules! HeapSizeOf {
+    derive() ($item:named_struct) => {
+        ${let params = match item.type_generics {
+            () => { (nongeneric) };
+            (<$param:ident>) => { (single($param)) };
+            _ => {};
+        }
+        let bounds = match params {
+            ((nongeneric)) => { ${item.where_clause} };
+            ((single($param:ident))) => {
+                ${let existing = match item.where_clause {
+                    (where $($rest:tt)*) => { $rest };
+                    _ => {};
+                } { where $param: ::heapsize::HeapSizeOf, $existing }}
+            };
+            _ => {};
+        }
+        when any { for supported in params.entries(((nongeneric)), ((single($x:ident)))) } {
+            impl ${item.impl_generics} ::heapsize::HeapSizeOf
+                for ${item.name}${item.type_generics} $bounds
+            {
+                fn heap_size_of_children(&self) -> usize {
+                    let mut sum = 0;
+                    ${for field in item.fields
+                      let [] = field.attrs(#[ignore_heap_size_of = $reason:literal])
+                      let measure = match field.ty {
+                          ([$value:ty; $len:expr]) => {
+                              for element in self.${field.name}.iter() {
+                                  sum += ::heapsize::HeapSizeOf::heap_size_of_children(element);
+                              }
+                          };
+                          _ => {
+                              sum += ::heapsize::HeapSizeOf::heap_size_of_children(&self.${field.name});
+                          };
+                      } { $measure }}
+                    sum
+                }
+            }
+        }}
+    } reads {
+        ${for field in item.fields
+          for ignored in field.attrs(#[ignore_heap_size_of = $reason:literal]) {
+              note(${ignored.reason}, ignore);
+        }}
+    };
+
+    derive() ($item:unit_struct) => {
+        impl ::heapsize::HeapSizeOf for ${item.name} {
+            fn heap_size_of_children(&self) -> usize { 0 }
+        }
+    };
+}

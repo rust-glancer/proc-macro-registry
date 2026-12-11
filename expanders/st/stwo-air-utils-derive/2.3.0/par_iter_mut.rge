@@ -1,0 +1,112 @@
+macro_rules! ParIterMut {
+    derive() ($d:named_struct) => {
+        ${
+          let concrete = match d.impl_generics { () => { yes }; _ => {}; }
+          let [_] = concrete.entries((yes))
+          when any { for f in d.fields }
+          when none {
+              for f in d.fields
+              let field = match f.ty {
+                  ([Vec<$item:ty>; $count:expr]) => { supported };
+                  _ => { ${let vector = match f.ty.last_segment {
+                                  (Vec<$item:ty>) => { supported };
+                                  _ => {};
+                              }
+                              { ${vector} }} };
+              }
+              let [] = field.entries((supported))
+          }
+          let parallel = match d.name { _ => { ${concat(${d.name}, ParIterMut)} }; }
+          let iterator = match d.name { _ => { ${concat(${d.name}, IterMut)} }; }
+          let chunk = match d.name { _ => { ${concat(${d.name}, MutChunk)} }; }
+          let producer = match d.name { _ => { ${concat(${d.name}, RowProducer)} }; }
+          {
+              impl ${d.name} {
+                  pub fn par_iter_mut(&mut self) -> ${parallel}<'_> {
+                      ${parallel}::new(
+                          ${for f in d.fields {
+                              ${let arg = match f.ty {
+                                    ([Vec<$item:ty>; $count:expr]) => {
+                                        self.${f.name}.each_mut().map(|v| v.as_mut_slice())
+                                    };
+                                    _ => { self.${f.name}.as_mut_slice() };
+                                }
+                                { ${arg}, }}
+                          }}
+                      )
+                  }
+              }
+
+              pub struct ${producer}<'a> {
+                  ${for f in d.fields {
+                      ${let slice = match f.ty {
+                            ([Vec<$item:ty>; $count:expr]) => { [&'a mut [$item]; $count] };
+                            _ => { ${let vector = match f.ty.last_segment {
+                                          (Vec<$item:ty>) => { &'a mut [$item] };
+                                          _ => {};
+                                      }
+                                      { ${vector} }} };
+                        }
+                        { ${f.name}: Box<${slice}>, }}
+                  }}
+              }
+
+              impl<'a> rayon::iter::plumbing::Producer for ${producer}<'a> {
+                  type Item = ${chunk}<'a>;
+                  type IntoIter = ${iterator}<'a>;
+
+                  fn split_at(self, index: usize) -> (Self, Self) { unimplemented!() }
+                  fn into_iter(self) -> Self::IntoIter { unimplemented!() }
+              }
+
+              pub struct ${parallel}<'a> {
+                  ${for f in d.fields {
+                      ${let slice = match f.ty {
+                            ([Vec<$item:ty>; $count:expr]) => { [&'a mut [$item]; $count] };
+                            _ => { ${let vector = match f.ty.last_segment {
+                                          (Vec<$item:ty>) => { &'a mut [$item] };
+                                          _ => {};
+                                      }
+                                      { ${vector} }} };
+                        }
+                        { ${f.name}: Box<${slice}>, }}
+                  }}
+              }
+
+              impl<'a> ${parallel}<'a> {
+                  pub fn new(
+                      ${for f in d.fields {
+                          ${let slice = match f.ty {
+                                ([Vec<$item:ty>; $count:expr]) => { [&'a mut [$item]; $count] };
+                                _ => { ${let vector = match f.ty.last_segment {
+                                              (Vec<$item:ty>) => { &'a mut [$item] };
+                                              _ => {};
+                                          }
+                                          { ${vector} }} };
+                            }
+                            { ${f.name}: ${slice}, }}
+                      }}
+                  ) -> Self { unimplemented!() }
+              }
+
+              impl<'a> rayon::prelude::ParallelIterator for ${parallel}<'a> {
+                  type Item = ${chunk}<'a>;
+                  fn drive_unindexed<D>(self, consumer: D) -> D::Result
+                  where D: rayon::iter::plumbing::UnindexedConsumer<Self::Item>,
+                  { unimplemented!() }
+
+                  fn opt_len(&self) -> Option<usize> { unimplemented!() }
+              }
+
+              impl rayon::iter::IndexedParallelIterator for ${parallel}<'_> {
+                  fn len(&self) -> usize { unimplemented!() }
+                  fn drive<D: rayon::iter::plumbing::Consumer<Self::Item>>(self, consumer: D) -> D::Result {
+                      unimplemented!()
+                  }
+                  fn with_producer<CB: rayon::iter::plumbing::ProducerCallback<Self::Item>>(self, callback: CB) -> CB::Output {
+                      unimplemented!()
+                  }
+              }
+          }}
+    };
+}

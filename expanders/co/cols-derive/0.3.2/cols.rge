@@ -1,0 +1,127 @@
+macro_rules! Cols {
+    derive() ($d:named_struct) => {
+        ${let header = match d.name { _ => { ${concat(${d.name}, Header)} }; }
+          let projection = match d.type_generics {
+              () => {
+                #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+                pub enum $header {}
+
+                impl ::cols::ColsHeader for $header {
+                    fn all() -> &'static [Self] { unimplemented!() }
+                    fn index(&self) -> usize { unimplemented!() }
+                    fn name(&self) -> &'static str { unimplemented!() }
+                }
+
+                impl ::cols::Cols for ${d.name} {
+                    type Header = $header;
+
+                    fn columns() -> Vec<::cols::Column> {
+                        vec![
+                            ${for field in d.fields
+                              when none { for option in field.options(column, (skip)) }
+                              when none { for option in field.options(column, (children)) }
+                              let name = match field.name {
+                                  _ => {
+                                      ${for option in field.options(column, (header = $name:literal)) { ${option.name} }}
+                                      ${when none { for option in field.options(column, (header = $name:literal)) } {
+                                          &stringify!(${field.name}).to_uppercase()
+                                      }}
+                                  };
+                              } {
+                                {
+                                    let column = ::cols::Column::new($name);
+                                    ${for helper in field.attrs(#[column($($options:tt)*)])
+                                      for option in helper.options.entries((tree), (right), (center), (hidden), (truncate), (wrap), (word_wrap), (strict_width), (no_extremes)) {
+                                          let column = column.${option.head}(true);
+                                      }}
+                                    ${for option in field.options(column, (width_fixed = $value:literal)) {
+                                        let column = column.width_fixed(${option.value});
+                                    }}
+                                    ${for option in field.options(column, (width_fraction = $value:literal)) {
+                                        let column = column.width_fraction(${option.value});
+                                    }}
+                                    ${for option in field.options(column, (json_key = $value:literal)) {
+                                        let column = column.json_key(${option.value});
+                                    }}
+                                    ${for option in field.options(column, (json_type = $kind:literal))
+                                      let ty = match option.kind {
+                                          ("String") => { ::cols::JsonType::String };
+                                          ("Number") => { ::cols::JsonType::Number };
+                                          ("Float") => { ::cols::JsonType::Float };
+                                          ("Boolean") => { ::cols::JsonType::Boolean };
+                                          ("BooleanOptional") => { ::cols::JsonType::BooleanOptional };
+                                          ("ArrayString") => { ::cols::JsonType::ArrayString };
+                                          ("ArrayNumber") => { ::cols::JsonType::ArrayNumber };
+                                          _ => { ::cols::JsonType::String };
+                                      } { let column = column.json_type($ty); }}
+                                    column
+                                },
+                            }}
+                        ]
+                    }
+
+                    fn to_row(&self) -> Vec<String> {
+                        vec![
+                            ${for field in d.fields
+                              when none { for option in field.options(column, (skip)) }
+                              when none { for option in field.options(column, (children)) }
+                              let cell = match field.ty.last_segment {
+                                  (Option $(::)? < $value:ty $(,)? >) => {
+                                      self.${field.name}.as_ref().map(|value| value.to_string()).unwrap_or_default()
+                                  };
+                                  (String) => { self.${field.name}.clone() };
+                                  _ => { self.${field.name}.to_string() };
+                              } { $cell, }}
+                        ]
+                    }
+
+                    fn children(&self) -> &[Self] {
+                        let mut children: &[Self] = &[];
+                        ${for field in d.fields for option in field.options(column, (children)) {
+                            children = &self.${field.name};
+                        }}
+                        children
+                    }
+                }
+              };
+              _ => {};
+          } { $projection }}
+    } reads {
+        ${for field in d.fields
+          for helper in field.attrs(#[column($($options:tt)*)])
+          for option in helper.options.entries(
+              (tree), (right), (center), (hidden), (truncate), (wrap), (word_wrap), (strict_width), (no_extremes), (skip), (children),
+              (header = $value:literal), (width_fixed = $value:literal), (width_fraction = $value:literal), (json_key = $value:literal), (json_type = $value:literal)
+          )
+          let help = match option.head {
+              (tree) => { note(${option.head}, tree); };
+              (right) => { note(${option.head}, right); };
+              (center) => { note(${option.head}, center); };
+              (hidden) => { note(${option.head}, hidden); };
+              (truncate) => { note(${option.head}, truncate); };
+              (wrap) => { note(${option.head}, wrap); };
+              (word_wrap) => { note(${option.head}, word_wrap); };
+              (strict_width) => { note(${option.head}, strict_width); };
+              (no_extremes) => { note(${option.head}, no_extremes); };
+              (skip) => { note(${option.head}, skip); };
+              (children) => { note(${option.head}, children); };
+              (header) => { note(${option.head}, header); };
+              (width_fixed) => { note(${option.head}, width_fixed); };
+              (width_fraction) => { note(${option.head}, width_fraction); };
+              (json_key) => { note(${option.head}, json_key); };
+              (json_type) => {
+                  ${let ty = match option.value {
+                                ("String") => { ::cols::JsonType::String };
+                                ("Number") => { ::cols::JsonType::Number };
+                                ("Float") => { ::cols::JsonType::Float };
+                                ("Boolean") => { ::cols::JsonType::Boolean };
+                                ("BooleanOptional") => { ::cols::JsonType::BooleanOptional };
+                                ("ArrayString") => { ::cols::JsonType::ArrayString };
+                                ("ArrayNumber") => { ::cols::JsonType::ArrayNumber };
+                      _ => { ::cols::JsonType };
+                  } { note(${option.value}, json_type, $ty); }}
+              };
+              _ => {};
+          } { $help }}
+    };
+}

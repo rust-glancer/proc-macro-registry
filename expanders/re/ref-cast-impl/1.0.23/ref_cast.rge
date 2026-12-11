@@ -1,0 +1,63 @@
+macro_rules! RefCast {
+    derive() ($e:enum_item) => {};
+    derive() ($s:struct_or_enum) => {
+        // Recognize each representation as a whole so an extra unsupported option
+        // cannot be ignored when a supported option is also present.
+        ${let representations = match s.name {
+            _ => {
+                ${for repr in s.attrs(#[repr $($args:tt)*])
+                  let kind = match repr.args {
+                      ((transparent $(,)?)) => { transparent };
+                      ((C $(,)?)) => { c };
+                      ((packed $(,)?)) => { packed };
+                      ((C, packed $(,)?)) => { c packed };
+                      ((packed, C $(,)?)) => { c packed };
+                      _ => { unsupported };
+                  } { $kind }}
+            };
+          }
+          let accepted = match representations {
+              (transparent) => { yes };
+              (c $(packed)?) => { yes };
+              (packed c) => { yes };
+              _ => {};
+          }
+          let [_] = accepted.entries((yes))
+          when none {
+              for f in s.fields
+              for malformed in f.attrs(#[trivial $first:tt $($rest:tt)*])
+          }
+          // A single explicit marker switches the whole struct to explicit mode.
+          let candidates = match s.name {
+              _ => {
+                  ${when any { for f in s.fields for marker in f.attrs(#[trivial]) }
+                    for f in s.fields let [] = f.attrs(trivial) { (${f.ty}), }}
+                  ${when none { for f in s.fields for marker in f.attrs(trivial) }
+                    for f in s.fields
+                    let kind = match f.ty.last_segment {
+                        (PhantomData $($rest:tt)*) => {};
+                        (PhantomPinned $($rest:tt)*) => {};
+                        _ => { candidate };
+                    }
+                    let [_] = kind.entries((candidate))
+                    let candidate = match f.ty {
+                        (()) => {};
+                        _ => { (${f.ty}), };
+                    } { $candidate }}
+              };
+          }
+          let [source] = candidates.entries((($ty:ty))) {
+              impl ${s.impl_generics} ::ref_cast::RefCast
+                  for ${s.name}${s.type_generics} ${s.where_clause} {
+                  type From = ${source.ty};
+
+                  fn ref_cast(_from: &Self::From) -> &Self { unimplemented!() }
+                  fn ref_cast_mut(_from: &mut Self::From) -> &mut Self { unimplemented!() }
+              }
+          }}
+    } reads {
+        ${for f in s.fields
+          for marker in f.attrs(#[$name:ident])
+          for name in marker.name.entries((trivial)) { note(${name.head}, trivial); }}
+    };
+}

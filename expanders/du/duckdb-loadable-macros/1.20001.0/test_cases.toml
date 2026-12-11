@@ -1,0 +1,137 @@
+version = "1.20001.0"
+features = ["neo"]
+
+[[case]]
+export = "duckdb_entrypoint_c_api"
+name = "legacy entry point options"
+features = []
+args = 'ext_name = "test_extension", min_duckdb_version = "v1.2.0"'
+input = "fn register(conn: duckdb::Connection) -> duckdb::Result<()> { Ok(()) }"
+forward = true
+notes = ["extension_name ext_name", "minimum_version min_duckdb_version"]
+
+[[case]]
+export = "duckdb_entrypoint_c_api_v2"
+name = "v2 uses different option names"
+args = 'extension_name = "test_neo", api_version = "v2.0.1"'
+input = "fn register(extension: &duckdb_neo::extension::Extension) -> duckdb_neo::Result<()> { Ok(()) }"
+forward = true
+notes = ["extension_name extension_name", "minimum_version api_version"]
+
+[[case]]
+export = "AsRaw"
+name = "explicit raw field wins over conventional handle"
+input = "struct Handle { handle: usize, #[raw] raw: u32 }"
+contains = ["impl::duckdb_neo::AsRawforHandle", "typeRaw=u32", "self.raw"]
+excludes = ["self.handle"]
+
+[[case]]
+export = "AsRaw"
+name = "conventional handle name and tuple wrapper"
+input = "struct Handle { extra: usize, handle: u32 }"
+contains = ["typeRaw=u32", "self.handle"]
+
+[[case]]
+export = "AsRaw"
+name = "two marked raw fields are ambiguous"
+input = "struct Handle { #[raw] one: usize, #[raw] two: u32 }"
+excludes = ["impl::duckdb_neo::AsRawforHandle"]
+
+[[case]]
+export = "FromRaw"
+name = "single tuple field provides a raw constructor"
+input = "struct Handle(u32);"
+contains = ["impl::duckdb_neo::FromRawforHandle", "unsafefnfrom_raw(raw:Self::Raw)->Self"]
+
+[[case]]
+export = "DropHandle"
+name = "drop calls a written FFI path"
+input = "#[drop_handle(ffi::destroy)] struct Handle(u32);"
+contains = ["impl::core::ops::DropforHandle"]
+reads = ["expr ffi::destroy"]
+
+[[case]]
+export = "DropHandle"
+name = "drop requires a destroy callback"
+input = "struct Handle(u32);"
+excludes = ["impl::core::ops::DropforHandle"]
+
+[[case]]
+export = "AsDuckDBType"
+name = "named fields allow logical type derivation"
+input = 'struct Record { #[duckdb(rename = "SQL ID")] id: i32 }'
+contains = ["impl::duckdb_neo::DuckDBTypeforRecord", "fnlogical_type<"]
+notes = ["rename rename"]
+
+[[case]]
+export = "AsToValue"
+name = "value writer method uses the DuckDB link"
+input = "struct Record { n: i32 }"
+contains = ["impl::duckdb_neo::ToValueforRecord", "fnvalue<Link:::duckdb_neo::connection::FFILink+?Sized>"]
+
+[[case]]
+export = "AsFromValue"
+name = "value reader method preserves its target type"
+input = "struct Record { n: Option<i32> }"
+contains = ["impl::duckdb_neo::FromValueforRecord", "fn_get_inner(value:&::duckdb_neo::value::Value)->::duckdb_neo::Result<Self>"]
+
+[[case]]
+export = "AsFromValue"
+name = "value-only derives cannot request row wrappers"
+input = "#[duckdb(reader)] struct Record { n: Option<i32> }"
+excludes = ["impl::duckdb_neo::FromValue"]
+
+[[case]]
+export = "AsNativeElement"
+name = "native vectors use STRUCT and unwrap Option for field readers"
+input = "#[duckdb(reader, writer)] pub struct Record { pub n: Option<i32> }"
+contains = [
+    "LogicalTypeID::Struct",
+    "pubstructRecordReader<'r>",
+    "pubfnn(&self)->&<i32as::duckdb_neo::vector::WithReader>::Reader<'r>",
+    "pubstructRecordWriter<'w>",
+    "pubn:<i32as::duckdb_neo::vector::WithWriter>::Writer<'w>",
+]
+notes = ["reader reader", "writer writer"]
+
+[[case]]
+export = "AsDuckDB"
+name = "umbrella does not generate row wrappers by default"
+input = "pub struct Record { n: i32 }"
+contains = ["impl::duckdb_neo::DuckDBTypeforRecord", "impl::duckdb_neo::ToValueforRecord", "impl::duckdb_neo::FromValueforRecord", "unsafeimpl::duckdb_neo::vector::WritableNativeElementforRecord"]
+excludes = ["RecordReader", "RecordWriter"]
+
+[[case]]
+export = "AsDuckDBUnion"
+name = "single-field variants form a SQL union"
+input = 'enum Choice { #[duckdb(rename = "SQL ID")] Number(i32), Text(String) }'
+contains = ["LogicalTypeID::Union", "impl::duckdb_neo::FromValueforChoice"]
+notes = ["rename rename"]
+
+[[case]]
+export = "AsDuckDBUnion"
+name = "named fields do not form union members"
+input = "enum Choice { Number { value: i32 } }"
+excludes = ["impl::duckdb_neo::DuckDBType"]
+
+[[case]]
+export = "AsRaw"
+name = "a marker can select a later tuple field"
+features = ["neo"]
+input = "struct Handle(u8, #[raw] u32);"
+contains = ["typeRaw=u32", "unsafefnget_raw(&self)->Self::Raw"]
+
+[[case]]
+export = "FromRaw"
+name = "the tuple constructor uses a uniquely marked field"
+features = ["neo"]
+input = "struct Handle(u8, #[raw] u32);"
+contains = ["impl::duckdb_neo::FromRawforHandle", "unsafefnfrom_raw(raw:Self::Raw)->Self"]
+
+[[case]]
+export = "DropHandle"
+name = "the marked tuple handle has a destruction path"
+features = ["neo"]
+input = "#[drop_handle(release)] struct Handle(u8, #[raw] u32);"
+contains = ["impl::core::ops::DropforHandle"]
+reads = ["expr release"]

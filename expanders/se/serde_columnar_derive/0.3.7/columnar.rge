@@ -1,0 +1,124 @@
+macro_rules! columnar {
+    attr($($args:tt)*) ($d:named_struct) => {
+        #[derive(::serde_columnar::__private_consume_columnar_attributes)]
+        $d
+
+        ${
+            let concrete = match d.impl_generics { () => { yes }; _ => {}; }
+            let [_] = concrete.entries((yes))
+            {
+                ${for ser in args.entries((ser), (ser = true)) {
+                    impl ::serde::Serialize for ${d.name} {
+                        fn serialize<S: ::serde::Serializer>(&self, serializer: S) -> ::core::result::Result<S::Ok, S::Error> {
+                            unimplemented!()
+                        }
+                    }
+
+                    ${for vector in args.entries((vec), (vec = true)) {
+                        impl<__IT> ::serde_columnar::RowSer<__IT> for ${d.name}
+                        where for<'c> &'c __IT: ::core::iter::IntoIterator<Item = &'c ${d.name}>,
+                        {
+                            fn serialize_columns<S: ::serde::Serializer>(rows: &__IT, serializer: S) -> ::core::result::Result<S::Ok, S::Error> {
+                                unimplemented!()
+                            }
+                        }
+                    }}
+
+                    ${for map in args.entries((map), (map = true)) {
+                        impl<__K, __IT> ::serde_columnar::KeyRowSer<__K, __IT> for ${d.name}
+                        where
+                            for<'c> &'c __IT: ::core::iter::IntoIterator<Item = (&'c __K, &'c ${d.name})>,
+                            __K: ::serde::Serialize + Eq + Clone,
+                        {
+                            fn serialize_columns<S: ::serde::Serializer>(rows: &__IT, serializer: S) -> ::core::result::Result<S::Ok, S::Error> {
+                                unimplemented!()
+                            }
+                        }
+                    }}
+                }}
+
+                ${for de in args.entries((de), (de = true)) {
+                    impl<'de> ::serde::Deserialize<'de> for ${d.name} {
+                        fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> ::core::result::Result<Self, D::Error> {
+                            unimplemented!()
+                        }
+                    }
+
+                    ${for vector in args.entries((vec), (vec = true)) {
+                        impl<'__de, __IT> ::serde_columnar::RowDe<'__de, __IT> for ${d.name}
+                        where __IT: ::core::iter::FromIterator<${d.name}> + Clone,
+                        {
+                            fn deserialize_columns<D: ::serde::Deserializer<'__de>>(deserializer: D) -> ::core::result::Result<__IT, D::Error> {
+                                unimplemented!()
+                            }
+                        }
+                    }}
+
+                    ${for map in args.entries((map), (map = true)) {
+                        impl<'__de, __K, __IT> ::serde_columnar::KeyRowDe<'__de, __K, __IT> for ${d.name}
+                        where
+                            __IT: ::core::iter::FromIterator<(__K, ${d.name})> + Clone,
+                            __K: ::serde::Deserialize<'__de> + Eq + Clone,
+                        {
+                            fn deserialize_columns<D: ::serde::Deserializer<'__de>>(deserializer: D) -> ::core::result::Result<__IT, D::Error> {
+                                unimplemented!()
+                            }
+                        }
+                    }}
+                }}
+
+                ${for iter in args.entries((iterable), (iterable = true)) {
+                    ${d.vis} struct ${concat(Iterable, ${d.name})}<'__iter> {
+                        ${for f in d.fields
+                          let strategies = match d.name {
+                              _ => {
+                                  ${for option in f.options(columnar, (strategy = $name:literal)) { ${option.name}, }}
+                              };
+                          }
+                          let storage = match strategies {
+                              ("Rle",) => { ::serde_columnar::iterable::AnyRleIter<'__iter, ${f.ty}> };
+                              ("BoolRle",) => { ::serde_columnar::iterable::BoolRleIter<'__iter> };
+                              ("DeltaRle",) => { ::serde_columnar::iterable::DeltaRleIter<'__iter, ${f.ty}> };
+                              ("DeltaOfDelta",) => { ::serde_columnar::iterable::DeltaOfDeltaIter<'__iter, ${f.ty}> };
+                              _ => { ::serde_columnar::iterable::GenericIter<'__iter, ${f.ty}> };
+                          }
+                          { ${f.name}: ${storage}, }}
+                    }
+
+                    impl<'de: '__iter, '__iter> ::serde::Deserialize<'de> for ${concat(Iterable, ${d.name})}<'__iter> {
+                        fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> ::core::result::Result<Self, D::Error> {
+                            unimplemented!()
+                        }
+                    }
+
+                    impl<'__iter> Iterator for ${concat(Iterable, ${d.name})}<'__iter> {
+                        type Item = ::core::result::Result<${d.name}, ::serde_columnar::ColumnarError>;
+
+                        fn next(&mut self) -> ::core::option::Option<Self::Item> {
+                            unimplemented!()
+                        }
+                    }
+                }}
+            }
+        }
+    } reads {
+        ${for opt in args.entries((ser), (ser = $value:literal)) { note(${opt.head}, ser); }}
+        ${for opt in args.entries((de), (de = $value:literal)) { note(${opt.head}, de); }}
+        ${for opt in args.entries((vec), (vec = $value:literal)) { note(${opt.head}, vec); }}
+        ${for opt in args.entries((map), (map = $value:literal)) { note(${opt.head}, map); }}
+        ${for opt in args.entries((iterable), (iterable = $value:literal)) { note(${opt.head}, iterable); }}
+
+        ${for f in d.fields for attr in f.attrs(#[columnar($($args:tt)*)]) {
+            ${for opt in attr.args.entries((strategy = $name:literal)) { note(${opt.head}, strategy); }}
+            ${for opt in attr.args.entries((class = $name:literal)) { note(${opt.head}, class); }}
+            ${for opt in attr.args.entries((iter = $ty:literal)) {
+                path_in_string(${opt.ty}, type);
+                note(${opt.head}, iter);
+            }}
+            ${for opt in attr.args.entries((index = $n:literal)) { note(${opt.head}, index); }}
+            ${for opt in attr.args.entries((optional), (optional = $value:literal)) { note(${opt.head}, optional); }}
+            ${for opt in attr.args.entries((borrow), (borrow = $value:literal)) { note(${opt.head}, borrow); }}
+            ${for opt in attr.args.entries((skip), (skip = $value:literal)) { note(${opt.head}, skip); }}
+        }}
+    };
+}

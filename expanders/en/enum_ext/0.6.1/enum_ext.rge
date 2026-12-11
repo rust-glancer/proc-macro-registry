@@ -1,0 +1,91 @@
+macro_rules! enum_ext {
+    (
+        $(#[$attr:meta])* $vis:vis enum $name:ident { $($(#[$meta:meta])* $variant:ident),+ $(,)? }
+    ) => {
+        $(#[$attr])*
+        $vis enum $name { $($(#[$meta])* $variant,)* }
+
+        impl $name {
+            pub const fn count() -> usize {
+                Self::list().len()
+            }
+
+            pub const fn list() -> [$name; 0 $(+ { let _ = stringify!($variant); 1 })*] {
+                [$(Self::$variant,)*]
+            }
+
+            pub const fn ordinal(&self) -> usize {
+                enum VariantOrdinal { $($variant,)* }
+                match self { $(Self::$variant => VariantOrdinal::$variant as usize,)* }
+            }
+
+            pub const fn valid_ordinal(ordinal: usize) -> bool {
+                ordinal < Self::count()
+            }
+
+            pub const fn variant_name(&self) -> &'static str {
+                match self { $(Self::$variant => stringify!($variant),)* }
+            }
+
+            pub const fn ref_from_ordinal(ord: usize) -> Option<&'static Self> {
+                const ITEMS: [$name; 0 $(+ { let _ = stringify!($variant); 1 })*] = $name::list();
+                if Self::valid_ordinal(ord) { Some(&ITEMS[ord]) } else { None }
+            }
+
+            pub fn iter() -> impl Iterator<Item = &'static $name> {
+                const ITEMS: [$name; 0 $(+ { let _ = stringify!($variant); 1 })*] = $name::list();
+                ITEMS.iter()
+            }
+
+            pub const fn is_first(&self) -> bool { self.ordinal() == 0 }
+
+            pub const fn is_last(&self) -> bool { self.ordinal() + 1 == Self::count() }
+
+            pub const fn comes_before(&self, other: &Self) -> bool { self.ordinal() < other.ordinal() }
+
+            pub const fn comes_after(&self, other: &Self) -> bool { self.ordinal() > other.ordinal() }
+
+            pub const fn next(&self) -> &'static Self {
+                Self::ref_from_ordinal((self.ordinal() + 1) % Self::count()).unwrap()
+            }
+
+            pub const fn previous(&self) -> &'static Self {
+                let ordinal = self.ordinal();
+                let previous = if ordinal == 0 { Self::count() - 1 } else { ordinal - 1 };
+                Self::ref_from_ordinal(previous).unwrap()
+            }
+
+            pub const fn next_linear(&self) -> Option<&'static Self> {
+                Self::ref_from_ordinal(self.ordinal() + 1)
+            }
+
+            pub const fn previous_linear(&self) -> Option<&'static Self> {
+                match self.ordinal().checked_sub(1) {
+                    Some(ordinal) => Self::ref_from_ordinal(ordinal),
+                    None => None,
+                }
+            }
+
+            pub fn slice(start: usize, end: usize) -> &'static [Self] {
+                const ITEMS: [$name; 0 $(+ { let _ = stringify!($variant); 1 })*] = $name::list();
+                if start < end && end <= Self::count() { &ITEMS[start..end] } else { &[] }
+            }
+
+            pub fn range(range: core::ops::Range<usize>) -> &'static [Self] {
+                Self::slice(range.start, range.end)
+            }
+
+            pub fn first_n(n: usize) -> &'static [Self] {
+                Self::slice(0, n.min(Self::count()))
+            }
+
+            pub fn last_n(n: usize) -> &'static [Self] {
+                Self::slice(Self::count().saturating_sub(n), Self::count())
+            }
+
+            pub fn variant_names() -> Vec<&'static str> {
+                Self::iter().map(|v| v.variant_name()).collect()
+            }
+        }
+    };
+}

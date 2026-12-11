@@ -1,0 +1,178 @@
+macro_rules! BlargParser {
+    derive() ($owner:named_struct) => {
+        ${let generated = match owner.impl_generics {
+            () => {
+                impl ${owner.name} {
+                    ${let commands = match owner.name {
+                        ($name:ident) => {
+                            ${for field in owner.fields
+                              for attr in field.attrs(#[blarg($($args:tt)*)])
+                              for option in attr.args.entries((command = ($variant:expr, $parser:ty $(,)?))) {
+                                  ${option.parser},
+                              }}
+                        };
+                        _ => {};
+                    }
+                    let result = match commands {
+                        () => { Self };
+                        _ => { (Self, $commands) };
+                    }
+                    let parse = match commands {
+                        () => {
+                            ${let init_opts = match owner.name {
+                                ($name:ident) => {
+                                    ${for opt in owner.options(blarg, (initializer = $method:ident)) { ${opt.method} }}
+                                };
+                                _ => {};
+                            }
+                            let initializer = match init_opts {
+                                ($method:ident) => { $method };
+                                _ => { default };
+                            }
+                            let program_opts = match owner.name {
+                                ($name:ident) => {
+                                    ${for opt in owner.options(blarg, (program = $value:expr)) { ${opt.value} }}
+                                };
+                                _ => {};
+                            }
+                            let program = match program_opts {
+                                ($value:expr) => { $value };
+                                _ => { env!("CARGO_CRATE_NAME") };
+                            } {
+                                let mut target = Self::$initializer();
+                                let mut clp = CommandLineParser::new($program)
+                                    ${for opt in owner.options(blarg, (about = $value:expr)) { .about(${opt.value}) }};
+                                ${for field in owner.fields
+                                  let flags = match field.name {
+                                      ($name:ident) => {
+                                          ${when any { for opt in field.options(blarg, (option)) } { named }}
+                                          ${when any { for opt in field.options(blarg, (collection = $count:expr)) } { collection }}
+                                      };
+                                      _ => {};
+                                  }
+                                  let mode = match field.ty {
+                                      (bool) => { switch };
+                                      (Option<$value:ty>) => { optional };
+                                      (Vec<$value:ty>) => { collection };
+                                      (HashSet<$value:ty>) => { collection };
+                                      _ => {
+                                          ${let generic = match flags {
+                                              (collection) => { collection };
+                                              (named collection) => { collection };
+                                              _ => { scalar };
+                                          } { $generic }}
+                                      };
+                                  }
+                                  let placement = match mode {
+                                      (switch) => { named };
+                                      (optional) => { named };
+                                      _ => {
+                                          ${let explicit = match flags {
+                                              (named $($rest:tt)*) => { named };
+                                              _ => { positional };
+                                          } { $explicit }}
+                                      };
+                                  }
+                                  let setup = match mode {
+                                      (switch) => { let toggle = !target.${field.name}; };
+                                      _ => {};
+                                  }
+                                  let attrs = match field.name {
+                                      ($name:ident) => {
+                                          ${for opt in field.options(blarg, (collection = $value:expr)) { count(${opt.value}), }}
+                                          ${for opt in field.options(blarg, (short = $value:expr)) { short(${opt.value}), }}
+                                          ${for opt in field.options(blarg, (choices = $value:path)) { choices(${opt.value}), }}
+                                          ${when any { for opt in field.options(blarg, (choices)) } { auto_choices, }}
+                                      };
+                                      _ => {};
+                                  }
+                                  let nargs = match attrs.entry(value, (count($value:expr))) {
+                                      ($value:expr) => { $value };
+                                      _ => { Nargs::AtLeastOne };
+                                  }
+                                  let short = match attrs.entry(value, (short($value:expr))) {
+                                      ($value:expr) => { Some($value) };
+                                      _ => { None };
+                                  }
+                                  let slot = match mode {
+                                      (switch) => { Switch::new(&mut target.${field.name}, toggle) };
+                                      (optional) => { Optional::new(&mut target.${field.name}) };
+                                      (collection) => { Collection::new(&mut target.${field.name}, $nargs) };
+                                      _ => { Scalar::new(&mut target.${field.name}) };
+                                  }
+                                  let parameter = match placement {
+                                      (named) => { Parameter::option($slot, stringify!(${field.name}).replace('_', "-"), $short) };
+                                      _ => { Parameter::argument($slot, stringify!(${field.name})) };
+                                  }
+                                  let decorated = match field.name {
+                                      ($name:ident) => {
+                                          $parameter ${for option in field.options(blarg, (help = $value:expr)) { .help(${option.value}) }}
+                                      };
+                                      _ => {};
+                                  }
+                                  let choices = match attrs.entry(value, (choices($value:path))) {
+                                      ($value:path) => { $value };
+                                      _ => {
+                                          ${when any { for opt in attrs.entries((auto_choices)) } { <${field.ty}>::blarg_choices }}
+                                      };
+                                  }
+                                  let ready = match choices {
+                                      () => { $decorated };
+                                      _ => { $choices($decorated) };
+                                  } {
+                                      {
+                                          $setup
+                                          clp = clp.add($ready);
+                                      }
+                                  }}
+                                clp.build().parse();
+                                target
+                            }}
+                        };
+                        _ => { unimplemented!() };
+                    } {
+                        pub fn blarg_parse() -> $result {
+                            $parse
+                        }
+                    }}
+                }
+            };
+            _ => {};
+        } { $generated }}
+    } reads {
+        ${for attr in owner.attrs(#[blarg($($args:tt)*)])
+          for option in attr.args.entries(
+              (program = $value:expr), (about = $value:expr), (initializer = $method:ident), (hints_off), (hints_on)
+          )
+          let read = match option.head {
+              (program) => { note(${option.head}, program); expr(${option.value}); };
+              (about) => { note(${option.head}, about); expr(${option.value}); };
+              (initializer) => { note(${option.head}, initializer); expr(${owner.name}::${option.method}); };
+              (hints_off) => { note(${option.head}, hints_off); };
+              (hints_on) => { note(${option.head}, hints_on); };
+              _ => {};
+          } { $read }}
+        ${for field in owner.fields
+          for attr in field.attrs(#[blarg($($args:tt)*)])
+          for option in attr.args.entries(
+              (argument), (option), (short = $value:expr), (collection = $value:expr),
+              (command = ($variant:expr, $parser:ty $(,)?)), (help = $value:expr), (choices $(= $value:expr)?)
+          )
+          let read = match option.head {
+              (argument) => { note(${option.head}, argument); };
+              (option) => { note(${option.head}, option); };
+              (short) => { note(${option.head}, short); expr(${option.value}); };
+              (collection) => { note(${option.head}, collection); expr(${option.value}); };
+              (help) => { note(${option.head}, help); expr(${option.value}); };
+              (command) => { note(${option.head}, command); expr(${option.variant}); ty(${option.parser}); };
+              (choices) => {
+                  note(${option.head}, choices);
+                  ${let callback = match option.value {
+                      () => {};
+                      _ => { expr(${option.value}); };
+                  } { $callback }}
+              };
+              _ => {};
+          } { $read }}
+    };
+}

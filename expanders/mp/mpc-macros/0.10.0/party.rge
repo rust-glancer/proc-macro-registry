@@ -1,0 +1,74 @@
+macro_rules! Party {
+    derive() ($d:named_struct) => {
+        ${let session_fields = match d.name {
+            _ => {
+                ${for f in d.fields
+                  let candidate = match f.name {
+                      (session_id) => { found };
+                      _ => { ${when any { for attr in f.attrs(session_id) } { found }} };
+                  }
+                  let [_] = candidate.entries((found))
+                  let kind = match f.ty.last_segment {
+                      (SessionId) => { valid };
+                      _ => { invalid };
+                  }
+                  { (${f.name} : ${kind}), }}
+            };
+        }
+        let delegation = match d.name {
+            _ => {
+                ${for f in d.fields
+                  let candidate = match f.name {
+                      (party) => { found };
+                      _ => { ${when any { for attr in f.attrs(party) } { found }} };
+                  }
+                  let [_] = candidate.entries((found))
+                  { ${f.name}, }}
+            };
+        }
+        let direct = match d.name {
+            _ => {
+                ${let [selected] = session_fields.entries((($name:ident : $kind:ident)))
+                  let [_] = selected.kind.entries((valid))
+                  { ${selected.name} }}
+            };
+        }
+        let implementation = match d.name {
+            _ => {
+                ${let [_] = direct.entries(($name:ident)) { direct }}
+                ${let [] = session_fields.entries((($name:ident : $kind:ident)))
+                  when any { for candidate in delegation.entries(($name:ident)) }
+                  { inherited }}
+            };
+        }
+        let [_] = implementation.entries((direct), (inherited))
+        {
+            impl ${d.impl_generics} primitives::protocol::party::Party
+                for ${d.name}${d.type_generics} ${d.where_clause}
+            {
+                fn session_id(&self) -> &primitives::types::SessionId {
+                    ${let [selected] = direct.entries(($name:ident)) { &self.${selected.name} }}
+                    ${let [_] = implementation.entries((inherited))
+                      let first = match delegation {
+                          ($name:ident, $($remaining:tt)*) => { $name };
+                          _ => {};
+                      }
+                      { self.${first}.session_id() }}
+                }
+
+                fn protocol_name(&self) -> String {
+                    ${let [_] = implementation.entries((direct)) { PROTOCOL_INFO.name().to_string() }}
+                    ${let [_] = implementation.entries((inherited))
+                      let first = match delegation {
+                          ($name:ident, $($remaining:tt)*) => { $name };
+                          _ => {};
+                      }
+                      { format!("{} - {}", stringify!(${d.name}), self.${first}.protocol_name()) }}
+                }
+
+                fn refresh(&mut self) { unimplemented!() }
+            }
+        }}
+    };
+    derive() ($d:struct_or_enum) => {};
+}

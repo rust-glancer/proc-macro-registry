@@ -1,0 +1,83 @@
+macro_rules! From {
+    derive() ($d:named_struct) => {
+        ${let [f] = d.fields
+          let fields = match f.name { _ => { (${f.name} [${f.ty}]), }; }
+          let [field] = fields.entries((($member:tt [$ty:ty])))
+          {
+            impl ${d.impl_generics} ::std::convert::From<${field.ty}> for ${d.name}${d.type_generics} ${d.where_clause} {
+                fn from(wrap: ${field.ty}) -> Self { Self { ${field.member}: wrap } }
+            }
+        }}
+    } reads {
+        ${for f in d.fields
+          for attr in f.attrs(#[$name:ident])
+          let hint = match attr.name {
+              (wrap) => { note(${attr.name}, wrap); };
+              _ => {};
+          } { $hint }}
+        ${for attr in d.attrs(#[$name:ident($($args:tt)*)])
+          let hint = match attr.name {
+              (wrap) => { note(${attr.name}, wrap); };
+              _ => {};
+          } { $hint }}
+    };
+
+    derive() ($d:tuple_struct) => {
+        ${let fields = match d.name {
+              _ => {
+                  ${let [f] = d.fields { (0 [${f.ty}]), }}
+                  ${let [a, b] = d.fields
+                    when any { for marker in d.attrs(#[wrap(0)]) } { (0 [${a.ty}]), }}
+                  ${let [a, b] = d.fields
+                    when any { for marker in d.attrs(#[wrap(1)]) } { (1 [${b.ty}]), }}
+              };
+          }
+          let [field] = fields.entries((($member:tt [$ty:ty])))
+          {
+            impl ${d.impl_generics} ::std::convert::From<${field.ty}> for ${d.name}${d.type_generics} ${d.where_clause} {
+                fn from(wrap: ${field.ty}) -> Self { Self { ${field.member}: wrap } }
+            }
+        }}
+    } reads {
+        ${for f in d.fields
+          for attr in f.attrs(#[$name:ident])
+          let hint = match attr.name {
+              (wrap) => { note(${attr.name}, wrap); };
+              _ => {};
+          } { $hint }}
+        ${for attr in d.attrs(#[$name:ident($($args:tt)*)])
+          let hint = match attr.name {
+              (wrap) => { note(${attr.name}, wrap); };
+              _ => {};
+          } { $hint }}
+    };
+
+    derive() ($d:enum_item) => {
+        ${for variant in d.variants
+          for marker in variant.attrs(derive_from)
+          let shape = match variant {
+              ($(#[$attr:meta])* $name:ident($($fields:tt)*)) => { tuple };
+              ($(#[$attr:meta])* $name:ident { $($fields:tt)* }) => { named };
+              _ => {};
+          }
+          when any { for marker in variant.attrs(#[derive_from]) }
+          let [field] = variant.fields {
+              impl ${d.impl_generics} ::std::convert::From<${field.ty}> for ${d.name}${d.type_generics} ${d.where_clause} {
+                  fn from(inner: ${field.ty}) -> Self {
+                      ${let construct = match shape {
+                          (named) => { Self::${variant.name} { ${field.name}: inner } };
+                          _ => { Self::${variant.name}(inner) };
+                      } { $construct }}
+                  }
+              }
+          }}
+        ${for variant in d.variants
+          let [] = variant.fields
+          for marker in variant.attrs(#[derive_from($($types:tt)*)])
+          for ty in marker.types.entries(($ty:ty)) {
+              impl ${d.impl_generics} ::std::convert::From<${ty.ty}> for ${d.name}${d.type_generics} ${d.where_clause} {
+                  fn from(inner: ${ty.ty}) -> Self { Self::${variant.name} }
+              }
+          }}
+    };
+}

@@ -1,0 +1,96 @@
+macro_rules! Deserialize {
+    derive() ($d:struct_or_enum) => {
+        ${let [] = d.impl_generics.entries(($($params:tt)+))
+        let [] = d.options(serde, (crate = $path:literal))
+        let [versioning] = d.attrs(#[versioning($($args:tt)*)])
+        let [previous] = versioning.args.entries(
+            (previous_version = $value:literal),
+
+            (previous_version = $($value:tt)+),
+            (previous_versions = [$($types:tt)*])
+        )
+        let types = match previous.head {
+            (previous_version) => { ${previous.value} };
+            (previous_versions) => { ${previous.types} };
+            _ => {};
+        }
+        let paths = match types {
+            ($a:path $(,)?) => { ($a) };
+            ($a:path, $b:path $(,)?) => { ($a), ($b) };
+            ($a:path, $b:path, $c:path $(,)?) => { ($a), ($b), ($c) };
+            ($a:path, $b:path, $c:path, $e:path $(,)?) => { ($a), ($b), ($c), ($e) };
+            _ => {};
+        }
+        {
+            impl<'de> ::serde::Deserialize<'de> for ${d.name} {
+                fn deserialize<__D>(__deserializer: __D) -> Result<Self, __D::Error>
+                where __D: ::serde::Deserializer<'de>
+                {
+                    use ::serde::{
+                        __private229::de::{ContentRefDeserializer, ContentVisitor},
+                        de::DeserializeSeed,
+                    };
+                    let __content = DeserializeSeed::deserialize(ContentVisitor::new(), __deserializer)?;
+                    let __deserializer = ContentRefDeserializer::<__D::Error>::new(&__content);
+
+                    ${let [_] = versioning.args.entries((optimistic))
+                      let [] = versioning.args.entries((pessimistic)) {
+                        let current: Result<Self, __D::Error> = unimplemented!();
+                        if let Ok(value) = current { return Ok(value); }
+                    }}
+                    ${for previous in paths.entries((($path:path))) {
+                        if let Ok(Ok(__ok)) = <${previous.path} as ::serde::Deserialize>::deserialize(
+                            __deserializer
+                        ).map(Self::try_from) {
+                            return Ok(__ok);
+                        }
+                    }}
+                    unimplemented!()
+                }
+            }
+        }}
+        ${let [] = d.impl_generics.entries(($($params:tt)+))
+        let [] = d.options(serde, (crate = $path:literal))
+        let [] = d.attrs(#[versioning($($args:tt)*)])
+        {
+            impl<'de> ::serde::Deserialize<'de> for ${d.name} {
+                fn deserialize<__D>(__deserializer: __D) -> Result<Self, __D::Error>
+                where __D: ::serde::Deserializer<'de>
+                {
+                    unimplemented!()
+                }
+            }
+        }}
+    } reads {
+        ${for versioning in d.attrs(#[versioning($($args:tt)*)]) {
+            ${for option in versioning.args.entries((previous_version = $path:path)) {
+                note(${option.head}, previous_version);
+                ty(${option.path});
+            }}
+            ${for option in versioning.args.entries((previous_version = $text:literal)) {
+                note(${option.head}, previous_version);
+                path_in_string(${option.text}, type);
+            }}
+        }}
+        ${for versioning in d.attrs(#[versioning($($args:tt)*)]) {
+            ${for option in versioning.args.entries((optimistic)) { note(${option.head}, optimistic); }}
+            ${for option in versioning.args.entries((pessimistic)) { note(${option.head}, pessimistic); }}
+        }}
+        ${for versioning in d.attrs(#[versioning($($args:tt)*)])
+          for option in versioning.args.entries((previous_versions = [$($types:tt)*])) {
+            note(${option.head}, previous_versions);
+            ${let references = match option.types {
+                ($a:path $(,)?) => { ty($a); };
+                ($a:path, $b:path $(,)?) => { ty($a); ty($b); };
+                ($a:path, $b:path, $c:path $(,)?) => { ty($a); ty($b); ty($c); };
+                ($a:path, $b:path, $c:path, $e:path $(,)?) => { ty($a); ty($b); ty($c); ty($e); };
+                _ => {};
+            } { $references }}
+        }}
+        ${for attr in d.attrs(#[serde($($args:tt)*)])
+          for option in attr.args.entries((crate = $path:literal)) {
+            note(${option.head}, crate);
+            path_in_string(${option.path}, module);
+        }}
+    };
+}

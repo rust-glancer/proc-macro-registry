@@ -1,0 +1,64 @@
+macro_rules! main {
+    attr($($args:tt)*) ($f:fn_item) => {
+        ${let mode = match args {
+              () => { supported, signals };
+              (no_signals) => { supported };
+              _ => {};
+          }
+          let ordinary_fn = match f {
+              ($(#[$attr:meta])* $vis:vis fn uumain($($fn_args:tt)*) -> $ret:ty $body:block) => { supported };
+              _ => {};
+          }
+          let enabled = match ordinary_fn {
+              (supported) => { ${mode} };
+              _ => {};
+          }
+          {
+              ${when any { for marker in enabled.entries((supported)) } {
+                  ${when any { for marker in enabled.entries((signals)) } {
+                      #[cfg(all(unix, not(target_os = "fuchsia")))]
+                      uucore::init_startup_state_capture!();
+                  }}
+
+                  pub fn uumain(args: impl uucore::Args) -> i32 {
+                      $f
+
+                      #[cfg(all(unix, not(target_os = "fuchsia")))]
+                      if !uucore::signals::sigpipe_was_ignored() {
+                          let _ = uucore::signals::enable_pipe_errors();
+                      }
+
+                      ${when any { for marker in enabled.entries((signals)) } {
+                          #[cfg(unix)]
+                          uucore::disable_rust_signal_handlers().expect("Disabling rust signal handlers failed");
+                      }}
+
+                      match uumain(args) {
+                          Ok(()) => uucore::error::get_exit_code(),
+                          Err(error) => {
+                              let message = format!("{error}");
+                              if !message.is_empty() {
+                                  uucore::show_error!("{message}");
+                              }
+                              if error.usage() {
+                                  use ::std::io::{stderr, Write as _};
+                                  let _ = writeln!(
+                                      stderr(),
+                                      "Try '{} --help' for more information.",
+                                      uucore::execution_phrase(),
+                                  );
+                              }
+                              error.code()
+                          }
+                      }
+                  }
+              }}
+
+              ${when none { for marker in enabled.entries((supported)) } { $f }}
+          }}
+    } reads {
+        ${for opt in args.entries((no_signals)) {
+            note(${opt.head}, no_signals);
+        }}
+    };
+}

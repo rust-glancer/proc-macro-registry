@@ -1,0 +1,43 @@
+macro_rules! WriteDataPoint {
+    derive() ($d:named_struct) => {
+        ${let concrete = match d.type_generics { () => { yes }; _ => {}; }
+          let [_] = concrete.entries((yes))
+          let timestamps = match d.name {
+              _ => {
+                  ${for field in d.fields
+                    let [_] = field.options(influxdb, (timestamp)) { timestamp, }}
+              };
+          }
+          let [_] = timestamps.entries((timestamp))
+          when any {
+              for field in d.fields
+              let [_] = field.options(influxdb, (tag))
+          }
+          when any {
+              for field in d.fields
+              let [] = field.options(influxdb, (tag))
+              let [] = field.options(influxdb, (timestamp))
+              let [] = field.options(influxdb, (ignore))
+          }
+          {
+              impl ::influxdb2::models::WriteDataPoint for ${d.name} {
+                  fn write_data_point_to<W: ::std::io::Write>(&self, _: W) -> ::std::io::Result<()> {
+                      ::core::unimplemented!()
+                  }
+              }
+          }}
+    } reads {
+        ${for attr in d.attrs(#[$key:ident = $value:literal])
+          let help = match attr.key { (measurement) => { note(${attr.key}, measurement); }; _ => {}; }
+          { $help }}
+        ${for field in d.fields
+          for opt in field.options(influxdb, ($key:ident))
+          let help = match opt.key {
+              (tag) => { note(${opt.key}, tag); };
+              (field) => { note(${opt.key}, field); };
+              (timestamp) => { note(${opt.key}, timestamp); };
+              (ignore) => { note(${opt.key}, ignore); };
+              _ => {};
+          } { $help }}
+    };
+}

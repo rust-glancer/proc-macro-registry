@@ -1,0 +1,57 @@
+macro_rules! EnumSerialize {
+    derive() ($e:enum_item) => {
+        ${let [] = e.attrs(enumscribe)
+          when any { for v in e.variants }
+          when none { for v in e.variants let [_] = v.options(enumscribe, (rename = $style:literal)) }
+          when none { for v in e.variants let [_] = v.options(enumscribe, (case_insensitive = $enabled:literal)) }
+          when none { for v in e.variants let [_] = v.options(enumscribe, (case_insensitive)) }
+          when none { for v in e.variants let [_] = v.options(enumscribe, (ignore = $enabled:literal)) }
+          when none { for v in e.variants let [_] = v.options(enumscribe, (other = $enabled:literal)) }
+          when none {
+              for v in e.variants
+              let [_] = v.options(enumscribe, (other))
+              when none { let [_] = v.fields }
+          }
+          when none {
+            for v in e.variants
+            let [] = v.options(enumscribe, (ignore))
+            let [] = v.options(enumscribe, (other))
+            for f in v.fields
+          } {
+            #[automatically_derived]
+            impl ::serde::Serialize for ${e.name} {
+                fn serialize<S>(&self, serializer: S) -> ::core::result::Result<S::Ok, S::Error> where S: ::serde::Serializer {
+                    match self {
+                        ${for v in e.variants let [] = v.fields
+                          let [] = v.options(enumscribe, (ignore))
+                          let [] = v.options(enumscribe, (other))
+                          let text = match v {
+                                _ => {
+                                    ${let [label] = v.options(enumscribe, (str = $text:literal)) { ${label.text} }}
+                                    ${let [] = v.options(enumscribe, (str = $text:literal)) { stringify!(${v.name}) }}
+                                };
+                            }
+                          let unit = match v {
+                              ($(#[$a:meta])* $name:ident () $(= $disc:expr)?) => { Self::$name() };
+                              ($(#[$a:meta])* $name:ident {} $(= $disc:expr)?) => { Self::$name {} };
+                              _ => { Self::${v.name} };
+                          } {
+                            $unit => serializer.serialize_str($text),
+                        }}
+                        ${for v in e.variants let [_] = v.options(enumscribe, (other)) let [_] = v.fields
+                          let arm = match v {
+                              ($(#[$a:meta])* $name:ident ($($details:tt)*)) => { Self::$name(value) => serializer.serialize_str(value) };
+                              ($(#[$a:meta])* $name:ident { $(#[$f:meta])* $field:ident: $ty:ty $(,)? }) => { Self::$name { $field: value } => serializer.serialize_str(value) };
+                              _ => {};
+                          } { $arm, }}
+                        ${when any { for v in e.variants let [_] = v.options(enumscribe, (ignore)) } {
+                            _ => ::core::result::Result::Err(::serde::ser::Error::custom(concat!("attempted to serialize an unserializable variant of ", stringify!(${e.name})))),
+                        }}
+                    }
+                }
+            }
+        }}
+    };
+
+    derive() ($owner:item) => {};
+}

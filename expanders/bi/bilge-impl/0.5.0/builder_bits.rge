@@ -1,0 +1,42 @@
+macro_rules! BuilderBits {
+    derive() ($s:named_struct) => {
+        ${let [cfg] = s.attrs(#[$(::)? bilge::bitsize_internal($width:literal $($opts:tt)*)])
+          let options = match cfg.opts { (, $($tail:tt)*) => { $tail }; _ => {}; }
+          let new_vis = match options {
+              _ => { ${let [opt] = options.entries((new = $vis:vis)) { ${opt.vis} }} };
+          }
+          let fields = match s {
+              _ => {
+                  ${for f in s.fields
+                    let valid = match f.name { (reserved_i) => {}; (padding_i) => {}; _ => { yes }; }
+                    let [_] = valid.entries((yes)) {
+                      field(${f.name}, ${f.ty}, (${for opt in f.attrs(#[default($value:expr)]) { ${opt.value} }})),
+                  }}
+              };
+          }
+          let [field] = fields.entries((field($name:ident, $ty:ty, ($($default:tt)*))))
+          let builder = match s.name { _ => { ${concat(${s.name}, Builder)} }; }
+          let param = match field.name { _ => { ${concat(__, ${field.name})} }; } {
+            ${s.vis} struct $builder<$param> { $param: $param }
+
+            impl ${s.name} {
+                $new_vis fn builder() -> $builder<()> { $builder { $param: () } }
+            }
+
+            impl $builder<()> {
+                $new_vis fn ${field.name}(self, value: ${field.ty}) -> $builder<${field.ty}> {
+                    $builder { $param: value }
+                }
+
+                ${let default = match field.default {
+                    () => {};
+                    _ => { $new_vis fn build(self) -> ${s.name} { ${s.name}::new(${field.default}) } };
+                } { $default }}
+            }
+
+            impl $builder<${field.ty}> {
+                $new_vis fn build(self) -> ${s.name} { ${s.name}::new(self.$param) }
+            }
+        }}
+    };
+}

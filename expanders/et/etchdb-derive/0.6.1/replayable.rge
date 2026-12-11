@@ -1,0 +1,69 @@
+macro_rules! Replayable {
+    derive() ($s:named_struct) => {
+        ${let generic = match s.impl_generics { () => { simple }; _ => {}; }
+          let [_] = generic.entries((simple))
+          let collection_fields = match s {
+              _ => {
+                  ${for field in s.fields
+                    for option in field.options(etch, (collection = $id:literal))
+                    let map = match field.ty.last_segment {
+                        (BTreeMap<$k:ty, $v:ty>) => { map(($k), ($v), BTreeMap, apply_overlay_btree, apply_op_versioned_with, apply_op_versioned_with_ctx) };
+                        (HashMap<$k:ty, $v:ty>) => { map(($k), ($v), HashMap, apply_overlay_hash, apply_op_versioned_hash_with, apply_op_versioned_hash_with_ctx) };
+                        _ => {};
+                    }
+                    let [map] = map.entries((map(($key:ty), ($value:ty), $kind:ident, $merge:ident, $apply:ident, $apply_ctx:ident)))
+                    let version = match field {
+                        _ => {
+                            ${let [] = field.options(etch, (version = $v:literal)) { 1 }}
+                            ${for value in field.options(etch, (version = $v:literal)) { ${value.v} }}
+                        };
+                    }
+                    let [version] = version.entries(($value:literal)) {
+                        record(${field.name}, (${map.key}), (${map.value}), ${map.kind}, ${option.id}, ${version.value}, ${map.merge}, ${map.apply}, ${map.apply_ctx}),
+                    }}
+              };
+          }
+          when any { for field in collection_fields.entries((record($name:ident, ($key:ty), ($val:ty), $kind:ident, $id:literal, $version:literal, $merge:ident, $apply:ident, $apply_ctx:ident))) }
+          {
+            impl ::etchdb::Replayable for ${s.name} {
+                fn apply_with_format(
+                    &mut self,
+                    ops: &[::etchdb::Op],
+                    format: ::etchdb::ReplayFormat,
+                ) -> ::etchdb::Result<()> {
+                    for op in ops {
+                        match op.collection() {
+                            ${for field in collection_fields.entries((record($name:ident, ($key:ty), ($val:ty), $kind:ident, $id:literal, $version:literal, $merge:ident, $apply:ident, $apply_ctx:ident))) {
+                                ${field.id} => {
+                                    ::etchdb::wal::${field.apply}(&mut self.${field.name}, op, format, ${field.version},
+                                        |bytes| <${field.key} as ::etchdb::EtchKey>::from_bytes(bytes))?;
+                                }
+                            }}
+                            _ => {}
+                        }
+                    }
+                    Ok(())
+                }
+
+                fn apply_with_ctx(
+                    &mut self,
+                    ops: &[::etchdb::Op],
+                    ctx: &mut ::etchdb::ReplayContext<'_>,
+                ) -> ::etchdb::Result<()> {
+                    for op in ops {
+                        match op.collection() {
+                            ${for field in collection_fields.entries((record($name:ident, ($key:ty), ($val:ty), $kind:ident, $id:literal, $version:literal, $merge:ident, $apply:ident, $apply_ctx:ident))) {
+                                ${field.id} => {
+                                    ::etchdb::wal::${field.apply_ctx}(&mut self.${field.name}, op, ${field.id}, ${field.version},
+                                        ctx, |bytes| <${field.key} as ::etchdb::EtchKey>::from_bytes(bytes))?;
+                                }
+                            }}
+                            other => ctx.record_unknown_collection(other),
+                        }
+                    }
+                    Ok(())
+                }
+            }
+        }}
+    };
+}

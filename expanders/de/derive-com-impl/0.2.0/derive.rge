@@ -1,0 +1,55 @@
+macro_rules! ComImpl {
+    derive() ($owner:named_struct) => {
+        ${when any { for attr in owner.attrs(#[repr(C $(, $($rest:tt)*)?)]) }
+          when any {
+              for field in owner.fields
+              let found = match field.ty.last_segment {
+                  (VTable<$table:ty>) => { yes };
+                  _ => {};
+              }
+              for marker in found.entries((yes))
+          }
+          when any {
+              for field in owner.fields
+              let found = match field.ty.last_segment {
+                  (Refcount) => { yes };
+                  _ => {};
+              }
+              for marker in found.entries((yes))
+          }
+          {
+            impl ${owner.impl_generics} ${owner.name}${owner.type_generics} ${owner.where_clause} {
+                fn create_raw(
+                    ${for field in owner.fields
+                      let parameter = match field.ty.last_segment {
+                          (VTable<$table:ty>) => {};
+                          (Refcount) => {};
+                          _ => { ${field.name}: ${field.ty} };
+                      }
+                      sep(,) { $parameter }}
+                ) -> *mut Self { unimplemented!() }
+            }
+
+            unsafe impl ${owner.impl_generics}
+                ::com_impl::BuildVTable<::winapi::um::unknwnbase::IUnknownVtbl>
+                for ${owner.name}${owner.type_generics} ${owner.where_clause}
+            {
+                const VTBL: ::winapi::um::unknwnbase::IUnknownVtbl = unimplemented!();
+
+                fn static_vtable() -> ::com_impl::VTable<::winapi::um::unknwnbase::IUnknownVtbl> {
+                    unimplemented!()
+                }
+            }
+        }}
+    } reads {
+        ${for attr in owner.attrs(#[interfaces($($args:tt)*)])
+          for entry in attr.args.entries(($interface:path), ($interface:literal))
+          let read = match entry.interface {
+              ($literal:literal) => { path_in_string($literal, type); };
+              _ => { ty(${entry.interface}); };
+          } {
+            note(${entry.interface}, interface);
+            $read
+        }}
+    };
+}

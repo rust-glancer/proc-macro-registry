@@ -1,0 +1,54 @@
+macro_rules! trace_method {
+    attr($($args:tt)+) ($f:fn_item) => {
+        ${let shape = match f {
+              ($(#[$attr:meta])* $vis:vis fn $name:ident(&self $(,)?) -> $ty:ty $body:block) => { ($ty) ($body) () };
+              ($(#[$attr:meta])* $vis:vis async fn $name:ident(&self $(,)?) -> $ty:ty $body:block) => { ($ty) ($body) (async) };
+              _ => {};
+          }
+          let [shape] = shape.entries((($ty:ty) ($body:block) ($($mode:tt)*)))
+          let config = match args {
+              ($level:expr, skip(self, retval $(,)?) $(,)?) => { ($level, skip, skip) };
+              ($level:expr, skip(retval, self $(,)?) $(,)?) => { ($level, skip, skip) };
+              ($level:expr, skip(self $(,)?) $(,)?) => { ($level, skip, keep) };
+              ($level:expr, skip(retval $(,)?) $(,)?) => { ($level, keep, skip) };
+              ($level:expr $(,)?) => { ($level, keep, keep) };
+              _ => {};
+          }
+          let [config] = config.entries((($level:expr, $receiver:ident, $result:ident)))
+          let call = match config.receiver {
+              (skip) => { format_args!("CALL#{:04x} {}::{}()", __trace_id, __trace_type, ::core::stringify!(${f.name})) };
+              _ => { format_args!("CALL#{:04x} {}::{}(self: {:?})", __trace_id, __trace_type, ::core::stringify!(${f.name}), self) };
+          }
+          let ret = match config.result {
+              (skip) => { format_args!("RET#{:04x} {}::{}(…)", __trace_id, __trace_type, ::core::stringify!(${f.name})) };
+              _ => { format_args!("RET#{:04x} {}::{}(…) → {:?}", __trace_id, __trace_type, ::core::stringify!(${f.name}), &__trace_ret) };
+          }
+          let invocation = match shape.mode {
+              (async) => { (async move ${shape.body}).await };
+              _ => { (|| ${shape.body})() };
+          }
+          {
+              ${for attr in f.attrs(#[$meta:meta]) { #[${attr.meta}] }}
+              ${f.vis} ${shape.mode} fn ${f.name}(&self) -> ${shape.ty} {
+                  let __trace_context = crate::logging::trace_context::<Self>(${config.level});
+                  if let Some((__trace_id, __trace_type)) = __trace_context {
+                      crate::logging::LOGGER_INSTANCE.write_log_fmt(${config.level}, $call);
+                  }
+                  let __trace_ret = $invocation;
+                  if let Some((__trace_id, __trace_type)) = __trace_context {
+                      crate::logging::LOGGER_INSTANCE.write_log_fmt(${config.level}, $ret);
+                  }
+                  __trace_ret
+              }
+          }}
+    } reads {
+        ${let level = match args {
+              ($level:expr, skip($($keys:tt)*) $(,)?) => { ($level) };
+              ($level:expr $(,)?) => { ($level) };
+              _ => {};
+          }
+          let [level] = level.entries((($value:expr)))
+          { expr(${level.value}); }}
+        ${for opt in args.entries((skip($($keys:tt)*))) { note(${opt.head}, skip); }}
+    };
+}

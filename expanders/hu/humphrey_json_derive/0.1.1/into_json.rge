@@ -1,0 +1,85 @@
+macro_rules! IntoJson {
+    derive() ($item:named_struct) => {
+        ${when any { for field in item.fields } {
+            impl ${item.impl_generics} ::humphrey_json::traits::IntoJson for ${item.name}${item.type_generics} ${item.where_clause} {
+                fn to_json(&self) -> ::humphrey_json::Value {
+                ::humphrey_json::Value::Object(vec![
+                    ${for field in item.fields
+                      let key = match field.name {
+                          ($ident:ident) => {
+                              ${for attr in field.attrs(#[rename = $name:literal]) { ${attr.name} }}
+                              ${let [] = field.attrs(rename) { stringify!($ident) }}
+                          };
+                          _ => {};
+                      } {
+                          ($key.to_string(), ::humphrey_json::traits::IntoJson::to_json(&self.${field.name})),
+                    }}
+                ])
+                }
+            }
+        }}
+    } reads {
+        ${for owner in item.fields
+          for attr in owner.attrs(#[ $key:ident = $value:literal ])
+          let detail = match attr.key {
+              (rename) => { note(${attr.key}, rename); };
+              _ => {};
+          } { $detail }}
+    };
+
+    derive() ($item:tuple_struct) => {
+        ${let positions = match item.name {
+              _ => {
+                  ${let [_] = item.fields { (1; 0) }}
+                  ${let [_, _] = item.fields { (2; 0, 1) }}
+              };
+          }
+          when any { for field in item.fields }
+          {
+              impl ${item.impl_generics} ::humphrey_json::traits::IntoJson
+                  for ${item.name}${item.type_generics} ${item.where_clause}
+              {
+                  fn to_json(&self) -> ::humphrey_json::Value {
+                      ${let result = match positions {
+                          (($len:literal; $($indices:tt)*)) => {
+                              ::humphrey_json::Value::Array(vec![
+                                  ${for index in indices.entries(($number:literal)) {
+                                      ::humphrey_json::traits::IntoJson::to_json(&self.${index.number}),
+                                  }}
+                              ])
+                          };
+                          _ => { unimplemented!() };
+                      } { $result }}
+                  }
+              }
+          }}
+    };
+
+    derive() ($item:enum_item) => {
+        ${when none { for variant in item.variants for field in variant.fields } {
+            impl ${item.impl_generics} ::humphrey_json::traits::IntoJson for ${item.name}${item.type_generics} ${item.where_clause} {
+                fn to_json(&self) -> ::humphrey_json::Value {
+                match self {
+                    ${for variant in item.variants
+                      let key = match variant.name {
+                          ($ident:ident) => {
+                              ${for attr in variant.attrs(#[rename = $name:literal]) { ${attr.name} }}
+                              ${let [] = variant.attrs(rename) { stringify!($ident) }}
+                          };
+                          _ => {};
+                      } {
+                          Self::${variant.name} => ::humphrey_json::Value::String($key.to_string()),
+                    }}
+                }
+                }
+            }
+        }}
+    } reads {
+        ${for owner in item.variants
+          for attr in owner.attrs(#[ $key:ident = $value:literal ])
+          let detail = match attr.key {
+              (rename) => { note(${attr.key}, rename); };
+              _ => {};
+          } { $detail }}
+    };
+}

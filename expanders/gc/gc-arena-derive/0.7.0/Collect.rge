@@ -1,0 +1,87 @@
+macro_rules! Collect {
+    derive() ($item:struct_or_enum) => {
+        ${let params = match item.impl_generics {
+            () => { <'__collect> };
+            (<$lt:lifetime>) => { <'__collect, $lt> };
+            (<$ty:ident>) => { <'__collect, $ty> };
+            (<$ty:ident : $bound:path>) => { <'__collect, $ty: $bound> };
+            _ => { unsupported };
+        }
+        let generated = match params {
+            (unsupported) => {};
+            _ => {
+                ${when any {
+                    for attr in item.attrs(#[collect($($options:tt)*)])
+                    for mode in attr.options.entries((require_static))
+                }
+                let bounds = match item.where_clause {
+                    () => { where Self: 'static };
+                    (where $type:ident : $bound:path $(,)?) => { where Self: 'static, $type: $bound };
+                    _ => { unsupported };
+                }
+                let implementation = match bounds {
+                    (unsupported) => {};
+                    _ => {
+                        unsafe impl $params ::gc_arena::Collect<'__collect> for ${item.name}${item.type_generics} $bounds {
+                            const NEEDS_TRACE: bool = false;
+                        }
+                    };
+                } { $implementation }}
+            };
+        } { $generated }}
+
+        ${let shape = match item {
+            ($(#[$attrs:meta])* $vis:vis struct $name:ident { $($fields:tt)* }) => { yes };
+            ($(#[$attrs:meta])* $vis:vis struct $name:ident <$lt:lifetime> { $($fields:tt)* }) => { yes };
+            _ => {};
+        }
+        for marker in shape.entries((yes))
+        let params = match item.impl_generics {
+            () => { <'__collect> };
+            (<$lt:lifetime>) => { <$lt> };
+            _ => { unsupported };
+        }
+        let lifetime = match item.impl_generics {
+            (<$lt:lifetime>) => { $lt };
+            _ => { '__collect };
+        }
+        let generated = match params {
+            (unsupported) => {};
+            _ => {
+                ${when any {
+                    for attr in item.attrs(#[collect($($options:tt)*)])
+                    for mode in attr.options.entries((no_drop), (unsafe_drop))
+                }
+                let [] = item.options(collect, (bound = $custom:literal))
+                let [] = item.options(collect, (gc_lifetime = $custom:lifetime))
+                {
+                    unsafe impl $params ::gc_arena::Collect<$lifetime> for ${item.name}${item.type_generics}
+                    where
+                        Self: Sized,
+                        ${for field in item.fields let [attr] = field.attrs(#[collect(require_static)]) {
+                            ${field.ty}: 'static,
+                        }}
+                    {
+                        const NEEDS_TRACE: bool = false ${for field in item.fields
+                        let [] = field.attrs(#[collect(require_static)]) {
+                            || <${field.ty} as ::gc_arena::Collect<$lifetime>>::NEEDS_TRACE
+                        }};
+
+                        fn trace<Trace: ::gc_arena::collect::Trace<$lifetime>>(&self, cc: &mut Trace) {
+                            ${for field in item.fields let [] = field.attrs(#[collect(require_static)]) {
+                                cc.trace(&self.${field.name});
+                            }}
+                        }
+                    }
+
+                    ${when any {
+                        for attr in item.attrs(#[collect($($options:tt)*)])
+                        for mode in attr.options.entries((no_drop))
+                    } {
+                        impl ${item.impl_generics} ::gc_arena::__MustNotImplDrop for ${item.name}${item.type_generics} {}
+                    }}
+                }}
+            };
+        } { $generated }}
+    };
+}

@@ -1,0 +1,58 @@
+macro_rules! enum_dispatch {
+    attr($($args:tt)*) ($e:enum_item) => {
+        ${let variants = match e {
+            _ => {
+                ${for v in e.variants
+                  let variant = match v {
+                      ($(#[$attr:meta])* $name:ident) => {
+                          (variant ${v.outer_attrs} ${v.name}(${v.name})),
+                      };
+                      ($(#[$attr:meta])* $name:ident ($($fields:tt)*)) => {
+                          ${let [f] = v.fields {
+                              (variant ${v.outer_attrs} ${v.name}(${f.outer_attrs} ${f.ty})),
+                          }}
+                          ${when none { let [_] = v.fields } { (invalid), }}
+                      };
+                      _ => { (invalid), };
+                  } { $variant }}
+            };
+        }
+        let invalid = match variants {
+            _ => {
+                ${for v in variants.entries((($kind:ident $($variant:tt)*)))
+                  let problem = match v.kind {
+                      (invalid) => { invalid, };
+                      _ => {};
+                  } { $problem }}
+            };
+        }
+        let generics = match e {
+            ($(#[$attrs:meta])* $vis:vis enum $name:ident { $($body:tt)* }) => { () };
+            ($(#[$attrs:meta])* $vis:vis enum $name:ident <$($param:ident),+ $(,)?> { $($body:tt)* }) => {
+                (${e.impl_generics})
+            };
+            ($(#[$attrs:meta])* $vis:vis enum $name:ident <$($param:lifetime),+ $(,)?> { $($body:tt)* }) => {
+                (${e.impl_generics})
+            };
+            _ => {};
+        }
+        let replacement = match generics {
+            _ => {
+                ${let [header] = generics.entries((($($params:tt)*)))
+                  let [] = invalid.entries((invalid)) {
+                    ${e.outer_attrs} ${e.vis} enum ${e.name}${header.params} {
+                        ${for v in variants.entries((($kind:ident $($variant:tt)*))) sep(,) { ${v.variant} }}
+                    }
+                }}
+            };
+        }
+        let result = match replacement { () => { $e }; _ => { $replacement }; }
+        { $result }}
+    } reads {
+        ${for arg in args.entries(($name:ident)) { ty(${arg.name}); }}
+    };
+
+    attr($($linked:ident),+ $(,)?) ($(#[$attr:meta])* $vis:vis trait $name:ident { $($body:tt)* }) => {
+        $(#[$attr])* $vis trait $name { $($body)* }
+    } reads { $(ty($linked);)+ };
+}

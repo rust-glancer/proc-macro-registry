@@ -1,0 +1,108 @@
+macro_rules! TypeScriptify {
+    derive() ($d:named_struct) => {
+        ${let shape = match d.type_generics { () => { (concrete) }; _ => {}; }
+        let [_] = shape.entries(((concrete)))
+        let too_complex = match d.name {
+            _ => {
+                ${for field in d.fields
+                  let kind = match field.ty.last_segment {
+                      (Option<$name:ident>) => {};
+                      (Vec<$name:ident>) => {};
+                      (HashSet<$name:ident>) => {};
+                      ($name:ident) => {};
+                      _ => { (complex) };
+                  }
+                  { $kind }}
+            };
+        }
+        {
+            impl TypeScriptifyTrait for ${d.name} {
+                fn type_script_ify() -> String {
+                    ${let text = match too_complex {
+                        () => {
+                            concat!(
+                                "export interface ", stringify!(${d.name}), " {\n",
+                                ${for field in d.fields
+                                  let kind = match field.ty.last_segment {
+                                      (Option<$name:ident>) => { (($name) (scalar)) };
+                                      (Vec<$name:ident>) => { (($name) (array)) };
+                                      (HashSet<$name:ident>) => { (($name) (array)) };
+                                      ($name:ident) => { (($name) (scalar)) };
+                                      _ => {};
+                                  }
+                                  let [field_type] = kind.entries(((($name:ident) ($mode:ident))))
+                                  let primitive = match field_type.name {
+                                      (i8) => { "number" };
+                                      (i16) => { "number" };
+                                      (i32) => { "number" };
+                                      (i64) => { "number" };
+                                      (u8) => { "number" };
+                                      (u16) => { "number" };
+                                      (u32) => { "number" };
+                                      (u64) => { "number" };
+                                      (usize) => { "number" };
+                                      (f32) => { "number" };
+                                      (f64) => { "number" };
+                                      (bool) => { "boolean" };
+                                      (String) => { "string" };
+                                      (Value) => { "any" };
+                                      (HashMap) => { "Map" };
+                                      (Vec) => { "Array" };
+                                      (HashSet) => { "Array" };
+                                      _ => { stringify!(${field_type.name}) };
+                                  }
+                                  let typ = match field_type.mode {
+                                      (array) => { "Array<", $primitive, ">" };
+                                      _ => { $primitive };
+                                  }
+                                  { "    ", stringify!(${field.name}), ": ", $typ, ";\n", }}
+                                "}\n",
+                            ).to_string()
+                        };
+                        _ => { unimplemented!() };
+                    } { $text }}
+                }
+            }
+        }}
+    };
+
+    derive() ($d:enum_item) => {
+        ${let shape = match d.type_generics { () => { (concrete) }; _ => {}; }
+        let [_] = shape.entries(((concrete)))
+        when none {
+            for variant in d.variants
+            let positional = match variant {
+                ($(#[$attr:meta])* $name:ident ($($field:tt)*) $($rest:tt)*) => { (tuple) };
+                _ => {};
+            }
+            let [_] = positional.entries(((tuple)))
+        }
+        {
+            impl TypeScriptifyTrait for ${d.name} {
+                fn type_script_ify() -> String {
+                    ${let text = match d.name {
+                        _ => {
+                            ${when none { for field in d.all_fields } {
+                                concat!(
+                                    ${for v in d.variants { "export interface ", stringify!(${v.name}), " {\n}\n\n", }}
+                                    "export interface ", stringify!(${d.name}), " {\n",
+                                    ${for v in d.variants { "    ", stringify!(${v.name}), ": ", stringify!(${v.name}), ";\n", }}
+                                    "}\n\n\n",
+                                ).to_string()
+                            }}
+                            ${when any { for field in d.all_fields } { unimplemented!() }}
+                        };
+                    } { $text }}
+                }
+            }
+        }}
+    };
+
+    derive() ($(#[$attr:meta])* $vis:vis struct $name:ident ;) => {
+        impl TypeScriptifyTrait for $name {
+            fn type_script_ify() -> String {
+                concat!("export interface ", stringify!($name), " {\n}\n").to_string()
+            }
+        }
+    };
+}

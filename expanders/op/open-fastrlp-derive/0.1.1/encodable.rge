@@ -1,0 +1,71 @@
+macro_rules! RlpEncodable {
+    derive() ($s:named_struct) => {
+        const _: () = {
+            extern crate open_fastrlp;
+
+            trait E {
+                fn rlp_header(&self) -> open_fastrlp::Header;
+            }
+
+            impl ${s.impl_generics} E for ${s.name}${s.type_generics} ${s.where_clause} {
+                fn rlp_header(&self) -> open_fastrlp::Header {
+                    let mut header = open_fastrlp::Header { list: true, payload_length: 0 };
+                    ${for f in s.fields { header.payload_length += open_fastrlp::Encodable::length(&self.${f.name}); }}
+                    header
+                }
+            }
+
+            impl ${s.impl_generics} open_fastrlp::Encodable for ${s.name}${s.type_generics} ${s.where_clause} {
+                fn length(&self) -> usize {
+                    let header = E::rlp_header(self);
+                    open_fastrlp::length_of_length(header.payload_length) + header.payload_length
+                }
+
+                fn encode(&self, out: &mut dyn open_fastrlp::BufMut) {
+                    E::rlp_header(self).encode(out);
+                    ${for f in s.fields { open_fastrlp::Encodable::encode(&self.${f.name}, out); }}
+                }
+            }
+        };
+    };
+
+    derive() ($s:tuple_struct) => {
+        ${let fields = match s {
+            _ => {
+                  ${let [a] = s.fields { field(0), }}
+                  ${let [a, b] = s.fields { field(0), field(1), }}
+                  ${let [a, b, c] = s.fields { field(0), field(1), field(2), }}
+                  ${let [a, b, c, d] = s.fields { field(0), field(1), field(2), field(3), }}
+            };
+        }
+        when any { for _ in fields.entries((field($id:tt))) } {
+        const _: () = {
+            extern crate open_fastrlp;
+
+            trait E {
+                fn rlp_header(&self) -> open_fastrlp::Header;
+            }
+
+            impl ${s.impl_generics} E for ${s.name}${s.type_generics} ${s.where_clause} {
+                fn rlp_header(&self) -> open_fastrlp::Header {
+                    let mut header = open_fastrlp::Header { list: true, payload_length: 0 };
+                    ${for f in fields.entries((field($id:tt))) { header.payload_length += open_fastrlp::Encodable::length(&self.${f.id}); }}
+                    header
+                }
+            }
+
+            impl ${s.impl_generics} open_fastrlp::Encodable for ${s.name}${s.type_generics} ${s.where_clause} {
+                fn length(&self) -> usize {
+                    let header = E::rlp_header(self);
+                    open_fastrlp::length_of_length(header.payload_length) + header.payload_length
+                }
+
+                fn encode(&self, out: &mut dyn open_fastrlp::BufMut) {
+                    E::rlp_header(self).encode(out);
+                    ${for f in fields.entries((field($id:tt))) { open_fastrlp::Encodable::encode(&self.${f.id}, out); }}
+                }
+            }
+        };
+        }}
+    };
+}

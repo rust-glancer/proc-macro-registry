@@ -1,0 +1,69 @@
+macro_rules! MultipartForm {
+    derive() ($d:named_struct) => {
+        impl ::actix_easy_multipart::MultipartFormTrait for ${d.name} {
+            fn limit(field_name: &str) -> Option<usize> {
+                match field_name {
+                    ${for f in d.fields
+                      let [limit] = f.options(multipart, (limit = $size:literal))
+                      {
+                          ${for a in f.options(multipart, (rename = $name:literal)) { ${a.name} }}
+                          ${when none { for a in f.options(multipart, (rename = $name:literal)) } { stringify!(${f.name}) }}
+                          => unimplemented!(),
+                      }}
+                    _ => None,
+                }
+            }
+
+            fn handle_field<'t>(
+                req: &'t ::actix_web::HttpRequest,
+                field: ::actix_easy_multipart::actix_multipart::Field,
+                limits: &'t mut ::actix_easy_multipart::Limits,
+                state: &'t mut ::actix_easy_multipart::State,
+            ) -> ::std::pin::Pin<::std::boxed::Box<dyn ::std::future::Future<Output = Result<(), ::actix_easy_multipart::Error>> + 't>> {
+                let duplicate_action = ::actix_easy_multipart::DuplicateAction::Ignore;
+                ${for a in d.options(multipart, (duplicate_action = "deny")) {
+                    let duplicate_action = ::actix_easy_multipart::DuplicateAction::Deny;
+                }}
+                ${for a in d.options(multipart, (duplicate_action = "replace")) {
+                    let duplicate_action = ::actix_easy_multipart::DuplicateAction::Replace;
+                }}
+                match field.name() {
+                    ${for f in d.fields {
+                        ${for a in f.options(multipart, (rename = $name:literal)) { ${a.name} }}
+                        ${when none { for a in f.options(multipart, (rename = $name:literal)) } { stringify!(${f.name}) }}
+                        => ::std::boxed::Box::pin(
+                            <${f.ty} as ::actix_easy_multipart::FieldGroupReader>::handle_field(req, field, limits, state, duplicate_action),
+                        ),
+                    }}
+                    _ => ::std::boxed::Box::pin(::std::future::ready(
+                        ${when any { for a in d.options(multipart, (deny_unknown_fields)) } {
+                            Err(::actix_easy_multipart::Error::UnsupportedField(field.name().to_string()))
+                        }}
+                        ${when none { for a in d.options(multipart, (deny_unknown_fields)) } { Ok(()) }}
+                    )),
+                }
+            }
+
+            fn from_state(mut state: ::actix_easy_multipart::State) -> Result<Self, ::actix_easy_multipart::Error> {
+                Ok(Self {
+                    ${for f in d.fields {
+                        ${f.name}: <${f.ty} as ::actix_easy_multipart::FieldGroupReader>::from_state(
+                            ${for a in f.options(multipart, (rename = $name:literal)) { ${a.name} }}
+                            ${when none { for a in f.options(multipart, (rename = $name:literal)) } { stringify!(${f.name}) }},
+                            &mut state,
+                        )?,
+                    }}
+                })
+            }
+        }
+    } reads {
+        ${for a in d.attrs(#[multipart($($opts:tt)*)])
+          for option in a.opts.entries((duplicate_action = $name:literal), (deny_unknown_fields)) {
+            note(${option.head}, form_setting);
+        }}
+        ${for f in d.fields for a in f.attrs(#[multipart($($opts:tt)*)])
+          for option in a.opts.entries((rename = $name:literal), (limit = $size:literal)) {
+            note(${option.head}, field_setting);
+        }}
+    };
+}

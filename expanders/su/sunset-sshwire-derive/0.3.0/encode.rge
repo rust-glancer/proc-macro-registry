@@ -1,0 +1,101 @@
+macro_rules! SSHEncode {
+    derive() ($d:named_struct) => {
+        impl ${d.impl_generics} ::sunset::sshwire::SSHEncode for ${d.name}${d.type_generics} ${d.where_clause} {
+            fn enc(&self, s: &mut dyn ::sunset::sshwire::SSHSink) -> ::sunset::sshwire::WireResult<()> {
+                use ::sunset::sshwire::SSHEncodeEnum;
+                ${for field in d.fields {
+                    ${for tag in field.attrs(#[sshwire(variant_name = $name:ident)]) {
+                        ::sunset::sshwire::SSHEncode::enc(&self.${tag.name}.variant_name()?, s)?;
+                    }}
+                    ::sunset::sshwire::SSHEncode::enc(&self.${field.name}, s)?;
+                }}
+                Ok(())
+            }
+        }
+    } reads {
+        ${for field in d.fields for attr in field.attrs(#[sshwire($($args:tt)*)])
+          for tag in attr.args.entries((variant_name = $name:ident)) { note(${tag.head}, variant_name); }}
+    };
+    derive() ($d:tuple_struct) => {
+        ${when none { for field in d.fields for attr in field.attrs(sshwire) } {
+            impl ${d.impl_generics} ::sunset::sshwire::SSHEncode for ${d.name}${d.type_generics} ${d.where_clause} {
+                fn enc(&self, s: &mut dyn ::sunset::sshwire::SSHSink) -> ::sunset::sshwire::WireResult<()> {
+                    unimplemented!()
+                }
+            }
+        }}
+    };
+    derive() ($d:unit_struct) => {
+        impl ::sunset::sshwire::SSHEncode for ${d.name} {
+            fn enc(&self, s: &mut dyn ::sunset::sshwire::SSHSink) -> ::sunset::sshwire::WireResult<()> {
+                Ok(())
+            }
+        }
+    };
+    derive() ($d:enum_item) => {
+        ${when none { for v in d.variants for value in v.discriminant.entries((= $value:expr)) }
+        {
+            ${let allowed = match d.name {
+                 _ => {
+                     ${when any { for flag in d.options(sshwire, (no_variant_names)) } { valid }}
+                     ${let [] = d.options(sshwire, (no_variant_names))
+                        when none {
+                            for variant in d.variants
+                            let [] = variant.attrs(#[sshwire(unknown)])
+                            let [] = variant.attrs(#[sshwire(variant = $name:tt)])
+                        }
+                        { valid }}
+                 };
+              }
+              let [_] = allowed.entries((valid)) {
+                impl ${d.impl_generics} ::sunset::sshwire::SSHEncode for ${d.name}${d.type_generics} ${d.where_clause} {
+                    fn enc(&self, s: &mut dyn ::sunset::sshwire::SSHSink) -> ::sunset::sshwire::WireResult<()> {
+                        ${when any { for flag in d.options(sshwire, (variant_prefix)) } {
+                            use ::sunset::sshwire::SSHEncodeEnum;
+                            ::sunset::sshwire::SSHEncode::enc(&self.variant_name()?, s)?;
+                        }}
+                        unimplemented!()
+                    }
+                }
+            }}
+            ${let [] = d.options(sshwire, (no_variant_names))
+              when none {
+                  for variant in d.variants
+                  let [] = variant.attrs(#[sshwire(unknown)])
+                  let [] = variant.attrs(#[sshwire(variant = $name:tt)])
+              }
+              {
+                impl ${d.impl_generics} ::sunset::sshwire::SSHEncodeEnum for ${d.name}${d.type_generics} ${d.where_clause} {
+                    fn variant_name(&self) -> ::sunset::sshwire::WireResult<&'static str> {
+                        match self {
+                            ${for variant in d.variants
+                              let payload = match variant {
+                                  ($(#[$attrs:meta])* $name:ident($($fields:tt)*)) => { (..) };
+                                  ($(#[$attrs:meta])* $name:ident{$($fields:tt)*}) => { {..} };
+                                  _ => {};
+                              } {
+                                Self::${variant.name} ${payload} => {
+                                    ${for tag in variant.attrs(#[sshwire(variant = $name:tt)])
+                                      let [] = variant.attrs(#[sshwire(unknown)]) { Ok(${tag.name}) }}
+                                    ${when any { for tag in variant.attrs(#[sshwire(unknown)]) } {
+                                        Err(::sunset::sshwire::WireError::EncodeUnknown)
+                                    }}
+                                },
+                            }}
+                        }
+                    }
+                }
+            }}
+        }}
+    } reads {
+        ${for attr in d.attrs(#[sshwire($($args:tt)*)]) {
+            ${for option in attr.args.entries((variant_prefix)) { note(${option.head}, variant_prefix); }}
+            ${for option in attr.args.entries((no_variant_names)) { note(${option.head}, no_variant_names); }}
+        }}
+        ${for variant in d.variants for attr in variant.attrs(#[sshwire($($args:tt)*)]) {
+            ${for option in attr.args.entries((variant = $name:ident)) { expr(${option.name}); }}
+            ${for option in attr.args.entries((variant = $name:tt)) { note(${option.head}, variant); }}
+            ${for option in attr.args.entries((unknown)) { note(${option.head}, unknown); }}
+        }}
+    };
+}

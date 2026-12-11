@@ -1,0 +1,128 @@
+macro_rules! MetricStorage {
+    derive() (
+        #[metric(labels($($label:literal),+ $(,)?))]
+        $(#[$attrs:meta])* $vis:vis struct $name:ident { $($fields:tt)* }
+    ) => {
+        impl prometheus_metric_storage::MetricStorage for $name {
+            fn const_labels() -> &'static [&'static str] {
+                &[ $($label),+ ]
+            }
+
+            fn from_const_labels_unregistered(const_labels: std::collections::HashMap<String, String>)
+                -> prometheus_metric_storage::Result<Self>
+            {
+                ::core::unimplemented!()
+            }
+
+            fn register(&self, registry: &prometheus_metric_storage::Registry)
+                -> prometheus_metric_storage::Result<()>
+            {
+                ::core::unimplemented!()
+            }
+        }
+
+        impl $name {
+            fn new_unregistered($(${concat($label, "")}: impl Into<String>),+)
+                -> prometheus_metric_storage::Result<Self>
+            {
+                let mut labels = std::collections::HashMap::new();
+                $(labels.insert($label.to_string(), ${concat($label, "")}.into());)+
+                <Self as prometheus_metric_storage::MetricStorage>::from_const_labels_unregistered(labels)
+            }
+
+            fn new(registry: &prometheus_metric_storage::Registry, $(${concat($label, "")}: impl Into<String>),+)
+                -> prometheus_metric_storage::Result<Self>
+            {
+                let metrics = Self::new_unregistered($(${concat($label, "")}),+)?;
+                prometheus_metric_storage::MetricStorage::register(&metrics, registry)?;
+                Ok(metrics)
+            }
+
+            fn instance(registry: &prometheus_metric_storage::StorageRegistry, $(${concat($label, "")}: impl Into<String>),+)
+                -> prometheus_metric_storage::Result<&Self>
+            {
+                let mut labels = std::collections::HashMap::new();
+                $(labels.insert($label.to_string(), ${concat($label, "")}.into());)+
+                registry.get_or_create_storage::<Self>(labels)
+            }
+        }
+    } reads { $(note($label, labels);)+ };
+
+    derive() ($s:struct_or_enum) => {
+        ${let [] = s.type_generics.entries(($($params:tt)+))
+          let shape = match s {
+              ($(#[$attrs:meta])* $vis:vis struct $name:ident { $($fields:tt)* }) => { named };
+              ($(#[$attrs:meta])* $vis:vis struct $name:ident ($($fields:tt)*) ;) => { tuple };
+              ($(#[$attrs:meta])* $vis:vis struct $name:ident ;) => { unit };
+              _ => {};
+          }
+          let [_] = shape.entries(($name:ident))
+          {
+              impl prometheus_metric_storage::MetricStorage for ${s.name} {
+                  fn const_labels() -> &'static [&'static str] {
+                      &[${for a in s.options(metric, (labels($($values:tt)*))) { ${a.values} }}]
+                  }
+
+                  fn from_const_labels_unregistered(const_labels: std::collections::HashMap<String, String>)
+                      -> prometheus_metric_storage::Result<Self>
+                  {
+                      ::core::unimplemented!()
+                  }
+
+                  fn register(&self, registry: &prometheus_metric_storage::Registry)
+                      -> prometheus_metric_storage::Result<()>
+                  {
+                      ${let [_] = shape.entries((named)) {
+                          ${for f in s.fields {
+                              registry.register(Box::new(self.${f.name}.clone()))?;
+                          }}
+                          Ok(())
+                      }}
+                      ${let [_] = shape.entries((unit)) { Ok(()) }}
+                      ${let [_] = shape.entries((tuple)) { ::core::unimplemented!() }}
+                  }
+              }
+
+              ${let [] = s.options(metric, (labels($($values:tt)*))) {
+                  impl ${s.name} {
+                      fn new_unregistered() -> prometheus_metric_storage::Result<Self> {
+                          <Self as prometheus_metric_storage::MetricStorage>::from_const_labels_unregistered(
+                              std::collections::HashMap::new(),
+                          )
+                      }
+
+                      fn new(registry: &prometheus_metric_storage::Registry) -> prometheus_metric_storage::Result<Self> {
+                          let metrics = Self::new_unregistered()?;
+                          prometheus_metric_storage::MetricStorage::register(&metrics, registry)?;
+                          Ok(metrics)
+                      }
+
+                      fn instance(registry: &prometheus_metric_storage::StorageRegistry) -> prometheus_metric_storage::Result<&Self> {
+                          registry.get_or_create_storage::<Self>(std::collections::HashMap::new())
+                      }
+                  }
+              }}
+          }}
+    } reads {
+        ${for a in s.options(metric, ($key:ident = $value:literal))
+          let help = match a.key {
+              (subsystem) => { note(${a.key}, subsystem); };
+              _ => {};
+          }
+          { $help }}
+        ${for f in s.all_fields for a in f.options(metric, ($key:ident = $value:literal))
+          let help = match a.key {
+              (name) => { note(${a.key}, name); };
+              (help) => { note(${a.key}, help); };
+              _ => {};
+          }
+          { $help }}
+        ${for f in s.all_fields for a in f.options(metric, ($key:ident($($values:tt)*)))
+          let help = match a.key {
+              (labels) => { note(${a.key}, labels); };
+              (buckets) => { note(${a.key}, buckets); };
+              _ => {};
+          }
+          { $help }}
+    };
+}

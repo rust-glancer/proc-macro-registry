@@ -1,0 +1,184 @@
+macro_rules! Derpscfg {
+    derive() ($owner:named_struct) => {
+        ${let code = match owner.impl_generics {
+            () => {
+                ${let declarations = match owner.name {
+                    ($name:ident) => {
+                        ${for field in owner.fields
+                          let binding = match field.name {
+                              ($name:ident) => { ${concat(value_, $name)} };
+                              _ => {};
+                          }
+                          let defaults = match field.name {
+                              ($name:ident) => {
+                                  ${for option in field.options(scfg, (default = $value:expr)) { explicit(${option.value}) }}
+                                  ${when any { for option in field.options(scfg, (default)) } { defaulted }}
+                              };
+                              _ => {};
+                          }
+                          let missing = match defaults {
+                              (explicit($value:expr)) => { $value };
+                              _ => { ::std::default::Default::default() };
+                          } {
+                              ${when any { for opt in field.options(scfg, (skip)) } {
+                                  let $binding = $missing;
+                              }}
+                              ${when none { for opt in field.options(scfg, (skip)) } {
+                                  ${let names = match field.name {
+                                      ($name:ident) => {
+                                          ${for option in field.options(scfg, (name = $value:literal)) { ${option.value} }}
+                                      };
+                                      _ => {};
+                                  }
+                                  let name = match names {
+                                      ($value:literal) => { $value };
+                                      _ => { stringify!(${field.name}) };
+                                  }
+                                  let directives = match names {
+                                      ($value:literal) => { c.remove($name).unwrap_or_default() };
+                                      _ => {
+                                          c.remove($name).or_else(|| c.remove(&$name.replace('_', "-"))).unwrap_or_default()
+                                      };
+                                  }
+                                  let operation = match field.name {
+                                      ($field_name:ident) => {
+                                          ${when any { for option in field.options(scfg, (param)) } {
+                                              derpscfg::Decoder::params_cardinality(f, &mut d)
+                                          }}
+                                          ${when none { for option in field.options(scfg, (param)) } {
+                                              derpscfg::Decoder::cardinality($name, $directives)
+                                          }}
+                                      };
+                                      _ => {};
+                                  }
+                                  let parse = match defaults {
+                                      () => { $operation? };
+                                      _ => {
+                                          match $operation {
+                                              Ok(value) => value,
+                                              Err(derpscfg::Error::MissingValue(_)) => $missing,
+                                              Err(error) => return Err(error),
+                                          }
+                                      };
+                                  } { let $binding = $parse; }}
+                              }}
+                          }}
+                    };
+                    _ => {};
+                }
+                let output = match owner.name {
+                    ($name:ident) => {
+                        Self {
+                            ${for field in owner.fields {
+                                ${field.name}: ${concat(value_, ${field.name})},
+                            }}
+                        }
+                    };
+                    _ => {};
+                } {
+                    ${when none {
+                        for field in owner.fields
+                        for opt in field.options(scfg, (param))
+                    } {
+                        #[automatically_derived]
+                        impl ::std::convert::TryFrom<derpscfg::Scfg> for ${owner.name} {
+                            type Error = derpscfg::Error;
+
+                            fn try_from(mut c: derpscfg::Scfg) -> ::std::result::Result<Self, derpscfg::Error> {
+                                $declarations
+                                if let Some((name, _)) = c.iter().next() {
+                                    Err(derpscfg::Error::UnknownDirective(format!("'{name}' (at document level)")))
+                                } else {
+                                    Ok($output)
+                                }
+                            }
+                        }
+                    }}
+
+                    #[automatically_derived]
+                    impl derpscfg::Decode<${owner.name}> for ${owner.name} {
+                        fn decode(f: &'static str, mut d: derpscfg::Directive) -> ::std::result::Result<Vec<Self>, derpscfg::Error> {
+                            let mut c = d.take_child().unwrap_or_default();
+                            $declarations
+                            if let Some(p) = d.pop_param() {
+                                Err(derpscfg::Error::ExcessParam(format!("'{p}' on directive '{f}'")))
+                            } else if let Some((name, _)) = c.iter().next() {
+                                Err(derpscfg::Error::UnknownDirective(format!("'{name}' in directive '{f}'")))
+                            } else {
+                                Ok(vec![$output])
+                            }
+                        }
+                    }
+                }}
+            };
+            _ => {};
+        } { $code }}
+    } reads {
+        ${for field in owner.fields
+          for attr in field.attrs(#[scfg($($args:tt)*)])
+          for option in attr.args.entries((param), (skip), (name = $name:literal), (default $(= $value:expr)?))
+          let read = match option.head {
+              (param) => { note(${option.head}, param); };
+              (skip) => { note(${option.head}, skip); };
+              (name) => { note(${option.head}, name); };
+              (default) => {
+                  note(${option.head}, default);
+                  ${let value = match option.value {
+                      () => {};
+                      _ => { expr(${option.value}); };
+                  } { $value }}
+              };
+              _ => {};
+          } { $read }}
+    };
+
+    derive() ($owner:enum_item) => {
+        ${when none {
+            for variant in owner.variants
+            for field in variant.fields
+        } {
+            ${let valid = match owner.impl_generics {
+                () => {
+                    ${let cases = match owner.name {
+                        ($name:ident) => {
+                            ${for variant in owner.variants {
+                                if p == stringify!(${variant.name})
+                                    || p.replace("_", "") == stringify!(${variant.name}).to_lowercase()
+                                {
+                                    return Ok(Self::${variant.name});
+                                }
+                            }}
+                        };
+                        _ => {};
+                    } {
+                        #[automatically_derived]
+                        impl ::std::str::FromStr for ${owner.name} {
+                            type Err = derpscfg::Error;
+
+                            fn from_str(p: &str) -> Result<Self, Self::Err> {
+                                $cases
+                                Err(derpscfg::Error::FromStr(format!(
+                                    "invalid value '{p}' for '{}'", stringify!(${owner.name})
+                                )))
+                            }
+                        }
+
+                        #[automatically_derived]
+                        impl derpscfg::DecodeScalar for ${owner.name} {
+                            fn decode_scalar(f: &'static str, mut d: derpscfg::Directive) -> ::std::result::Result<Vec<Self>, derpscfg::Error> {
+                                if d.child().is_some() {
+                                    return Err(derpscfg::Error::FromStr(format!("'{f}' should be scalar value, but has child node")));
+                                }
+                                d.params().into_iter().map(|p| {
+                                    $cases
+                                    Err(derpscfg::Error::FromStr(format!("invalid value '{p}' for '{f}'")))
+                                }).collect()
+                            }
+                        }
+                    }}
+                };
+                _ => {};
+            } { $valid }}
+        }}
+    };
+}

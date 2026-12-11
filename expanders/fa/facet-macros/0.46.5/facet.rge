@@ -1,0 +1,78 @@
+macro_rules! Facet {
+    derive() ($d:struct_or_enum) => {
+        ${let [] = d.options(facet, (derive($($plugins:tt)*)))
+          let [] = d.options(facet, (bound = $bound:literal))
+          let path = match d.name {
+              ($name:ident) => {
+                  ${for opt in d.options(facet, (crate = $value:path)) { ${opt.value} }}
+                  ${when none { for opt in d.options(facet, (crate $($rest:tt)*)) } { ::facet }}
+              };
+              _ => {};
+          }
+          let [crate_path] = path.entries(($path:path))
+          let predicates = match d.where_clause {
+              (where $($rest:tt)*) => { $rest };
+              _ => {};
+          }
+          let parameters = match d.impl_generics {
+              (< $($tail:tt)*) => { < 'ʄ, $tail };
+              _ => {};
+          }
+          let generated = match d.type_generics {
+              () => {
+                  (<'ʄ>) (${d.where_clause})
+              };
+              (<$lifetime:lifetime>) => {
+                  ($parameters) (where $lifetime: 'ʄ, 'ʄ: $lifetime, $predicates)
+              };
+              (<$param:ident>) => {
+                  ${when any { for opt in d.options(facet, (opaque $($rest:tt)*)) } {
+                      ($parameters) (where $param: 'ʄ, $predicates)
+                  }}
+                  ${when none { for opt in d.options(facet, (opaque $($rest:tt)*)) } {
+                      ($parameters) (where $param: ${crate_path.path}::Facet<'ʄ>, $predicates)
+                  }}
+              };
+              _ => {};
+          }
+          let [imp] = generated.entries((($($params:tt)*) ($($bounds:tt)*)))
+          {
+              unsafe impl ${imp.params} ${crate_path.path}::Facet<'ʄ>
+                  for ${d.name} ${d.type_generics} ${imp.bounds} {
+                  const SHAPE: &'static ${crate_path.path}::Shape = unimplemented!();
+              }
+          }}
+    } reads {
+        ${for attr in d.attrs(#[facet($($args:tt)*)])
+          for opt in attr.args.entries(
+              (crate = $value:path), (rename = $value:literal),
+              (invariants = $value:expr), (opaque)
+          )
+          let read = match opt.head {
+              (crate) => { note(${opt.head}, crate); };
+              (rename) => { note(${opt.head}, rename); };
+              (invariants) => { note(${opt.head}, invariants); expr(${opt.value}); };
+              (opaque) => { note(${opt.head}, opaque); };
+              _ => {};
+          }
+          { $read }}
+        ${for field in d.all_fields
+          for attr in field.attrs(#[facet($($args:tt)*)])
+          for opt in attr.args.entries(
+              (rename = $value:literal), (default = $value:expr), (default), (skip),
+              (skip_serializing_if = $value:expr), (proxy = $value:ty)
+          )
+          let read = match opt.head {
+              (rename) => { note(${opt.head}, rename); };
+              (default) => {
+                  note(${opt.head}, default);
+                  ${let read = match opt.value { () => {}; _ => { expr(${opt.value}); }; } { $read }}
+              };
+              (skip) => { note(${opt.head}, skip); };
+              (skip_serializing_if) => { note(${opt.head}, skip_serializing_if); expr(${opt.value}); };
+              (proxy) => { note(${opt.head}, proxy); ty(${opt.value}); };
+              _ => {};
+          }
+          { $read }}
+    };
+}

@@ -1,0 +1,150 @@
+macro_rules! Former {
+    derive() ($d:named_struct) => {
+        ${let builder = match d.name { _ => { ${concat(${d.name}, Former)} }; }
+          let storage = match d.name { _ => { ${concat(${d.name}, FormerStorage)} }; }
+          let definition = match d.name { _ => { ${concat(${d.name}, FormerDefinition)} }; }
+          let types = match d.name { _ => { ${concat(${d.name}, FormerDefinitionTypes)} }; }
+          let projection = match d.type_generics {
+              () => {
+                impl ${d.name} {
+                    pub fn former() -> $builder<$definition<(), ${d.name}, ::former::ReturnPreformed>> {
+                        $builder {
+                            storage: ::core::default::Default::default(),
+                            context: None,
+                            on_end: Some(::former::ReturnPreformed),
+                        }
+                    }
+                }
+
+                ${d.vis} struct $storage {
+                    ${for field in d.fields
+                      let ty = match field.ty.last_segment {
+                          (Option $(::)? < $inner:ty $(,)? >) => { ${field.ty} };
+                          _ => { ::core::option::Option<${field.ty}> };
+                      } { pub ${field.name}: $ty, }}
+                }
+
+                impl ::core::default::Default for $storage {
+                    fn default() -> Self {
+                        Self { ${for field in d.fields { ${field.name}: None, }} }
+                    }
+                }
+
+                impl ::former::Storage for $storage { type Preformed = ${d.name}; }
+                impl ::former::StoragePreform for $storage {
+                    fn preform(self) -> Self::Preformed { unimplemented!() }
+                }
+
+                impl ::former::EntityToStorage for ${d.name} { type Storage = $storage; }
+
+                ${d.vis} struct $types<Context = (), Formed = ${d.name}> {
+                    _phantom: ::core::marker::PhantomData<(Context, Formed)>,
+                }
+
+                impl<Context, Formed> ::former::FormerDefinitionTypes for $types<Context, Formed> {
+                    type Storage = $storage;
+                    type Context = Context;
+                    type Formed = Formed;
+                }
+
+                ${when none { for attr in d.attrs(mutator) } {
+                    impl<Context, Formed> ::former::FormerMutator for $types<Context, Formed> {}
+                }}
+
+                ${d.vis} struct $definition<Context = (), Formed = ${d.name}, End = ::former::ReturnPreformed> {
+                    _phantom: ::core::marker::PhantomData<(Context, Formed, End)>,
+                }
+
+                impl<Context, Formed, End> ::former::FormerDefinition for $definition<Context, Formed, End>
+                where
+                    End: ::former::FormingEnd<$types<Context, Formed>>,
+                {
+                    type Types = $types<Context, Formed>;
+                    type End = End;
+                    type Storage = $storage;
+                    type Formed = Formed;
+                    type Context = Context;
+                }
+
+                ${d.vis} struct $builder<Definition = $definition>
+                where
+                    Definition: ::former::FormerDefinition<Storage = $storage>,
+                {
+                    pub storage: Definition::Storage,
+                    pub context: ::core::option::Option<Definition::Context>,
+                    pub on_end: ::core::option::Option<Definition::End>,
+                }
+
+                impl<Definition> ::former::EntityToFormer<Definition> for ${d.name}
+                where
+                    Definition: ::former::FormerDefinition<Storage = $storage>,
+                {
+                    type Former = $builder<Definition>;
+                }
+
+                impl<Definition> $builder<Definition>
+                where
+                    Definition: ::former::FormerDefinition<Storage = $storage>,
+                {
+                    pub fn new(on_end: Definition::End) -> Self { unimplemented!() }
+                    pub fn form(self) -> Definition::Formed { self.end() }
+                    pub fn end(self) -> Definition::Formed { unimplemented!() }
+
+                    ${for field in d.fields
+                      when none { for attr in field.options(scalar, (setter = false)) }
+                      when none { for attr in field.attrs(subform_scalar) }
+                      when none { for attr in field.attrs(subform_collection) }
+                      when none { for attr in field.attrs(subform_entry) }
+                      let method = match field.name {
+                          _ => {
+                              ${for option in field.options(scalar, (name = $name:ident)) { ${option.name} }}
+                              ${when none { for option in field.options(scalar, (name = $name:ident)) } { ${field.name} }}
+                          };
+                      }
+                      let ty = match field.ty.last_segment {
+                          (Option $(::)? < $inner:ty $(,)? >) => { $inner };
+                          _ => { ${field.ty} };
+                      }
+                      let setter = match ty {
+                          (& $($borrow:tt)+) => {
+                              pub fn $method(mut self, value: $ty) -> Self {
+                                  self.storage.${field.name} = Some(value);
+                                  self
+                              }
+                          };
+                          _ => {
+                              pub fn $method<Src>(mut self, value: Src) -> Self
+                              where Src: ::core::convert::Into<$ty>
+                              {
+                                  self.storage.${field.name} = Some(value.into());
+                                  self
+                              }
+                          };
+                      } { $setter }}
+                }
+
+                impl<Definition> $builder<Definition>
+                where
+                    Definition: ::former::FormerDefinition<Storage = $storage, Formed = ${d.name}>,
+                {
+                    pub fn preform(self) -> Definition::Formed {
+                        ::former::StoragePreform::preform(self.storage)
+                    }
+                }
+              };
+              _ => {};
+          } { $projection }}
+    } reads {
+        ${for field in d.fields {
+            ${for helper in field.attrs(#[former($($args:tt)*)])
+              for option in helper.args.entries((default = $value:expr)) {
+                  note(${option.head}, default);
+                  expr(${option.value});
+              }}
+            ${for helper in field.attrs(#[scalar($($args:tt)*)]) {
+                ${for option in helper.args.entries((name = $name:ident)) { note(${option.head}, name); }}
+                ${for option in helper.args.entries((setter = $flag:literal)) { note(${option.head}, setter); }}
+            }}
+        }}
+    };
+}

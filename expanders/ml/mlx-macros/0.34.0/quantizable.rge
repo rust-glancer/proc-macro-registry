@@ -1,0 +1,54 @@
+macro_rules! Quantizable {
+    derive() ($s:named_struct) => {
+        ${when any { for field in s.fields for attr in field.attrs(#[quantizable]) }
+          let [] = s.options(quantizable, (root = $path:literal))
+          let root = match s.name {
+              _ => {
+                  ${let [] = s.options(quantizable, (root = $path:path)) { (::mlx_rs) }}
+                  ${let [option] = s.options(quantizable, (root = $path:path)) { (${option.path}) }}
+              };
+          }
+          let generated = match root {
+              (($r:path)) => {
+                  impl ${s.impl_generics} $r::quantization::Quantizable for ${s.name}${s.type_generics} ${s.where_clause} {
+                      type Quantized = Self;
+                      type QuantizationError = $r::error::Exception;
+
+                      fn try_into_quantized(
+                          self, group_size: i32, bits: i32,
+                      ) -> Result<Self::Quantized, Self::QuantizationError> {
+                          Ok(Self {
+                              ${for field in s.fields
+                                when any { for attr in field.attrs(#[quantizable]) } {
+                                  ${field.name}: $r::quantization::Quantizable::try_into_quantized(
+                                      self.${field.name}, group_size, bits,
+                                  )?,
+                              }}
+                              ${for field in s.fields
+                                let [] = field.attrs(#[quantizable]) {
+                                  ${field.name}: self.${field.name},
+                              }}
+                          })
+                      }
+                  }
+              };
+              _ => {};
+          }
+          { $generated }}
+    } reads {
+        ${for attr in s.attrs(#[quantizable($($args:tt)*)])
+          for opt in attr.args.entries((root = $value:literal), (root = $value:path)) {
+              note(${opt.head}, root);
+              ${let read = match opt.value {
+                  ($path:literal) => { path_in_string($path, module); };
+                  _ => {};
+              } { $read }}
+        }}
+        ${for field in s.fields for attr in field.attrs(#[$key:ident])
+          let note = match attr.key {
+              (quantizable) => { note(${attr.key}, quantizable); };
+              _ => {};
+          }
+          { $note }}
+    };
+}

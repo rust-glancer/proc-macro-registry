@@ -1,0 +1,183 @@
+macro_rules! Canon {
+    derive() ($e:enum_item) => {
+        ${when any { for _ in e.variants }
+          when none {
+              for v in e.variants
+              let unsupported = match v {
+                  ($(#[$a:meta])* $name:ident($first:ty, $second:ty, $($rest:tt)+) $(= $value:expr)?) => { unsupported };
+                  _ => {};
+              }
+              let [_] = unsupported.entries((unsupported))
+          }
+          let predicates = match e.where_clause {
+              (where $($pred:tt)*) => { $pred };
+              _ => {};
+          }
+          let bounds = match e {
+              _ => {
+                  ${when any { for _ in e.all_fields } {
+                      where ${for f in e.all_fields { ${f.ty}: ::canonical::Canon, }} $predicates
+                  }}
+                  ${let [] = e.all_fields { ${e.where_clause} }}
+              };
+          }
+          let variants = match e {
+              _ => {
+                  ${for v in e.variants
+                    let parts = match v {
+                        ($(#[$a:meta])* $name:ident { $($body:tt)* } $(= $value:expr)?) => {
+                            (
+                                ({ ${for f in v.fields sep(,) { ${f.name} }} }),
+                                ({ ${for f in v.fields { ${f.name}: <${f.ty} as ::canonical::Canon>::decode(source)?, }} }),
+                                (${for f in v.fields { ::canonical::Canon::encode(${f.name}, sink); }}),
+                                (${for f in v.fields { + ::canonical::Canon::encoded_len(${f.name}) }}),
+                            )
+                        };
+                        ($(#[$a:meta])* $name:ident() $(= $value:expr)?) => { ((()), (()), (), (),) };
+                        ($(#[$a:meta])* $name:ident($first:ty $(,)?) $(= $value:expr)?) => {
+                            (
+                                ((first)),
+                                ((<$first as ::canonical::Canon>::decode(source)?)),
+                                (::canonical::Canon::encode(first, sink);),
+                                (+ ::canonical::Canon::encoded_len(first)),
+                            )
+                        };
+                        ($(#[$a:meta])* $name:ident($first:ty, $second:ty $(,)?) $(= $value:expr)?) => {
+                            (
+                                ((first, second)),
+                                ((<$first as ::canonical::Canon>::decode(source)?, <$second as ::canonical::Canon>::decode(source)?)),
+                                (::canonical::Canon::encode(first, sink); ::canonical::Canon::encode(second, sink);),
+                                (+ ::canonical::Canon::encoded_len(first) + ::canonical::Canon::encoded_len(second)),
+                            )
+                        };
+                        _ => { ((), (), (), (),) };
+                    } {
+                        variant(${v.name}, $parts),
+                    }}
+              };
+          } {
+            impl ${e.impl_generics} ::canonical::Canon for ${e.name}${e.type_generics} $bounds {
+                fn encode(&self, sink: &mut ::canonical::Sink<'_>) {
+                    #[repr(u8)]
+                    enum Tag { ${for v in e.variants { ${v.name}, }} }
+
+                    match self {
+                        ${for v in variants.entries((variant($name:ident, (($($pattern:tt)*), ($($decode:tt)*), ($($encode:tt)*), ($($len:tt)*),)))) {
+                            Self::${v.name}${v.pattern} => {
+                                ::canonical::Canon::encode(&(Tag::${v.name} as u8), sink);
+                                ${v.encode}
+                            },
+                        }}
+                    }
+                }
+
+                fn decode(source: &mut ::canonical::Source<'_>) -> Result<Self, ::canonical::CanonError> {
+                    #[repr(u8)]
+                    enum Tag { ${for v in e.variants { ${v.name}, }} }
+
+                    let tag = <u8 as ::canonical::Canon>::decode(source)?;
+                    match tag {
+                        ${for v in variants.entries((variant($name:ident, (($($pattern:tt)*), ($($decode:tt)*), ($($encode:tt)*), ($($len:tt)*),)))) {
+                            tag if tag == Tag::${v.name} as u8 => Ok(Self::${v.name}${v.decode}),
+                        }}
+                        _ => Err(::canonical::CanonError::InvalidEncoding),
+                    }
+                }
+
+                fn encoded_len(&self) -> usize {
+                    match self {
+                        ${for v in variants.entries((variant($name:ident, (($($pattern:tt)*), ($($decode:tt)*), ($($encode:tt)*), ($($len:tt)*),)))) {
+                            Self::${v.name}${v.pattern} => 1 ${v.len},
+                        }}
+                    }
+                }
+            }
+        }}
+    };
+
+    derive() ($s:named_struct) => {
+        ${let predicates = match s.where_clause {
+              (where $($pred:tt)*) => { $pred };
+              _ => {};
+          }
+          let bounds = match s {
+              _ => {
+                  ${when any { for _ in s.fields } {
+                      where ${for f in s.fields { ${f.ty}: ::canonical::Canon, }} $predicates
+                  }}
+                  ${let [] = s.fields { ${s.where_clause} }}
+              };
+          }
+          let access = match s {
+              _ => {
+                  ${for f in s.fields { ${f.name}, }}
+              };
+          } {
+            impl ${s.impl_generics} ::canonical::Canon for ${s.name}${s.type_generics} $bounds {
+                fn encode(&self, sink: &mut ::canonical::Sink<'_>) {
+                    ${for f in access.entries(($member:tt)) {
+                        ::canonical::Canon::encode(&self.${f.member}, sink);
+                    }}
+                }
+
+                fn decode(source: &mut ::canonical::Source<'_>) -> Result<Self, ::canonical::CanonError> {
+                    Ok(Self { ${for f in s.fields { ${f.name}: <${f.ty} as ::canonical::Canon>::decode(source)?, }} })
+                }
+
+                fn encoded_len(&self) -> usize {
+                    0 ${for f in access.entries(($member:tt)) { + ::canonical::Canon::encoded_len(&self.${f.member}) }}
+                }
+            }
+        }}
+    };
+
+    derive() ($s:tuple_struct) => {
+        ${let predicates = match s.where_clause {
+              (where $($pred:tt)*) => { $pred };
+              _ => {};
+          }
+          let bounds = match s {
+              _ => {
+                  ${when any { for _ in s.fields } {
+                      where ${for f in s.fields { ${f.ty}: ::canonical::Canon, }} $predicates
+                  }}
+                  ${let [] = s.fields { ${s.where_clause} }}
+              };
+          }
+          let access = match s {
+              _ => {
+                  ${let [_] = s.fields { 0, }}
+                  ${let [_, _] = s.fields { 0, 1, }}
+              };
+          }
+          when any { for _ in access.entries(($member:tt)) } {
+            impl ${s.impl_generics} ::canonical::Canon for ${s.name}${s.type_generics} $bounds {
+                fn encode(&self, sink: &mut ::canonical::Sink<'_>) {
+                    ${for f in access.entries(($member:tt)) {
+                        ::canonical::Canon::encode(&self.${f.member}, sink);
+                    }}
+                }
+
+                fn decode(source: &mut ::canonical::Source<'_>) -> Result<Self, ::canonical::CanonError> {
+                    Ok(Self(${for f in s.fields { <${f.ty} as ::canonical::Canon>::decode(source)?, }}))
+                }
+
+                fn encoded_len(&self) -> usize {
+                    0 ${for f in access.entries(($member:tt)) { + ::canonical::Canon::encoded_len(&self.${f.member}) }}
+                }
+            }
+        }}
+    };
+
+    derive() ($s:unit_struct) => {
+        impl ${s.impl_generics} ::canonical::Canon for ${s.name}${s.type_generics} ${s.where_clause} {
+            fn encode(&self, _: &mut ::canonical::Sink<'_>) {}
+
+            fn decode(_: &mut ::canonical::Source<'_>) -> Result<Self, ::canonical::CanonError> {
+                Ok(Self)
+            }
+
+            fn encoded_len(&self) -> usize { 0 }
+        }
+    };
+}

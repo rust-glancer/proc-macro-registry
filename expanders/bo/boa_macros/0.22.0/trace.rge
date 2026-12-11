@@ -1,0 +1,48 @@
+macro_rules! Trace {
+    derive() ($d:struct_or_enum) => {
+        ${let [] = d.type_generics.entries(($($generic:tt)+))
+          let helpers = match d.name {
+              ($name:ident) => {
+                  ${for attr in d.attrs(#[boa_gc($($mode:tt)*)]) { (${attr.mode}) }}
+              };
+              _ => {};
+          }
+          let mode = match helpers {
+              () => { (drop_impl) () };
+              ((empty_trace)) => { () (where Self: Copy) };
+              ((unsafe_empty_trace)) => { () () };
+              ((unsafe_no_drop)) => { () () };
+              _ => {};
+          }
+          let [trace] = mode.entries((($($drop:tt)*) ($($bounds:tt)*)))
+          {
+              unsafe impl ::boa_gc::Trace for ${d.name} ${trace.bounds} {
+                  unsafe fn trace(&self, tracer: &mut ::boa_gc::Tracer) { unimplemented!() }
+                  unsafe fn trace_non_roots(&self) { unimplemented!() }
+                  fn run_finalizer(&self) { unimplemented!() }
+              }
+              ${let drop = match trace.drop {
+                  (drop_impl) => {
+                      impl ::core::ops::Drop for ${d.name} {
+                          fn drop(&mut self) { unimplemented!() }
+                      }
+                  };
+                  _ => {};
+              } { $drop }}
+          }}
+    } reads {
+        ${for attr in d.attrs(#[boa_gc($mode:ident)])
+          let note = match attr.mode {
+              (empty_trace) => { note(${attr.mode}, empty_trace); };
+              (unsafe_empty_trace) => { note(${attr.mode}, unsafe_empty_trace); };
+              (unsafe_no_drop) => { note(${attr.mode}, unsafe_no_drop); };
+              _ => {};
+          } { $note }}
+        ${for field in d.all_fields
+          for attr in field.attrs(#[$helper:ident])
+          let note = match attr.helper {
+              (unsafe_ignore_trace) => { note(${attr.helper}, ignore_trace); };
+              _ => {};
+          } { $note }}
+    };
+}

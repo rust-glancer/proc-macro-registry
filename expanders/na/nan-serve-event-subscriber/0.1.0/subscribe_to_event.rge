@@ -1,0 +1,38 @@
+macro_rules! subscribe_to_event {
+    attr($($args:tt)*)
+    ($(#[$attrs:meta])* $vis:vis async fn $name:ident($argument:ident : $ty:ty $(,)?) $(-> $ret:ty)? $body:block) => {
+        $(#[$attrs])*
+        $vis async fn $name($argument: $ty) $(-> $ret)? $body
+
+        #[doc(hidden)]
+        fn ${concat(_check_, $name)}<T>() where T: serde::Serialize + serde::de::DeserializeOwned {}
+        #[doc(hidden)]
+        const _: fn() = || {
+            ${concat(_check_, $name)}::<$ty>();
+        };
+
+        #[doc(hidden)]
+        fn ${concat(routed_, $name)}(data: Vec<u8>)
+            -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>>
+        {
+            std::boxed::Box::pin(async move {
+                let deserialized: $ty = nanoservices_utils::bincode::deserialize(&data).unwrap();
+                $name(deserialized).await;
+            })
+        }
+
+        #[doc(hidden)]
+        fn ${concat(register_, $name)}() {
+            crate::tokio_event_adapter_runtime::insert_into_hashmap(
+                stringify!($ty).to_string(),
+                ${concat(routed_, $name)},
+            );
+        }
+
+        #[nanoservices_utils::ctor::ctor]
+        fn ${concat(init_, $name)}() {
+            println!("Initializing function: {}", stringify!($name));
+            ${concat(register_, $name)}();
+        }
+    };
+}

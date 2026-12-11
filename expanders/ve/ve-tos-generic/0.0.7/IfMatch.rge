@@ -1,0 +1,61 @@
+// Adapted for the editor from ve-tos-generic 0.0.7.
+// Copyright (2024) Volcengine. SPDX-License-Identifier: Apache-2.0
+macro_rules! IfMatch {
+    derive() ($item:named_struct) => {
+        ${let receiver = match item.name {
+            _ => {
+                ${when none { for attr in item.attrs(use_inner) } { self }}
+                ${when any { for attr in item.attrs(use_inner) } { self.inner }}
+            };
+        }
+        let modes = match item.name {
+            _ => {
+                ${for attr in item.attrs(#[$($arguments:tt)*])
+                  for mode in attr.arguments.entries((handle_stream), (handle_async), (handle_content))
+                  { ${mode.head}, }}
+            };
+        }
+        let kind = match modes {
+            () => { plain };
+            (handle_stream,) => { handle_stream };
+            (handle_async,) => { handle_async };
+            (handle_content,) => { handle_content };
+            _ => {};
+        }
+        for selected in kind.entries((plain), (handle_stream), (handle_async), (handle_content))
+        let implementation = match selected.head {
+            (plain) => { impl };
+            _ => { impl<B> };
+        }
+        let constraints = match selected.head {
+            (handle_stream) => { <B> where B: std::io::Read + Send + 'static };
+            (handle_async) => { <B> where B: Stream<Item = Result<bytes::Bytes, crate::error::CommonError>> + Send };
+            (handle_content) => { <B> };
+            _ => {};
+        } {
+            $implementation ${item.name} $constraints {
+                pub fn if_match(&self) -> &str {
+                    &$receiver.if_match
+                }
+                pub fn if_none_match(&self) -> &str {
+                    &$receiver.if_none_match
+                }
+                pub fn set_if_match(&mut self, if_match: impl Into<String>) {
+                    self.if_match = if_match.into();
+                }
+                pub fn set_if_none_match(&mut self, if_none_match: impl Into<String>) {
+                    self.if_none_match = if_none_match.into();
+                }
+            }
+
+            $implementation crate::internal::IfMatch for ${item.name} $constraints {
+                fn if_match(&self) -> &str {
+                    &$receiver.if_match
+                }
+                fn if_none_match(&self) -> &str {
+                    &$receiver.if_none_match
+                }
+            }
+        }}
+    };
+}

@@ -1,0 +1,182 @@
+macro_rules! Jdefault {
+    derive() ($s:named_struct) => {
+        ${let [] = s.options(jd, (default = $value:literal))
+          let [] = s.options(jd, (default_value = $value:literal))
+          let [] = s.options(jbytes, (default = $value:literal))
+          let [] = s.options(jbytes, (default_value = $value:literal))
+          {
+              impl ${s.impl_generics} Default for ${s.name}${s.type_generics} ${s.where_clause} {
+                  fn default() -> Self {
+                      Self {
+                        ${for f in s.fields
+                          let defaults = match f.ty {
+                              _ => {
+                                  ${for o in f.options(jd, ($key:ident = $value:literal))
+                                    let key = match o.key { (default) => { yes }; (default_value) => { yes }; _ => {}; }
+                                    let [_] = key.entries((yes)) { yes }}
+                                  ${for o in f.options(jbytes, ($key:ident = $value:literal))
+                                    let key = match o.key { (default) => { yes }; (default_value) => { yes }; _ => {}; }
+                                    let [_] = key.entries((yes)) { yes }}
+                              };
+                          }
+                          {
+                              ${f.name}: ${when none { for _unused in defaults.entries((yes)) }
+                                { <${f.ty}>::default() }}
+                              ${when any { for _unused in defaults.entries((yes)) }
+                                { ::core::unimplemented!() }},
+                          }}
+                      }
+                  }
+              }
+          }}
+    } reads {
+        ${for f in s.fields for a in f.options(jd, ($key:ident = $value:literal))
+          let help = match a.key {
+              (default) => { note(${a.key}, default_value); };
+              (default_value) => { note(${a.key}, default_value); };
+              _ => {};
+          }
+          { $help }}
+        ${for f in s.fields for a in f.options(jbytes, ($key:ident = $value:literal))
+          let help = match a.key {
+              (default) => { note(${a.key}, default_value); };
+              (default_value) => { note(${a.key}, default_value); };
+              _ => {};
+          }
+          { $help }}
+    };
+
+    derive() ($s:tuple_struct) => {
+        ${let [] = s.options(jd, (default = $value:literal))
+          let [] = s.options(jd, (default_value = $value:literal))
+          let [] = s.options(jbytes, (default = $value:literal))
+          let [] = s.options(jbytes, (default_value = $value:literal))
+          {
+              impl ${s.impl_generics} Default for ${s.name}${s.type_generics} ${s.where_clause} {
+                  fn default() -> Self {
+                      Self(
+                        ${for f in s.fields
+                          let defaults = match f.ty {
+                              _ => {
+                                  ${for o in f.options(jd, ($key:ident = $value:literal))
+                                    let key = match o.key { (default) => { yes }; (default_value) => { yes }; _ => {}; }
+                                    let [_] = key.entries((yes)) { yes }}
+                                  ${for o in f.options(jbytes, ($key:ident = $value:literal))
+                                    let key = match o.key { (default) => { yes }; (default_value) => { yes }; _ => {}; }
+                                    let [_] = key.entries((yes)) { yes }}
+                              };
+                          }
+                          {
+                              ${when none { for _unused in defaults.entries((yes)) }
+                                { <${f.ty}>::default() }}
+                              ${when any { for _unused in defaults.entries((yes)) }
+                                { ::core::unimplemented!() }},
+                          }}
+                      )
+                  }
+              }
+          }}
+    } reads {
+        ${for f in s.fields for a in f.options(jd, ($key:ident = $value:literal))
+          let help = match a.key {
+              (default) => { note(${a.key}, default_value); };
+              (default_value) => { note(${a.key}, default_value); };
+              _ => {};
+          }
+          { $help }}
+        ${for f in s.fields for a in f.options(jbytes, ($key:ident = $value:literal))
+          let help = match a.key {
+              (default) => { note(${a.key}, default_value); };
+              (default_value) => { note(${a.key}, default_value); };
+              _ => {};
+          }
+          { $help }}
+    };
+
+    derive() ($s:unit_struct) => {
+        ${let [] = s.options(jd, (default = $value:literal))
+          let [] = s.options(jd, (default_value = $value:literal))
+          let [] = s.options(jbytes, (default = $value:literal))
+          let [] = s.options(jbytes, (default_value = $value:literal))
+          {
+              impl ${s.impl_generics} Default for ${s.name}${s.type_generics} ${s.where_clause} {
+                  fn default() -> Self {
+                      Self
+                  }
+              }
+          }}
+    };
+
+    derive() ($e:enum_item) => {
+        ${let branches = match e.name {
+              _ => {
+                  ${for v in e.variants
+                    for a in v.options(jd, ($key:ident))
+                    let flag = match a.key {
+                        (default) => { yes };
+                        (default_value) => { yes };
+                        (enum_default) => { yes };
+                        (branch_default) => { yes };
+                        _ => {};
+                    }
+                    let [_] = flag.entries((yes))
+                    when none {
+                        for field in v.fields
+                        for helper in field.attrs(#[$key:ident($($opts:tt)*)])
+                        let relevant = match helper.key {
+                            (jd) => { yes };
+                            (jbytes) => { yes };
+                            _ => {};
+                        }
+                        let [_] = relevant.entries((yes))
+                    }
+                    let body = match v {
+                        ($(#[$attr:meta])* $name:ident { $($fields:tt)* }) => {
+                            init(Self::$name {
+                                ${for field in v.fields { ${field.name}: <${field.ty}>::default(), }}
+                            })
+                        };
+                        ($(#[$attr:meta])* $name:ident ($($fields:tt)*)) => {
+                            init(Self::$name(${for field in v.fields { <${field.ty}>::default(), }}))
+                        };
+                        ($(#[$attr:meta])* $name:ident $(= $discriminant:expr)?) => { init(Self::$name) };
+                        _ => {};
+                    }
+                    let [init] = body.entries((init($($tokens:tt)*)))
+                    { init(${init.tokens}), }}
+              };
+          }
+          let [branch] = branches.entries((init($($tokens:tt)*)))
+          {
+              impl ${e.impl_generics} Default for ${e.name}${e.type_generics} ${e.where_clause} {
+                  fn default() -> Self {
+                      ${branch.tokens}
+                  }
+              }
+          }}
+    } reads {
+        ${for v in e.variants for a in v.options(jd, ($key:ident = $value:literal))
+          let help = match a.key {
+              (default) => { note(${a.key}, default_value); };
+              (default_value) => { note(${a.key}, default_value); };
+              _ => {};
+          }
+          { $help }}
+        ${for v in e.variants for a in v.options(jbytes, ($key:ident = $value:literal))
+          let help = match a.key {
+              (default) => { note(${a.key}, default_value); };
+              (default_value) => { note(${a.key}, default_value); };
+              _ => {};
+          }
+          { $help }}
+        ${for v in e.variants for a in v.options(jd, ($key:ident))
+          let help = match a.key {
+              (default) => { note(${a.key}, default_branch); };
+              (default_value) => { note(${a.key}, default_branch); };
+              (enum_default) => { note(${a.key}, default_branch); };
+              (branch_default) => { note(${a.key}, default_branch); };
+              _ => {};
+          }
+          { $help }}
+    };
+}

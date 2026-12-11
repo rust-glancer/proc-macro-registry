@@ -1,0 +1,43 @@
+macro_rules! Uninitialized {
+    derive() ($d:named_struct) => {
+        ${
+          let concrete = match d.impl_generics { () => { yes }; _ => {}; }
+          let [_] = concrete.entries((yes))
+          when none {
+              for f in d.fields
+              let field = match f.ty {
+                  ([Vec<$item:ty>; $count:expr]) => { supported };
+                  _ => { ${let vector = match f.ty.last_segment {
+                                  (Vec<$item:ty>) => { supported };
+                                  _ => {};
+                              }
+                              { ${vector} }} };
+              }
+              let [] = field.entries((supported))
+          }
+          {
+              impl ${d.name} {
+                  pub unsafe fn uninitialized(log_size: u32) -> Self {
+                      let len = 1 << log_size;
+                      ${for f in d.fields {
+                          ${let allocation = match f.ty {
+                                ([Vec<$item:ty>; $count:expr]) => {
+                                    let ${f.name} = [(); $count].map(|_| {
+                                        let mut vec = Vec::with_capacity(len);
+                                        vec.set_len(len);
+                                        vec
+                                    });
+                                };
+                                _ => {
+                                    let mut ${f.name} = Vec::with_capacity(len);
+                                    ${f.name}.set_len(len);
+                                };
+                            }
+                            { ${allocation} }}
+                      }}
+                      Self { ${for f in d.fields { ${f.name}, }} }
+                  }
+              }
+          }}
+    };
+}

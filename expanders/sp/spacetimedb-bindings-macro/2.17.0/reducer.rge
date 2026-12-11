@@ -1,0 +1,72 @@
+macro_rules! reducer {
+    attr($($args:tt)*) ($f:fn_item) => {
+        $f
+        ${
+          let signature = match f {
+              ($(#[$attr:meta])* $vis:vis fn $name:ident ($($params:tt)+) -> $ret:ty $body:block) => {
+                  (($params), ($ret))
+              };
+              ($(#[$attr:meta])* $vis:vis fn $name:ident ($($params:tt)+) $body:block) => {
+                  (($params), (()))
+              };
+              _ => {};
+          }
+          let [details] = signature.entries(((($($params:tt)+), ($ret:ty))))
+          let parameters = match details.params { _ => { ${details.params} }; }
+          let ret = match details.ret { _ => { ${details.ret} }; }
+          {
+              #[allow(non_camel_case_types)]
+              ${f.vis} struct ${f.name} { _never: ::core::convert::Infallible }
+
+              impl spacetimedb::rt::ExplicitNames for ${f.name} {
+                  fn explicit_names() -> spacetimedb::spacetimedb_lib::ExplicitNames {
+                      let mut names = spacetimedb::spacetimedb_lib::ExplicitNames::default();
+                      ${for opt in args.entries((name = $value:literal)) {
+                          names.insert_function(stringify!(${f.name}), ${opt.value});
+                      }}
+                      names
+                  }
+              }
+
+              impl ${f.name} {
+                  fn invoke(ctx: &spacetimedb::ReducerContext, args: &[u8]) -> spacetimedb::ReducerResult {
+                      unimplemented!()
+                  }
+              }
+
+              impl spacetimedb::rt::FnInfo for ${f.name} {
+                  type Invoke = spacetimedb::rt::ReducerFn;
+                  type FnKind = spacetimedb::rt::FnKindReducer;
+                  const NAME: &'static str = stringify!(${f.name});
+                  const ARG_NAMES: &'static [Option<&'static str>] = &[
+                      ${for arg in parameters.entries(($name:ident : $ty:ty)) {
+                          Some(stringify!(${arg.name})),
+                      }}
+                  ];
+                  const INVOKE: Self::Invoke = ${f.name}::invoke;
+
+                  ${for opt in args.entries((init)) {
+                      const LIFECYCLE: Option<spacetimedb::rt::LifecycleReducer> =
+                          Some(spacetimedb::rt::LifecycleReducer::Init);
+                  }}
+                  ${for opt in args.entries((client_connected)) {
+                      const LIFECYCLE: Option<spacetimedb::rt::LifecycleReducer> =
+                          Some(spacetimedb::rt::LifecycleReducer::OnConnect);
+                  }}
+                  ${for opt in args.entries((client_disconnected)) {
+                      const LIFECYCLE: Option<spacetimedb::rt::LifecycleReducer> =
+                          Some(spacetimedb::rt::LifecycleReducer::OnDisconnect);
+                  }}
+              }
+          }}
+    } reads {
+        ${for opt in args.entries((name = $name:literal)) { note(${opt.head}, export_name); }}
+        ${for opt in args.entries((init), (client_connected), (client_disconnected), (update)) {
+            note(${opt.head}, lifecycle);
+        }}
+        ${for opt in args.entries((on_result($path:path))) {
+            expr(${opt.path});
+            note(${opt.head}, on_result);
+        }}
+    };
+}

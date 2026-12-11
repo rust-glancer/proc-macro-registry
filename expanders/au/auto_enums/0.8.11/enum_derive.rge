@@ -1,0 +1,142 @@
+macro_rules! enum_derive {
+    attr($($args:tt)*) ($e:enum_item) => {
+        ${let derive = match args {
+            _ => {
+                ${for item in args.entries((Clone), (Copy), (PartialEq), (Eq), (PartialOrd), (Ord), (Hash))
+                  { ${item.head}, }}
+                ${when any { for _ in args.entries((Copy)) }
+                  when none { for _ in args.entries((Clone)) }
+                  { Clone, }}
+            };
+          }
+          let derive = match derive { () => {}; _ => { #[derive($derive)] }; } { $derive }}
+        $e
+        ${when any { for _ in e.variants }
+          when none {
+              for v in e.variants
+              let [] = v.fields
+          }
+          when none {
+              for v in e.variants
+              when none { let [_] = v.fields }
+          }
+          let original = match e.where_clause { (where $($tail:tt)*) => { $tail }; _ => {}; } {
+            ${let formats = match args {
+                  _ => {
+                      ${when any { for _ in args.entries((Debug), (fmt::Debug)) } { Debug, }}
+                      ${when any { for _ in args.entries((Display), (fmt::Display)) } { Display, }}
+                  };
+              }
+              for fmt in formats.entries(($name:ident)) {
+                impl ${e.impl_generics} ::core::fmt::${fmt.name} for ${e.name}${e.type_generics}
+                where
+                    ${for v in e.variants let [f] = v.fields { ${f.ty}: ::core::fmt::${fmt.name}, }}
+                    $original
+                {
+                    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+                        match self {
+                            ${for v in e.variants
+                              let pattern = match v {
+                                  ($(#[$a:meta])* $name:ident { $($body:tt)* }) => {
+                                      ${let [field] = v.fields { Self::$name { ${field.name}: value } }}
+                                  };
+                                  _ => { Self::${v.name}(value) };
+                              } {
+                                $pattern => ::core::fmt::${fmt.name}::fmt(value, f),
+                            }}
+                        }
+                    }
+                }
+            }}
+
+            ${when any { for _ in args.entries((Iterator), (DoubleEndedIterator), (ExactSizeIterator), (FusedIterator)) }
+              let payloads = match e {
+                  _ => { ${for v in e.variants let [f] = v.fields { payload(${f.ty}), }} };
+              }
+              let info = match payloads {
+                  (payload($first:ty), $($rest:tt)*) => { items($first, ($rest)) };
+                  _ => {};
+              }
+              let [types] = info.entries((items($ty:ty, ($($rest:tt)*))))
+              let arms = match e {
+                  _ => {
+                      ${for v in e.variants
+                        let pattern = match v {
+                            ($(#[$a:meta])* $name:ident { $($body:tt)* }) => {
+                                ${let [field] = v.fields { Self::$name { ${field.name}: payload } }}
+                            };
+                            _ => { Self::${v.name}(payload) };
+                        } { arm(($pattern)), }}
+                  };
+              }
+              let modes = match args {
+                  _ => {
+                      Iterator,
+                      ${when any { for _ in args.entries((DoubleEndedIterator)) } { DoubleEndedIterator, }}
+                      ${when any { for _ in args.entries((ExactSizeIterator)) } { ExactSizeIterator, }}
+                      ${when any { for _ in args.entries((FusedIterator)) } { FusedIterator, }}
+                  };
+              }
+              for mode in modes.entries(($name:ident))
+              let bounds = match mode.name {
+                  (Iterator) => {
+                      ${types.ty}: ::core::iter::Iterator,
+                      ${for v in types.rest.entries((payload($ty:ty))) {
+                          ${v.ty}: ::core::iter::Iterator<Item = <${types.ty} as ::core::iter::Iterator>::Item>,
+                      }}
+                  };
+                  _ => {
+                      ${types.ty}: ::core::iter::${mode.name},
+                      ${for v in types.rest.entries((payload($ty:ty))) {
+                          ${v.ty}: ::core::iter::${mode.name}<Item = <${types.ty} as ::core::iter::Iterator>::Item>,
+                      }}
+                  };
+              }
+              let methods = match mode.name {
+                  (Iterator) => {
+                      type Item = <${types.ty} as ::core::iter::Iterator>::Item;
+
+                      fn next(&mut self) -> Option<Self::Item> {
+                          match self {
+                              ${for v in arms.entries((arm(($($pattern:tt)*)))) {
+                                  ${v.pattern} => ::core::iter::Iterator::next(payload),
+                              }}
+                          }
+                      }
+
+                      fn size_hint(&self) -> (usize, Option<usize>) {
+                          match self {
+                              ${for v in arms.entries((arm(($($pattern:tt)*)))) {
+                                  ${v.pattern} => ::core::iter::Iterator::size_hint(payload),
+                              }}
+                          }
+                      }
+                  };
+                  (DoubleEndedIterator) => {
+                      fn next_back(&mut self) -> Option<Self::Item> {
+                          match self {
+                              ${for v in arms.entries((arm(($($pattern:tt)*)))) {
+                                  ${v.pattern} => ::core::iter::DoubleEndedIterator::next_back(payload),
+                              }}
+                          }
+                      }
+                  };
+                  (ExactSizeIterator) => {
+                      fn len(&self) -> usize {
+                          match self {
+                              ${for v in arms.entries((arm(($($pattern:tt)*)))) {
+                                  ${v.pattern} => ::core::iter::ExactSizeIterator::len(payload),
+                              }}
+                          }
+                      }
+                  };
+                  _ => {};
+              } {
+                impl ${e.impl_generics} ::core::iter::${mode.name} for ${e.name}${e.type_generics}
+                where $bounds $original {
+                    $methods
+                }
+            }}
+        }}
+    };
+}

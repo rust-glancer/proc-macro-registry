@@ -1,0 +1,33 @@
+macro_rules! GroupDeserialize {
+    derive() ($e:enum_item) => {
+        ${when none {
+              for variant in e.variants
+              let tuple = match variant {
+                  ($(#[$attr:meta])* $name:ident($ty:path $(,)?)) => { yes };
+                  _ => {};
+              }
+              let [] = tuple.entries((yes))
+          }
+          {
+              #[automatically_derived]
+              impl ${e.impl_generics} ::aversion::GroupDeserialize for ${e.name}${e.type_generics} ${e.where_clause} {
+                  fn read_message<Src>(src: &mut Src) -> ::std::result::Result<Self, Src::Error>
+                  where
+                      Src: ::aversion::group::DataSource,
+                  {
+                      use ::aversion::{MessageId, group::{GroupHeader, UpgradeLatest}};
+                      let header = src.read_header()?;
+                      match header.msg_id() {
+                          ${for variant in e.variants let [field] = variant.fields {
+                              <${field.ty} as MessageId>::MSG_ID => {
+                                  let message = <${field.ty} as UpgradeLatest>::upgrade_latest(src, header)?;
+                                  Ok(Self::${variant.name}(message))
+                              },
+                          }}
+                          _ => Err(src.unknown_message(header.msg_id())),
+                      }
+                  }
+              }
+          }}
+    };
+}

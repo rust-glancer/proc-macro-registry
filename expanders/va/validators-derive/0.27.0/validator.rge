@@ -1,0 +1,96 @@
+macro_rules! Validator {
+    derive() ($owner:tuple_struct) => {
+        ${let [field] = owner.fields
+          let [attribute] = owner.attrs(#[validator($($args:tt)*)])
+          let [validator] = attribute.args.entries(($name:ident($($args:tt)*)), ($name:ident))
+          let error = match validator.name {
+              (boolean) => { BooleanError };
+              (line) => { LineError };
+              (number) => { NumberError };
+              (regex) => { RegexError };
+              (semver) => { SemverError };
+              (semver_req) => { SemverError };
+              (signed_integer) => { SignedIntegerError };
+              (text) => { TextError };
+              (unsigned_integer) => { UnsignedIntegerError };
+              _ => {};
+          }
+          let output = match error {
+              ($error:ident) => {
+                  impl ::validators::traits::ValidateString for ${owner.name} {
+                      type Error = ::validators::errors::$error;
+
+                      fn parse_string<S: ::core::convert::Into<::validators::prelude::validators_prelude::String>>(s: S) -> ::core::result::Result<Self, Self::Error> {
+                          unimplemented!()
+                      }
+
+                      fn parse_str<S: ::core::convert::AsRef<str>>(s: S) -> ::core::result::Result<Self, Self::Error> {
+                          unimplemented!()
+                      }
+
+                      fn validate_str<S: ::core::convert::AsRef<str>>(s: S) -> ::core::result::Result<(), Self::Error> {
+                          unimplemented!()
+                      }
+                  }
+                  ${let numeric = match validator.name {
+                      (boolean) => {
+                          (ValidateChar, parse_char, validate_char, char),
+                          (ValidateBoolean, parse_bool, validate_bool, bool),
+                          (ValidateSignedInteger, parse_i128, validate_i128, i128),
+                          (ValidateUnsignedInteger, parse_u128, validate_u128, u128)
+                      };
+                      (number) => { (ValidateNumber, parse_f64, validate_f64, f64) };
+                      (signed_integer) => { (ValidateSignedInteger, parse_i128, validate_i128, i128) };
+                      (unsigned_integer) => { (ValidateUnsignedInteger, parse_u128, validate_u128, u128) };
+                      _ => {};
+                  }
+                  for item in numeric.entries((($trait:ident, $parse:ident, $validate:ident, $ty:ty))) {
+                      impl ::validators::traits::${item.trait} for ${owner.name} {
+                          type Error = ::validators::errors::$error;
+
+                          fn ${item.parse}(value: ${item.ty}) -> ::core::result::Result<Self, Self::Error> { unimplemented!() }
+                          fn ${item.validate}(value: ${item.ty}) -> ::core::result::Result<(), Self::Error> { unimplemented!() }
+                      }
+                  }}
+              };
+              _ => {
+                  ${let length = match validator.name {
+                      (length) => {
+                          impl ::validators::traits::ValidateLength<${field.ty}> for ${owner.name} {
+                              type Error = ::validators::errors::LengthError;
+
+                              fn parse_collection(value: ${field.ty}) -> ::core::result::Result<Self, Self::Error> { unimplemented!() }
+                              fn validate_collection(value: &${field.ty}) -> ::core::result::Result<(), Self::Error> { unimplemented!() }
+                          }
+                      };
+                      _ => {};
+                  } { $length }}
+              };
+          }
+          let supported = match owner.type_generics { () => { $output }; _ => {}; } { $supported }}
+    } reads {
+        ${for attribute in owner.attrs(#[validator($($args:tt)*)])
+          for validator in attribute.args.entries((length($($args:tt)*)))
+          for option in validator.args.entries(
+              (min = $value:literal), (min($value:literal)),
+              (max = $value:literal), (max($value:literal)),
+              (serde), (serde = $value:ident), (serde($($args:tt)*))
+          )
+          let read = match option.head {
+              (min) => { note(${option.value}, min); };
+              (max) => { note(${option.value}, max); };
+              _ => {};
+          } { $read }}
+        ${for attribute in owner.attrs(#[validator($($args:tt)*)])
+          for validator in attribute.args.entries((regex($($args:tt)*)))
+          for option in validator.args.entries(
+              (regex = $value:expr), (regex($value:expr)),
+              (serde), (serde = $value:ident), (serde($($args:tt)*)),
+              (rocket), (rocket = $value:ident), (rocket($($args:tt)*))
+          )
+          let read = match option.head {
+              (regex) => { expr(${option.value}); note(${option.value}, regex); };
+              _ => {};
+          } { $read }}
+    };
+}

@@ -1,0 +1,192 @@
+macro_rules! FromJson {
+    derive() ($s:named_struct) => {
+        ${let input = match s.impl_generics {
+              () => { header(('input), (<'input>)) };
+              (<$life:lifetime $($tail:tt)*) => { header(($life), (${s.impl_generics})) };
+              (<$($tail:tt)*) => { header(('input), (<'input, $tail)) };
+              _ => {};
+          }
+          let [plan] = input.entries((header(($life:lifetime), ($($generics:tt)*))))
+          let original = match s.where_clause {
+              (where $($predicates:tt)*) => { $predicates };
+              _ => {};
+          }
+          let clauses = match s.impl_generics {
+              () => { ${s.where_clause} };
+              _ => {
+                  where
+                      ${for f in s.fields let [] = f.options(bourne, (skip)) { ${f.ty}: ::json_bourne::FromJson<${plan.life}>, }}
+                      $original
+              };
+          } {
+            impl ${plan.generics} ::json_bourne::FromJson<${plan.life}> for ${s.name}${s.type_generics} $clauses {
+                fn from_lex(lex: &mut ::json_bourne::Lexer<${plan.life}>) -> Result<Self, ::json_bourne::Error> {
+                    lex.object_start()?;
+                    ${for f in s.fields let [] = f.options(bourne, (skip)) {
+                        let mut ${concat(__field_, ${f.name})}: Option<${f.ty}> = None;
+                    }}
+                    let mut first = true;
+                    loop {
+                        let key = if first { lex.object_first_key_lex()? } else { lex.object_next_key_lex()? };
+                        first = false;
+                        let Some(key) = key else { break };
+                        let key = ::json_bourne::key_to_cow(key, lex)?;
+                        match key.as_ref() {
+                            ${for f in s.fields let [] = f.options(bourne, (skip))
+                              let key = match f {
+                                  _ => {
+                                      ${let [a] = f.options(bourne, (rename = $name:literal)) { ${a.name} }}
+                                      ${let [] = f.options(bourne, (rename = $name:literal)) {
+                                          ${let [a] = s.options(bourne, (rename_all = $case:literal)) {
+                                              ::json_bourne::__Casing::rename(stringify!(${f.name}), ${a.case}).as_str()
+                                          }}
+                                          ${let [] = s.options(bourne, (rename_all = $case:literal)) { stringify!(${f.name}) }}
+                                      }}
+                                  };
+                              }
+                              let slot = match f.name { _ => { ${concat(__field_, ${f.name})} }; } {
+                                candidate if candidate == $key => {
+                                    if $slot.is_some() {
+                                        return Err(::json_bourne::Error::new(
+                                            ::json_bourne::ErrorKind::DuplicateKey, lex.position(),
+                                        ));
+                                    }
+                                    $slot = Some(<${f.ty} as ::json_bourne::FromJson<'_>>::from_lex(lex)?);
+                                },
+                            }}
+                            ${let [_] = s.options(bourne, (deny_unknown_fields = false)) {
+                                _ => { lex.skip_value()?; },
+                            }}
+                            ${let [] = s.options(bourne, (deny_unknown_fields = false)) {
+                                _ => return Err(::json_bourne::Error::new(
+                                    ::json_bourne::ErrorKind::UnknownField, lex.position(),
+                                )),
+                            }}
+                        }
+                    }
+                    Ok(Self {
+                        ${for f in s.fields {
+                            ${f.name}:
+                            ${let [_] = f.options(bourne, (skip)) { ::core::default::Default::default() }}
+                            ${let [] = f.options(bourne, (skip)) let [_] = f.options(bourne, (default)) {
+                                ${concat(__field_, ${f.name})}.unwrap_or_default()
+                            }}
+                            ${let [] = f.options(bourne, (skip)) let [] = f.options(bourne, (default)) {
+                                {
+                                    use ::json_bourne::__OptionSlotFallback as _;
+                                    ::json_bourne::__OptionSlot(${concat(__field_, ${f.name})})
+                                        .bourne_or_absent()
+                                        .ok_or_else(|| ::json_bourne::Error::new(
+                                            ::json_bourne::ErrorKind::MissingField, lex.position(),
+                                        ))?
+                                }
+                            }},
+                        }}
+                    })
+                }
+            }
+        }}
+    } reads {
+        ${for a in s.attrs(#[bourne($($args:tt)*)])
+          for opt in a.args.entries((rename_all = $case:literal), (deny_unknown_fields = $flag:literal), (deny_unknown_fields))
+          let help = match opt.head {
+              (rename_all) => { note(${opt.head}, rename_all); };
+              (deny_unknown_fields) => { note(${opt.head}, deny_unknown_fields); };
+              _ => {};
+          } { $help }}
+        ${for f in s.fields for a in f.attrs(#[bourne($($args:tt)*)])
+          for opt in a.args.entries((rename = $name:literal), (skip), (skip_if_none), (default))
+          let help = match opt.head {
+              (rename) => { note(${opt.head}, rename); };
+              (skip) => { note(${opt.head}, skip); };
+              (skip_if_none) => { note(${opt.head}, skip_if_none); };
+              (default) => { note(${opt.head}, default); };
+              _ => {};
+          } { $help }}
+    };
+
+    derive() ($s:tuple_struct) => {
+        ${let input = match s.impl_generics {
+              () => { header(('input), (<'input>)) };
+              (<$life:lifetime $($tail:tt)*) => { header(($life), (${s.impl_generics})) };
+              (<$($tail:tt)*) => { header(('input), (<'input, $tail)) };
+              _ => {};
+          }
+          let [plan] = input.entries((header(($life:lifetime), ($($generics:tt)*))))
+          let original = match s.where_clause {
+              (where $($predicates:tt)*) => { $predicates };
+              _ => {};
+          }
+          let clauses = match s.impl_generics {
+              () => { ${s.where_clause} };
+              _ => {
+                  where
+                      ${for f in s.fields let [] = f.options(bourne, (skip)) { ${f.ty}: ::json_bourne::FromJson<${plan.life}>, }}
+                      $original
+              };
+          }
+          let [f] = s.fields {
+            impl ${plan.generics} ::json_bourne::FromJson<${plan.life}> for ${s.name}${s.type_generics} $clauses {
+                fn from_lex(lex: &mut ::json_bourne::Lexer<${plan.life}>) -> Result<Self, ::json_bourne::Error> {
+                    Ok(Self(<${f.ty} as ::json_bourne::FromJson<'_>>::from_lex(lex)?))
+                }
+            }
+        }}
+    };
+
+    derive() ($e:enum_item) => {
+        ${let plain = match e.impl_generics { () => { yes }; _ => {}; }
+          let [_] = plain.entries((yes))
+          let [] = e.options(bourne, (tag = $name:literal))
+          let [] = e.options(bourne, (content = $name:literal))
+          let [] = e.options(bourne, (untagged))
+          let invalid = match e {
+              _ => {
+                  ${for v in e.variants let shape = match v {
+                      ($(#[$a:meta])* $name:ident $(= $disc:expr)?) => {};
+                      _ => { invalid, };
+                  } { $shape }}
+              };
+          }
+          let [] = invalid.entries((invalid)) {
+            impl<'input> ::json_bourne::FromJson<'input> for ${e.name} {
+                fn from_lex(lex: &mut ::json_bourne::Lexer<'input>) -> Result<Self, ::json_bourne::Error> {
+                    let tag = <::json_bourne::KeyCow<'input> as ::json_bourne::FromJson<'input>>::from_lex(lex)?;
+                    match tag.as_ref() {
+                        ${for v in e.variants
+                          let key = match v {
+                              _ => {
+                                  ${let [a] = v.options(bourne, (rename = $name:literal)) { ${a.name} }}
+                                  ${let [] = v.options(bourne, (rename = $name:literal)) {
+                                      ${let [a] = e.options(bourne, (rename_all = $case:literal)) {
+                                          ::json_bourne::__Casing::rename(stringify!(${v.name}), ${a.case}).as_str()
+                                      }}
+                                      ${let [] = e.options(bourne, (rename_all = $case:literal)) { stringify!(${v.name}) }}
+                                  }}
+                              };
+                          }
+                          { tag if tag == $key => Ok(Self::${v.name}), }}
+                        _ => Err(::json_bourne::Error::new(::json_bourne::ErrorKind::UnknownField, lex.position())),
+                    }
+                }
+            }
+        }}
+    } reads {
+        ${for a in e.attrs(#[bourne($($args:tt)*)])
+          for opt in a.args.entries((rename_all = $case:literal), (deny_unknown_fields = $flag:literal), (deny_unknown_fields))
+          let help = match opt.head {
+              (rename_all) => { note(${opt.head}, rename_all); };
+              (deny_unknown_fields) => { note(${opt.head}, deny_unknown_fields); };
+              _ => {};
+          } { $help }}
+        ${for f in e.variants for a in f.attrs(#[bourne($($args:tt)*)])
+          for opt in a.args.entries((rename = $name:literal), (skip), (skip_if_none), (default))
+          let help = match opt.head {
+              (rename) => { note(${opt.head}, rename); };
+              (skip) => { note(${opt.head}, skip); };
+              (skip_if_none) => { note(${opt.head}, skip_if_none); };
+              (default) => { note(${opt.head}, default); };
+              _ => {};
+          } { $help }}
+    };
+}

@@ -1,0 +1,59 @@
+macro_rules! OptionSpanned {
+    derive() ($d:struct_or_enum) => {
+        ${
+          let paths = match d.name {
+              _ => {
+                  ${for a in d.attrs(#[rune($($args:tt)*)])
+                    for opt in a.args.entries((module = $path:path), (crate = $path:path)) { (${opt.path}), }}
+                  ${for a in d.attrs(#[rune($($args:tt)*)])
+                    for opt in a.args.entries((module), (crate)) { (crate), }}
+              };
+          }
+          let runtime = match paths {
+              () => { rune };
+              (($path:path),) => { $path };
+              _ => {};
+          }
+          let [_] = runtime.entries(($path:path))
+          let params = match d.impl_generics {
+              () => { (()) };
+              (<$ty:ident $(,)?>) => { ((<$ty: ${runtime}::ast::OptionSpanned>)) };
+              (<$ty:ident : $bound:path $(,)?>) => { ((<$ty: $bound + ${runtime}::ast::OptionSpanned>)) };
+              (<$($l:lifetime),+ $(,)?>) => { ((${d.impl_generics})) };
+              _ => {};
+          }
+          let [generics] = params.entries(((($($parameters:tt)*))))
+          let members = match d.name {
+              _ => {
+                  ${for f in d.fields
+                    let [_] = f.options(rune, (span))
+                    let [] = f.options(rune, (skip))
+                    let [] = f.options(rune, (id))
+                    let named = match f {
+                        ($(#[$attr:meta])* $vis:vis $field:ident : $ty:ty) => { $field, };
+                        _ => {};
+                    } { ${named} }}
+              };
+          }
+          {
+            impl ${generics.parameters} ${runtime}::ast::OptionSpanned for ${d.name}${d.type_generics} ${d.where_clause} {
+                fn option_span(&self) -> ::core::option::Option<${runtime}::ast::Span> {
+                    ${let [field] = members.entries(($name:ident)) {
+                        ::core::option::Option::Some(${runtime}::ast::Spanned::span(&self.${field.name}))
+                    }}
+                    ${when none { let [_] = members.entries(($name:ident)) } { unimplemented!() }}
+                }
+            }
+          }}
+    } reads {
+        ${for a in d.attrs(#[rune($($args:tt)*)])
+          for opt in a.args.entries((module = $path:path), (crate = $path:path)) {
+              ty(${opt.path});
+              note(${opt.head}, runtime);
+          }}
+        ${for f in d.all_fields for a in f.attrs(#[rune($($args:tt)*)]) {
+            ${for opt in a.args.entries((span)) { note(${opt.head}, span_field); }}
+            ${for opt in a.args.entries((skip), (id)) { note(${opt.head}, span_skip); }}
+        }}
+    };
+}

@@ -1,0 +1,110 @@
+macro_rules! Sequence {
+    derive() ($s:named_struct) => {
+        ${let [] = s.type_generics.entries(($($params:tt)+))
+          {
+              impl himmelblau_red_asn1::Asn1Object for ${s.name} {
+                  fn tag() -> himmelblau_red_asn1::Tag {
+                      himmelblau_red_asn1::Tag::new_constructed_universal(himmelblau_red_asn1::SEQUENCE_TAG_NUMBER)
+                  }
+
+                  fn build(&self) -> Vec<u8> {
+                      ${let [application] = s.options(seq, (application_tag = $number:literal)) {
+                          let mut value = self._inner_build();
+                          let tag = himmelblau_red_asn1::Tag::new(
+                              ${application.number},
+                              himmelblau_red_asn1::TagType::Constructed,
+                              himmelblau_red_asn1::TagClass::Application,
+                          );
+                          let mut encoded = tag.build();
+                          encoded.append(&mut himmelblau_red_asn1::build_length(value.len()));
+                          encoded.append(&mut value);
+                          encoded
+                      }}
+                      ${let [] = s.options(seq, (application_tag = $number:literal)) { self._inner_build() }}
+                  }
+
+                  fn parse(raw: &[u8]) -> himmelblau_red_asn1::Result<(&[u8], Self)> {
+                      let mut sequence = Self::default();
+                      ${let [_] = s.options(seq, (application_tag = $number:literal))
+                        { let raw = sequence._parse_application_tag(raw)?; }}
+                      let raw = sequence._inner_parse(raw)?;
+                      Ok((raw, sequence))
+                  }
+
+                  fn build_value(&self) -> Vec<u8> {
+                      let mut value = Vec::new();
+                      ${for f in s.fields { value.append(&mut self.${concat(build_, ${f.name})}()); }}
+                      value
+                  }
+
+                  fn parse_value(&mut self, raw: &[u8]) -> himmelblau_red_asn1::Result<()> {
+                      ${for f in s.fields { let raw = self.${concat(parse_, ${f.name})}(raw)?; }}
+                      if raw.is_empty() {
+                          Ok(())
+                      } else {
+                          Err(himmelblau_red_asn1::Error::NoAllDataConsumed)
+                      }
+                  }
+              }
+
+              impl ${s.name} {
+                  fn _inner_build(&self) -> Vec<u8> {
+                      let mut value = himmelblau_red_asn1::Asn1Object::build_value(self);
+                      let mut encoded = <Self as himmelblau_red_asn1::Asn1Object>::tag().build();
+                      encoded.append(&mut himmelblau_red_asn1::build_length(value.len()));
+                      encoded.append(&mut value);
+                      encoded
+                  }
+
+                  fn _inner_parse<'a>(&mut self, raw: &'a [u8]) -> himmelblau_red_asn1::Result<&'a [u8]> {
+                      ::core::unimplemented!()
+                  }
+
+                  ${let [_] = s.options(seq, (application_tag = $number:literal)) {
+                      fn _parse_application_tag<'a>(&self, raw: &'a [u8]) -> himmelblau_red_asn1::Result<&'a [u8]> {
+                          ::core::unimplemented!()
+                      }
+                  }}
+
+                  ${for f in s.fields {
+                      fn ${concat(build_, ${f.name})}(&self) -> Vec<u8> {
+                          ${let [context] = f.options(seq_field, (context_tag = $number:literal)) {
+                              let mut value = himmelblau_red_asn1::Asn1Object::build(&self.${f.name});
+                              if value.is_empty() {
+                                  return value;
+                              }
+                              let tag = himmelblau_red_asn1::Tag::new(
+                                  ${context.number},
+                                  himmelblau_red_asn1::TagType::Constructed,
+                                  himmelblau_red_asn1::TagClass::Context,
+                              );
+                              let mut encoded = tag.build();
+                              encoded.append(&mut himmelblau_red_asn1::build_length(value.len()));
+                              encoded.append(&mut value);
+                              encoded
+                          }}
+                          ${let [] = f.options(seq_field, (context_tag = $number:literal))
+                            { himmelblau_red_asn1::Asn1Object::build(&self.${f.name}) }}
+                      }
+
+                      fn ${concat(parse_, ${f.name})}<'a>(&mut self, raw: &'a [u8]) -> himmelblau_red_asn1::Result<&'a [u8]> {
+                          ::core::unimplemented!()
+                      }
+                  }}
+              }
+          }}
+    } reads {
+        ${for a in s.options(seq, ($key:ident = $number:literal))
+          let help = match a.key {
+              (application_tag) => { note(${a.key}, application_tag); };
+              _ => {};
+          }
+          { $help }}
+        ${for f in s.fields for a in f.options(seq_field, ($key:ident = $number:literal))
+          let help = match a.key {
+              (context_tag) => { note(${a.key}, context_tag); };
+              _ => {};
+          }
+          { $help }}
+    };
+}

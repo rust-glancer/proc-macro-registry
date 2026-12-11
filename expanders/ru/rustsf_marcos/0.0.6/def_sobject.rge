@@ -1,0 +1,73 @@
+macro_rules! def_sobject {
+    attr($($args:tt)*) ($item:named_struct) => {
+        ${let shape = match item {
+              ($(#[$attrs:meta])* $vis:vis struct $name:ident { $($body:tt)* }) => { supported };
+              _ => {};
+          }
+          let [_] = shape.entries((supported))
+          let selected = match args {
+              (sobject_type = $object:literal $(,)?) => { ($object basic) };
+              (sobject_type = $object:literal, fields = "owner" $(,)?) => { ($object owner) };
+              (fields = "owner", sobject_type = $object:literal $(,)?) => { ($object owner) };
+              _ => {};
+          }
+          let [config] = selected.entries((($object:literal $mode:ident))) {
+            ${item.outer_attrs}
+            #[derive(Debug, Default, serde::Deserialize, serde::Serialize, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+            #[serde(rename_all = "PascalCase")]
+            ${item.vis} struct ${item.name} {
+                ${for field in item.fields { ${field.outer_attrs} ${field.vis} ${field.name}: ${field.ty}, }}
+                #[serde(rename = "attributes")]
+                pub attributes: rustsf::rest_api::responses::sobject_attribute::SObjectAttribute,
+                ${let [_] = config.mode.entries((owner)) {
+                    #[serde(rename = "OwnerId")]
+                    pub owner_id: Option<String>,
+                }}
+                #[serde(rename = "Id")]
+                pub id: Option<String>,
+            }
+
+            impl ${item.name} {
+                pub fn new() -> Self {
+                    let mut instance = Self::default();
+                    instance.attributes = rustsf::rest_api::responses::sobject_attribute::SObjectAttribute::new(${config.object});
+                    instance
+                }
+            }
+
+            impl rustsf::primary_types::SObject for ${item.name} {
+                fn id(&self) -> Option<&str> {
+                    self.id.as_deref()
+                }
+
+                fn get_sobject_type(&self) -> &str {
+                    &self.attributes.sobject_type
+                }
+
+                fn set_id(&mut self, id: Option<&str>) -> &mut Self {
+                    if self.id.is_some() { return self; }
+                    self.attributes.set_id(id);
+                    self.id = id.map(str::to_string);
+                    self
+                }
+            }
+
+            ${let [_] = config.mode.entries((owner)) {
+                impl rustsf::primary_types::SObjectOwner for ${item.name} {
+                    fn set_owner_id(&mut self, id: Option<&str>) -> &mut Self {
+                        self.attributes.set_id(id);
+                        self.owner_id = id.map(str::to_string);
+                        self
+                    }
+
+                    fn get_owner_id(&self) -> Option<&str> {
+                        self.owner_id.as_deref()
+                    }
+                }
+            }}
+        }}
+    } reads {
+        ${for option in args.entries((sobject_type = $value:literal)) { note(${option.head}, sobject_type); }}
+        ${for option in args.entries((fields = $value:literal)) { note(${option.head}, fields); }}
+    };
+}

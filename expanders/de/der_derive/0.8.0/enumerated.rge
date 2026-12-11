@@ -1,0 +1,89 @@
+macro_rules! Enumerated {
+    derive() ($d:enum_item) => {
+        ${
+          let error_types = match d.name {
+              _ => { ${for attr in d.attrs(#[asn1($($args:tt)*)])
+                    for opt in attr.args.entries((error = $ty:path), (type = $name:literal))
+                    let is_error = match opt.head { (error) => { yes }; _ => {}; }
+                    let [_] = is_error.entries((yes)) { (${opt.ty}), }} };
+          }
+          let error = match error_types {
+              () => { (::der::Error) };
+              (($ty:path),) => { ($ty) };
+              _ => {};
+          }
+          let [err] = error.entries((($ty:path)))
+          let [_] = d.attrs(repr)
+          let [repr] = d.attrs(#[repr($ty:ident)])
+          let allowed = match repr.ty {
+              (u8) => { yes };
+              (u16) => { yes };
+              (u32) => { yes };
+              _ => {};
+          }
+          let [_] = allowed.entries((yes))
+          when any { for v in d.variants }
+          when none {
+              for v in d.variants
+              when none {
+                  let [] = v.attrs(asn1)
+                  let variant = match v {
+                      ($(#[$($attr:tt)*])* $name:ident = $value:literal) => { yes };
+                      _ => {};
+                  }
+                  let [_] = variant.entries((yes))
+              }
+          }
+          let type_options = match d.name {
+              _ => {
+                   ${for attr in d.attrs(#[asn1($($args:tt)*)])
+                     for opt in attr.args.entries((type = $tag:literal)) { ${opt.tag}, }}
+              };
+          }
+          let tag = match type_options {
+              ("INTEGER",) => { Integer };
+              ("ENUMERATED",) => { Enumerated };
+              () => { Enumerated };
+              _ => {};
+          }
+          let [_] = tag.entries(($tag:ident))
+          {
+              impl <'__der_lifetime> ::der::DecodeValue<'__der_lifetime>
+                  for ${d.name} {
+                  type Error = ${err.ty};
+
+                  fn decode_value<R: ::der::Reader<'__der_lifetime>>(
+                      reader: &mut R, header: ::der::Header,
+                  ) -> ::core::result::Result<Self, Self::Error> { unimplemented!() }
+              }
+
+              impl ::der::EncodeValue for ${d.name} {
+                  fn value_len(&self) -> ::der::Result<::der::Length> { unimplemented!() }
+
+                  fn encode_value(&self, writer: &mut impl ::der::Writer) -> ::der::Result<()> {
+                      unimplemented!()
+                  }
+              }
+
+              impl ::der::FixedTag for ${d.name} {
+                  const TAG: ::der::Tag = ::der::Tag::${tag};
+              }
+
+              impl ::core::convert::TryFrom<${repr.ty}> for ${d.name} {
+                  type Error = ${err.ty};
+
+                  fn try_from(value: ${repr.ty}) -> ::core::result::Result<Self, Self::Error> {
+                      unimplemented!()
+                  }
+              }
+          }}
+    } reads {
+        ${for attr in d.attrs(#[asn1($($args:tt)*)])
+          for opt in attr.args.entries((error = $ty:path)) {
+              ty(${opt.ty});
+              note(${opt.head}, error_type);
+          }}
+        ${for attr in d.attrs(#[asn1($($args:tt)*)])
+          for opt in attr.args.entries((type = $tag:literal)) { note(${opt.head}, encoding); }}
+    };
+}

@@ -1,0 +1,82 @@
+macro_rules! Settings {
+    derive() ($item:named_struct) => {
+        ${let plain = match item.impl_generics { () => { yes }; _ => {}; }
+          let [_] = plain.entries((yes)) {
+            #[derive(Clone, Debug, Default, PartialEq, ::clap::Args)]
+            pub struct SettingsFlags {
+                #[arg(short, long)]
+                config: Option<::v_utils::io::ExpandedPath>,
+
+                #[arg(short, long)]
+                pub yes: bool,
+
+                ${for field in item.fields
+                  let [] = field.options(settings, (skip))
+                  let inner = match field.ty.last_segment {
+                      (Option<$ty:ty>) => { $ty };
+                      _ => { ${field.ty} };
+                  }
+                  {
+                      ${let [_] = field.options(settings, (flatten)) {
+                          #[clap(flatten)]
+                          ${field.name}: <${inner} as ::v_utils::macros::SettingsNested>::Flags,
+                      }}
+                      ${let [] = field.options(settings, (flatten))
+                        let flag = match field.ty.last_segment {
+                            (bool) => { ((bool) scalar) };
+                            (Option<bool>) => { ((bool) scalar) };
+                            (Vec<bool>) => { ((Vec<bool>) vector) };
+                            (Option<Vec<bool>>) => { ((Vec<bool>) vector) };
+                            (Vec<$ty:ty>) => { ((Vec<String>) vector) };
+                            (Option<Vec<$ty:ty>>) => { ((Vec<String>) vector) };
+                            _ => { ((String) scalar) };
+                        }
+                        let [selected] = flag.entries(((($ty:ty) $mode:ident)))
+                        let delimiter = match selected.mode {
+                            (vector) => { , value_delimiter = ',' };
+                            _ => {};
+                        } {
+                            #[arg(long ${delimiter})]
+                            ${field.name}: Option<${selected.ty}>,
+                        }}
+                  }}
+            }
+
+            impl ::v_utils::__internal::config::Source for SettingsFlags {
+                fn clone_into_box(&self) -> Box<dyn ::v_utils::__internal::config::Source + Send + Sync> {
+                    Box::new(self.clone())
+                }
+                fn collect(&self) -> Result<::v_utils::__internal::config::Map<String, ::v_utils::__internal::config::Value>, ::v_utils::__internal::config::ConfigError> {
+                    unimplemented!()
+                }
+            }
+
+            #[derive(::clap::Subcommand)]
+            pub enum SettingsCommand { WriteDefaults, Diff, Schema, Module }
+
+            impl ${item.name} {
+                pub fn try_build(flags: SettingsFlags) -> Result<Self, ::v_utils::__internal::SettingsError> { unimplemented!() }
+                pub fn diff_from_defaults(&self) -> Option<String> { unimplemented!() }
+                pub fn write_defaults() -> Result<::std::path::PathBuf, ::v_utils::__internal::eyre::Report> { unimplemented!() }
+                pub fn write_schema() -> Result<::std::path::PathBuf, ::v_utils::__internal::eyre::Report> { unimplemented!() }
+                pub fn write_module() -> Result<::std::path::PathBuf, ::v_utils::__internal::eyre::Report> { unimplemented!() }
+                pub fn handle_settings_command(cmd: SettingsCommand, flags: SettingsFlags) -> ! { unimplemented!() }
+            }
+        }}
+    } reads {
+        ${for attr in item.attrs(#[settings($($args:tt)*)])
+          for opt in attr.args.entries((config_name = $name:literal)) {
+            note(${opt.head}, settings_name);
+        }}
+        ${for field in item.fields
+          for attr in field.attrs(#[settings($($args:tt)*)])
+          for opt in attr.args.entries((flatten), (skip), (default = $value:expr), (required_in($($profile:tt)*)))
+          let detail = match opt.head {
+              (flatten) => { note(${opt.head}, settings_flatten, ::v_utils::macros::SettingsNested); };
+              (skip) => { note(${opt.head}, settings_skip); };
+              (default) => { note(${opt.head}, settings_default); expr(${opt.value}); };
+              (required_in) => { note(${opt.head}, settings_required); };
+              _ => {};
+          } { ${detail} }}
+    };
+}

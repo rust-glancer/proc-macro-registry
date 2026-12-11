@@ -1,0 +1,134 @@
+macro_rules! FieldSection {
+    derive() ($item:named_struct) => {
+        ${let shapes = match item.impl_generics {
+              () => { ('__field)(${item.name})(${item.name}) };
+              (<$lifetime:lifetime>) => { ($lifetime)(${item.name}<$lifetime>)(${item.name}<'static>) };
+              _ => {};
+          }
+          let [section] = shapes.entries((($lt:lifetime)($target:ty)($identity:ty)))
+          let original_where = match item.where_clause { () => { (ok) }; _ => {}; }
+          let [_] = original_where.entries(((ok)))
+          when none {
+              for field in item.fields
+              when none {
+                  for attr in field.attrs(#[field($name:literal $(, $option:ident = $value:literal)? $(,)?)])
+              }
+              when none { for attr in field.attrs(#[fields(flatten)]) }
+          }
+          let reject = match item.name {
+              _ => {
+                  ${when any { for opt in item.options(fields, (unknown = "reject")) } { true }}
+                  ${when none { for opt in item.options(fields, (unknown = "reject")) } { false }}
+              };
+          }
+          {
+              const _: () = {
+                  #[doc(hidden)]
+                  pub struct __FieldSectionBuilder<${section.lt}> {
+                      ${for field in item.fields
+                        let [_] = field.attrs(#[field($name:literal $(, $option:ident = $value:literal)? $(,)?)])
+                        let accumulator = match field.ty.last_segment {
+                              (Option<$inner:ty>) => { ${field.ty} };
+                              (Vec<$inner:ty>) => { ${field.ty} };
+                              _ => { ::core::option::Option<${field.ty}> };
+                          }
+                        { ${field.name}: ::base_message::__private::Slot<$accumulator>, }}
+                      ${for field in item.fields
+                        let [_] = field.attrs(#[fields(flatten)])
+                        {
+                            ${field.name}: <${field.ty} as ::base_message::FieldSection<${section.lt}>>::Builder,
+                        }}
+                      __lifetime: ::core::marker::PhantomData<&${section.lt} ()>,
+                  }
+
+                  impl<${section.lt}> ::base_message::FieldSection<${section.lt}> for ${section.target} {
+                      const NAMES: ::base_message::FieldNames = ::base_message::FieldNames::new(
+                          &[
+                              ${for field in item.fields
+                                for attr in field.attrs(#[field($name:literal $(, $option:ident = $value:literal)? $(,)?)])
+                                { ${attr.name}, }}
+                          ],
+                          &[
+                              ${for option in item.options(fields, (forbid($($names:tt)*)))
+                                for name in option.names.entries(($name:literal))
+                                { ${name.name}, }}
+                          ],
+                          &[
+                              ${for field in item.fields
+                                let [_] = field.attrs(#[fields(flatten)])
+                                let identity = match field.ty {
+                                    ($type:ident<$lifetime:lifetime>) => { $type<'static> };
+                                    ($type:ident) => { $type };
+                                    _ => {};
+                                }
+                                let reference = match identity {
+                                    ($type:ty) => { &<$type as ::base_message::FieldSection<'static>>::NAMES };
+                                    _ => { ::core::unimplemented!() };
+                                }
+                                { $reference, }}
+                          ],
+                          $reject,
+                      );
+
+                      type Identity = ${section.identity};
+                      type Builder = __FieldSectionBuilder<${section.lt}>;
+
+                      fn builder() -> Self::Builder {
+                          __FieldSectionBuilder {
+                              ${for field in item.fields
+                                let [_] = field.attrs(#[field($name:literal $(, $option:ident = $value:literal)? $(,)?)])
+                                { ${field.name}: ::core::default::Default::default(), }}
+                              ${for field in item.fields
+                                let [_] = field.attrs(#[fields(flatten)])
+                                { ${field.name}: <${field.ty} as ::base_message::FieldSection<${section.lt}>>::builder(), }}
+                              __lifetime: ::core::marker::PhantomData,
+                          }
+                      }
+
+                      fn accept(
+                          builder: &mut Self::Builder,
+                          name: &str,
+                          value: &${section.lt} [u8],
+                          position: usize,
+                      ) -> ::core::result::Result<bool, ::base_message::FieldError> {
+                          ::core::unimplemented!()
+                      }
+
+                      fn accept_declaration(
+                          builder: &mut Self::Builder,
+                          declaration: usize,
+                          value: &${section.lt} [u8],
+                          position: usize,
+                      ) -> ::core::result::Result<(), ::base_message::FieldError> {
+                          ::core::unimplemented!()
+                      }
+
+                      fn finish(builder: Self::Builder) -> ::core::result::Result<Self, ::base_message::FieldError> {
+                          ::core::unimplemented!()
+                      }
+                  }
+              };
+          }}
+    } reads {
+        ${for attr in item.attrs(#[fields($($options:tt)*)])
+          for opt in attr.options.entries((unknown = $value:literal), (forbid($($names:tt)*)))
+          let hint = match opt.head {
+              (unknown) => { note(${opt.head}, unknown); };
+              (forbid) => { note(${opt.head}, forbid); };
+              _ => {};
+          } { $hint }}
+
+        ${for field in item.fields {
+            ${for attr in field.attrs(#[field($name:literal $(, $option:ident = $value:literal)? $(,)?)])
+              { note(${attr.name}, field_name); }}
+            ${for attr in field.attrs(#[field($name:literal, $option:ident = $value:literal $(,)?)])
+              let hint = match attr.option {
+                  (invalid) => { note(${attr.option}, invalid); };
+                  _ => {};
+              } { $hint }}
+            ${for attr in field.attrs(#[fields($($options:tt)*)])
+              for opt in attr.options.entries((flatten))
+              { note(${opt.head}, flatten); }}
+        }}
+    };
+}

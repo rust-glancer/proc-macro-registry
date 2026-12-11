@@ -1,0 +1,63 @@
+macro_rules! WireSchema {
+    derive() ($d:struct_or_enum) => {
+        ${let plain = match d.impl_generics { () => { yes }; _ => {}; }
+          let [_] = plain.entries((yes))
+          let [] = d.options(wire, (crate = $path:literal))
+          {
+              ${when none { for f in d.all_fields for opt in f.options(wire, (extensions)) } {
+                  impl ::ic_wire::evolution::inline::Fixed for ${d.name} {}
+
+                  ${let shape = match d {
+                        ($(#[$a:meta])* $vis:vis struct $name:ident { $($body:tt)* }) => { record };
+                        _ => {};
+                    }
+                    let [_] = shape.entries((record)) {
+                        impl ::ic_wire::WireFieldOrder for ${d.name} {
+                            const FIELDS: &'static [(&'static str, &'static str)] = &[
+                                ${for f in d.fields
+                                  let [] = f.options(serde, (skip))
+                                  let wire_name = match f.name {
+                                      _ => {
+                                          ${let [opt] = f.options(serde, (rename = $name:literal)) { ${opt.name} }}
+                                          ${let [] = f.options(serde, (rename = $name:literal)) { stringify!(${f.name}) }}
+                                      };
+                                  }
+                                  { (stringify!(${f.name}), ${wire_name}), }}
+                            ];
+                        }
+                    }}
+              }}
+              ${for opt in d.options(wire_schema, (feature = $feature:literal)) { #[cfg(feature = ${opt.feature})] }}
+              ::ic_wire::__wire_evolution_schema! {
+                  impl ::ic_wire::typescript::Wire for ${d.name} {
+                      fn schema(context: &mut ::ic_wire::typescript::SchemaContext)
+                          -> ::core::result::Result<::ic_wire::typescript::__private::Value, ::ic_wire::typescript::GenerationError>
+                      { unimplemented!() }
+                  }
+              }
+          }}
+    } reads {
+        ${for a in d.attrs(#[wire($($args:tt)*)]) for opt in a.args.entries((crate = $path:literal)) {
+            note(${opt.head}, crate_path);
+            path_in_string(${opt.path}, module);
+        }}
+        ${for a in d.attrs(#[wire_schema($($args:tt)*)]) {
+            ${for opt in a.args.entries((project = $path:literal)) {
+                note(${opt.head}, project);
+                path_in_string(${opt.path}, type);
+            }}
+            ${for opt in a.args.entries((source = $path:literal)) {
+                note(${opt.head}, source);
+                path_in_string(${opt.path}, type);
+            }}
+            ${for opt in a.args.entries((feature = $feature:literal)) { note(${opt.head}, feature); }}
+        }}
+        ${for f in d.all_fields {
+            ${for a in f.attrs(#[wire($($args:tt)*)]) for opt in a.args.entries((extensions)) { note(${opt.head}, extensions); }}
+            ${for a in f.attrs(#[serde($($args:tt)*)]) {
+                ${for opt in a.args.entries((skip)) { note(${opt.head}, skip); }}
+                ${for opt in a.args.entries((rename = $value:literal)) { note(${opt.head}, rename); }}
+            }}
+        }}
+    };
+}

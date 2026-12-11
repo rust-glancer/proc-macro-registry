@@ -1,0 +1,83 @@
+macro_rules! StoredMessage {
+    derive() ($d:struct_or_enum) => {
+        ${
+          let shape = match d {
+              ($(#[$attr:meta])* $vis:vis struct $name:ident { $($fields:tt)* }) => { named };
+              ($(#[$attr:meta])* $vis:vis struct $name:ident ;) => { unit };
+              ($(#[$attr:meta])* $vis:vis enum $name:ident { $($variants:tt)* }) => { enum_item };
+              _ => {};
+          }
+          let [_] = shape.entries((named), (unit), (enum_item))
+          let runtime = match d {
+              _ => {
+                  ${let [] = d.attrs(harmos_path) { (::harmos_domain) }}
+                  ${let [attr] = d.attrs(#[harmos_path($path:path)]) { (${attr.path}) }}
+              };
+          }
+          let [rt] = runtime.entries((($path:path)))
+          {
+              impl ${rt.path}::__private::PostcardValue for ${d.name} {
+                  fn write(&self, bytes: &mut ::std::vec::Vec<u8>) { unimplemented!() }
+                  fn size(&self) -> usize { unimplemented!() }
+                  fn memory(input: &mut ${rt.path}::__private::PostcardReader<'_>)
+                      -> ::std::result::Result<usize, ${rt.path}::MessageError>
+                  { unimplemented!() }
+                  fn read(input: &mut ${rt.path}::__private::PostcardReader<'_>)
+                      -> ::std::result::Result<Self, ${rt.path}::MessageError>
+                  { unimplemented!() }
+              }
+
+              impl ${rt.path}::MemorySize for ${d.name} {
+                  fn memory_size(&self) -> usize { unimplemented!() }
+              }
+              impl ${rt.path}::RowMetadata for ${d.name} {
+                  const ROW_METADATA_JSON: &'static str =
+                      ${let [_] = shape.entries((enum_item)) { "[]" }}
+                      ${let [] = shape.entries((enum_item)) { unimplemented!() }};
+              }
+              impl ${rt.path}::schema::Described for ${d.name} {
+                  const NAME: &'static str = concat!(module_path!(), "::", stringify!(${d.name}));
+                  const FIELDS: &'static [${rt.path}::schema::graph::Field<${rt.path}::schema::declaration::Definition>] =
+                      ${let [_] = shape.entries((named), (unit)) {
+                          &[
+                              ${for f in d.fields
+                                                                let name = match f.ty {
+                                    _ => { stringify!(${f.name}) };
+                                }
+                                let field_kind = match f.ty.last_segment {
+                                    (Vec<u8>) => { ((Vec<u8>) (Required)) };
+                                    (Vec<$inner:ty>) => { (($inner) (Repeated)) };
+                                    (Option<$inner:ty>) => { (($inner) (Optional)) };
+                                    (Box<$inner:ty>) => { (($inner) (Required)) };
+                                    _ => { ((${f.ty}) (Required)) };
+                                }
+                                let [field] = field_kind.entries(((( $ty:ty ) ( $card:ident ))))
+                                {
+                                    ${rt.path}::schema::graph::Field {
+                                        name: ::std::borrow::Cow::Borrowed(${name}),
+                                        tag: ${rt.path}::schema::field_tag(${name}),
+                                        kind: <${field.ty} as ${rt.path}::schema::Described>::FIELD_KIND,
+                                        cardinality: ${rt.path}::schema::Cardinality::${field.card},
+                                    },
+                                }}
+                          ]
+                      }}
+                      ${let [_] = shape.entries((enum_item)) { unimplemented!() }};
+                  const MARKER: &'static [u8] = &${rt.path}::schema::declaration::encode::<{
+                      ${rt.path}::schema::declaration::encoded_len(Self::NAME, Self::FIELDS)
+                  }>(Self::NAME, Self::FIELDS);
+              }
+          }}
+    } reads {
+        ${for f in d.all_fields
+          for attr in f.attrs(#[row($($args:tt)*)])
+          for opt in attr.args.entries((label = $text:literal), (description = $text:literal)) {
+              ${let help = match opt.head {
+                    (label) => { note(${opt.head}, label); };
+                    (description) => { note(${opt.head}, description); };
+                    _ => {};
+                }
+                { ${help} }}
+          }}
+    };
+}

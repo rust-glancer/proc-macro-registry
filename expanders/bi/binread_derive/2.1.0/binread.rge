@@ -1,0 +1,52 @@
+macro_rules! BinRead {
+    derive() ($d:struct_or_enum) => {
+        ${let imports = match d.name {
+              _ => {
+                  ${for attr in d.attrs(#[$helper:ident($($args:tt)*)])
+                    let relevant = match attr.helper { (br) => { yes }; (binread) => { yes }; _ => {}; }
+                    let [_] = relevant.entries((yes))
+                    let imports = match attr.args {
+                        (import_tuple = $arg:ident: $ty:ty $(,)?) => { (tuple $ty) };
+                        _ => {
+                            ${for option in attr.args.entries((import($($args:tt)*))) { (list ${option.args}) }}
+                            ${for option in attr.args.entries((import_tuple($arg:ident: $ty:ty))) { (tuple ${option.ty}) }}
+                        };
+                    } { ${imports} }}
+              };
+          }
+          let args_ty = match imports {
+              () => { () };
+              ((list $($fields:tt)*)) => {
+                  (${for field in fields.entries(($name:ident: $ty:ty)) { ${field.ty}, }})
+              };
+              ((tuple $ty:ty)) => { $ty };
+              _ => {};
+          }
+          let item = match args_ty {
+              ($ty:ty) => {
+                  impl ${d.impl_generics} binread::BinRead for ${d.name}${d.type_generics} ${d.where_clause} {
+                      type Args = ${args_ty};
+
+                      fn read_options<R: binread::io::Read + binread::io::Seek>(
+                          reader: &mut R,
+                          options: &binread::ReadOptions,
+                          args: Self::Args,
+                      ) -> binread::BinResult<Self> {
+                          unimplemented!()
+                      }
+                  }
+              };
+              _ => {};
+          }
+          { ${item} }}
+    } reads {
+        ${for field in d.all_fields
+          for attr in field.attrs(#[$helper:ident($($args:tt)*)])
+          let relevant = match attr.helper { (br) => { yes }; (binread) => { yes }; _ => {}; }
+          let [_] = relevant.entries((yes))
+          for opt in attr.args.entries((parse_with = $value:expr), (parse_with($value:expr))) {
+              note(${opt.head}, parse_with);
+              expr(${opt.value});
+          }}
+    };
+}

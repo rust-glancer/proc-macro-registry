@@ -1,0 +1,32 @@
+macro_rules! Encode {
+    derive() ($d:struct_or_enum) => {
+        ${let written = match d.where_clause { (where $($predicates:tt)+) => { $predicates }; _ => {}; }
+        let bounds = match d.type_generics {
+            () => { (${d.where_clause}) };
+            (<$type:ident>) => { (where $type: ::lencode::prelude::Encode, $written) };
+            _ => {};
+        }
+        let [bounds] = bounds.entries((($($clause:tt)*)))
+        let body = match d {
+            ($(#[$attribute:meta])* $vis:vis struct $name:ident { $($fields:tt)* }) => {
+                let mut total = 0usize;
+                ${for f in d.fields {
+                    total += <${f.ty} as ::lencode::prelude::Encode>::encode_ext(&self.${f.name}, writer, ctx.as_deref_mut())?;
+                }}
+                Ok(total)
+            };
+            ($(#[$attribute:meta])* $vis:vis struct $name:ident($ty:ty $(,)?);) => {
+                <$ty as ::lencode::prelude::Encode>::encode_ext(&self.0, writer, ctx.as_deref_mut())
+            };
+            ($(#[$attribute:meta])* $vis:vis struct $name:ident;) => { Ok(0) };
+            _ => { unimplemented!() };
+        } {
+            impl ${d.impl_generics} ::lencode::prelude::Encode for ${d.name}${d.type_generics} ${bounds.clause} {
+                fn encode_ext(&self, writer: &mut impl ::lencode::io::Write,
+                    mut ctx: Option<&mut ::lencode::context::EncoderContext>) -> ::lencode::Result<usize> {
+                    $body
+                }
+            }
+        }}
+    };
+}

@@ -1,0 +1,148 @@
+macro_rules! SimpleSerialize {
+    derive() ($d:struct_or_enum) => {
+        ${
+          let kind = match d {
+              ($(#[$attr:meta])* $vis:vis struct $name:ident $(<$t:ident $(: $bounds:path)?>)?
+                ($($fields:tt)*) ;) => {
+                  ${let [_] = d.fields { tuple }}
+              };
+              ($(#[$attr:meta])* $vis:vis struct $name:ident $($header:tt)*) => {
+                  ${when any { for f in d.fields } { named }}
+              };
+              ($(#[$attr:meta])* $vis:vis enum $name:ident $($body:tt)*) => {
+                  ${when any { for v in d.variants }
+                    when none {
+                        for v in d.variants
+                        let valid = match v {
+                            ($(#[$attr:meta])* $name:ident ($field:ty $(,)?)) => { yes };
+                            ($(#[$attr:meta])* None $(= $discriminant:expr)?) => { yes };
+                            _ => {};
+                        }
+                        let [] = valid.entries((yes))
+                    }
+                    let order = match d {
+                        ($(#[$attr:meta])* $vis:vis enum $name:ident {
+                            $(#[$first_attr:meta])* None $(= $disc:expr)?, $($others:tt)+
+                        }) => {
+                            ${when any { for v in d.variants let [_] = v.fields } { yes }}
+                        };
+                        _ => {
+                            ${when none { for v in d.variants let [] = v.fields } { yes }}
+                        };
+                    }
+                    let [_] = order.entries((yes))
+                    { enumeration }}
+              };
+              _ => {};
+          }
+          let [_] = kind.entries((named), (tuple), (enumeration))
+          {
+              ${let [] = kind.entries((enumeration)) {
+                  impl ${d.impl_generics} ${d.name}${d.type_generics} ${d.where_clause} {
+                      fn __ssz_rs_set_by_index(&mut self, index: usize, encoding: &[u8])
+                          -> Result<(), ::ssz_rs::DeserializeError>
+                      {
+                          ${let [_] = kind.entries((named)) {
+                              let mut field_index = 0;
+                              ${for f in d.fields {
+                                  if field_index == index {
+                                      self.${f.name} = <${f.ty} as ::ssz_rs::Deserialize>::deserialize(encoding)?;
+                                      return Ok(());
+                                  }
+                                  field_index += 1;
+                              }}
+                          }}
+                          ${let [_] = kind.entries((tuple)) {
+                              ${let [f] = d.fields {
+                                  if index == 0 {
+                                      self.0 = <${f.ty} as ::ssz_rs::Deserialize>::deserialize(encoding)?;
+                                      return Ok(());
+                                  }
+                              }}
+                          }}
+                          unreachable!()
+                      }
+                  }
+              }}
+
+              impl ${d.impl_generics} ::ssz_rs::Serialize for ${d.name}${d.type_generics} ${d.where_clause} {
+                  fn serialize(&self, buffer: &mut Vec<u8>) -> Result<usize, ::ssz_rs::SerializeError> {
+                      ${let [_] = kind.entries((named)) {
+                          let mut serializer = ::ssz_rs::__internal::Serializer::default();
+                          ${for f in d.fields { serializer.with_element(&self.${f.name})?; }}
+                          serializer.serialize(buffer)
+                      }}
+                      ${let [_] = kind.entries((tuple)) { ::ssz_rs::Serialize::serialize(&self.0, buffer) }}
+                      ${let [_] = kind.entries((enumeration)) {
+                          let mut selector = 0u8;
+                          ${for v in d.variants {
+                              ${let [] = v.fields {
+                                  if matches!(self, Self::None) {
+                                      return ::ssz_rs::Serialize::serialize(&selector, buffer);
+                                  }
+                              }}
+                              ${let [_] = v.fields {
+                                  if let Self::${v.name}(value) = self {
+                                      let tag = ::ssz_rs::Serialize::serialize(&selector, buffer)?;
+                                      let payload = ::ssz_rs::Serialize::serialize(value, buffer)?;
+                                      return Ok(tag + payload);
+                                  }
+                              }}
+                              selector += 1;
+                          }}
+                          unreachable!()
+                      }}
+                  }
+              }
+
+              impl ${d.impl_generics} ::ssz_rs::Deserialize for ${d.name}${d.type_generics} ${d.where_clause} {
+                  fn deserialize(encoding: &[u8]) -> Result<Self, ::ssz_rs::DeserializeError> {
+                      ${let [_] = kind.entries((tuple)) let [f] = d.fields {
+                          let mut value = Self::default();
+                          value.0 = <${f.ty} as ::ssz_rs::Deserialize>::deserialize(encoding)?;
+                          Ok(value)
+                      }}
+                      ${let [] = kind.entries((tuple)) { unimplemented!() }}
+                  }
+              }
+
+              impl ${d.impl_generics} ::ssz_rs::Sized for ${d.name}${d.type_generics} ${d.where_clause} {
+                  fn is_variable_size() -> bool {
+                      ${let [_] = kind.entries((enumeration)) { true }}
+                      ${let [] = kind.entries((enumeration)) {
+                          false ${for f in d.fields { || <${f.ty} as ::ssz_rs::Sized>::is_variable_size() }}
+                      }}
+                  }
+
+                  fn size_hint() -> usize {
+                      ${let [_] = kind.entries((enumeration)) { 0 }}
+                      ${let [] = kind.entries((enumeration)) {
+                          if Self::is_variable_size() { 0 } else {
+                              0 ${for f in d.fields { + <${f.ty} as ::ssz_rs::Sized>::size_hint() }}
+                          }
+                      }}
+                  }
+              }
+
+              impl ${d.impl_generics} ::ssz_rs::Merkleized for ${d.name}${d.type_generics} ${d.where_clause} {
+                  fn hash_tree_root(&mut self) -> Result<::ssz_rs::Node, ::ssz_rs::MerkleizationError> {
+                      ${let [_] = kind.entries((named)) {
+                          let mut chunks = Vec::new();
+                          ${for f in d.fields {
+                              let chunk = ::ssz_rs::Merkleized::hash_tree_root(&mut self.${f.name})?;
+                              chunks.extend_from_slice(chunk.as_ref());
+                          }}
+                          ::ssz_rs::__internal::merkleize(&chunks, None)
+                      }}
+                      ${let [_] = kind.entries((tuple)) {
+                          let chunk = ::ssz_rs::Merkleized::hash_tree_root(&mut self.0)?;
+                          ::ssz_rs::__internal::merkleize(chunk.as_ref(), None)
+                      }}
+                      ${let [_] = kind.entries((enumeration)) { unimplemented!() }}
+                  }
+              }
+
+              impl ${d.impl_generics} ::ssz_rs::SimpleSerialize for ${d.name}${d.type_generics} ${d.where_clause} {}
+          }}
+    };
+}

@@ -1,0 +1,77 @@
+macro_rules! StructOpt {
+    derive() ($s:struct_or_enum) => {
+        ${let kind = match s {
+            ($(#[$attr:meta])* $vis:vis struct $name:ident { $($fields:tt)* }) => { false };
+            ($(#[$attr:meta])* $vis:vis enum $name:ident { $($variants:tt)* }) => { true };
+            _ => {};
+        }
+          for kind in kind.entries(($subcommand:literal)) {
+              impl ::structopt::StructOpt for ${s.name} {
+                  fn clap<'a, 'b>() -> ::structopt::clap::App<'a, 'b> { unimplemented!() }
+                  fn from_clap(matches: &::structopt::clap::ArgMatches<'_>) -> Self { unimplemented!() }
+              }
+              impl ::structopt::StructOptInternal for ${s.name} {
+                  fn augment_clap<'a, 'b>(app: ::structopt::clap::App<'a, 'b>) -> ::structopt::clap::App<'a, 'b> {
+                      unimplemented!()
+                  }
+                  fn is_subcommand() -> bool { ${kind.subcommand} }
+                  ${let subcommand = match kind.subcommand {
+                      (true) => {
+                          fn from_subcommand<'a, 'b>(
+                              sub: (&'b str, ::std::option::Option<&'b ::structopt::clap::ArgMatches<'a>>),
+                          ) -> ::std::option::Option<Self> { unimplemented!() }
+                      };
+                      _ => {};
+                  } { $subcommand }}
+              }
+          }}
+    } reads {
+        ${for attr in s.attrs(#[structopt($($opts:tt)*)])
+          for opt in attr.opts.entries((rename_all_env = $value:literal)) {
+            note(${opt.head}, rename_all_env);
+        }}
+        ${let kind = match s {
+              ($(#[$attr:meta])* $vis:vis enum $name:ident $($rest:tt)*) => { enumeration };
+              _ => {};
+          }
+          let [_] = kind.entries((enumeration))
+          for v in s.variants
+          for attr in v.attrs(#[structopt($($opts:tt)*)]) {
+              ${for opt in attr.opts.entries((flatten)) { note(${opt.head}, flatten); }}
+              ${for opt in attr.opts.entries((external_subcommand)) { note(${opt.head}, external_subcommand); }}
+          }}
+        ${for f in s.all_fields for attr in f.attrs(#[structopt($($opts:tt)*)]) {
+            ${for opt in attr.opts.entries((parse($($modes:tt)*))) {
+                note(${opt.head}, parse);
+                ${for parser in opt.modes.entries(($mode:ident = $value:path))
+                  let reads = match parser.mode {
+                      (from_str) => { expr(${parser.value}); };
+                      (try_from_str) => { expr(${parser.value}); };
+                      (from_os_str) => { expr(${parser.value}); };
+                      (try_from_os_str) => { expr(${parser.value}); };
+                      (from_occurrences) => { expr(${parser.value}); };
+                      (from_flag) => { expr(${parser.value}); };
+                      _ => {};
+                  } { $reads }}
+            }}
+            ${for opt in attr.opts.entries((env), (env = $value:expr), (env($value:expr $(,)?))) {
+                note(${opt.head}, env, ::structopt::clap::Arg::env);
+            }}
+            ${for opt in attr.opts.entries((env = $value:expr), (env($value:expr $(,)?))) { expr(${opt.value}); }}
+            ${for opt in attr.opts.entries((long), (long = $value:expr), (long($value:expr $(,)?))) {
+                note(${opt.head}, long, ::structopt::clap::Arg::long);
+            }}
+            ${for opt in attr.opts.entries((short), (short = $value:expr), (short($value:expr $(,)?))) {
+                note(${opt.head}, short, ::structopt::clap::Arg::short);
+            }}
+            ${for opt in attr.opts.entries((flatten)) { note(${opt.head}, flatten); }}
+            ${for opt in attr.opts.entries((subcommand)) { note(${opt.head}, subcommand); }}
+            ${for opt in attr.opts.entries((skip), (skip = $value:expr)) { note(${opt.head}, skip); }}
+            ${for opt in attr.opts.entries((skip = $value:expr)) { expr(${opt.value}); }}
+            ${for opt in attr.opts.entries((default_value = $value:expr), (default_value($value:expr $(,)?))) {
+                note(${opt.head}, default_value, ::structopt::clap::Arg::default_value);
+                expr(${opt.value});
+            }}
+        }}
+    };
+}

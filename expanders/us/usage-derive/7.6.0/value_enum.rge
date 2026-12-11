@@ -1,0 +1,101 @@
+macro_rules! ValueEnum {
+    derive() ($owner:enum_item) => {
+        ${let crate_path = match owner.name {
+            _ => { ${for option in owner.options(usage, (crate = $path:path)) { ${option.path} }} };
+        }
+        let runtime = match crate_path {
+            ($path:path) => { $path };
+            _ => { ::usage_rs };
+        }
+        let generated = match owner.type_generics {
+            () => {
+                ${when none {
+                    for variant in owner.variants
+                    let shape = match variant {
+                        ($(#[$attr:meta])* $name:ident $(= $discriminant:expr)?) => {};
+                        _ => { invalid };
+                    }
+                    let [_] = shape.entries((invalid))
+                } {
+                    impl $runtime::argv::spec::ValueEnum for ${owner.name} {
+                        const CHOICES: &'static [&'static str] = ${let choices = match owner.name {
+                            _ => {
+                                ${when any {
+                                    for variant in owner.variants
+                                    let [] = variant.options(usage, (name = $word:literal))
+                                } { panic!() }}
+                                ${when none {
+                                    for variant in owner.variants
+                                    let [] = variant.options(usage, (name = $word:literal))
+                                } {
+                                    &[${for variant in owner.variants {
+                                        ${let [] = variant.options(usage, (hide $(= true)?))
+                                          for word in variant.options(usage, (name = $literal:literal)) { ${word.literal}, }}
+                                        ${for word in variant.options(usage, (visible_alias = $literal:literal)) { ${word.literal}, }}
+                                    }}]
+                                }}
+                            };
+                        } { $choices }};
+
+                        const IGNORE_CASE: bool = ${let mode = match owner.name {
+                            _ => {
+                                ${when any { for option in owner.options(usage, (ignore_case $(= true)?)) } { true }}
+                                ${when none { for option in owner.options(usage, (ignore_case $(= true)?)) } { false }}
+                            };
+                        } { $mode }};
+
+                        fn from_choice(value: &str) -> ::std::option::Option<Self> {
+                            ${for variant in owner.variants
+                              for attr in variant.attrs(#[usage($($args:tt)*)])
+                              for word in attr.args.entries((name = $literal:literal), (alias = $literal:literal), (visible_alias = $literal:literal)) {
+                                  if value == ${word.literal} || Self::IGNORE_CASE && value.eq_ignore_ascii_case(${word.literal}) {
+                                      return ::std::option::Option::Some(Self::${variant.name});
+                                  }
+                              }}
+                            ${let complete = match owner.name {
+                                _ => {
+                                    ${when none {
+                                        for variant in owner.variants
+                                        let [] = variant.options(usage, (name = $word:literal))
+                                    }
+                                    when none {
+                                        for variant in owner.variants
+                                        for option in variant.options(usage, (aliases = [$($words:tt)*]))
+                                    }
+                                    when none {
+                                        for variant in owner.variants
+                                        for option in variant.options(usage, (visible_aliases = [$($words:tt)*]))
+                                    } { yes }}
+                                };
+                            }
+                            let fallback = match complete {
+                                (yes) => { ::std::option::Option::None };
+                                _ => { unimplemented!() };
+                            } { $fallback }}
+                        }
+                    }
+                }}
+            };
+            _ => {};
+        } { $generated }}
+    } reads {
+        ${
+          for attr in owner.attrs(#[usage($($args:tt)*)])
+          for option in attr.args.entries(($name:ident $(= $value:expr)?), ($name:ident($($args:tt)*)))
+          let read = match option.name {
+              (crate) => { note(${option.name}, crate_path); };
+              (ignore_case) => { note(${option.name}, ignore_case); };
+              _ => {};
+          } { $read }}
+        ${for variant in owner.variants
+          for attr in variant.attrs(#[usage($($args:tt)*)])
+          for option in attr.args.entries(($name:ident $(= $value:expr)?), ($name:ident($($args:tt)*)))
+          let read = match option.name {
+              (alias) => { note(${option.name}, alias); };
+              (hide) => { note(${option.name}, hide); };
+              (name) => { note(${option.name}, name); };
+              (visible_alias) => { note(${option.name}, visible_alias); };
+              _ => {};
+          } { $read }}
+    };
+}

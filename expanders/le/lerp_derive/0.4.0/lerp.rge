@@ -1,0 +1,104 @@
+macro_rules! Lerp {
+    derive() ($d:named_struct) => {
+        ${let owner = match d.impl_generics {
+              () => { supported };
+              _ => {};
+          }
+          let [_] = owner.entries((supported))
+          when none {
+              for field in d.fields
+              for attr in field.attrs(lerp)
+              let [] = field.attrs(#[lerp($option:ident $(,)? )])
+          }
+          when none {
+              for field in d.fields
+              for attr in field.attrs(#[lerp($option:ident $(,)? )])
+              let [] = attr.option.entries((skip), (ignore), (f32), (f64))
+          }
+          when none {
+              for field in d.fields
+              let [] = field.options(lerp, (skip))
+              let [] = field.options(lerp, (ignore))
+              let supported = match field.ty {
+                  ($ty:path) => { supported };
+                  _ => {};
+              }
+              let [] = supported.entries((supported))
+          }
+          {
+              #[automatically_derived]
+              impl<F: ::lerp::num_traits::Float> Lerp<F> for ${d.name} {
+                  fn lerp(self, other: Self, t: F) -> Self {
+                      Self {
+                          ${for field in d.fields {
+                              ${field.name}:
+                              ${let skipped = match field.name {
+                                    _ => {
+                                        ${for attr in field.attrs(#[lerp($option:ident $(,)? )])
+                                          for option in attr.option.entries((skip), (ignore))
+                                          { skipped }}
+                                    };
+                                }
+                                let cast_type = match field.name {
+                                    _ => {
+                                        ${for attr in field.attrs(#[lerp($option:ident $(,)? )])
+                                          for option in attr.option.entries((f32), (f64))
+                                          { ${attr.option} }}
+                                        ${let [] = field.attrs(lerp)
+                                          let ty = match field.ty {
+                                              (f32) => { f32 };
+                                              (f64) => { f64 };
+                                              _ => {};
+                                          }
+                                          { ${ty} }}
+                                    };
+                                }
+                                {
+                                    ${when any { for skip in skipped.entries((skipped)) } { self.${field.name} }}
+                                    ${when none { for skip in skipped.entries((skipped)) } {
+                                        self.${field.name}.lerp(other.${field.name},
+                                            ${when any { for cast in cast_type.entries((f32), (f64)) } {
+                                                ::lerp::num_traits::cast::<_, ${cast_type}>(t)
+                                                    .unwrap_or_else(|| panic!("invalid interpolation amount"))
+                                            }}
+                                            ${when none { for cast in cast_type.entries((f32), (f64)) } { t }}
+                                        )
+                                    }}
+                                }},
+                          }}
+                      }
+                  }
+              }
+          }}
+    } reads {
+        ${for field in d.fields
+          for attr in field.attrs(#[lerp($($args:tt)*)]) {
+              ${for opt in attr.args.entries((skip), (ignore)) { note(${opt.head}, skip); }}
+              ${for opt in attr.args.entries((f32), (f64)) { note(${opt.head}, cast); }}
+          }}
+    };
+
+    derive() ($d:tuple_struct) => {
+        ${let owner = match d.impl_generics { () => { supported }; _ => {}; }
+          let [_] = owner.entries((supported))
+          when any { for field in d.fields }
+          when none {
+              for field in d.fields
+              let [] = field.options(lerp, (skip))
+              let [] = field.options(lerp, (ignore))
+              let shape = match field.ty { ($ty:path) => { supported }; _ => {}; }
+              let [] = shape.entries((supported))
+          } {
+              #[automatically_derived]
+              impl<F: ::lerp::num_traits::Float> Lerp<F> for ${d.name} {
+                  fn lerp(self, other: Self, t: F) -> Self { unimplemented!() }
+              }
+          }}
+    } reads {
+        ${for field in d.fields
+          for attr in field.attrs(#[lerp($($args:tt)*)]) {
+              ${for opt in attr.args.entries((skip), (ignore)) { note(${opt.head}, skip); }}
+              ${for opt in attr.args.entries((f32), (f64)) { note(${opt.head}, cast); }}
+          }}
+    };
+}

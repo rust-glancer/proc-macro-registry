@@ -1,0 +1,233 @@
+macro_rules! Versionize {
+    derive() ($d:named_struct) => {
+        ${let plain = match d.impl_generics { () => { supported }; _ => {}; }
+          let [_] = plain.entries((supported))
+          when none {
+              for field in d.fields
+              let shape = match field.ty { ($ty:path) => { supported }; _ => {}; }
+              let [] = shape.entries((supported))
+          }
+          let version_check = match d.name {
+              _ => {
+                  let version = version_map.get_type_version(app_version, <Self as Versionize>::type_id());
+                  if version == 0 || version > <Self as Versionize>::version() {
+                      panic!("Unknown {:?} version {}.", <Self as Versionize>::type_id(), version);
+                  }
+              };
+          }
+          let direct_fields = match d.name {
+              _ => {
+                  ${when none {
+                      for field in d.fields
+                      for attr in field.attrs(#[version($($args:tt)*)])
+                      for opt in attr.args.entries((default_fn = $f:literal), (ser_fn = $f:literal), (de_fn = $f:literal))
+                  } { representable }}
+              };
+          }
+          {
+              impl Versionize for ${d.name} {
+                  fn serialize<W: std::io::Write>(
+                      &self,
+                      writer: &mut W,
+                      version_map: &VersionMap,
+                      app_version: u16,
+                  ) -> VersionizeResult<()> {
+                      ${let [_] = direct_fields.entries((representable)) {
+                          ${version_check}
+                          let copy_of_self = self.clone();
+                          ${for field in d.fields
+                            let start = match field.name {
+                                _ => {
+                                    ${let [] = field.options(version, (start = $value:literal)) { 1 }}
+                                    ${let [rule] = field.options(version, (start = $value:literal)) { ${rule.value} }}
+                                };
+                            }
+                            let end = match field.name {
+                                _ => {
+                                    ${let [] = field.options(version, (end = $value:literal)) { 0 }}
+                                    ${let [rule] = field.options(version, (end = $value:literal)) { ${rule.value} }}
+                                };
+                            }
+                            {
+                                if version >= ${start} && (${end} == 0 || version < ${end}) {
+                                    Versionize::serialize(&copy_of_self.${field.name}, writer, version_map, app_version)?;
+                                }
+                            }}
+                          Ok(())
+                      }}
+                      ${let [] = direct_fields.entries((representable)) { unimplemented!() }}
+                  }
+
+                  fn deserialize<R: std::io::Read>(
+                      mut reader: &mut R,
+                      version_map: &VersionMap,
+                      app_version: u16,
+                  ) -> VersionizeResult<Self> {
+                      ${let [_] = direct_fields.entries((representable)) {
+                          ${version_check}
+                          Ok(Self {
+                              ${for field in d.fields
+                                let versioned = match field.name {
+                                    _ => {
+                                        ${when any {
+                                            for attr in field.attrs(#[version($($args:tt)*)])
+                                            for opt in attr.args.entries((start = $value:literal), (end = $value:literal))
+                                        } { versioned }}
+                                    };
+                                }
+                                let start = match field.name {
+                                    _ => {
+                                        ${let [] = field.options(version, (start = $value:literal)) { 1 }}
+                                        ${let [rule] = field.options(version, (start = $value:literal)) { ${rule.value} }}
+                                    };
+                                }
+                                let end = match field.name {
+                                    _ => {
+                                        ${let [] = field.options(version, (end = $value:literal)) { 0 }}
+                                        ${let [rule] = field.options(version, (end = $value:literal)) { ${rule.value} }}
+                                    };
+                                }
+                                {
+                                    ${field.name}:
+                                    ${let [] = versioned.entries((versioned)) {
+                                        <${field.ty} as Versionize>::deserialize(&mut reader, version_map, app_version)?
+                                    }}
+                                    ${let [_] = versioned.entries((versioned)) {
+                                        if version >= ${start} && (${end} == 0 || version < ${end}) {
+                                            <${field.ty} as Versionize>::deserialize(&mut reader, version_map, app_version)?
+                                        } else {
+                                            Default::default()
+                                        }
+                                    }},
+                                }}
+                          })
+                      }}
+                      ${let [] = direct_fields.entries((representable)) { unimplemented!() }}
+                  }
+
+                  fn version() -> u16 {
+                      let mut version = 0u16;
+                      ${for field in d.fields {
+                          version = version.max(
+                              ${let [] = field.options(version, (start = $value:literal)) { 1 }}
+                              ${let [rule] = field.options(version, (start = $value:literal)) { ${rule.value} }},
+                          );
+                          ${for rule in field.options(version, (end = $value:literal)) {
+                              version = version.max(${rule.value});
+                          }}
+                      }}
+                      version
+                  }
+              }
+          }}
+    } reads {
+        ${for field in d.fields for attr in field.attrs(#[version($($args:tt)*)]) {
+            ${for opt in attr.args.entries((start = $value:literal)) { note(${opt.head}, start); }}
+            ${for opt in attr.args.entries((end = $value:literal)) { note(${opt.head}, end); }}
+            ${for opt in attr.args.entries((default_fn = $value:literal)) { note(${opt.head}, default_fn); }}
+            ${for opt in attr.args.entries((ser_fn = $value:literal)) { note(${opt.head}, ser_fn); }}
+            ${for opt in attr.args.entries((de_fn = $value:literal)) { note(${opt.head}, de_fn); }}
+        }}
+    };
+
+    derive() ($d:enum_item) => {
+        ${when any { for variant in d.variants }
+          let plain = match d.impl_generics { () => { supported }; _ => {}; }
+          let [_] = plain.entries((supported))
+          when none {
+              for v in d.variants
+              let shape = match v {
+                  ($(#[$attr:meta])* $name:ident $(= $value:expr)?) => { supported };
+                  ($(#[$attr:meta])* $name:ident($ty:ty $(,)?)) => { supported };
+                  _ => {};
+              }
+              let [] = shape.entries((supported))
+          }
+          let unversioned = match d.name {
+              _ => {
+                  ${when none {
+                      for variant in d.variants
+                      for attr in variant.attrs(version)
+                  } { representable }}
+              };
+          }
+          {
+              impl Versionize for ${d.name} {
+                  fn serialize<W: std::io::Write>(
+                      &self,
+                      writer: &mut W,
+                      version_map: &VersionMap,
+                      app_version: u16,
+                  ) -> VersionizeResult<()> {
+                      ${let [_] = unversioned.entries((representable)) {
+                          if version_map.get_type_version(app_version, <Self as Versionize>::type_id()) != 1 {
+                              panic!("Unknown {:?} version.", <Self as Versionize>::type_id());
+                          }
+                          #[repr(u32)]
+                          enum Index { ${for v in d.variants { ${v.name}, }} }
+                          match self {
+                              ${for v in d.variants
+                                let arm = match v {
+                                    ($(#[$attr:meta])* $name:ident($ty:ty $(,)?)) => {
+                                        Self::${v.name}(data) => {
+                                            Versionize::serialize(&(Index::${v.name} as u32), writer, version_map, app_version)?;
+                                            Versionize::serialize(data, writer, version_map, app_version)?;
+                                        },
+                                    };
+                                    _ => {
+                                        Self::${v.name} => {
+                                            Versionize::serialize(&(Index::${v.name} as u32), writer, version_map, app_version)?;
+                                        },
+                                    };
+                                }
+                                { ${arm} }}
+                          }
+                          Ok(())
+                      }}
+                      ${let [] = unversioned.entries((representable)) { unimplemented!() }}
+                  }
+
+                  fn deserialize<R: std::io::Read>(
+                      mut reader: &mut R,
+                      version_map: &VersionMap,
+                      app_version: u16,
+                  ) -> VersionizeResult<Self> {
+                      #[repr(u32)]
+                      enum Index { ${for v in d.variants { ${v.name}, }} }
+                      let index = <u32 as Versionize>::deserialize(&mut reader, version_map, app_version)?;
+                      match index {
+                          ${for v in d.variants
+                            let value = match v {
+                                ($(#[$attr:meta])* $name:ident($ty:ty $(,)?)) => {
+                                    Self::${v.name}(<$ty as Versionize>::deserialize(&mut reader, version_map, app_version)?)
+                                };
+                                _ => { Self::${v.name} };
+                            }
+                            { index if index == Index::${v.name} as u32 => Ok(${value}), }}
+                          other => Err(VersionizeError::Deserialize(format!("Unknown variant_index {}", other))),
+                      }
+                  }
+
+                  fn version() -> u16 {
+                      let mut version = 0u16;
+                      ${for variant in d.variants {
+                          version = version.max(
+                              ${let [] = variant.options(version, (start = $value:literal)) { 1 }}
+                              ${let [rule] = variant.options(version, (start = $value:literal)) { ${rule.value} }},
+                          );
+                          ${for rule in variant.options(version, (end = $value:literal)) {
+                              version = version.max(${rule.value});
+                          }}
+                      }}
+                      version
+                  }
+              }
+          }}
+    } reads {
+        ${for variant in d.variants for attr in variant.attrs(#[version($($args:tt)*)]) {
+            ${for opt in attr.args.entries((start = $value:literal)) { note(${opt.head}, start); }}
+            ${for opt in attr.args.entries((end = $value:literal)) { note(${opt.head}, end); }}
+            ${for opt in attr.args.entries((default_fn = $value:literal)) { note(${opt.head}, default_fn); }}
+        }}
+    };
+}

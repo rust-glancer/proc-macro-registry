@@ -1,0 +1,140 @@
+macro_rules! VennDB {
+    derive() ($d:named_struct) => {
+        ${let generics = match d.impl_generics { () => { (plain) }; _ => {}; }
+          let [plain] = generics.entries(((plain)))
+          when none {
+              for attr in d.attrs(#[venndb($($opts:tt)*)])
+              for opt in attr.opts.entries((name = $name:literal), (validator = $validator:path))
+          }
+          when none {
+              for field in d.fields
+              when none { for skip in field.options(venndb, (skip)) }
+              for attr in field.attrs(#[venndb($($opts:tt)*)])
+              for opt in attr.opts.entries((key), (key = $function:path))
+          }
+          {
+              #[derive(Debug, Default)]
+              ${d.vis} struct ${concat(${d.name}, DB)} {
+                  rows: Vec<${d.name}>,
+              }
+
+              impl ${concat(${d.name}, DB)} {
+                  ${d.vis} fn new() -> Self { Self::default() }
+                  ${d.vis} fn with_capacity(capacity: usize) -> Self { Self { rows: Vec::with_capacity(capacity) } }
+                  ${d.vis} fn from_rows(rows: Vec<${d.name}>) -> Self { ::core::unimplemented!() }
+                  ${d.vis} fn from_iter<I, Item>(iter: I) -> Self
+                  where I: IntoIterator<Item = Item>, Item: Into<${d.name}> {
+                      Self::from_rows(iter.into_iter().map(Into::into).collect())
+                  }
+                  ${d.vis} fn len(&self) -> usize { self.rows.len() }
+                  ${d.vis} fn capacity(&self) -> usize { self.rows.capacity() }
+                  ${d.vis} fn is_empty(&self) -> bool { self.rows.is_empty() }
+                  ${d.vis} fn get(&self, index: usize) -> Option<&${d.name}> { self.rows.get(index) }
+                  ${d.vis} fn iter(&self) -> impl Iterator<Item = &${d.name}> { self.rows.iter() }
+                  ${d.vis} fn append(&mut self, data: impl Into<${d.name}>) { ::core::unimplemented!() }
+                  ${d.vis} fn extend<I, Item>(&mut self, iter: I)
+                  where I: IntoIterator<Item = Item>, Item: Into<${d.name}> {
+                      ::core::unimplemented!()
+                  }
+                  ${d.vis} fn into_rows(self) -> Vec<${d.name}> { self.rows }
+                  ${d.vis} fn column(&self, predicate: impl FnMut(&${d.name}) -> bool) -> ::venndb::RowSet {
+                      ::core::unimplemented!()
+                  }
+                  ${d.vis} fn query(&self) -> ${concat(${d.name}, DBQuery)}<'_> { ::core::unimplemented!() }
+                  ${d.vis} fn shrink_to_fit(&mut self) { self.rows.shrink_to_fit(); }
+              }
+
+              #[derive(Debug)]
+              ${d.vis} struct ${concat(${d.name}, DBQuery)}<'a> {
+                  db: &'a ${concat(${d.name}, DB)},
+                  plan: ::venndb::Plan<'a>,
+              }
+
+              impl<'a> ${concat(${d.name}, DBQuery)}<'a> {
+                  ${for field in d.fields
+                    when none { for attr in field.options(venndb, (skip)) }
+                    let boolean = match field.ty {
+                        (bool) => { (bool) };
+                        (Option<bool>) => { (bool) };
+                        _ => {};
+                    }
+                    {
+                        ${let [enabled] = boolean.entries(((bool))) {
+                            ${d.vis} fn ${field.name}(&mut self, value: bool) -> &mut Self {
+                                ::core::unimplemented!()
+                            }
+                        }}
+                        ${let [] = boolean.entries(((bool)))
+                          when any { for attr in field.options(venndb, (filter)) }
+                          when none {
+                              for a in field.attrs(#[venndb($($opts:tt)*)])
+                              for opt in a.opts.entries((set), (members = $extract:path), (item = $ty:ty))
+                          }
+                          let field_ty = match field.ty.last_segment {
+                              (Option<$t:ty>) => { $t };
+                              _ => { ${field.ty} };
+                          }
+                          {
+                              ${d.vis} fn ${field.name}(&mut self, value: impl Into<$field_ty>) -> &mut Self {
+                                  ::core::unimplemented!()
+                              }
+
+                              ${d.vis} fn ${concat(${field.name}, _ref)}<Q>(&mut self, value: &Q) -> &mut Self
+                              where $field_ty: ::std::borrow::Borrow<Q>, Q: ::std::hash::Hash + Eq + ?Sized {
+                                  ::core::unimplemented!()
+                              }
+
+                              ${d.vis} fn ${concat(${field.name}, _where)}(&mut self, predicate: impl FnMut(&$field_ty) -> bool) -> &mut Self {
+                                  ::core::unimplemented!()
+                              }
+                          }}
+                    }}
+
+                  ${d.vis} fn and(&mut self, filter: ::venndb::Filter<'a>) -> &mut Self { ::core::unimplemented!() }
+                  ${d.vis} fn reset(&mut self) -> &mut Self { ::core::unimplemented!() }
+                  ${d.vis} fn any(&self) -> Option<&'a ${d.name}> { ::core::unimplemented!() }
+                  ${d.vis} fn any_where(&self, predicate: impl FnMut(&${d.name}) -> bool) -> Option<&'a ${d.name}> {
+                      ::core::unimplemented!()
+                  }
+                  ${d.vis} fn execute(&self) -> Option<${concat(${d.name}, DBQueryResult)}<'a>> {
+                      ::core::unimplemented!()
+                  }
+              }
+
+              #[derive(Debug)]
+              ${d.vis} struct ${concat(${d.name}, DBQueryResult)}<'a> {
+                  rows: &'a [${d.name}],
+                  matches: ::venndb::Matches<'a>,
+              }
+
+              impl<'a> ${concat(${d.name}, DBQueryResult)}<'a> {
+                  ${d.vis} fn len(&self) -> usize { self.matches.len() }
+                  ${d.vis} fn first(&self) -> &'a ${d.name} { &self.rows[self.matches.first()] }
+                  ${d.vis} fn any(&self) -> &'a ${d.name} { &self.rows[self.matches.random()] }
+                  ${d.vis} fn iter(&self) -> impl Iterator<Item = &'a ${d.name}> + '_ {
+                      self.matches.iter().map(|index| &self.rows[index])
+                  }
+              }
+          }}
+    } reads {
+        ${for attr in d.attrs(#[venndb($($opts:tt)*)])
+          for opt in attr.opts.entries((name = $name:literal), (validator = $validator:path))
+          let help = match opt.head {
+              (name) => { note(${opt.head}, name); };
+              (validator) => { note(${opt.head}, validator); expr(${opt.validator}); };
+              _ => {};
+          }
+          { $help }}
+
+        ${for field in d.fields
+          for attr in field.attrs(#[venndb($($opts:tt)*)])
+          for opt in attr.opts.entries((filter), (skip), (key), (key = $path:path))
+          let help = match opt.head {
+              (filter) => { note(${opt.head}, filter); };
+              (skip) => { note(${opt.head}, skip); };
+              (key) => { note(${opt.head}, key); };
+              _ => {};
+          }
+          { $help }}
+    };
+}

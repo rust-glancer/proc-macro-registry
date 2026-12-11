@@ -1,0 +1,33 @@
+macro_rules! db_test {
+    attr($($args:tt)*)
+    ($(#[$attrs:meta])* $vis:vis async fn $name:ident () $(-> $ret:ty)? $body:block) => {
+        #[test]
+        fn $name() {
+            let rt = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .expect("create Tokio runtime");
+
+            let test_result = rt.block_on(async {
+                static SQLX_POSTGRES_POOL: ::std::sync::LazyLock<saps::sqlx::Pool<saps::sqlx::Postgres>> =
+                    ::std::sync::LazyLock::new(|| unimplemented!());
+
+                #[derive(Clone, Debug)]
+                struct TestDbHandle;
+
+                impl saps::dal::connections::YieldPostGresPool for TestDbHandle {
+                    fn yield_pool() -> &'static saps::sqlx::Pool<saps::sqlx::Postgres> {
+                        &*SQLX_POSTGRES_POOL
+                    }
+                }
+
+                let handle = tokio::spawn(async {
+                    let pool: &saps::sqlx::Pool<saps::sqlx::Postgres> = &*SQLX_POSTGRES_POOL;
+                    $body
+                });
+                handle.await
+            });
+            test_result.unwrap();
+        }
+    };
+}

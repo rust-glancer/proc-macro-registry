@@ -1,0 +1,55 @@
+macro_rules! Defaulted {
+    derive() ($s:named_struct) => {
+        ${let generic = match s.impl_generics { () => { simple }; _ => {}; }
+          let [_] = generic.entries((simple)) {
+            impl ::defaulted::Defaulted for ${s.name} {
+                fn is_defaulted(&self) -> bool {
+                    true
+                    ${for field in s.fields let [] = field.options(defaulted, (ignore)) {
+                        ${let [] = field.attrs(defaulted) { && ::defaulted::Defaulted::is_defaulted(&self.${field.name}) }}
+                        ${for opt in field.options(defaulted, (default = $value:expr)) { && self.${field.name} == ${opt.value} }}
+                        ${for opt in field.options(defaulted, (default_ref = $value:expr)) { && self.${field.name} == ${opt.value} }}
+                        ${for opt in field.options(defaulted, (with = $predicate:expr)) { && (${opt.predicate})(&self.${field.name}) }}
+                    }}
+                }
+            }
+
+            ${let [_] = s.options(defaulted, (Default)) {
+                impl ::core::default::Default for ${s.name} {
+                    fn default() -> Self {
+                        Self {
+                            ${for field in s.fields
+                              let value = match field {
+                                  _ => {
+                                      ${for opt in field.options(defaulted, (default = $value:expr)) { ${opt.value} }}
+                                      ${for opt in field.options(defaulted, (default_ref = $value:expr)) { ::defaulted::__private::ToOwned::to_owned(${opt.value}) }}
+                                      ${let [] = field.options(defaulted, (default = $value:expr))
+                                        let [] = field.options(defaulted, (default_ref = $value:expr)) {
+                                          <${field.ty} as ::core::default::Default>::default()
+                                      }}
+                                  };
+                              } {
+                                ${field.name}: $value,
+                            }}
+                        }
+                    }
+                }
+            }}
+        }}
+    };
+
+    derive() ($e:enum_item) => {
+        ${for variant in e.variants let [] = variant.fields
+          when any {
+              let [_] = variant.attrs(#[defaulted])
+          } {
+            impl ${e.impl_generics} ::defaulted::Defaulted
+                for ${e.name}${e.type_generics} ${e.where_clause}
+            {
+                fn is_defaulted(&self) -> bool {
+                    ::core::matches!(self, Self::${variant.name})
+                }
+            }
+        }}
+    };
+}

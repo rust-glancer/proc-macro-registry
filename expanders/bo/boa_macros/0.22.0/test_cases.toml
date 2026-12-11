@@ -1,0 +1,101 @@
+version = "0.22.0"
+
+[[case]]
+export = "Finalize"
+name = "Finalize preserves owner generics with no added trait bound"
+input = "struct Native<T>(T);"
+contains = ["impl<T>::boa_gc::FinalizeforNative<T>"]
+
+[[case]]
+export = "JsData"
+name = "JsData implements the native object marker through boa_engine"
+input = "enum Native<T> where T: Clone { Value(T), Empty }"
+contains = ["impl<T>::boa_engine::JsDataforNative<T>whereT:Clone"]
+
+[[case]]
+export = "Trace"
+name = "ordinary tracing exposes its unsafe trait and destructor"
+input = "struct Native(#[unsafe_ignore_trace] u32);"
+contains = ["unsafeimpl::boa_gc::TraceforNative", "unsafefntrace(&self,tracer:&mut::boa_gc::Tracer)", "unsafefntrace_non_roots(&self)", "fnrun_finalizer(&self)", "impl::core::ops::DropforNative"]
+notes = ["ignore_trace unsafe_ignore_trace"]
+
+[[case]]
+export = "Trace"
+name = "empty tracing requires Copy and does not generate a destructor"
+input = "#[boa_gc(empty_trace)] struct Native;"
+contains = ["unsafeimpl::boa_gc::TraceforNativewhereSelf:Copy"]
+excludes = ["impl::core::ops::DropforNative"]
+notes = ["empty_trace empty_trace"]
+
+[[case]]
+export = "Trace"
+name = "the no-drop option still implements Trace"
+input = "#[boa_gc(unsafe_no_drop)] struct Native(u32);"
+contains = ["unsafeimpl::boa_gc::TraceforNative"]
+excludes = ["impl::core::ops::DropforNative", "whereSelf:Copy"]
+notes = ["unsafe_no_drop unsafe_no_drop"]
+
+[[case]]
+export = "TryFromJs"
+name = "concrete named fields expose a JsResult<Self> conversion and hook"
+input = 'struct Point { #[boa(from_js_with = "convert", rename = "xValue")] x: i32 }'
+contains = ["::boa_engine::value::TryFromJsforPoint", "->::boa_engine::JsResult<Self>"]
+reads = ['value "convert"']
+notes = ["rename rename", "hook from_js_with"]
+
+[[case]]
+export = "TryIntoJs"
+name = "skipped field does not read its conversion hook"
+input = '#[boa(rename_all = "camelCase")] struct Point { #[boa(skip, into_js_with = "convert")] x: i32 }'
+contains = ["::boa_engine::value::TryIntoJsforPoint", "->::boa_engine::JsResult<::boa_engine::JsValue>"]
+notes = ["rename_all rename_all", "skip skip"]
+
+[[case]]
+export = "TryFromJs"
+name = "tuple structs do not derive TryFromJs"
+input = "struct Point(i32);"
+miss = true
+
+[[case]]
+export = "js_str"
+name = "JavaScript string view borrows static data"
+input = '"🐻"'
+contains = ["::boa_engine::string::JsStr<'static>"]
+
+[[case]]
+export = "utf16"
+name = "UTF-16 output is a slice of u16 code units"
+input = '"abc"'
+contains = ["&'static[u16]"]
+
+[[case]]
+export = "js_object"
+name = "computed object key and value are Rust references"
+input = "{ [key]: item }, ctx"
+contains = ["->::boa_engine::JsObject", "result(ctx)"]
+reads = ["expr key", "expr item"]
+
+[[case]]
+export = "js_value"
+name = "an array of Rust expressions becomes a JsValue"
+input = "[store.value(), count], ctx"
+contains = ["->::boa_engine::JsValue", "result(ctx)"]
+reads = ["expr store.value()", "expr count"]
+
+[[case]]
+export = "boa_class"
+name = "the class impl adds trait constructors and preserves written methods"
+input = "impl Wrapper { fn answer(&self) -> i32 { 42 } }"
+contains = ["fnanswer(&self)->i32{42}", "implboa_engine::class::ClassforWrapper", "fndata_constructor", "constNAME:&'staticstr"]
+
+[[case]]
+export = "boa_module"
+name = "inline module keeps its constant and exposes native module helpers"
+input = "mod builtin { pub const VALUE: i32 = 42; }"
+contains = ["pubconstVALUE:i32=42;", "fnboa_register", "fnboa_module", "->boa_engine::Module"]
+
+[[case]]
+export = "js_value"
+name = "an array needs a Boa context"
+input = "[item]"
+unknown = true

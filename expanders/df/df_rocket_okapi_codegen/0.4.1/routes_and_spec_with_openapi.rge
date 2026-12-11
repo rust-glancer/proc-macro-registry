@@ -1,0 +1,44 @@
+macro_rules! routes_and_spec_with_openapi {
+    ($($route:ident),* $(,)?) => {{
+        let settings = ::df_rocket_okapi::settings::OpenApiSettings::new();
+        let mut generator = ::df_rocket_okapi::r#gen::OpenApiGenerator::new(settings.clone());
+        $(
+            ${concat(okapi_add_operation_for_, $route, _)}(&mut generator, stringify!($route).to_owned())
+                .expect("Could not generate OpenAPI operation");
+        )*
+        let mut spec = generator.into_openapi();
+        let mut info = ::okapi::openapi3::Info {
+            title: APPLICATION_NAME.to_string(),
+            version: env!("CARGO_PKG_VERSION").to_owned(),
+            description: Some(APPLICATION_DESCRIPTION.to_string()),
+            ..Default::default()
+        };
+        if !env!("CARGO_PKG_REPOSITORY").is_empty() {
+            info.contact = Some(::okapi::openapi3::Contact {
+                name: Some("Repository".to_owned()),
+                url: Some(env!("CARGO_PKG_REPOSITORY").to_owned()),
+                ..Default::default()
+            });
+        }
+        if !env!("CARGO_PKG_HOMEPAGE").is_empty() {
+            info.contact = Some(::okapi::openapi3::Contact {
+                name: Some("Homepage".to_owned()),
+                url: Some(env!("CARGO_PKG_HOMEPAGE").to_owned()),
+                ..Default::default()
+            });
+        }
+        info.license = Some(::okapi::openapi3::License {
+            name: APPLICATION_LICENSE.to_string(),
+            url: Some(APPLICATION_LICENSE_URL.to_string()),
+            ..Default::default()
+        });
+        spec.info = info;
+        spec.external_docs = Some(::okapi::openapi3::ExternalDocs {
+            description: Some(APPLICATION_DOCS_NAME.to_string()),
+            url: APPLICATION_DOCS_URL.to_string(),
+        });
+        let mut routes = ::rocket::routes![$($route),*];
+        routes.push(::df_rocket_okapi::handlers::OpenApiHandler::new(spec.clone()).into_route(&settings.json_path));
+        (spec, routes)
+    }};
+}

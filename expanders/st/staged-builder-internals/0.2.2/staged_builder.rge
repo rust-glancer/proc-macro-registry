@@ -1,0 +1,88 @@
+macro_rules! staged_builder {
+    attr($($args:tt)*) ($d:named_struct) => {
+        $d
+
+        // The ordinary module name and required stage names need case conversion.
+        ${let form = match d.impl_generics { () => { nongeneric }; _ => {}; }
+        let [_] = form.entries((nongeneric))
+        when any { for inline in d.options(builder, (inline)) }
+        when none { for option in d.options(builder, (validate)) }
+        when none { for option in d.options(builder, (builder = $name:ident)) }
+        when none { for option in d.options(builder, (complete = $name:ident)) }
+        when none {
+            for f in d.fields
+            when none { for default in f.options(builder, (default)) }
+            when none { for default in f.options(builder, (default = $value:expr)) }
+        }
+        when none {
+            for f in d.fields
+            for mode in f.attrs(#[builder($($options:tt)*)])
+            for option in mode.options.entries((custom($($value:tt)*)), (list($($value:tt)*)), (set($($value:tt)*)), (map($($value:tt)*)))
+        }
+        {
+            impl ${d.name} {
+                ${d.vis} fn builder() -> Builder<Complete> { Default::default() }
+            }
+
+            ${d.vis} struct Builder<T>(T);
+
+            ${d.vis} struct Complete {
+                ${for f in d.fields { ${f.name}: ${f.ty}, }}
+            }
+
+            impl ::core::default::Default for Builder<Complete> {
+                fn default() -> Self {
+                    Self(Complete {
+                        ${for f in d.fields {
+                            ${for default in f.options(builder, (default)) {
+                                ${f.name}: ::core::default::Default::default(),
+                            }}
+                            ${for default in f.options(builder, (default = $value:expr)) {
+                                ${f.name}: ${default.value},
+                            }}
+                        }}
+                    })
+                }
+            }
+
+            impl Builder<Complete> {
+                ${for f in d.fields {
+                    ${when none { for into in f.options(builder, (into)) } {
+                        pub fn ${f.name}(mut self, value: ${f.ty}) -> Self {
+                            self.0.${f.name} = value;
+                            self
+                        }
+                    }}
+                    ${when any { for into in f.options(builder, (into)) } {
+                        pub fn ${f.name}(mut self, value: impl ::core::convert::Into<${f.ty}>) -> Self {
+                            self.0.${f.name} = value.into();
+                            self
+                        }
+                    }}
+                }}
+
+                pub fn build(self) -> ${d.name} {
+                    ${d.name} { ${for f in d.fields { ${f.name}: self.0.${f.name}, }} }
+                }
+            }
+        }}
+    } reads {
+        ${for f in d.fields
+          for helper in f.attrs(#[builder($($options:tt)*)])
+          for option in helper.options.entries((default = $value:expr), (default), (into), (stage = $name:ident))
+          {
+              ${let default = match option.head { (default) => { default }; _ => {}; }
+                let [_] = default.entries((default))
+                { note(${option.head}, default); }}
+              ${let into = match option.head { (into) => { into }; _ => {}; }
+                let [_] = into.entries((into))
+                { note(${option.head}, into); }}
+              ${let stage = match option.head { (stage) => { stage }; _ => {}; }
+                let [_] = stage.entries((stage))
+                { note(${option.head}, stage); }}
+          }}
+        ${for f in d.fields for default in f.options(builder, (default = $value:expr)) { expr(${default.value}); }}
+        ${for f in d.fields for convert in f.options(builder, custom, (convert = $value:expr)) { expr(${convert.value}); }}
+        ${for f in d.fields for ty in f.options(builder, custom, (type = $value:ty)) { ty(${ty.value}); }}
+    };
+}

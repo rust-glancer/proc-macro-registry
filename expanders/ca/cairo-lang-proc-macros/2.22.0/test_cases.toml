@@ -1,0 +1,98 @@
+version = "2.22.0"
+
+[[case]]
+export = "HeapSize"
+name = "a struct counts owned allocations and skips borrowed or shared fields"
+input = '''
+struct Buffer<'a, T> where T: HeapSize {
+    owned: T,
+    data: String,
+    shared: Arc<String>,
+    borrowed: &'a str,
+    id: salsa::Id,
+}
+'''
+contains = [
+    "impl<'a,T>cairo_lang_utils::HeapSizeforBuffer<'a,T>whereT:HeapSize",
+    "0+cairo_lang_utils::HeapSize::heap_size(&self.owned)+cairo_lang_utils::HeapSize::heap_size(&self.data)",
+]
+excludes = ["self.shared", "self.borrowed", "self.id"]
+
+[[case]]
+export = "HeapSize"
+name = "a unit struct allocates nothing"
+input = "struct Empty;"
+contains = ["implcairo_lang_utils::HeapSizeforEmpty", "fnheap_size(&self)->usize{0}"]
+
+[[case]]
+export = "DebugWithDb"
+name = "debug output omits hidden named fields and reads the database type"
+input = '''
+#[debug_db(dyn Database)]
+struct Binding<'db> {
+    text: &'db str,
+    #[hide_field_debug_with_db]
+    secret: u32,
+}
+'''
+contains = ["impl<'db>cairo_lang_debug::debug::DebugWithDb<'db>forBinding<'db>", "typeDb=dynDatabase", "stringify!(text)", "&self.text"]
+excludes = ["secret", "impl<'db,'db>"]
+reads = ["ty dyn Database"]
+notes = ["debug_db debug_db", "hide_field_debug_with_db hide_field_debug_with_db"]
+
+[[case]]
+export = "SemanticObject"
+name = "semantic rewriting skips marked fields and requires each rewritten field"
+input = '''
+struct Entry<'db> {
+    key: Key<'db>,
+    #[dont_rewrite]
+    origin: Location,
+}
+'''
+contains = [
+    "impl<'db,T,Error>cairo_lang_semantic::SemanticObject<T,Error>forEntry<'db>",
+    "T:cairo_lang_semantic::substitution::SemanticRewriter<Key<'db>,Error>",
+    "letSelf{key,origin:_,}=self",
+    "::internal_rewrite(rewriter,key,)",
+]
+excludes = ["SemanticRewriter<Location", "internal_rewrite(rewriter,origin"]
+notes = ["dont_rewrite dont_rewrite"]
+
+[[case]]
+export = "interned"
+name = "interned forwards Salsa options and adds the default heap-size callback"
+args = "revisions = 3,"
+input = "pub struct Symbol<'db> { name: String }"
+contains = ["#[salsa::interned(revisions=3,heap_size=cairo_lang_utils::HeapSize::heap_size,)]", "pubstructSymbol<'db>"]
+
+[[case]]
+export = "tracked"
+name = "tracked retains an explicit heap-size callback"
+args = "heap_size = result_size"
+input = "fn fetch(db: &dyn salsa::Database) -> String { String::new() }"
+contains = ["#[salsa::tracked(heap_size=result_size,)]", "fnfetch"]
+excludes = ["cairo_lang_utils::HeapSize"]
+reads = ["expr result_size"]
+notes = ["heap_size heap_size"]
+
+[[case]]
+export = "test"
+name = "tests initialize error logging before running their original body"
+input = '''
+#[ignore]
+fn verifies_result() -> Result<(), TestError> { check_result()?; Ok(()) }
+'''
+contains = [
+    "#[::core::prelude::v1::test]#[ignore]",
+    "fnverifies_result()->Result<(),TestError>{cairo_lang_test_utils::logging::init_logging(cairo_lang_test_utils::logging::level::ERROR);{check_result()?;Ok(())}}",
+]
+
+[[case]]
+export = "tracked"
+name = "a tracked struct keeps Salsa field options and receives the default callback"
+input = "pub struct Record<'db> { #[tracked] field: String }"
+contains = [
+    "#[salsa::tracked(heap_size=cairo_lang_utils::HeapSize::heap_size,)]",
+    "pubstructRecord<'db>{#[tracked]field:String}",
+]

@@ -1,0 +1,82 @@
+macro_rules! Prim {
+    derive() ($d:tuple_struct) => {
+        ${let concrete = match d.impl_generics { () => { yes }; _ => {}; }
+          let [_] = concrete.entries((yes))
+          let [field] = d.fields
+          let types = match field.ty {
+              (u8) => { ((u8) (u8, u16, u32, u64)) };
+              (u16) => { ((u8, u16) (u16, u32, u64)) };
+              (u32) => { ((u8, u16, u32) (u32, u64)) };
+              (u64) => { ((u8, u16, u32, u64) (u64)) };
+              (i8) => { ((i8) (i8, i16, i32, i64)) };
+              (i16) => { ((i8, i16) (i16, i32, i64)) };
+              (i32) => { ((i8, i16, i32) (i32, i64)) };
+              (i64) => { ((i8, i16, i32, i64) (i64)) };
+              _ => {};
+          }
+          let [conversions] = types.entries(((($($sources:tt)*) ($($targets:tt)*))))
+          {
+              ${for source in conversions.sources.entries(($ty:ident)) {
+                  impl ::core::convert::From<${source.ty}> for ${d.name} {
+                      fn from(value: ${source.ty}) -> Self {
+                          Self(value as ${field.ty})
+                      }
+                  }
+              }}
+
+              ${for target in conversions.targets.entries(($ty:ident)) {
+                  impl ::core::convert::From<${d.name}> for ${target.ty} {
+                      fn from(value: ${d.name}) -> Self {
+                          value.0 as ${target.ty}
+                      }
+                  }
+              }}
+          }}
+    };
+
+    derive() ($d:enum_item) => {
+        ${let concrete = match d.impl_generics { () => { yes }; _ => {}; }
+          let [_] = concrete.entries((yes))
+          let [] = d.all_fields
+          let size = match d.name {
+              _ => {
+                  ${let [opt] = d.options(prim, (ty = $ty:literal)) { ${opt.ty} }}
+                  ${let [] = d.options(prim, (ty = $ty:literal)) { "u8" }}
+              };
+          }
+          let types = match size {
+              ("u8") => { (u8 (u8)) };
+              ("u16") => { (u16 (u8, u16)) };
+              ("u32") => { (u32 (u8, u16, u32)) };
+              ("u64") => { (u64 (u8, u16, u32, u64)) };
+              ("i8") => { (i8 (i8)) };
+              ("i16") => { (i16 (i8, i16)) };
+              ("i32") => { (i32 (i8, i16, i32)) };
+              ("i64") => { (i64 (i8, i16, i32, i64)) };
+              _ => {};
+          }
+          let [conversions] = types.entries((($base:ident ($($sources:tt)*))))
+          {
+              ${for source in conversions.sources.entries(($ty:ident)) {
+                  impl ::core::convert::TryFrom<${source.ty}> for ${d.name} {
+                      type Error = ();
+
+                      fn try_from(value: ${source.ty}) -> Result<Self, Self::Error> {
+                          match value as ${conversions.base} {
+                              ${for v in d.variants {
+                                  number if number == Self::${v.name} as ${conversions.base} => Ok(Self::${v.name}),
+                              }}
+                              _ => Err(()),
+                          }
+                      }
+                  }
+              }}
+          }}
+    } reads {
+        ${for opt in d.options(prim, ($key:ident = $value:literal))
+          let help = match opt.key {
+              (ty) => { note(${opt.key}, ty); path_in_string(${opt.value}, type); };
+              _ => {};
+          } { $help }}
+    };
+}

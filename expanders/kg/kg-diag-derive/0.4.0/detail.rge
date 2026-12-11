@@ -1,0 +1,68 @@
+macro_rules! Detail {
+    derive() ($d:enum_item) => {
+        ${let base = match d.name {
+            _ => {
+                ${for setting in d.options(diag, (code_offset = $code:literal)) { ${setting.code} }}
+                ${when none { for setting in d.options(diag, (code_offset = $code:literal)) } { 0u32 }}
+            };
+        }
+        let severity = match d.name {
+            _ => {
+                ${for setting in d.options(diag, (severity = $severity:literal)) {
+                    <::kg_diag::Severity as ::core::convert::TryFrom<_>>::try_from(${setting.severity})
+                        .expect("valid default severity")
+                }}
+                ${when none { for setting in d.options(diag, (severity = $severity:literal)) } {
+                    ::kg_diag::Severity::Failure
+                }}
+            };
+        } {
+            impl ${d.impl_generics} ::kg_diag::Detail for ${d.name}${d.type_generics} ${d.where_clause} {
+                fn severity(&self) -> ::kg_diag::Severity {
+                    match self {
+                        ${for variant in d.variants
+                          let result = match variant.name {
+                              _ => {
+                                  ${for setting in variant.options(diag, (severity = $value:literal)) {
+                                      <::kg_diag::Severity as ::core::convert::TryFrom<_>>::try_from(${setting.value})
+                                          .expect("valid variant severity")
+                                  }}
+                                  ${when none { for setting in variant.options(diag, (severity = $value:literal)) } {
+                                      $severity
+                                  }}
+                              };
+                          } { Self::${variant.name} { .. } => $result, }}
+                    }
+                }
+
+                fn code(&self) -> u32 {
+                    let offset: u32 = $base;
+                    let mut next = offset + 1;
+                    ${for variant in d.variants
+                      let result = match variant.name {
+                          _ => {
+                              ${for setting in variant.options(diag, (code = $code:literal)) { offset + ${setting.code} }}
+                              ${when none { for setting in variant.options(diag, (code = $code:literal)) } { next }}
+                          };
+                      } {
+                        let current = $result;
+                        if matches!(self, Self::${variant.name} { .. }) {
+                            return current;
+                        }
+                        next = next.max(current) + 1;
+                    }}
+                    unreachable!()
+                }
+            }
+        }}
+    } reads {
+        ${for attr in d.attrs(#[diag($($args:tt)*)]) {
+            ${for option in attr.args.entries((code_offset = $code:literal)) { note(${option.head}, code_offset); }}
+            ${for option in attr.args.entries((severity = $severity:literal)) { note(${option.head}, default_severity); }}
+        }}
+        ${for variant in d.variants for attr in variant.attrs(#[diag($($args:tt)*)]) {
+            ${for option in attr.args.entries((code = $code:literal)) { note(${option.head}, code); }}
+            ${for option in attr.args.entries((severity = $severity:literal)) { note(${option.head}, severity); }}
+        }}
+    };
+}

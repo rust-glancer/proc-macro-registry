@@ -1,0 +1,37 @@
+macro_rules! log_cu_usage {
+    attr($($args:tt)*) ($f:fn_item) => {
+        ${let runtime = match args {
+              () => { (::solana_program_log) };
+              (crate = $p:path) => { ($p) };
+              ($p:path) => { ($p) };
+              _ => {};
+          }
+          let [logger] = runtime.entries((($p:path)))
+          let function = match f {
+              ($(#[$attr:meta])* $vis:vis fn $name:ident $params:tt $body:block) => {
+                  ($params () $body)
+              };
+              ($(#[$attr:meta])* $vis:vis fn $name:ident $params:tt -> $ret:ty $body:block) => {
+                  ($params ($ret) $body)
+              };
+              _ => {};
+          }
+          let [fn_parts] = function.entries((($params:tt $ret:tt $body:block)))
+          let ret = match fn_parts.ret {
+              (()) => {};
+              (($ty:ty)) => { -> $ty };
+              _ => {};
+          }
+          {
+              ${f.outer_attrs}
+              ${f.vis} fn ${f.name} ${fn_parts.params} ${ret} {
+                  let cu_before = unsafe { ${logger.p}::logger::remaining_compute_units() };
+                  let result = (|| ${fn_parts.body})();
+                  let cu_after = unsafe { ${logger.p}::logger::remaining_compute_units() };
+                  let consumed = cu_before - cu_after - 102;
+                  ${logger.p}::log!("Function {} consumed {} compute units", stringify!(${f.name}), consumed);
+                  result
+              }
+          }}
+    };
+}

@@ -1,0 +1,70 @@
+macro_rules! display {
+    attr($($args:tt)*) ($e:enum_item) => {
+        ${let options = match args {
+              () => { supported };
+              (doc) => { supported, doc };
+              _ => {};
+          }
+          let [_] = options.entries((supported))
+          let rows = match e {
+              _ => {
+                  ${for v in e.variants
+                    let format = match v.discriminant {
+                        (= $text:literal) => { render($text, ($text)) };
+                        (= ($text:literal, $($args:tt)*)) => { render($text, ($text, $args)) };
+                        _ => {};
+                    }
+                    let [format] = format.entries((render($doc:literal, ($($args:tt)*))))
+                    let shape = match v {
+                        ($(#[$a:meta])* $name:ident { $($fields:tt)* } = $expr:expr) => {
+                            fields(({ $fields }), ({ ${for f in v.fields { ${f.name}, }} }))
+                        };
+                        ($(#[$a:meta])* $name:ident ($($fields:tt)*) = $expr:expr) => {
+                            fields((($fields)), (
+                                ${let [] = v.fields { () }}
+                                ${let [_] = v.fields { (_0) }}
+                                ${let [_, _] = v.fields { (_0, _1) }}
+                                ${let [_, _, _] = v.fields { (_0, _1, _2) }}
+                                ${let [_, _, _, _] = v.fields { (_0, _1, _2, _3) }}
+                                ${when none { let [] = v.fields }
+                                  when none { let [_] = v.fields }
+                                  when none { let [_, _] = v.fields }
+                                  when none { let [_, _, _] = v.fields }
+                                  when none { let [_, _, _, _] = v.fields } { (..) }}
+                            ))
+                        };
+                        _ => { fields((), ()) };
+                    }
+                    let [fields] = shape.entries((fields(($($decl:tt)*), ($($pattern:tt)*)))) {
+                      variant(${v.name}, (${v.outer_attrs}), (${fields.decl}), (${fields.pattern}), ${format.doc}, (${format.args})),
+                  }}
+              };
+          } {
+            ${e.outer_attrs}
+            ${e.vis} enum ${e.name} ${e.impl_generics} ${e.where_clause} {
+                ${for v in rows.entries((variant($name:ident, ($($attrs:tt)*), ($($decl:tt)*), ($($pattern:tt)*), $doc:literal, ($($format:tt)*)))) {
+                    ${v.attrs}
+                    ${let [_] = options.entries((doc)) { #[doc = ${v.doc}] }}
+                    ${v.name} ${v.decl},
+                }}
+            }
+
+            impl ${e.impl_generics} ::core::fmt::Display for ${e.name}${e.type_generics} ${e.where_clause} {
+                fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+                    match self {
+                        ${for v in rows.entries((variant($name:ident, ($($attrs:tt)*), ($($decl:tt)*), ($($pattern:tt)*), $doc:literal, ($($format:tt)*))))
+                          let body = match v.pattern {
+                              ((..)) => { unimplemented!() };
+                              _ => { f.write_fmt(format_args!(${v.format})) };
+                          } {
+                            Self::${v.name}${v.pattern} => $body,
+                        }}
+                        _ => unimplemented!(),
+                    }
+                }
+            }
+        }}
+    } reads {
+        ${for opt in args.entries((doc)) { note(${opt.head}, doc); }}
+    };
+}

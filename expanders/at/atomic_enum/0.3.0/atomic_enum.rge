@@ -1,0 +1,95 @@
+macro_rules! atomic_enum {
+    attr($($args:tt)*) ($e:enum_item) => {
+        ${let valid = match e.impl_generics { () => { yes }; _ => {}; }
+          let [_] = valid.entries((yes))
+          when none {
+              for v in e.variants
+              let unit = match v {
+                  ($(#[$a:meta])* $name:ident $(= $value:expr)?) => { yes };
+                  _ => {};
+              }
+              let [] = unit.entries((yes))
+          }
+          let name = match args {
+              () => { ${concat(Atomic, ${e.name})} };
+              ($custom:ident) => { $custom };
+              _ => {};
+          }
+          let [name] = name.entries(($wrapper:ident)) {
+            #[derive(Debug, Clone, Copy)]
+            $e
+
+            ${e.vis} struct ${name.wrapper}(::core::sync::atomic::AtomicUsize);
+
+            impl ${name.wrapper} {
+                const fn to_usize(value: ${e.name}) -> usize { value as usize }
+
+                fn from_usize(value: usize) -> ${e.name} {
+                    match value {
+                        ${for v in e.variants {
+                            n if n == ${e.name}::${v.name} as usize => ${e.name}::${v.name},
+                        }}
+                        _ => panic!("Invalid enum discriminant"),
+                    }
+                }
+
+                pub const fn new(value: ${e.name}) -> Self {
+                    Self(::core::sync::atomic::AtomicUsize::new(Self::to_usize(value)))
+                }
+
+                pub fn into_inner(self) -> ${e.name} { Self::from_usize(self.0.into_inner()) }
+                pub fn get(&mut self) -> ${e.name} { Self::from_usize(*self.0.get_mut()) }
+                pub fn set(&mut self, value: ${e.name}) { *self.0.get_mut() = Self::to_usize(value); }
+
+                pub fn swap_mut(&mut self, value: ${e.name}) -> ${e.name} {
+                    Self::from_usize(::core::mem::replace(self.0.get_mut(), Self::to_usize(value)))
+                }
+
+                pub fn load(&self, order: ::core::sync::atomic::Ordering) -> ${e.name} {
+                    Self::from_usize(self.0.load(order))
+                }
+
+                pub fn store(&self, value: ${e.name}, order: ::core::sync::atomic::Ordering) {
+                    self.0.store(Self::to_usize(value), order);
+                }
+
+                pub fn swap(&self, value: ${e.name}, order: ::core::sync::atomic::Ordering) -> ${e.name} {
+                    Self::from_usize(self.0.swap(Self::to_usize(value), order))
+                }
+
+                #[deprecated(note = "Use compare_exchange or compare_exchange_weak instead")]
+                #[allow(deprecated)]
+                pub fn compare_and_swap(
+                    &self, current: ${e.name}, new: ${e.name}, order: ::core::sync::atomic::Ordering,
+                ) -> ${e.name} {
+                    Self::from_usize(self.0.compare_and_swap(Self::to_usize(current), Self::to_usize(new), order))
+                }
+
+                ${let methods = match e { _ => { compare_exchange, compare_exchange_weak }; }
+                  for method in methods.entries(($name:ident)) {
+                    pub fn ${method.name}(
+                        &self,
+                        current: ${e.name},
+                        new: ${e.name},
+                        success: ::core::sync::atomic::Ordering,
+                        failure: ::core::sync::atomic::Ordering,
+                    ) -> ::core::result::Result<${e.name}, ${e.name}> {
+                        self.0.${method.name}(Self::to_usize(current), Self::to_usize(new), success, failure)
+                            .map(Self::from_usize)
+                            .map_err(Self::from_usize)
+                    }
+                }}
+            }
+
+            impl ::core::convert::From<${e.name}> for ${name.wrapper} {
+                fn from(value: ${e.name}) -> Self { Self::new(value) }
+            }
+
+            impl ::core::fmt::Debug for ${name.wrapper} {
+                fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+                    ::core::fmt::Debug::fmt(&self.load(::core::sync::atomic::Ordering::SeqCst), f)
+                }
+            }
+        }}
+    };
+}

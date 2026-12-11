@@ -1,0 +1,88 @@
+macro_rules! InfluxDbWriteable {
+    derive() ($d:tuple_struct) => {};
+    derive() ($d:unit_struct) => {};
+    derive() ($d:enum_item) => {};
+
+    derive() ($d:named_struct) => {
+        ${let sources = match d.name {
+              _ => {
+                  ${for f in d.fields
+                    let [] = f.options(influxdb, (ignore))
+                    let is_time = match f.name {
+                        (time) => { yes };
+                        _ => { ${when any { for opt in f.options(influxdb, (time)) } { yes }} };
+                    }
+                    let [_] = is_time.entries((yes))
+                    { (${f.name} : ${f.ty}), }}
+              };
+          }
+          let [timestamp] = sources.entries((($field:ident : $ty:ty)))
+          let predicates = match d.where_clause { (where $($tokens:tt)*) => { $tokens }; _ => {}; }
+          {
+              const _: () = {
+                  mod __influxdb_private {
+                      pub enum Error<T> where ::influxdb::Timestamp: ::core::convert::TryFrom<T> {
+                          TimestampError(<::influxdb::Timestamp as ::core::convert::TryFrom<T>>::Error),
+                          QueryError(<::influxdb::Timestamp as ::influxdb::InfluxDbWriteable>::Error),
+                      }
+                      impl<T> ::core::fmt::Debug for Error<T>
+                      where
+                          ::influxdb::Timestamp: ::core::convert::TryFrom<T>,
+                          <::influxdb::Timestamp as ::core::convert::TryFrom<T>>::Error: ::core::fmt::Debug,
+                      {
+                          fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result { unimplemented!() }
+                      }
+                      impl<T> ::core::fmt::Display for Error<T>
+                      where
+                          ::influxdb::Timestamp: ::core::convert::TryFrom<T>,
+                          <::influxdb::Timestamp as ::core::convert::TryFrom<T>>::Error: ::core::fmt::Display,
+                      {
+                          fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result { unimplemented!() }
+                      }
+                      impl<T> ::std::error::Error for Error<T>
+                      where
+                          ::influxdb::Timestamp: ::core::convert::TryFrom<T>,
+                          <::influxdb::Timestamp as ::core::convert::TryFrom<T>>::Error: ::std::error::Error + 'static,
+                      {}
+                  }
+
+                  impl ${d.impl_generics} ::influxdb::InfluxDbWriteable for ${d.name}${d.type_generics}
+                  where
+                      <::influxdb::Timestamp as ::core::convert::TryFrom<${timestamp.ty}>>::Error: 'static,
+                      ${predicates}
+                  {
+                      type Error = __influxdb_private::Error<${timestamp.ty}>;
+
+                      fn try_into_query<I: ::core::convert::Into<String>>(self, name: I)
+                          -> ::core::result::Result<::influxdb::WriteQuery, Self::Error>
+                      {
+                          let timestamp: ::influxdb::Timestamp = self.${timestamp.field}
+                              .try_into()
+                              .map_err(__influxdb_private::Error::TimestampError)?;
+                          let mut query = timestamp.try_into_query(name)
+                              .map_err(__influxdb_private::Error::QueryError)?;
+                          ${for f in d.fields
+                            let [] = f.options(influxdb, (ignore))
+                            let [] = f.options(influxdb, (time))
+                            let call = match f.name {
+                                (time) => {};
+                                _ => {
+                                    ${when any { for opt in f.options(influxdb, (tag)) } { add_tag }}
+                                    ${when none { for opt in f.options(influxdb, (tag)) } { add_field }}
+                                };
+                            }
+                            let [method] = call.entries(($name:ident))
+                            { query = query.${method.name}(stringify!(${f.name}), self.${f.name}); }}
+                          Ok(query)
+                      }
+                  }
+              };
+          }}
+    } reads {
+        ${for f in d.fields for a in f.attrs(#[influxdb($($opts:tt)*)]) {
+            ${for opt in a.opts.entries((time)) { note(${opt.head}, time); }}
+            ${for opt in a.opts.entries((tag)) { note(${opt.head}, tag); }}
+            ${for opt in a.opts.entries((ignore)) { note(${opt.head}, ignore); }}
+        }}
+    };
+}

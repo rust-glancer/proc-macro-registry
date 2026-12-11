@@ -1,0 +1,50 @@
+macro_rules! job {
+    attr($($opts:tt)*) ($f:fn_item) => {
+        ${let shape = match f {
+              ($(#[doc = $doc:literal])* $vis:vis async fn $name:ident(
+                  $current:pat_param : $current_ty:ty $(, $($context:tt)*)?
+              ) -> $result:ty $body:block) => {
+                  signature(($current : $current_ty), ($context), $result, $body)
+              };
+              _ => {};
+          }
+          let options = match opts {
+              ($name:literal $(, $($rest:tt)*)?) => { name = $name, $rest };
+              _ => { $opts };
+          }
+          let [sig] = shape.entries((signature(($($current:tt)*), ($($context:tt)*), $result:ty, $body:block)))
+        {
+            ${f.outer_attrs}
+            #[allow(non_upper_case_globals)]
+            ${f.vis} static ${f.name}: &'static sqlxmq::NamedJob = &{
+                async fn inner(${sig.current}, ${sig.context}) -> ${sig.result} ${sig.body}
+                let name = concat!(module_path!(), "::", stringify!(${f.name}));
+                ${let [opt] = options.entries((name = $value:literal)) {
+                    let name = ${opt.value};
+                }}
+                sqlxmq::NamedJob::new_internal(
+                    name,
+                    sqlxmq::hidden::BuildFn(|builder| {
+                        builder
+                        ${let [opt] = options.entries((proto($value:path))) { .set_proto(${opt.value}) }}
+                        ${let [opt] = options.entries((channel_name = $value:literal)) { .set_channel_name(${opt.value}) }}
+                        ${let [opt] = options.entries((retries = $value:literal)) { .set_retries(${opt.value}) }}
+                        ${let [opt] = options.entries((backoff_secs = $value:literal)) {
+                            .set_retry_backoff(::std::time::Duration::from_secs_f64(${opt.value} as f64))
+                        }}
+                        ${let [_] = options.entries((ordered)) { .set_ordered(true) }}
+                        ${let [opt] = options.entries((ordered = $value:literal)) { .set_ordered(${opt.value}) }}
+                    }),
+                    sqlxmq::hidden::RunFn(|registry, current_job| {
+                        registry.spawn_internal(
+                            name,
+                            inner(current_job ${for arg in sig.context.entries(($arg:pat_param : $ty:ty)) {
+                                , registry.context::<${arg.ty}>()
+                            }}),
+                        );
+                    }),
+                )
+            };
+        }}
+    };
+}

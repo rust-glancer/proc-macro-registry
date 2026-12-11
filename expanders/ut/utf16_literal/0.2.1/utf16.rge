@@ -1,0 +1,58 @@
+macro_rules! utf16 {
+    ($($part:literal),+) => {{
+        // Continuation bytes do not start new characters. Four-byte scalars
+        // require a surrogate pair, so they add two code units.
+        const fn utf16_length(text: &str) -> usize {
+            let bytes = text.as_bytes();
+            let mut length = 0;
+            let mut index = 0;
+            while index < bytes.len() {
+                match bytes[index] {
+                    0x80..=0xbf => {}
+                    0xf0..=0xf4 => length += 2,
+                    _ => length += 1,
+                }
+                index += 1;
+            }
+            length
+        }
+
+        const fn encode_utf16<const N: usize>(text: &str) -> [u16; N] {
+            let bytes = text.as_bytes();
+            let mut result = [0; N];
+            let mut input = 0;
+            let mut output = 0;
+            while input < bytes.len() {
+                let leading = bytes[input];
+                let (mut scalar, width) = match leading {
+                    0x00..=0x7f => (leading as u32, 1),
+                    0xc2..=0xdf => ((leading & 0x1f) as u32, 2),
+                    0xe0..=0xef => ((leading & 0x0f) as u32, 3),
+                    _ => ((leading & 0x07) as u32, 4),
+                };
+                let mut offset = 1;
+                while offset < width {
+                    scalar = (scalar << 6) | (bytes[input + offset] & 0x3f) as u32;
+                    offset += 1;
+                }
+
+                if scalar <= 0xffff {
+                    result[output] = scalar as u16;
+                    output += 1;
+                } else {
+                    let pair = scalar - 0x1_0000;
+                    result[output] = 0xd800 + (pair >> 10) as u16;
+                    result[output + 1] = 0xdc00 + (pair & 0x3ff) as u16;
+                    output += 2;
+                }
+                input += width;
+            }
+            result
+        }
+
+        const TEXT: &str = concat!($($part),+);
+        const LENGTH: usize = utf16_length(TEXT);
+        const UNITS: [u16; LENGTH] = encode_utf16::<LENGTH>(TEXT);
+        &UNITS
+    }};
+}

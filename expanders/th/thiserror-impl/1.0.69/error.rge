@@ -1,0 +1,66 @@
+macro_rules! Error {
+    derive() ($d:struct_or_enum) => {
+        ${let concrete = match d.impl_generics { () => { yes }; _ => {}; }
+          let [_] = concrete.entries((yes))
+          let owner = match d {
+              ($(#[$attr:meta])* $vis:vis enum $name:ident $($rest:tt)*) => { enumeration };
+              _ => { structure };
+          }
+          {
+              impl ::core::error::Error for ${d.name} ${d.where_clause} {
+                  ${let has_source = match d.name { _ => {
+                      ${for _ in d.attrs(#[error(transparent)]) { source, }}
+                      ${let [_] = owner.entries((enumeration))
+                        for variant in d.variants for _ in variant.attrs(#[error(transparent)])
+                        { source, }}
+                      ${for field in d.all_fields {
+                          ${for _ in field.attrs(#[from]) { source, }}
+                          ${for _ in field.attrs(#[source]) { source, }}
+                          ${let member = match field {
+                              ($(#[$attr:meta])* $vis:vis $name:ident : $ty:ty) => { $name };
+                              _ => {};
+                          }
+                          when any { for _ in member.entries((source), (r#source)) }
+                          { source, }}
+                      }}
+                  }; }
+                  when any { for _ in has_source.entries((source)) }
+                  {
+                      fn source(&self) -> ::core::option::Option<&(dyn ::core::error::Error + 'static)> {
+                          unimplemented!()
+                      }
+                  }}
+              }
+
+              ${let display = match d.name { _ => {
+                  ${for _ in d.attrs(#[error($message:literal $($args:tt)*)]) { display, }}
+                  ${for _ in d.attrs(#[error(transparent)]) { display, }}
+                  ${let [_] = owner.entries((enumeration))
+                    when none { for variant in d.variants let [] = variant.attrs(error) }
+                    { display, }}
+              }; }
+              when any { for _ in display.entries((display)) }
+              {
+                  impl ::core::fmt::Display for ${d.name} ${d.where_clause} {
+                      fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+                          unimplemented!()
+                      }
+                  }
+              }}
+          }}
+
+        ${for f in d.all_fields
+          let [_] = f.parent.fields
+          let [_] = f.attrs(#[from])
+          let source = match f.ty.last_segment {
+              (Option $(::)? < $inner:ty $(,)? >) => { $inner };
+              _ => { ${f.ty} };
+          }
+          {
+              impl ${d.impl_generics} ::core::convert::From<${source}>
+                  for ${d.name}${d.type_generics} ${d.where_clause} {
+                  fn from(_: ${source}) -> Self { unimplemented!() }
+              }
+          }}
+    };
+}

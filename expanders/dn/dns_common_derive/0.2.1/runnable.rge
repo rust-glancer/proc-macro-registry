@@ -1,0 +1,58 @@
+macro_rules! Runnable {
+    derive() ($d:named_struct) => {
+        ${let plain = match d.type_generics { () => { (concrete) }; _ => {}; }
+        let [_] = plain.entries(((concrete)))
+        {
+            impl Runnable for ${d.name} {
+                fn run(&self, system: System) -> anyhow::Result<()> {
+                    ${for f in d.fields { self.${f.name}.run(system)?; }}
+                    Ok(())
+                }
+            }
+        }}
+    };
+
+    derive() ($d:tuple_struct) => {
+        ${let plain = match d.type_generics { () => { (concrete) }; _ => {}; }
+        let [_] = plain.entries(((concrete)))
+        let [_] = d.fields
+        {
+            impl Runnable for ${d.name} {
+                fn run(&self, system: System) -> anyhow::Result<()> {
+                    self.0.run(system)?;
+                    Ok(())
+                }
+            }
+        }}
+    };
+
+    derive() ($d:enum_item) => {
+        ${let plain = match d.type_generics { () => { (concrete) }; _ => {}; }
+        let [_] = plain.entries(((concrete)))
+        {
+            impl Runnable for ${d.name} {
+                fn run(&self, system: System) -> anyhow::Result<()> {
+                    match self {
+                        ${for variant in d.variants
+                          let arm = match variant {
+                              ($(#[$attr:meta])* $name:ident { $($fields:tt)* } $($rest:tt)*) => {
+                                  Self::${variant.name} { ${for f in variant.fields sep(,) { ${f.name} }} } => {
+                                      ${for f in variant.fields { ${f.name}.run(system)?; }}
+                                  },
+                              };
+                              ($(#[$attr:meta])* $name:ident ($($fields:tt)*) $($rest:tt)*) => {
+                                  ${let [_] = variant.fields {
+                                      Self::${variant.name}(member) => { member.run(system)?; },
+                                  }}
+                                  ${when none { let [_] = variant.fields } { Self::${variant.name}(..) => { unimplemented!() }, }}
+                              };
+                              _ => { Self::${variant.name} => {}, };
+                          }
+                          { $arm }}
+                    }
+                    Ok(())
+                }
+            }
+        }}
+    };
+}

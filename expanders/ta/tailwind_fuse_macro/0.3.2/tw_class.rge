@@ -1,0 +1,74 @@
+macro_rules! TwClass {
+    derive() ($item:named_struct) => {
+        ${let supported = match item.type_generics { () => { yes }; _ => {}; }
+          let [_] = supported.entries((yes))
+          let base = match item.name {
+              _ => {
+                  ${let [class] = item.options(tw, (class = $value:literal)) { ${class.value} }}
+                  ${when none { let [_] = item.options(tw, (class = $value:literal)) } { "" }}
+              };
+          } {
+              #[derive(Copy, Clone, Default)]
+              pub struct ${concat(${item.name}, Builder)} {
+                  ${for field in item.fields { ${field.name}: Option<${field.ty}>, }}
+              }
+
+              impl ${concat(${item.name}, Builder)} {
+                  ${for field in item.fields {
+                      pub fn ${field.name}(mut self, value: ${field.ty}) -> Self {
+                          self.${field.name} = Some(value);
+                          self
+                      }
+                  }}
+
+                  pub fn build(self) -> ${item.name} {
+                      ${item.name} {
+                          ${for field in item.fields { ${field.name}: self.${field.name}.unwrap_or_default(), }}
+                      }
+                  }
+              }
+
+              impl IntoBuilder for ${item.name} {
+                  type Builder = ${concat(${item.name}, Builder)};
+                  fn builder() -> Self::Builder { Default::default() }
+                  fn into_builder(self) -> Self::Builder { self.into() }
+              }
+
+              impl From<${item.name}> for ${concat(${item.name}, Builder)} {
+                  fn from(value: ${item.name}) -> Self {
+                      Self { ${for field in item.fields { ${field.name}: Some(value.${field.name}), }} }
+                  }
+              }
+
+              impl From<${concat(${item.name}, Builder)}> for ${item.name} {
+                  fn from(value: ${concat(${item.name}, Builder)}) -> Self { value.build() }
+              }
+
+              impl IntoTailwindClass for ${concat(${item.name}, Builder)} {
+                  fn to_class(&self) -> String { self.with_class("") }
+                  fn with_class(&self, class: impl AsRef<str>) -> String { (*self).build().with_class(class) }
+              }
+
+              impl IntoTailwindClass for ${item.name} {
+                  fn to_class(&self) -> String { self.with_class("") }
+                  fn with_class(&self, class: impl AsRef<str>) -> String {
+                      ${when none { for option in item.options(tw, (merger = $value:literal)) } {
+                          let classes = [$base, ${for field in item.fields { self.${field.name}.as_class(), }} class.as_ref()];
+                          TailwindMerge.fuse_classes(&classes)
+                      }}
+                      ${when any { for option in item.options(tw, (merger = $value:literal)) } {
+                          ::core::unimplemented!()
+                      }}
+                  }
+              }
+          }}
+    } reads {
+        ${for attr in item.attrs(#[tw($($options:tt)*)]) {
+            ${for opt in attr.options.entries((class = $value:literal)) { note(${opt.head}, class); }}
+            ${for opt in attr.options.entries((merger = $name:literal)) {
+                note(${opt.head}, merger);
+                path_in_string(${opt.name}, value);
+            }}
+        }}
+    };
+}

@@ -1,0 +1,59 @@
+macro_rules! Tool {
+    derive() ($item:struct_or_enum) => {
+        ${let record = match item {
+              ($(#[$attr:meta])* $vis:vis struct $name:ident $($body:tt)*) => { yes };
+              _ => {};
+          }
+          let [_] = record.entries((yes)) {
+              #[async_trait::async_trait]
+              impl ${item.impl_generics} ::swiftide::chat_completion::Tool for ${item.name}${item.type_generics} ${item.where_clause} {
+                  async fn invoke(
+                      &self,
+                      context: &dyn ::swiftide::traits::AgentContext,
+                      call: &::swiftide::chat_completion::ToolCall,
+                  ) -> Result<::swiftide::chat_completion::ToolOutput, ::swiftide::chat_completion::errors::ToolError> {
+                      ::core::unimplemented!()
+                  }
+
+                  fn name<'tool>(&'tool self) -> ::std::borrow::Cow<'tool, str> {
+                      ${let [opt] = item.options(tool, (fn_name = $name:literal)) { ${opt.name}.into() }}
+                      ${let [] = item.options(tool, (fn_name = $name:literal)) { ::core::unimplemented!() }}
+                  }
+
+                  fn tool_spec(&self) -> ::swiftide::chat_completion::ToolSpec {
+                      ${let [name] = item.options(tool, (name = $value:literal))
+                        let [description] = item.options(tool, (description = $value:expr))
+                        when none { for opt in item.options(tool, (param($($opts:tt)*))) } {
+                            ::swiftide::chat_completion::ToolSpec::builder()
+                                .name(${name.value})
+                                .description(${description.value})
+                                .build()
+                                .unwrap()
+                        }}
+                      ${when none { let [name] = item.options(tool, (name = $value:literal))
+                                     let [description] = item.options(tool, (description = $value:expr))
+                                     when none { for opt in item.options(tool, (param($($opts:tt)*))) } } {
+                          ::core::unimplemented!()
+                      }}
+                  }
+              }
+
+              ${let simple = match item.impl_generics { () => { yes }; _ => {}; }
+                let [_] = simple.entries((yes)) {
+                    impl From<${item.name}> for Box<dyn ::swiftide::chat_completion::Tool> {
+                        fn from(value: ${item.name}) -> Self {
+                            Box::new(value)
+                        }
+                    }
+                }}
+          }}
+    } reads {
+        ${for attr in item.attrs(#[tool($($opts:tt)*)]) {
+            ${for opt in attr.opts.entries((name = $name:literal)) { note(${opt.head}, name); }}
+            ${for opt in attr.opts.entries((fn_name = $name:literal)) { note(${opt.head}, fn_name); }}
+            ${for opt in attr.opts.entries((description = $value:expr)) { note(${opt.head}, description); }}
+            ${for opt in attr.opts.entries((description = $value:path)) { expr(${opt.value}); }}
+            ${for opt in attr.opts.entries((param($($options:tt)*))) { note(${opt.head}, param); }}
+        }}
+    };
+}

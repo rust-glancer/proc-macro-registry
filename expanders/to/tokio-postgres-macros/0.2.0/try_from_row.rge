@@ -1,0 +1,62 @@
+macro_rules! TryFromRow {
+    derive() ($item:named_struct) => {
+        impl ${item.impl_generics} ::std::convert::TryFrom<&tokio_postgres::Row>
+            for ${item.name}${item.type_generics} ${item.where_clause}
+        {
+            type Error = ${when any {
+                for field in item.fields
+                for flatten in field.attrs(#[column(flatten)])
+            } { ::std::boxed::Box<dyn ::std::error::Error + ::std::marker::Send + ::std::marker::Sync> }}
+            ${when none {
+                for field in item.fields
+                for flatten in field.attrs(#[column(flatten)])
+            } { tokio_postgres::Error }};
+            #[inline]
+            fn try_from(r: &tokio_postgres::Row) -> ::std::result::Result<Self, Self::Error> {
+                Ok(Self {
+                    ${for field in item.fields sep(,) {
+                        ${field.name}:
+                        ${let attribute = match field {
+                            _ => {
+                                ${for directive in field.attrs(#[column($($tokens:tt)*)]) sep(,) {
+                                    (${directive.tokens})
+                                }}
+                            };
+                        }
+                        let conversion = match attribute {
+                            ((skip) $($remaining:tt)*) => { ::std::default::Default::default() };
+                            ((flatten) $($remaining:tt)*) => { ::std::convert::TryFrom::try_from(r)? };
+                            ((rename = $column:literal) $($remaining:tt)*) => { r.try_get($column)? };
+                            _ => { r.try_get(stringify!(${field.name}))? };
+                        } { $conversion }}
+                    }}
+                })
+            }
+        }
+    };
+
+    derive() ($item:tuple_struct) => {
+        impl ${item.impl_generics} ::std::convert::TryFrom<&tokio_postgres::Row>
+            for ${item.name}${item.type_generics} ${item.where_clause}
+        {
+            type Error = tokio_postgres::Error;
+            #[inline]
+            fn try_from(r: &tokio_postgres::Row) -> ::std::result::Result<Self, Self::Error> {
+                let mut columns = 0usize..;
+                Ok(Self(${for _ in item.fields { r.try_get(columns.next().unwrap())?, }}))
+            }
+        }
+    };
+
+    derive() ($item:unit_struct) => {
+        impl ${item.impl_generics} ::std::convert::TryFrom<&tokio_postgres::Row>
+            for ${item.name}${item.type_generics} ${item.where_clause}
+        {
+            type Error = tokio_postgres::Error;
+            #[inline]
+            fn try_from(r: &tokio_postgres::Row) -> ::std::result::Result<Self, Self::Error> {
+                Ok(Self)
+            }
+        }
+    };
+}

@@ -1,0 +1,89 @@
+macro_rules! Arbitrary {
+    derive() ($s:struct_or_enum) => {
+        ${when none {
+              for helper in s.attrs(#[arbitrary($($args:tt)*)])
+              for opt in helper.args.entries((bound = $value:literal))
+              let unknown = match opt.value { ("") => {}; _ => { unknown }; }
+              let [_] = unknown.entries((unknown))
+          }
+          let bound = match s.name {
+              _ => {
+                  ${let [] = s.options(arbitrary, (bound = "")) { : ::arbitrary::Arbitrary<'arbitrary> }}
+              };
+          }
+          let params = match s.impl_generics {
+              () => { (<'arbitrary>) };
+              (<'arbitrary>) => {};
+              (<'arbitrary, $t:ident>) => {};
+              (<$l:lifetime>) => { (<$l, 'arbitrary: $l>) };
+              (<$t:ident>) => { (<'arbitrary, $t $bound>) };
+              (<$a:ident, $b:ident>) => { (<'arbitrary, $a $bound, $b $bound>) };
+              (<$a:ident, $b:ident, $c:ident>) => { (<'arbitrary, $a $bound, $b $bound, $c $bound>) };
+              (<const $n:ident : $ty:ty>) => { (<'arbitrary, const $n: $ty>) };
+              (<$t:ident, const $n:ident : $ty:ty>) => { (<'arbitrary, $t $bound, const $n: $ty>) };
+              (<$l:lifetime, $t:ident>) => { (<$l, 'arbitrary: $l, $t $bound>) };
+              _ => {};
+          }
+          let [header] = params.entries((($($params:tt)+)))
+          let no_variants = match s {
+              ($(#[$($attrs:tt)*])* $vis:vis enum $name:ident $($rest:tt)*) => {
+                  ${when none {
+                      for v in s.variants
+                      let [] = v.attrs(#[arbitrary(skip)])
+                  } { skipped }}
+              };
+              _ => {};
+          }
+          let [] = no_variants.entries((skipped))
+          let recursive_hint = match s {
+              ($(#[$($attrs:tt)*])* $vis:vis enum $name:ident $($rest:tt)*) => {
+                  ${when any {
+                      for v in s.variants
+                      let [] = v.attrs(#[arbitrary(skip)])
+                      when any { for f in v.fields }
+                  } { yes }}
+              };
+              _ => { yes };
+          }
+          {
+              impl ${header.params} ::arbitrary::Arbitrary<'arbitrary> for ${s.name}${s.type_generics} ${s.where_clause} {
+                  fn arbitrary(input: &mut ::arbitrary::Unstructured<'arbitrary>) -> ::arbitrary::Result<Self> {
+                      unimplemented!()
+                  }
+                  fn arbitrary_take_rest(input: ::arbitrary::Unstructured<'arbitrary>) -> ::arbitrary::Result<Self> {
+                      unimplemented!()
+                  }
+                  fn size_hint(depth: usize) -> (usize, ::core::option::Option<usize>) { unimplemented!() }
+                  ${let [_] = recursive_hint.entries((yes)) {
+                      fn try_size_hint(depth: usize) -> ::core::result::Result<
+                          (usize, ::core::option::Option<usize>),
+                          ::arbitrary::MaxRecursionReached,
+                      > { unimplemented!() }
+                  }}
+              }
+          }}
+    } reads {
+        ${for helper in s.attrs(#[arbitrary($($args:tt)*)])
+          for opt in helper.args.entries((bound = $value:literal)) { note(${opt.head}, bound); }}
+        ${for f in s.all_fields for helper in f.attrs(#[arbitrary($($args:tt)*)]) {
+            ${for opt in helper.args.entries((default)) { note(${opt.head}, default); }}
+            ${for opt in helper.args.entries((with = $function:expr)) {
+                expr(${opt.function});
+                note(${opt.head}, with);
+            }}
+            ${for opt in helper.args.entries((value = $value:expr)) {
+                expr(${opt.value});
+                note(${opt.head}, value);
+            }}
+        }}
+        ${let variants = match s {
+              ($(#[$($attrs:tt)*])* $vis:vis enum $name:ident $($rest:tt)*) => {
+                  ${for v in s.variants for helper in v.attrs(#[arbitrary($($args:tt)*)]) { (${helper.args}), }}
+              };
+              _ => {};
+          }
+          for helper in variants.entries((($($args:tt)*))) {
+              ${for opt in helper.args.entries((skip)) { note(${opt.head}, skip); }}
+          }}
+    };
+}

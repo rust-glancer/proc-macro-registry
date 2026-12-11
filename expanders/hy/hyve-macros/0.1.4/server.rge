@@ -1,0 +1,72 @@
+macro_rules! server {
+    attr($($args:tt)*) ($function:fn_item) => {
+        ${let runtime = match args {
+            ($verb:ident $route:literal $(,)?) => { ::hyve };
+            ($verb:ident $route:literal, crate = $alias:path) => { $alias };
+            _ => {};
+        }
+        let call = match function {
+            ($(#[$attrs:meta])* $vis:vis async fn $name:ident ($($parameters:tt)*) -> $ret:ty $body:block) => {
+                ${let shape = match args {
+                    ($verb:ident $route:literal $(,)?) => { (hit) };
+                    ($verb:ident $route:literal, crate = $alias:path) => { (hit) };
+                    _ => {};
+                }
+                let [enabled] = shape.entries(((hit)))
+                let marker = match name { _ => { ${concat(__hyve_server_, $name)} }; }
+                let response = match ret {
+                    (HyveResult<$result:ty>) => { $result };
+                    (hyve::HyveResult<$result:ty>) => { $result };
+                    _ => {};
+                }
+                let wire = match parameters {
+                    () => { (()) () };
+                    (#[server_ctx] $ctx:ident : $ctx_type:ty $(,)?) => { (()) () };
+                    ($arg:ident : Valid<$request:ty> $(,)?) => { ($request) ($arg: $request) };
+                    ($arg:ident : $request:ty $(,)?) => { ($request) ($arg: $request) };
+                    ($arg:ident : Valid<$request:ty>, #[server_ctx] $ctx:ident : $ctx_type:ty $(,)?) => {
+                        ($request) ($arg: $request)
+                    };
+                    ($arg:ident : $request:ty, #[server_ctx] $ctx:ident : $ctx_type:ty $(,)?) => {
+                        ($request) ($arg: $request)
+                    };
+                    _ => {};
+                }
+                let generated = match wire {
+                    (($request:ty) ($($params:tt)*)) => {
+                        ${let verified = match response {
+                            ($value:ty) => {
+                                #[doc(hidden)]
+                                #[allow(non_camel_case_types)]
+                                $vis struct $marker;
+
+                                impl $runtime::__private::api::ServerFn for $marker {
+                                    type Request = $request;
+                                    type Response = $value;
+
+                                    fn descriptor() -> &'static $runtime::__private::api::ServerFnDescriptor {
+                                        unimplemented!()
+                                    }
+                                }
+
+                                ${function.outer_attrs}
+                                $vis fn $name($params) -> $runtime::__private::api::ServerCall<$marker> {
+                                    unimplemented!()
+                                }
+                            };
+                            _ => { $function };
+                        } { $verified }}
+                    };
+                    _ => { $function };
+                } { $generated }}
+            };
+            _ => { $function };
+        } { $call }}
+    } reads {
+        ${let description = match args {
+            ($verb:ident $route:literal $(,)?) => { note($verb, method); note($route, route); };
+            ($verb:ident $route:literal, crate = $alias:path) => { note($verb, method); note($route, route); };
+            _ => {};
+        } { $description }}
+    };
+}

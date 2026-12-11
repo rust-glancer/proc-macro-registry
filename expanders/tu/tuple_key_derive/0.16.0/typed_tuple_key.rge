@@ -1,0 +1,80 @@
+macro_rules! TypedTupleKey {
+    derive() ($d:named_struct) => {
+        ${when none {
+            for field in d.fields
+            when none { let [_] = field.attrs(#[tuple_key($number:literal $(,)? )]) }
+        } {
+            impl ${d.impl_generics} TryFrom<::tuple_key::TupleKey>
+                for ${d.name}${d.type_generics} ${d.where_clause}
+            {
+                type Error = ::tuple_key::SError;
+
+                fn try_from(tk: ::tuple_key::TupleKey) -> Result<Self, Self::Error> {
+                    use ::tuple_key::Element;
+                    let mut parser = ::tuple_key::TupleKeyParser::new(&tk);
+                    ${for field in d.fields
+                      let [tag] = field.attrs(#[tuple_key($number:literal $(,)? )])
+                      let direction = match field.name {
+                          _ => {
+                              ${let [] = field.attrs(#[reverse]) { ::tuple_key::Direction::Forward }}
+                              ${let [_] = field.attrs(#[reverse]) { ::tuple_key::Direction::Reverse }}
+                          };
+                      }
+                      let branch = match field.ty {
+                          (()) => {
+                              if let Err(err) = parser.parse_next(::prototk::FieldNumber::must(${tag.number}), $direction) {
+                                  return Err(::tuple_key::could_not_extend(${tag.number}).with_string_field("cause", err));
+                              }
+                              let ${field.name} = ();
+                          };
+                          _ => {
+                              let ${field.name} = parser.parse_next_with_key(
+                                  ::prototk::FieldNumber::must(${tag.number}), $direction,
+                              ).map_err(|err| ::tuple_key::could_not_extend(${tag.number}).with_string_field("cause", err))?;
+                          };
+                      }
+                      { $branch }}
+                    Ok(Self { ${for f in d.fields sep(,) { ${f.name} }} })
+                }
+            }
+
+            impl ${d.impl_generics} Into<::tuple_key::TupleKey>
+                for ${d.name}${d.type_generics} ${d.where_clause}
+            {
+                fn into(self) -> ::tuple_key::TupleKey {
+                    let mut key = ::tuple_key::TupleKey::default();
+                    ${for field in d.fields
+                      let [tag] = field.attrs(#[tuple_key($number:literal $(,)? )])
+                      let direction = match field.name {
+                          _ => {
+                              ${let [] = field.attrs(#[reverse]) { ::tuple_key::Direction::Forward }}
+                              ${let [_] = field.attrs(#[reverse]) { ::tuple_key::Direction::Reverse }}
+                          };
+                      }
+                      let branch = match field.ty {
+                          (()) => {
+                              key.extend(::prototk::FieldNumber::must(${tag.number}));
+                          };
+                          _ => {
+                              key.extend_with_key(::prototk::FieldNumber::must(${tag.number}), self.${field.name}, $direction);
+                          };
+                      }
+                      { $branch }}
+                    key
+                }
+            }
+
+            impl ${d.impl_generics} ::tuple_key::TypedTupleKey
+                for ${d.name}${d.type_generics} ${d.where_clause} {}
+        }}
+    } reads {
+        ${for field in d.fields {
+            ${for attr in field.attrs(#[tuple_key($number:literal $(,)? )]) {
+                note(${attr.number}, field_number);
+            }}
+            ${for attr in field.attrs(#[reverse]) {
+                note(${field.name}, reverse);
+            }}
+        }}
+    };
+}

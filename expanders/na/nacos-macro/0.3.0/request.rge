@@ -1,0 +1,112 @@
+macro_rules! request {
+    attr($($args:tt)*) ($d:named_struct) => {
+        ${let [identity] = args.entries((identity = $name:literal))
+          let [module] = args.entries((module = $name:literal))
+          let kind = match module.name {
+              ("config") => { config };
+              ("naming") => { naming };
+              ("internal") => { internal };
+              _ => {};
+          }
+          let no_generics = match d.type_generics {
+              () => { plain };
+              _ => {};
+          }
+          let [allowed] = no_generics.entries((plain))
+          let [selected] = kind.entries((config), (naming), (internal))
+          let serde_override = match d.name {
+              _ => {
+                  ${for option in args.entries((crates($($crates:tt)*)))
+                    for path in option.crates.entries((serde = $path:path)) { ${path.path} }}
+              };
+          }
+          let serde = match serde_override { () => { ::serde }; _ => { ${serde_override} }; }
+          let std_override = match d.name {
+              _ => {
+                  ${for option in args.entries((crates($($crates:tt)*)))
+                    for path in option.crates.entries((std = $path:path)) { ${path.path} }}
+              };
+          }
+          let std = match std_override { () => { ::std }; _ => { ${std_override} }; }
+          when none {
+              for option in args.entries((crates($($crates:tt)*)))
+              for path in option.crates.entries((serde = $path:literal), (std = $path:literal))
+          } {
+            ${d.outer_attrs}
+            #[derive(${serde}::Deserialize, ${serde}::Serialize, Clone, Debug, Default)]
+            #[serde(rename_all = "camelCase")]
+            ${d.vis} struct ${d.name} {
+                ${for f in d.fields { ${f.outer_attrs} ${f.vis} ${f.name}: ${f.ty}, }}
+                pub headers: ${std}::collections::HashMap<String, String>,
+                pub request_id: Option<String>,
+                ${let resource_fields = match kind {
+                    (config) => {
+                        #[serde(rename = "tenant")]
+                        pub namespace: Option<String>,
+                        pub data_id: Option<String>,
+                        pub group: Option<String>,
+                    };
+                    (naming) => {
+                        pub namespace: Option<String>,
+                        pub service_name: Option<String>,
+                        pub group_name: Option<String>,
+                    };
+                    _ => {};
+                } { $resource_fields }}
+            }
+
+            impl crate::common::remote::grpc::message::GrpcMessageData for ${d.name} {
+                fn identity<'a>() -> std::borrow::Cow<'a, str> { ${identity.name}.into() }
+            }
+
+            impl crate::common::remote::grpc::message::GrpcRequestMessage for ${d.name} {
+                fn header(&self, key: &str) -> Option<&String> { self.headers.get(key) }
+                fn headers(&self) -> &${std}::collections::HashMap<String, String> { &self.headers }
+                fn take_headers(&mut self) -> ${std}::collections::HashMap<String, String> {
+                    ${std}::mem::take(&mut self.headers)
+                }
+                fn add_headers(&mut self, map: ${std}::collections::HashMap<String, String>) {
+                    self.headers.extend(map.into_iter());
+                }
+                fn request_id(&self) -> Option<&String> { self.request_id.as_ref() }
+                fn module(&self) -> &str { ${module.name} }
+                fn request_resource(&self) -> Option<crate::api::plugin::RequestResource> {
+                    ${let resource = match kind {
+                        (config) => {
+                            Some(crate::api::plugin::RequestResource {
+                                request_type: "Config".to_string(),
+                                namespace: self.namespace.clone(),
+                                group: self.group.clone(),
+                                resource: self.data_id.clone(),
+                            })
+                        };
+                        (naming) => {
+                            Some(crate::api::plugin::RequestResource {
+                                request_type: "Naming".to_string(),
+                                namespace: self.namespace.clone(),
+                                group: self.group_name.clone(),
+                                resource: self.service_name.clone(),
+                            })
+                        };
+                        _ => { None };
+                    } { $resource }}
+                }
+            }
+        }}
+    } reads {
+        ${for opt in args.entries((identity = $identity:literal)) { note(${opt.identity}, identity); }}
+        ${for opt in args.entries((module = $module:literal)) { note(${opt.module}, module); }}
+        ${for opt in args.entries((crates($($crates:tt)*))) {
+            ${for path in opt.crates.entries((serde = $path:path)) { note(${path.head}, serde_path); }}
+            ${for path in opt.crates.entries((serde = $path:literal)) {
+                note(${path.head}, serde_path);
+                path_in_string(${path.path}, module);
+            }}
+            ${for path in opt.crates.entries((std = $path:path)) { note(${path.head}, std_path); }}
+            ${for path in opt.crates.entries((std = $path:literal)) {
+                note(${path.head}, std_path);
+                path_in_string(${path.path}, module);
+            }}
+        }}
+    };
+}

@@ -1,0 +1,63 @@
+macro_rules! Store {
+    derive() ($d:named_struct) => {
+        ${let output = match d.type_generics {
+            () => {
+                ${let extension = match d.name {
+                    ($name:ident) => { ${concat($name, StoreFields)} };
+                    _ => {};
+                }
+                  {
+                      ${d.vis} trait $extension<AnyStoreField>
+                      where AnyStoreField: reactive_stores::StoreField<Value = ${d.name}>
+                      {
+                          ${for f in d.fields
+                            let [] = f.attrs(#[store(skip)])
+                            {
+                                ${let [] = f.attrs(#[store(key: $ty:ty = $callback:expr)]) {
+                                    fn ${f.name}(self) -> reactive_stores::Subfield<AnyStoreField, ${d.name}, ${f.ty}>;
+                                }}
+                                ${let [key] = f.attrs(#[store(key: $ty:ty = $callback:expr)]) {
+                                    fn ${f.name}(self) -> reactive_stores::KeyedSubfield<AnyStoreField, ${d.name}, ${key.ty}, ${f.ty}>;
+                                }}
+                            }}
+                      }
+
+                      impl<AnyStoreField> $extension<AnyStoreField> for AnyStoreField
+                      where AnyStoreField: reactive_stores::StoreField<Value = ${d.name}>
+                      {
+                          ${for f in d.fields
+                            let [] = f.attrs(#[store(skip)])
+                            {
+                                ${let [] = f.attrs(#[store(key: $ty:ty = $callback:expr)]) {
+                                    fn ${f.name}(self) -> reactive_stores::Subfield<AnyStoreField, ${d.name}, ${f.ty}> {
+                                        unimplemented!()
+                                    }
+                                }}
+                                ${let [key] = f.attrs(#[store(key: $ty:ty = $callback:expr)]) {
+                                    fn ${f.name}(self) -> reactive_stores::KeyedSubfield<AnyStoreField, ${d.name}, ${key.ty}, ${f.ty}> {
+                                        unimplemented!()
+                                    }
+                                }}
+                            }}
+                      }
+                  }}
+            };
+            _ => {};
+        } { $output }}
+    } reads {
+        ${for f in d.fields
+          for attr in f.attrs(#[store($marked:ident: $ty:ty = $callback:expr)])
+          let read = match attr.marked {
+              (key) => { note(${attr.marked}, key); ty(${attr.ty}); expr(${attr.callback}); };
+              _ => {};
+          }
+          { $read }}
+        ${for f in d.fields
+          for attr in f.attrs(#[store($marked:ident)])
+          let read = match attr.marked {
+              (skip) => { note(${attr.marked}, skip); };
+              _ => {};
+          }
+          { $read }}
+    };
+}

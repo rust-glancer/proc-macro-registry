@@ -1,0 +1,79 @@
+macro_rules! TypeMapper {
+    derive() ($item:enum_item) => {
+        ${let [] = item.attrs(native_enum)
+          let [] = item.attrs(value_map)
+          let shape = match item {
+              ($(#[$attrs:meta])* $vis:vis enum $name:ident {
+                  $($(#[$props:meta])* $variant:ident $(= $disc:expr)?),+ $(,)?
+              }) => { unit_variants };
+              _ => {};
+          }
+          let [_] = shape.entries((unit_variants))
+          {
+              impl ::alun_db_core::traits::TypeMapper for ${item.name} {
+                  fn stmt_type() -> ::alun_db_core::stmt::Type {
+                      ${when any { for mode in item.attrs(int) } { ::alun_db_core::stmt::Type::I32 }}
+                      ${when none { for mode in item.attrs(int) } { ::alun_db_core::stmt::Type::Text }}
+                  }
+
+                  fn to_value(&self) -> ::alun_db_core::stmt::Value {
+                      match self {
+                          ${for variant in item.variants {
+                              Self::${variant.name} =>
+                                  ${when any { for mode in item.attrs(int) } {
+                                      ::alun_db_core::stmt::Value::I32(Self::${variant.name} as i32)
+                                  }}
+                                  ${when none { for mode in item.attrs(int) } {
+                                      ::alun_db_core::stmt::Value::Text(stringify!(${variant.name}).to_string())
+                                  }},
+                          }}
+                      }
+                  }
+
+                  fn from_value(value: &::alun_db_core::stmt::Value) -> ::alun_db_core::error::Result<Self> {
+                      ${when any { for mode in item.attrs(int) } {
+                          let code = ::alun_db_core::traits::int_discriminant(value)?;
+                          ${for variant in item.variants {
+                              if code == Self::${variant.name} as i32 {
+                                  return Ok(Self::${variant.name});
+                              }
+                          }}
+                          Err(::alun_db_core::error::DbError::InvalidValue(
+                              format!("unknown enum discriminant: {code}")
+                          ))
+                      }}
+                      ${when none { for mode in item.attrs(int) } {
+                          match value {
+                              ::alun_db_core::stmt::Value::Text(name) => match name.as_str() {
+                                  ${for variant in item.variants {
+                                      name if name == stringify!(${variant.name}) => Ok(Self::${variant.name}),
+                                  }}
+                                  _ => Err(::alun_db_core::error::DbError::InvalidValue(
+                                      format!("unknown enum variant: {name}")
+                                  )),
+                              },
+                              _ => Err(::alun_db_core::error::DbError::TypeMismatch {
+                                  expected: "Text",
+                                  actual: value.ty().name(),
+                              }),
+                          }
+                      }}
+                  }
+              }
+
+              impl From<${item.name}> for ::alun_db_core::stmt::Value {
+                  fn from(value: ${item.name}) -> Self {
+                      ::alun_db_core::traits::TypeMapper::to_value(&value)
+                  }
+              }
+
+              impl ::core::convert::TryFrom<&::alun_db_core::stmt::Value> for ${item.name} {
+                  type Error = ::alun_db_core::error::DbError;
+
+                  fn try_from(value: &::alun_db_core::stmt::Value) -> ::alun_db_core::error::Result<Self> {
+                      ::alun_db_core::traits::TypeMapper::from_value(value)
+                  }
+              }
+          }}
+    };
+}

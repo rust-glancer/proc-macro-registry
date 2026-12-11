@@ -1,0 +1,102 @@
+macro_rules! Pack {
+    derive() ($item:named_struct) => {
+        ${let wrapper = match item {
+              _ => {
+                  ${let [_] = item.attrs(#[pack(unwrapped)]) { raw }}
+                  ${let [] = item.attrs(#[pack(unwrapped)]) { wrapped }}
+              };
+          }
+          let bounds = match item.impl_generics {
+              () => { ${item.where_clause} };
+              _ => {
+                  ${let existing = match item.where_clause {
+                      (where $($pred:tt)*) => { $pred };
+                      _ => {};
+                  } {
+                      where
+                          ${for f in item.fields let [] = f.attrs(#[pack(skip)]) {
+                              ${f.ty}: netidx_core::pack::Pack,
+                          }}
+                          ${for f in item.fields
+                            let uses_default = match f {
+                                _ => {
+                                    ${when any { for _ in f.attrs(#[pack(skip)]) } { defaulted }}
+                                    ${when none { for _ in f.attrs(#[pack(skip)]) }
+                                      when any { for _ in f.attrs(#[pack(default)]) } { defaulted }}
+                                };
+                            }
+                            let [_] = uses_default.entries((defaulted)) {
+                              ${f.ty}: ::core::default::Default,
+                          }}
+                          $existing
+                  }}
+              };
+          }
+          let length = match item {
+              _ => {
+                  0 ${for f in item.fields let [] = f.attrs(#[pack(skip)]) {
+                      + netidx_core::pack::Pack::encoded_len(&self.${f.name})
+                  }}
+              };
+          }
+          let encode = match item {
+              _ => {
+                  ${for f in item.fields let [] = f.attrs(#[pack(skip)]) {
+                      netidx_core::pack::Pack::encode(&self.${f.name}, buf)?;
+                  }}
+                  Ok(())
+              };
+          }
+          let decode = match item {
+              _ => {
+                  Ok(Self {
+                    ${for f in item.fields {
+                        ${let [_] = f.attrs(#[pack(skip)]) {
+                            ${f.name}: ::core::default::Default::default(),
+                        }}
+                        ${let [] = f.attrs(#[pack(skip)]) let [_] = f.attrs(#[pack(default)]) {
+                            ${f.name}: match netidx_core::pack::Pack::decode(buf) {
+                                Ok(value) => value,
+                                Err(netidx_core::pack::PackError::BufferShort) => ::core::default::Default::default(),
+                                Err(error) => return Err(error),
+                            },
+                        }}
+                        ${let [] = f.attrs(#[pack(skip)]) let [] = f.attrs(#[pack(default)]) {
+                            ${f.name}: netidx_core::pack::Pack::decode(buf)?,
+                        }}
+                    }}
+                  })
+              };
+          } {
+            impl ${item.impl_generics} netidx_core::pack::Pack for ${item.name}${item.type_generics} $bounds {
+                fn encoded_len(&self) -> usize {
+                    ${let body = match wrapper {
+                        (raw) => { $length };
+                        _ => { netidx_core::pack::len_wrapped_len($length) };
+                    } { $body }}
+                }
+                fn encode(&self, buf: &mut impl bytes::BufMut) -> Result<(), netidx_core::pack::PackError> {
+                    ${let body = match wrapper {
+                        (raw) => { $encode };
+                        _ => { netidx_core::pack::len_wrapped_encode(buf, self, |buf| { $encode }) };
+                    } { $body }}
+                }
+                fn decode(buf: &mut impl bytes::Buf) -> Result<Self, netidx_core::pack::PackError> {
+                    ${let body = match wrapper {
+                        (raw) => { $decode };
+                        _ => { netidx_core::pack::len_wrapped_decode(buf, |buf| { $decode }) };
+                    } { $body }}
+                }
+            }
+        }}
+    } reads {
+        ${for a in item.attrs(#[pack($key:ident)])
+          let help = match a.key { (unwrapped) => { note(${a.key}, unwrapped); }; _ => {}; } { $help }}
+        ${for f in item.fields for a in f.attrs(#[pack($key:ident)])
+          let help = match a.key {
+              (skip) => { note(${a.key}, skip); };
+              (default) => { note(${a.key}, default); };
+              _ => {};
+          } { $help }}
+    };
+}

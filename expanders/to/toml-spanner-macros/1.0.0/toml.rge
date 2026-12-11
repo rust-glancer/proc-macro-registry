@@ -1,0 +1,106 @@
+macro_rules! Toml {
+    derive() ($d:struct_or_enum) => {
+        ${
+          let mode = match d.impl_generics {
+              () => { ('de) };
+              (<$lifetime:lifetime>) => { ($lifetime) };
+              _ => {};
+          }
+          let [de] = mode.entries((($lifetime:lifetime)))
+          let owner = match d {
+              ($(#[$attr:meta])* $vis:vis struct $name:ident $($rest:tt)*) => { structure };
+              _ => { enumeration };
+          }
+          let shape = match owner {
+              (structure) => {
+                  ${let variant = match d {
+                      ($(#[$attr:meta])* $vis:vis struct $name:ident $(<$lifetime:lifetime>)?
+                        ($($fields:tt)*) $(where $($rest:tt)*)? ;) => { tuple };
+                      ($(#[$attr:meta])* $vis:vis struct $name:ident $(<$lifetime:lifetime>)? ;) => { unit };
+                      _ => { named };
+                  }
+                  let [] = variant.entries((unit))
+                  when none {
+                      let [_] = variant.entries((tuple))
+                      when none { let [_] = d.fields }
+                  }
+                  when none {
+                      let [_] = variant.entries((named))
+                      for opt in d.options(toml, (transparent))
+                      when none { let [_] = d.fields }
+                  } { supported }}
+              };
+              _ => { supported };
+          }
+          let [_] = shape.entries((supported))
+          {
+              ${let block_from = match owner {
+                    _ => {
+                        ${when any {
+                            for attr in d.attrs(#[toml($($args:tt)*)])
+                            for direction in attr.args.entries((To), (ToToml))
+                        } when none {
+                            for attr in d.attrs(#[toml($($args:tt)*)])
+                            for direction in attr.args.entries((From), (FromToml), (Toml))
+                        } { to_only }}
+                    };
+                  }
+                  let [] = block_from.entries((to_only))
+              {
+                  impl<${de.lifetime}> ::toml_spanner::FromToml<${de.lifetime}>
+                      for ${d.name}${d.type_generics} ${d.where_clause}
+                  {
+                      fn from_toml(
+                          ctx: &mut ::toml_spanner::Context<${de.lifetime}>,
+                          item: &::toml_spanner::Item<${de.lifetime}>,
+                      ) -> Result<Self, ::toml_spanner::Failed> { unimplemented!() }
+                  }
+              }}
+
+              ${when any {
+                  for attr in d.attrs(#[toml($($args:tt)*)])
+                  for direction in attr.args.entries((To), (ToToml), (Toml))
+              }
+              {
+                  impl ${d.impl_generics} ::toml_spanner::ToToml
+                      for ${d.name}${d.type_generics} ${d.where_clause}
+                  {
+                      fn to_toml<'__de>(&'__de self, arena: &'__de ::toml_spanner::Arena)
+                          -> Result<::toml_spanner::Item<'__de>, ::toml_spanner::ToTomlError>
+                      {
+                          unimplemented!()
+                      }
+                  }
+              }}
+          }}
+    } reads {
+        ${for attr in d.attrs(#[toml($($args:tt)*)])
+          for option in attr.args.entries((From), (FromToml)) { note(${option.head}, from_toml); }}
+        ${for attr in d.attrs(#[toml($($args:tt)*)])
+          for option in attr.args.entries((To), (ToToml)) { note(${option.head}, to_toml); }}
+        ${for attr in d.attrs(#[toml($($args:tt)*)])
+          for option in attr.args.entries((Toml)) { note(${option.head}, both); }}
+        ${for attr in d.attrs(#[toml($($args:tt)*)])
+          for option in attr.args.entries((from = $source:ty), (try_from = $source:ty)) {
+              ty(${option.source});
+              note(${option.head}, convert_from);
+          }}
+        ${for f in d.all_fields
+          for attr in f.attrs(#[toml($($args:tt)*)])
+          for option in attr.args.entries((default = $value:expr)) {
+              expr(${option.value});
+              note(${option.head}, default_value);
+          }}
+        ${for f in d.all_fields
+          for attr in f.attrs(#[toml($($args:tt)*)])
+          for option in attr.args.entries((with = $helper:path)) {
+              note(${option.head}, helper_module);
+          }}
+        ${for f in d.all_fields
+          for attr in f.attrs(#[toml($($args:tt)*)])
+          for option in attr.args.entries((skip_if = $predicate:expr)) {
+              expr(${option.predicate});
+              note(${option.head}, skip_if);
+          }}
+    };
+}

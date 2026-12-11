@@ -1,0 +1,66 @@
+macro_rules! AssetEnum {
+    derive() ($owner:enum_item) => {
+        ${let supported = match owner.impl_generics { () => { yes }; _ => {}; }
+          let [_] = supported.entries((yes))
+          let [_] = owner.options(archive, (base_path = $base:literal))
+          when none {
+              for variant in owner.variants
+              for field in variant.fields
+          }
+          when none {
+              for variant in owner.variants
+              let invalid = match variant.discriminant { () => {}; _ => { yes }; }
+              for marker in invalid.entries((yes))
+          }
+          when none {
+              for variant in owner.variants
+              let [] = variant.options(asset, (path = $file:literal))
+          }
+          let [compression] = owner.options(archive, (compression = $codec:literal))
+          let level = match owner.name {
+              _ => {
+                  ${for option in owner.options(archive, (level = $level:literal)) { ${option.level}, }}
+              };
+          }
+          let selected = match compression.codec {
+              ("uncompressed") => { [Uncompressed] [{}] };
+              ("zstd") => {
+                  ${let value = match level { ($level:literal,) => { $level }; _ => { 5 }; }
+                    { [Zstd] [{ level: $value }] }}
+              };
+              ("lz4") => { [Lz4] [{}] };
+              ("deflate") => {
+                  ${let value = match level { ($level:literal,) => { $level }; _ => { 2 }; }
+                    { [Deflate] [{ level: $value }] }}
+              };
+              _ => {};
+          }
+          let [codec] = selected.entries(([$name:ident] [$fields:tt]))
+          {
+            impl ::include_assets::AssetEnum for ${owner.name} {
+                const DATA: &'static [u8] = unimplemented!();
+                const DATA_END_OFFSETS: &'static [u32] = unimplemented!();
+                const CHECKSUMS: &'static [::include_assets::do_not_use_this_directly::Checksum] =
+                    unimplemented!();
+
+                type C = ::include_assets::do_not_use_this_directly::codec::${codec.name};
+                const CODEC: Self::C = ::include_assets::do_not_use_this_directly::codec::${codec.name}${codec.fields};
+
+                fn index(self) -> usize { self as usize }
+            }
+        }}
+    } reads {
+        ${for attr in owner.attrs(#[archive($($args:tt)*)])
+          for option in attr.args.entries(
+              (base_path = $value:literal), (compression = $value:literal), (level = $value:literal)
+          )
+          let read = match option.head {
+              (base_path) => { note(${option.head}, base_path); };
+              (compression) => { note(${option.head}, compression); };
+              _ => { note(${option.head}, level); };
+          } { $read }}
+        ${for variant in owner.variants
+          for attr in variant.attrs(#[asset($($args:tt)*)])
+          for option in attr.args.entries((path = $value:literal)) { note(${option.head}, path); }}
+    };
+}

@@ -1,0 +1,125 @@
+macro_rules! stub {
+    attr($($args:tt)*) (
+        $(#[$attr:meta])* $vis:vis trait $name:ident {
+            $(fn $method:ident(&self $(, $arg:ident : $ty:ty)* $(,)?) -> &$ret:ty;)+
+        }
+    ) => {
+        $(#[$attr])* $vis trait $name {
+            $(fn $method(&self $(, $arg: $ty)*) -> &$ret;)+
+        }
+
+        pub struct ${concat(Stub, $name)} {
+            $(
+                ${concat($method, _stub)}:
+                    Option<(Box<dyn Fn(usize $(, $ty)*) -> &'static $ret + 'static>, std::sync::atomic::AtomicUsize)>,
+            )+
+        }
+
+        impl ${concat(Stub, $name)} {
+            pub fn new() -> Self {
+                Self { $(${concat($method, _stub)}: None,)+ }
+            }
+            $(
+                pub fn ${concat(count_calls_of_, $method)}(&self) -> usize {
+                    self.${concat($method, _stub)}.as_ref()
+                        .map(|stub| stub.1.load(std::sync::atomic::Ordering::Relaxed))
+                        .unwrap_or_default()
+                }
+
+                pub fn ${concat(with_stub_of_, $method)}<F: Fn(usize $(, $ty)*) -> &'static $ret + 'static>(
+                    mut self,
+                    f: F
+                ) -> Self {
+                    self.${concat($method, _stub)} = Some((Box::new(f), std::sync::atomic::AtomicUsize::new(0)));
+                    self
+                }
+            )+
+        }
+
+        impl Default for ${concat(Stub, $name)} {
+            fn default() -> Self { Self::new() }
+        }
+
+        impl std::fmt::Debug for ${concat(Stub, $name)} {
+            fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                f.debug_struct(stringify!(${concat(Stub, $name)})).finish()
+            }
+        }
+
+        impl $name for ${concat(Stub, $name)} {
+            $(
+                fn $method(&self $(, $arg: $ty)*) -> &'static $ret {
+                    match &self.${concat($method, _stub)} {
+                        Some(stub) => {
+                            let index = stub.1.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                            stub.0(index $(, $arg)*)
+                        }
+                        None => panic!("unexpected invocation of {}", stringify!($method)),
+                    }
+                }
+            )+
+        }
+    };
+    attr($($args:tt)*) (
+        $(#[$attr:meta])* $vis:vis trait $name:ident {
+            $(fn $method:ident(&self $(, $arg:ident : $ty:ty)* $(,)?) $(-> $ret:ident)?;)+
+        }
+    ) => {
+        $(#[$attr])* $vis trait $name {
+            $(fn $method(&self $(, $arg: $ty)*) $(-> $ret)?;)+
+        }
+
+        pub struct ${concat(Stub, $name)} {
+            $(
+                ${concat($method, _stub)}:
+                    Option<(Box<dyn Fn(usize $(, $ty)*) $(-> $ret)? + 'static>, std::sync::atomic::AtomicUsize)>,
+            )+
+        }
+
+        impl ${concat(Stub, $name)} {
+            pub fn new() -> Self {
+                Self { $(${concat($method, _stub)}: None,)+ }
+            }
+            $(
+                pub fn ${concat(count_calls_of_, $method)}(&self) -> usize {
+                    self.${concat($method, _stub)}.as_ref()
+                        .map(|stub| stub.1.load(std::sync::atomic::Ordering::Relaxed))
+                        .unwrap_or_default()
+                }
+
+                pub fn ${concat(with_stub_of_, $method)}<F: Fn(usize $(, $ty)*) $(-> $ret)? + 'static>(
+                    mut self,
+                    f: F
+                ) -> Self {
+                    self.${concat($method, _stub)} = Some((Box::new(f), std::sync::atomic::AtomicUsize::new(0)));
+                    self
+                }
+            )+
+        }
+
+        impl Default for ${concat(Stub, $name)} {
+            fn default() -> Self { Self::new() }
+        }
+
+        impl std::fmt::Debug for ${concat(Stub, $name)} {
+            fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                f.debug_struct(stringify!(${concat(Stub, $name)})).finish()
+            }
+        }
+
+        impl $name for ${concat(Stub, $name)} {
+            $(
+                fn $method(&self $(, $arg: $ty)*) $(-> $ret)? {
+                    match &self.${concat($method, _stub)} {
+                        Some(stub) => {
+                            let index = stub.1.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                            stub.0(index $(, $arg)*)
+                        }
+                        None => panic!("unexpected invocation of {}", stringify!($method)),
+                    }
+                }
+            )+
+        }
+    };
+    attr($($args:tt)*) ($owner:item) => { $owner };
+}

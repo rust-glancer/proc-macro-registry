@@ -1,0 +1,51 @@
+macro_rules! XmlEnumValue {
+    derive() ($d:enum_item) => {
+        impl ${d.impl_generics} ::xmlserde::XmlValue for ${d.name}${d.type_generics} ${d.where_clause} {
+            fn serialize(&self) -> String {
+                match &self {
+                    ${for v in d.variants {
+                        ${let [opt] = v.options(xmlserde, (rename = $label:literal)) {
+                            Self::${v.name} => ${opt.label}.to_string(),
+                        }}
+                        ${let [opt] = v.options(xmlserde, (map = [$first:literal $(, $extra:literal)* $(,)?])) {
+                            Self::${v.name} => ${opt.first}.to_string(),
+                        }}
+                        ${let [opt] = v.options(xmlserde, (other))
+                          for f in v.fields {
+                              Self::${v.name}(v) => <${f.ty} as ::xmlserde::XmlValue>::serialize(v),
+                          }}
+                    }}
+                }
+            }
+
+            fn deserialize(s: &str) -> Result<Self, String> {
+                match s {
+                    ${for v in d.variants {
+                        ${let [opt] = v.options(xmlserde, (rename = $label:literal)) {
+                            ${opt.label} => Ok(Self::${v.name}),
+                        }}
+                        ${for opt in v.options(xmlserde, (map = [$($labels:tt)*]))
+                          for entry in opt.labels.entries(($label:literal)) {
+                            ${entry.label} => Ok(Self::${v.name}),
+                        }}
+                        ${let [opt] = v.options(xmlserde, (other))
+                          for f in v.fields {
+                              _ => Ok(Self::${v.name}(${f.ty}::deserialize(s)?)),
+                          }}
+                    }}
+                }
+            }
+        }
+    } reads {
+        ${for v in d.variants {
+            ${for a in v.attrs(#[xmlserde($($args:tt)*)])
+              for opt in a.args.entries((rename = $label:literal)) { note(${opt.head}, rename); }}
+            ${for a in v.attrs(#[xmlserde($($args:tt)*)])
+              for opt in a.args.entries((map = [$first:literal $(, $extra:literal)* $(,)?])) {
+                note(${opt.head}, map);
+            }}
+            ${for a in v.attrs(#[xmlserde($($args:tt)*)])
+              for opt in a.args.entries((other)) { note(${opt.head}, other); }}
+        }}
+    };
+}

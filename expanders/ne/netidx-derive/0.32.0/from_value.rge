@@ -1,0 +1,114 @@
+macro_rules! FromValue {
+    derive() ($item:named_struct) => {
+        ${let bounds = match item.impl_generics {
+              () => { ${item.where_clause} };
+              _ => {
+                  ${let existing = match item.where_clause {
+                      (where $($pred:tt)*) => { $pred };
+                      _ => {};
+                  } {
+                      where
+                          ${for f in item.fields let [] = f.attrs(#[value(skip)]) {
+                              ${f.ty}: netidx_value::FromValue,
+                          }}
+                          ${for f in item.fields
+                            let uses_default = match f {
+                                _ => {
+                                    ${when any { for _ in f.attrs(#[value(skip)]) } { defaulted }}
+                                    ${when none { for _ in f.attrs(#[value(skip)]) }
+                                      when any { for _ in f.attrs(#[value(default)]) } { defaulted }}
+                                };
+                            }
+                            let [_] = uses_default.entries((defaulted)) {
+                              ${f.ty}: ::core::default::Default,
+                          }}
+                          $existing
+                  }}
+              };
+          } {
+            impl ${item.impl_generics} netidx_value::FromValue for ${item.name}${item.type_generics} $bounds {
+                fn from_value(v: netidx_value::Value) -> anyhow::Result<Self> {
+                    let mut entries: Vec<(netidx_value::arcstr::ArcStr, netidx_value::Value)> = v.cast_to()?;
+                    Ok(Self {
+                        ${for f in item.fields {
+                            ${let [_] = f.attrs(#[value(skip)]) { ${f.name}: ::core::default::Default::default(), }}
+                            ${let [] = f.attrs(#[value(skip)])
+                              let wire = match f {
+                      _ => {
+                          ${let [a] = f.attrs(#[value(rename = $name:literal)]) { ${a.name} }}
+                          ${let [] = f.attrs(#[value(rename = $name:literal)]) { stringify!(${f.name}) }}
+                      };
+                  }
+                              let missing = match f {
+                                  _ => {
+                                      ${let [_] = f.attrs(#[value(default)]) { ::core::default::Default::default() }}
+                                      ${let [] = f.attrs(#[value(default)]) { anyhow::bail!("missing field '{}'", $wire) }}
+                                  };
+                              } {
+                                ${f.name}: match entries.iter().position(|(key, _)| key.as_str() == $wire) {
+                                    Some(index) => netidx_value::FromValue::from_value(entries.remove(index).1)?,
+                                    None => $missing,
+                                },
+                            }}
+                        }}
+                    })
+                }
+            }
+        }}
+    } reads {
+        ${for f in item.fields for a in f.attrs(#[value($key:ident $($args:tt)*)])
+          let help = match a.key {
+              (skip) => { note(${a.key}, skip); };
+              (rename) => { note(${a.key}, rename); };
+              (default) => { note(${a.key}, default); };
+              _ => {};
+          } { $help }}
+    };
+
+    derive() ($item:enum_item) => {
+        ${let generics = match item.impl_generics { () => { simple }; _ => {}; }
+          let [_] = generics.entries((simple))
+          when none {
+              for v in item.variants
+              let shape = match v {
+                  ($(#[$attrs:meta])* $name:ident $(= $value:expr)?) => { unit };
+                  _ => {};
+              }
+              when none { let [_] = shape.entries((unit)) }
+          } {
+            impl netidx_value::FromValue for ${item.name} {
+                fn from_value(v: netidx_value::Value) -> anyhow::Result<Self> {
+                    if let netidx_value::Value::String(text) = &v {
+                        ${for v in item.variants
+                          let wire = match v {
+                          _ => {
+                              ${let [a] = v.attrs(#[value(rename = $name:literal)]) { ${a.name} }}
+                              ${let [] = v.attrs(#[value(rename = $name:literal)]) { stringify!(${v.name}) }}
+                          };
+                      } {
+                            if text.as_str() == $wire { return Ok(Self::${v.name}); }
+                        }}
+                        anyhow::bail!("unknown {} variant '{}'", stringify!(${item.name}), text);
+                    }
+                    anyhow::bail!("expected string for {}", stringify!(${item.name}));
+                }
+            }
+        }}
+    } reads {
+        ${for v in item.variants for a in v.attrs(#[value($key:ident = $name:literal)])
+          let help = match a.key { (rename) => { note(${a.key}, rename); }; _ => {}; } { $help }}
+    };
+
+    derive() ($d:tuple_struct) => {
+        ${let params = match d.type_generics { () => { concrete }; _ => {}; }
+          let [_] = params.entries((concrete))
+          let [field] = d.fields
+          let [] = field.attrs(value) {
+              impl netidx_value::FromValue for ${d.name} ${d.where_clause} {
+                  fn from_value(value: netidx_value::Value) -> anyhow::Result<Self> {
+                      Ok(Self(<${field.ty} as netidx_value::FromValue>::from_value(value)?))
+                  }
+              }
+          }}
+    };
+}

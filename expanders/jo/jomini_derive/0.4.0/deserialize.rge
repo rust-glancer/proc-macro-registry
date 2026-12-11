@@ -1,0 +1,65 @@
+macro_rules! JominiDeserialize {
+    derive() ($d:named_struct) => {
+        ${when none {
+              for f in d.fields
+              for a in f.options(jomini, (duplicated))
+              for b in f.options(jomini, (take_last))
+          }
+          let input_borrowed = match d.name {
+              _ => {
+                  ${for f in d.fields
+                    let kind = match f.ty {
+                        (& $($l:lifetime)? $ty:ty) => { borrowed };
+                        _ => { ${when any { for a in f.options(jomini, (borrow)) } { borrowed }} };
+                    }
+                    let [_] = kind.entries((borrowed)) { borrowed, }}
+              };
+          }
+          let decl = match d.impl_generics {
+              () => { <'de> };
+              (<$l:lifetime $(,)?>) => {
+                  <'de ${when any { for f in input_borrowed.entries((borrowed)) } { : $l }}, $l>
+              };
+              (<$first:lifetime, $second:lifetime $(,)?>) => {
+                  <'de ${when any { for f in input_borrowed.entries((borrowed)) } { : $first + $second }}, $first, $second>
+              };
+              (<$ty:ident $(,)?>) => {
+                  ${let [] = input_borrowed.entries((borrowed))
+                    let written = match d.where_clause { () => { : ::serde::Deserialize<'de> }; _ => {}; }
+                    { <'de, $ty ${written}> }}
+              };
+              (<$first:ident, $second:ident $(,)?>) => {
+                  ${let [] = input_borrowed.entries((borrowed))
+                    let written = match d.where_clause { () => { : ::serde::Deserialize<'de> }; _ => {}; }
+                    { <'de, $first ${written}, $second ${written}> }}
+              };
+              _ => {};
+          }
+          let valid = match decl { () => {}; _ => { yes }; }
+          let [_] = valid.entries((yes))
+          {
+              impl ${decl} ::serde::Deserialize<'de> for ${d.name}${d.type_generics} ${d.where_clause} {
+                  fn deserialize<__D>(deserializer: __D) -> ::core::result::Result<Self, __D::Error>
+                  where __D: ::serde::Deserializer<'de>,
+                  { unimplemented!() }
+              }
+          }}
+    } reads {
+        ${for f in d.fields for a in f.attrs(#[jomini($($args:tt)*)]) {
+            ${for opt in a.args.entries((alias = $value:literal)) { note(${opt.head}, alias); }}
+            ${for opt in a.args.entries((duplicated)) { note(${opt.head}, duplicated); }}
+            ${for opt in a.args.entries((take_last)) { note(${opt.head}, take_last); }}
+            ${for opt in a.args.entries((default)) { note(${opt.head}, default); }}
+            ${for opt in a.args.entries((default = $path:literal)) {
+                note(${opt.head}, default);
+                path_in_string(${opt.path}, value);
+            }}
+            ${for opt in a.args.entries((deserialize_with = $path:literal)) {
+                note(${opt.head}, deserialize_with);
+                path_in_string(${opt.path}, value);
+            }}
+            ${for opt in a.args.entries((token = $value:literal)) { note(${opt.head}, token); }}
+            ${for opt in a.args.entries((borrow)) { note(${opt.head}, borrow); }}
+        }}
+    };
+}

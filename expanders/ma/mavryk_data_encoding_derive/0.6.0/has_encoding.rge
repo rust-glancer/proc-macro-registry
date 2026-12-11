@@ -1,0 +1,51 @@
+macro_rules! HasEncoding {
+    derive() ($s:named_struct) => {
+        ${let [] = s.attrs(encoding)
+          when none {
+              for field in s.fields
+              for helper in field.attrs(encoding)
+              let [] = field.attrs(#[encoding(skip)])
+          }
+          when none {
+              for field in s.fields
+              let [] = field.attrs(#[encoding(skip)])
+              let container = match field.ty.last_segment {
+                  (Vec<$item:ty>) => { yes };
+                  (Option<$item:ty>) => { yes };
+                  _ => {};
+              }
+              let [_] = container.entries((yes))
+          }
+          {
+              impl ${s.impl_generics} ::mavryk_data_encoding::encoding::HasEncoding for ${s.name}${s.type_generics}${s.where_clause} {
+                  fn encoding() -> ::mavryk_data_encoding::encoding::Encoding {
+                      ::mavryk_data_encoding::encoding::Encoding::Obj(::core::stringify!(${s.name}), vec![
+                        ${for field in s.fields
+                        let [] = field.attrs(#[encoding(skip)])
+                          let encoding = match field.ty.last_segment {
+                            (i8) => { ::mavryk_data_encoding::encoding::Encoding::Int8 };
+                            (u8) => { ::mavryk_data_encoding::encoding::Encoding::Uint8 };
+                            (i16) => { ::mavryk_data_encoding::encoding::Encoding::Int16 };
+                            (u16) => { ::mavryk_data_encoding::encoding::Encoding::Uint16 };
+                            (i32) => { ::mavryk_data_encoding::encoding::Encoding::Int32 };
+                            (u32) => { ::mavryk_data_encoding::encoding::Encoding::Uint32 };
+                            (i64) => { ::mavryk_data_encoding::encoding::Encoding::Int64 };
+                            (f64) => { ::mavryk_data_encoding::encoding::Encoding::Float };
+                            (bool) => { ::mavryk_data_encoding::encoding::Encoding::Bool };
+                            (String) => { ::mavryk_data_encoding::encoding::Encoding::String };
+                            _ => { <${field.ty} as ::mavryk_data_encoding::encoding::HasEncoding>::encoding().clone() };
+                          }
+                          {
+                              ::mavryk_data_encoding::encoding::Field::new(::core::stringify!(${field.name}), $encoding),
+                          }}
+                      ])
+                  }
+              }
+          }}
+    } reads {
+        ${for field in s.fields
+          for option in field.options(encoding, ($key:ident))
+          for name in option.key.entries((skip))
+          { note(${name.head}, skip); }}
+    };
+}

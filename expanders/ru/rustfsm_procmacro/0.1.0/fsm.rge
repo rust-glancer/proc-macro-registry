@@ -1,0 +1,89 @@
+macro_rules! fsm {
+    ($vis:vis name $name:ident; command $command:ident; error $error:ident;
+     $from:ident -- ($event:ident, $handler:ident) --> $to:ident $(;)?) => {
+        type ${concat($name, Transition)}<D, M = $name> = TransitionResult<M, D>;
+
+        #[derive(Clone)]
+        $vis struct $name {
+            state: ${concat($name, State)},
+            shared_state: (),
+        }
+
+        #[derive(::derive_more::From, Clone)]
+        $vis enum ${concat($name, State)} {
+            $from($from),
+            $to($to),
+        }
+
+        $vis enum ${concat($name, Events)} {
+            $event,
+        }
+
+        impl ::core::fmt::Display for ${concat($name, State)} {
+            fn fmt(&self, out: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+                out.write_str(match self {
+                    Self::$from(_) => ::core::stringify!($from),
+                    Self::$to(_) => ::core::stringify!($to),
+                })
+            }
+        }
+
+        impl ::core::fmt::Display for ${concat($name, Events)} {
+            fn fmt(&self, out: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+                match self {
+                    Self::$event => out.write_str(::core::stringify!($event)),
+                }
+            }
+        }
+
+        impl ::rustfsm::StateMachine for $name {
+            type Error = $error;
+            type Command = $command;
+            type State = ${concat($name, State)};
+            type SharedState = ();
+            type Event = ${concat($name, Events)};
+
+            fn name(&self) -> &str {
+                ::core::stringify!($name)
+            }
+
+            fn on_event(self, event: Self::Event) -> ::rustfsm::TransitionResult<Self, Self::State> {
+                match (self.state, event) {
+                    (Self::State::$from(state_data), Self::Event::$event) => {
+                        let result: ${concat($name, Transition)}<$to> = state_data.$handler();
+                        result.into_general()
+                    }
+                    _ => ::rustfsm::TransitionResult::InvalidTransition,
+                }
+            }
+
+            fn state(&self) -> &Self::State {
+                &self.state
+            }
+
+            fn set_state(&mut self, new: Self::State) {
+                self.state = new;
+            }
+
+            fn shared_state(&self) -> &Self::SharedState {
+                &self.shared_state
+            }
+
+            fn on_final_state(&self) -> bool {
+                ::core::matches!(self.state, Self::State::$to(_))
+            }
+
+            fn from_parts(shared: Self::SharedState, state: Self::State) -> Self {
+                Self { shared_state: shared, state }
+            }
+
+            fn visualizer() -> &'static str {
+                ::core::concat!(
+                    "@startuml\n", ::core::stringify!($from), " --> ",
+                    ::core::stringify!($to), ": ", ::core::stringify!($event), "\n",
+                    ::core::stringify!($to), " --> [*]\n@enduml",
+                )
+            }
+        }
+    };
+}

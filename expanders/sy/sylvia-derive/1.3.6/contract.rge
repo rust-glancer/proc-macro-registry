@@ -1,0 +1,77 @@
+macro_rules! contract {
+    attr() (
+        $(#[$attrs:meta])* impl $contract:ident {
+            pub const fn new() -> Self $new:block
+            #[sv::msg(instantiate)]
+            $init_vis:vis fn $initialize:ident(&self, $ctx:ident: $ctx_ty:ty $(, $arg:ident: $ty:ty)* $(,)?) -> $result:ty $init:block
+            $(
+                #[sv::msg(exec)]
+                $exec_vis:vis fn $execute:ident(&self, $exec_ctx:ident: $exec_ctx_ty:ty $(, $exec_arg:ident: $exec_ty:ty)* $(,)?) -> $exec_result:ty $exec:block
+            )*
+            $(
+                #[sv::msg(query)]
+                $query_vis:vis fn $query:ident(&self, $query_ctx:ident: $query_ctx_ty:ty $(, $query_arg:ident: $query_ty:ty)* $(,)?) -> $query_result:ty $query_body:block
+            )*
+        }
+    ) => {
+        $(#[$attrs])*
+        impl $contract {
+            pub const fn new() -> Self $new
+            $init_vis fn $initialize(&self, $ctx: $ctx_ty $(, $arg: $ty)*) -> $result $init
+            $($exec_vis fn $execute(&self, $exec_ctx: $exec_ctx_ty $(, $exec_arg: $exec_ty)*) -> $exec_result $exec)*
+            $($query_vis fn $query(&self, $query_ctx: $query_ctx_ty $(, $query_arg: $query_ty)*) -> $query_result $query_body)*
+        }
+
+        pub mod sv {
+            use super::*;
+
+            pub struct InstantiateMsg {
+                $(pub $arg: $ty,)*
+            }
+
+            impl InstantiateMsg {
+                pub fn new($($arg: $ty),*) -> Self {
+                    Self { $($arg,)* }
+                }
+
+                pub fn dispatch(
+                    self,
+                    contract: &$contract,
+                    ctx: (::sylvia::cw_std::DepsMut<::sylvia::cw_std::Empty>, ::sylvia::cw_std::Env, ::sylvia::cw_std::MessageInfo),
+                ) -> ::sylvia::cw_std::StdResult<::sylvia::cw_std::Response<::sylvia::cw_std::Empty>> {
+                    contract.$initialize(ctx.into(), $(self.$arg),*).map_err(Into::into)
+                }
+            }
+
+            pub enum ExecMsg {}
+            impl ExecMsg {
+                $(pub fn $execute($($exec_arg: $exec_ty),*) -> Self { ::core::unimplemented!() })*
+            }
+
+            pub enum QueryMsg {}
+            impl QueryMsg {
+                $(pub fn $query($($query_arg: $query_ty),*) -> Self { ::core::unimplemented!() })*
+            }
+
+            pub enum SudoMsg {}
+            pub enum ContractExecMsg { $contract(ExecMsg) }
+            pub enum ContractQueryMsg { $contract(QueryMsg) }
+            pub enum ContractSudoMsg { $contract(SudoMsg) }
+
+            impl ::sylvia::types::ContractApi for $contract {
+                type ContractExec = ContractExecMsg;
+                type ContractQuery = ContractQueryMsg;
+                type ContractSudo = ContractSudoMsg;
+                type Exec = ExecMsg;
+                type Query = QueryMsg;
+                type Sudo = SudoMsg;
+                type Instantiate = InstantiateMsg;
+                type Migrate = ::sylvia::cw_std::Empty;
+                type Remote<'remote> = ::sylvia::types::Remote<'remote, Self>;
+                type Querier<'querier> = ::sylvia::types::BoundQuerier<'querier, ::sylvia::cw_std::Empty, Self>;
+                type CustomMsg = ::sylvia::cw_std::Empty;
+                type CustomQuery = ::sylvia::cw_std::Empty;
+            }
+        }
+    };
+}

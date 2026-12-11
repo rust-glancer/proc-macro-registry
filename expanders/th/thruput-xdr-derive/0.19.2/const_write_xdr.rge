@@ -1,0 +1,133 @@
+macro_rules! ConstWriteXDR {
+    derive() ($d:struct_or_enum) => {
+        ${
+          let [] = d.options(xdr, (crate = $path:literal))
+          let [] = d.options(xdrs, (crate = $path:literal))
+          let shape = match d {
+              ($(#[$attr:meta])* $vis:vis enum $name:ident $($rest:tt)*) => { enum_item };
+              _ => { struct_item };
+          }
+          when none {
+              let [_] = shape.entries((enum_item))
+              let [] = d.attrs(#[repr(i32)])
+          }
+          when none {
+              let [_] = shape.entries((enum_item))
+              let tags = match d.name {
+                  _ => {
+                      ${for v in d.variants {
+                          ${let [] = v.options(xdr, (default_variant))
+                            let [] = v.options(xdrs, (default_variant)) { ordinary, }}
+                          ${when any { for opt in v.options(xdr, (default_variant)) } { fallback, }}
+                          ${when any { for opt in v.options(xdrs, (default_variant)) } { fallback, }}
+                      }}
+                  };
+              }
+              let ordered = match tags {
+                  ($(ordinary,)* $(fallback,)?) => { valid };
+                  _ => {};
+              }
+              let [] = ordered.entries((valid))
+          }
+          when none {
+              let [_] = shape.entries((enum_item))
+              for v in d.variants
+              let [] = v.fields
+              when any { for opt in v.options(xdr, (default_variant)) }
+          }
+          when none {
+              let [_] = shape.entries((enum_item))
+              for v in d.variants
+              let [] = v.fields
+              when any { for opt in v.options(xdrs, (default_variant)) }
+          }
+          when none {
+              let [_] = shape.entries((enum_item))
+              when any {
+                  for v in d.variants
+                  let [] = v.options(xdr, (default_variant))
+                  let [] = v.options(xdrs, (default_variant))
+                  let explicit = match v.discriminant { () => {}; _ => { written }; }
+                  let [_] = explicit.entries((written))
+              }
+              when any {
+                  for v in d.variants
+                  let [] = v.options(xdr, (default_variant))
+                  let [] = v.options(xdrs, (default_variant))
+                  let empty = match v.discriminant { () => { absent }; _ => {}; }
+                  let [_] = empty.entries((absent))
+              }
+          }
+          let supported = match d.impl_generics {
+              () => { yes };
+              (<$lt:lifetime>) => { yes };
+              (<const $param:ident : $ty:ty>) => { yes };
+              _ => {};
+          }
+          let [_] = supported.entries((yes))
+          let [] = d.options(xdr, (into_type = $type:literal))
+          let [] = d.options(xdr, (via = $type:literal))
+          let [] = d.options(xdrs, (into_type = $type:literal))
+          let [] = d.options(xdrs, (via = $type:literal))
+          when none {
+              for f in d.all_fields
+              for attr in f.attrs(#[$helper:ident($($args:tt)*)])
+              let active = match attr.helper { (xdr) => { yes }; (xdrs) => { yes }; _ => {}; }
+              let [_] = active.entries((yes))
+              for opt in attr.args.entries((into_type = $type:literal), (via = $type:literal))
+          }
+          when none {
+              for f in d.all_fields
+              let compatible = match f.ty.last_segment {
+                  (bool) => { yes }; (u8) => { yes }; (i8) => { yes };
+                  (u16) => { yes }; (i16) => { yes };
+                  (u32) => { yes }; (i32) => { yes };
+                  (u64) => { yes }; (i64) => { yes };
+                  (f32) => { yes }; (f64) => { yes };
+                  _ => {};
+              }
+              let [] = compatible.entries((yes))
+          }
+          let buffer = match d.impl_generics {
+              (<const __N : $ty:ty>) => { __N0 };
+              _ => { __N };
+          }
+          {
+              impl ${d.impl_generics} ${d.name}${d.type_generics} ${d.where_clause} {
+                  pub const fn const_write_cxs<const $buffer: usize>(&self, w: &mut ::xdrs::cxs::ConstWriter<$buffer>) {
+                      unimplemented!()
+                  }
+
+                  pub const fn const_write_txs<const $buffer: usize>(&self, w: &mut ::xdrs::txs::ConstWriter<$buffer>) {
+                      unimplemented!()
+                  }
+
+                  pub const fn const_cxs_size(&self) -> usize { unimplemented!() }
+
+                  pub const fn const_txs_size(&self) -> usize { unimplemented!() }
+              }
+          }}
+    } reads {
+        ${for attr in d.attrs(#[$helper:ident($($args:tt)*)])
+          let active = match attr.helper { (xdr) => { yes }; (xdrs) => { yes }; _ => {}; }
+          let [_] = active.entries((yes))
+          {
+              ${for opt in attr.args.entries((crate = $value:literal)) { path_in_string(${opt.value}, module); note(${opt.head}, crate_path); }}
+              ${for opt in attr.args.entries((discriminant = $value:literal)) { path_in_string(${opt.value}, type); note(${opt.head}, discriminant); }}
+          }}
+        ${
+          let shape = match d {
+              ($(#[$attr:meta])* $vis:vis enum $name:ident $($rest:tt)*) => { enum_item };
+              _ => {};
+          }
+          let [_] = shape.entries((enum_item))
+          for variant in d.variants
+          for attr in variant.attrs(#[$helper:ident($($args:tt)*)])
+          let active = match attr.helper { (xdr) => { yes }; (xdrs) => { yes }; _ => {}; }
+          let [_] = active.entries((yes))
+          {
+              ${for opt in attr.args.entries((default_variant)) { note(${opt.head}, default_variant); }}
+              ${for opt in attr.args.entries((name = $name:literal)) { note(${opt.head}, name); }}
+          }}
+    };
+}

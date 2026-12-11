@@ -1,0 +1,113 @@
+macro_rules! actor {
+    attr(message = $vis:vis enum $msg:ident $(,)?)
+    (
+        $(#[$attr:meta])* impl $actor:ident {
+            $(
+                #[ractor::message($variant:ident($($binding:ident),+ $(,)?))]
+                $method_vis:vis fn $method:ident(&self $(, $arg:ident: $ty:ty)* $(,)?) $body:block
+            )+
+        }
+    ) => {
+        $(#[$attr])*
+        $vis enum $msg {
+            $($variant($($ty),*),)+
+        }
+
+        $(#[$attr])*
+        impl $actor {
+            $($method_vis fn $method(&self $(, $arg: $ty)*) $body)+
+        }
+
+        $(#[$attr])*
+        impl ::ractor::Actor for $actor {
+            type Msg = $msg;
+            type State = ();
+            type Arguments = ();
+
+            async fn pre_start(
+                &self,
+                _myself: ::ractor::ActorRef<Self::Msg>,
+                _args: Self::Arguments,
+            ) -> ::core::result::Result<Self::State, ::ractor::ActorProcessingErr> {
+                Ok(())
+            }
+
+            async fn handle(
+                &self,
+                _myself: ::ractor::ActorRef<Self::Msg>,
+                message: Self::Msg,
+                _state: &mut Self::State,
+            ) -> ::core::result::Result<(), ::ractor::ActorProcessingErr> {
+                match message {
+                    $($msg::$variant($($binding),*) => { self.$method($($arg),*); },)+
+                }
+                Ok(())
+            }
+        }
+    };
+    attr(message = $vis:vis enum $msg:ident $(,)?)
+    (
+        $(#[$attr:meta])* impl $actor:ident {
+            $(
+                #[ractor::message($variant:ident)]
+                $method_vis:vis fn $method:ident(&self) $body:block
+            )+
+        }
+    ) => {
+        $(#[$attr])*
+        $vis enum $msg { $($variant,)+ }
+
+        $(#[$attr])*
+        impl $actor {
+            $($method_vis fn $method(&self) $body)+
+        }
+
+        $(#[$attr])*
+        impl ::ractor::Actor for $actor {
+            type Msg = $msg;
+            type State = ();
+            type Arguments = ();
+
+            async fn pre_start(
+                &self,
+                _myself: ::ractor::ActorRef<Self::Msg>,
+                _args: Self::Arguments,
+            ) -> ::core::result::Result<Self::State, ::ractor::ActorProcessingErr> {
+                Ok(())
+            }
+
+            async fn handle(
+                &self,
+                _myself: ::ractor::ActorRef<Self::Msg>,
+                message: Self::Msg,
+                _state: &mut Self::State,
+            ) -> ::core::result::Result<(), ::ractor::ActorProcessingErr> {
+                match message {
+                    $($msg::$variant => { self.$method(); },)+
+                }
+                Ok(())
+            }
+        }
+    };
+    attr(message = $msg:ty $(, state = $state:ty)? $(, arguments = $arguments:ty)? $(,)?)
+    (
+        $(#[$attr:meta])* impl $actor:ident {
+            async fn pre_start($($args:tt)*) -> $return:ty $body:block
+            $(async fn handle($($handle_args:tt)*) -> $handle_return:ty $handle_body:block)?
+        }
+    ) => {
+        $(#[$attr])*
+        impl ::ractor::Actor for $actor {
+            type Msg = $msg;
+            type State = ($($state)?);
+            type Arguments = ($($arguments)?);
+
+            async fn pre_start($($args)*) -> $return $body
+            $(async fn handle($($handle_args)*) -> $handle_return $handle_body)?
+        }
+    } reads {
+        ty($msg);
+        $(ty($state);)?
+        $(ty($arguments);)?
+    };
+}

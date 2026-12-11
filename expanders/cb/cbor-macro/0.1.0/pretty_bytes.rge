@@ -1,0 +1,68 @@
+macro_rules! pretty_bytes {
+    ($input:literal) => {{
+        const fn hex_digit(byte: u8) -> Option<u8> {
+            match byte {
+                b'0'..=b'9' => Some(byte - b'0'),
+                b'a'..=b'f' => Some(byte - b'a' + 10),
+                b'A'..=b'F' => Some(byte - b'A' + 10),
+                _ => None,
+            }
+        }
+
+        const fn byte_count(text: &str) -> usize {
+            let text = text.as_bytes();
+            let mut count = 0;
+            let mut comment = false;
+            let mut index = 0;
+            while index < text.len() {
+                match text[index] {
+                    b'\n' => comment = false,
+                    b'#' => comment = true,
+                    _ if comment => {}
+                    b' ' | b'\t' | b'\r' | 11 | 12 => {}
+                    byte => {
+                        assert!(hex_digit(byte).is_some());
+                        count += 1;
+                    }
+                }
+                index += 1;
+            }
+            assert!(count % 2 == 0);
+            count / 2
+        }
+
+        const fn decode<const N: usize>(text: &str) -> [u8; N] {
+            let text = text.as_bytes();
+            let mut bytes = [0; N];
+            let mut comment = false;
+            let mut high = None;
+            let mut input = 0;
+            let mut output = 0;
+            while input < text.len() {
+                match text[input] {
+                    b'\n' => comment = false,
+                    b'#' => comment = true,
+                    byte if !comment => {
+                        if let Some(digit) = hex_digit(byte) {
+                            if let Some(previous) = high {
+                                bytes[output] = (previous << 4) | digit;
+                                output += 1;
+                                high = None;
+                            } else {
+                                high = Some(digit);
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+                input += 1;
+            }
+            bytes
+        }
+
+        const TEXT: &str = $input;
+        const LENGTH: usize = byte_count(TEXT);
+        const BYTES: [u8; LENGTH] = decode::<LENGTH>(TEXT);
+        &BYTES
+    }} reads { note($input, hex_bytes); };
+}

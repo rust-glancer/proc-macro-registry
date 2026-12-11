@@ -1,0 +1,140 @@
+macro_rules! make_error {
+    attr($($args:tt)*) ($s:named_struct) => {
+        ${let generics = match s.impl_generics { () => { supported }; _ => {}; }
+          let [_] = generics.entries((supported))
+          let roles = match s {
+              _ => {
+                  ${for f in s.fields
+                    for a in f.attrs(#[error($($roles:tt)*)])
+                    for role in a.roles.entries((message), (kind), (context)) {
+                        role(${role.head}, ${f.name}, (${f.ty})),
+                    }}
+                  ${for f in s.fields
+                    let fallback = match f.name {
+                        (message) => {
+                            ${when none { for alias in s.fields for _ in alias.options(error, (message)) } { message }}
+                        };
+                        (kind) => {
+                            ${when none { for alias in s.fields for _ in alias.options(error, (kind)) } { kind }}
+                        };
+                        (context) => {
+                            ${when none { for alias in s.fields for _ in alias.options(error, (context)) } { context }}
+                        };
+                        _ => {};
+                    }
+                    for role in fallback.entries(($name:ident)) {
+                        role(${role.name}, ${f.name}, (${f.ty})),
+                    }}
+              };
+          }
+          let [message] = roles.entries((role(message, $name:ident, (String))), (role(message, $name:ident, (::std::string::String)))) {
+            #[derive(Debug, Default, PartialEq)]
+            ${s.outer_attrs}
+            ${s.vis} struct ${s.name} {
+                ${for f in s.fields {
+                    ${for a in f.attrs(#[$name:ident $($rest:tt)*])
+                      let attr = match a.name { (error) => {}; _ => { #[${a.name} ${a.rest}] }; } { $attr }}
+                    ${f.vis} ${f.name}: ${f.ty},
+                }}
+            }
+
+            impl ::std::fmt::Display for ${s.name} {
+                fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+                    ${for kind in roles.entries((role(kind, $name:ident, ($ty:ty)))) {
+                        if self.${kind.name} != <${kind.ty} as Default>::default() {
+                            write!(f, "{:#?}: ", self.${kind.name})?;
+                        }
+                    }}
+                    write!(f, "{}", self.${message.name})?;
+                    ${for context in roles.entries((role(context, $name:ident, ($ty:ty)))) {
+                        if !self.${context.name}.is_empty() {
+                            write!(f, "\nContext:")?;
+                        }
+                        for line in &self.${context.name} {
+                            write!(f, "\n\t- {}", line)?;
+                        }
+                    }}
+                    Ok(())
+                }
+            }
+
+            impl ::std::error::Error for ${s.name} {}
+
+            impl ${s.name} {
+                pub fn new<M: Into<String>>(message: M) -> Self {
+                    Self { ${message.name}: message.into(), ..Self::default() }
+                }
+
+                ${for kind in roles.entries((role(kind, $name:ident, ($ty:ty)))) {
+                    pub fn new_with_kind<M: Into<String>>(kind: ${kind.ty}, message: M) -> Self {
+                        Self { ${kind.name}: kind, ${message.name}: message.into(), ..Self::default() }
+                    }
+                }}
+
+                pub fn with_error(self, err: impl ::std::error::Error) -> Self {
+                    Self {
+                        ${for f in s.fields
+                          let value = match f.name {
+                              (message) => { format!("{}: {}", self.message, err) };
+                              _ => { Default::default() };
+                          } { ${f.name}: $value, }}
+                    }
+                }
+            }
+
+            pub(crate) trait WithError<T> {
+                fn with_err(self, func: impl FnOnce() -> ${s.name}) -> Result<T, ${s.name}>;
+                fn with_err_msg(self, message: &str) -> Result<T, ${s.name}>;
+            }
+
+            impl<T, E: ::std::error::Error> WithError<T> for Result<T, E> {
+                fn with_err(self, func: impl FnOnce() -> ${s.name}) -> Result<T, ${s.name}> {
+                    self.map_err(|err| func().with_error(err))
+                }
+
+                fn with_err_msg(self, message: &str) -> Result<T, ${s.name}> {
+                    self.map_err(|err| ${s.name}::new(message).with_error(err))
+                }
+            }
+
+            impl<T> WithError<T> for Option<T> {
+                fn with_err(self, func: impl FnOnce() -> ${s.name}) -> Result<T, ${s.name}> {
+                    self.ok_or_else(func)
+                }
+
+                fn with_err_msg(self, message: &str) -> Result<T, ${s.name}> {
+                    self.ok_or_else(|| ${s.name}::new(message))
+                }
+            }
+
+            ${for context in roles.entries((role(context, $name:ident, ($ty:ty)))) {
+                pub(crate) trait Contextable {
+                    fn with_context(self, context: &str) -> Self;
+                }
+
+                impl Contextable for ${s.name} {
+                    fn with_context(mut self, context: &str) -> Self {
+                        self.${context.name}.push(context.to_string());
+                        self
+                    }
+                }
+
+                impl<T> Contextable for Result<T, ${s.name}> {
+                    fn with_context(self, context: &str) -> Self {
+                        self.map_err(|err| err.with_context(context))
+                    }
+                }
+            }}
+        }}
+    } reads {
+        ${for a in args.entries((module = $module:path)) { note(${a.head}, module); }}
+        ${for f in s.fields for a in f.attrs(#[error($($roles:tt)*)])
+          for role in a.roles.entries((message), (kind), (context))
+          let help = match role.head {
+              (message) => { note(${role.head}, message); };
+              (kind) => { note(${role.head}, kind); };
+              (context) => { note(${role.head}, context); };
+              _ => {};
+          } { $help }}
+    };
+}

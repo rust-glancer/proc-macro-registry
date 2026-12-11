@@ -1,0 +1,58 @@
+macro_rules! AutoDefault {
+    derive() ($d:named_struct) => {
+        #[automatically_derived]
+        impl ${d.impl_generics} Default for ${d.name}${d.type_generics} ${d.where_clause} {
+            fn default() -> Self {
+                Self {
+                    ${for field in d.fields {
+                        ${field.name}: ${when none { for helper in field.attrs(default) } { Default::default() }}
+                          ${when any { for helper in field.attrs(default) } { unimplemented!() }},
+                    }}
+                }
+            }
+        }
+    };
+
+    derive() ($d:unit_struct) => {
+        #[automatically_derived]
+        impl ${d.impl_generics} Default for ${d.name}${d.type_generics} ${d.where_clause} {
+            fn default() -> Self { Self }
+        }
+    };
+
+    derive() ($d:tuple_struct) => {
+        #[automatically_derived]
+        impl ${d.impl_generics} Default for ${d.name}${d.type_generics} ${d.where_clause} {
+            fn default() -> Self {
+                Self(
+                    ${for field in d.fields {
+                        ${when none { for helper in field.attrs(default) } { Default::default() }}
+                        ${when any { for helper in field.attrs(default) } { unimplemented!() }},
+                    }}
+                )
+            }
+        }
+    };
+
+    derive() ($d:enum_item) => {
+        ${let variants = match d.name {
+              _ => {
+                  ${for variant in d.variants
+                    let [_] = variant.attrs(#[default])
+                    let shape = match variant {
+                        ($(#[$attr:meta])* $name:ident $(= $value:expr)?) => { selected($name), };
+                        _ => { unsupported, };
+                    }
+                  { $shape }}
+              };
+          }
+          let [] = variants.entries((unsupported))
+          let [variant] = variants.entries((selected($name:ident)))
+        {
+            #[automatically_derived]
+            impl ${d.impl_generics} Default for ${d.name}${d.type_generics} ${d.where_clause} {
+                fn default() -> Self { Self::${variant.name} }
+            }
+        }}
+    };
+}

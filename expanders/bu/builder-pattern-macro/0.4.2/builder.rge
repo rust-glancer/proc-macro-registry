@@ -1,0 +1,101 @@
+macro_rules! Builder {
+    derive() ($d:named_struct) => {
+        ${let [field] = d.fields
+          let supported = match d.impl_generics { () => { yes }; _ => {}; }
+          let [_] = supported.entries((yes))
+          let [] = field.attrs(default_async)
+          let [] = field.options(setter, (lazy))
+          let [] = field.options(setter, (async))
+          let builder = match d.name { _ => { ${concat(${d.name}, Builder)} }; }
+          let visibility = match field.vis {
+              _ => {
+                  ${when any { for attr in field.attrs(public) } { pub }}
+                  ${when none { for attr in field.attrs(public) } { ${field.vis} }}
+              };
+          }
+          let argument = match field.ty {
+              _ => {
+                  ${when any { for attr in field.attrs(into) } { impl Into<${field.ty}> }}
+                  ${when none { for attr in field.attrs(into) } { ${field.ty} }}
+              };
+          }
+          let setter_result = match field.name {
+              _ => {
+                  ${when any { for attr in field.attrs(validator) } {
+                      Result<$builder<'fn_lifetime, ${field.ty}, AsyncFieldMarker, ValidatorOption>, String>
+                  }}
+                  ${when none { for attr in field.attrs(validator) } {
+                      $builder<'fn_lifetime, ${field.ty}, AsyncFieldMarker, ValidatorOption>
+                  }}
+              };
+          }
+          let default_kind = match field.name {
+              _ => {
+                  ${when any { for attr in field.attrs(default) } { value }}
+                  ${when any { for attr in field.attrs(default_lazy) } { lazy }}
+                  ${let [] = field.attrs(default)
+                    let [] = field.attrs(default_lazy)
+                    { absent }}
+              };
+          }
+          {
+              ${d.vis} struct $builder<'fn_lifetime, TyBuilderPattern1, AsyncFieldMarker, ValidatorOption> {
+                  _phantom: ::core::marker::PhantomData<(TyBuilderPattern1, AsyncFieldMarker, ValidatorOption)>,
+                  ${field.name}: Option<::builder_pattern::setter::Setter<'fn_lifetime, ${field.ty}>>,
+              }
+
+              impl ${d.name} {
+                  ${d.vis} fn new<'fn_lifetime>() -> $builder<'fn_lifetime, (), (), ()> {
+                      unimplemented!()
+                  }
+              }
+
+              ${let [] = field.attrs(hidden)
+                when none {
+                    for attr in field.attrs(setter)
+                    let [] = field.options(setter, (value))
+                }
+                {
+                    impl<'fn_lifetime, AsyncFieldMarker, ValidatorOption>
+                        $builder<'fn_lifetime, (), AsyncFieldMarker, ValidatorOption>
+                    {
+                        $visibility fn ${field.name}(self, _: $argument) -> $setter_result {
+                            unimplemented!()
+                        }
+                    }
+                }}
+
+              ${let [_] = default_kind.entries((absent))
+                {
+                    impl<'fn_lifetime> $builder<'fn_lifetime, ${field.ty}, (), ()> {
+                        ${d.vis} fn build(self) -> ${d.name} { unimplemented!() }
+                    }
+                }}
+
+              ${let [_] = default_kind.entries((value), (lazy))
+                {
+                    impl<'fn_lifetime, TyBuilderPattern1> $builder<'fn_lifetime, TyBuilderPattern1, (), ()> {
+                        ${d.vis} fn build(self) -> ${d.name} { unimplemented!() }
+                    }
+                }}
+          }}
+    } reads {
+        ${for field in d.fields
+          for attr in field.attrs(#[$helper:ident($value:expr)])
+          let read = match attr.helper {
+              (default) => { note(${attr.helper}, default); expr(${attr.value}); };
+              (default_lazy) => { expr(${attr.value}); };
+              (validator) => { expr(${attr.value}); };
+              _ => {};
+          } { $read }}
+        ${for field in d.fields
+          for attr in field.attrs(#[setter($($args:tt)*)])
+          for option in attr.args.entries((value), (lazy), (async))
+          let read = match option.head {
+              (value) => { note(${option.head}, value); };
+              (lazy) => { note(${option.head}, lazy); };
+              (async) => { note(${option.head}, async_setter); };
+              _ => {};
+          } { $read }}
+    };
+}

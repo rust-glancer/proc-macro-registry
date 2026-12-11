@@ -1,0 +1,262 @@
+macro_rules! StrongType {
+    derive() ($d:tuple_struct) => {
+        ${let plain = match d.impl_generics { () => { eligible }; _ => {}; }
+          let [_] = plain.entries((eligible))
+          let [field] = d.fields
+          let value = match field.ty.last_segment { ($name:ident) => { $name }; _ => {}; }
+          let [_] = value.entries(($name:ident))
+          let specification = match value {
+              ($value:ident) => {
+                  ${let [] = d.options(strong_type, (underlying = $ty:path)) { ($value, direct) }}
+                  ${let [hint] = d.options(strong_type, (underlying = $ty:path))
+                    let native = match hint.ty {
+                        ($ty:ident) => { $ty };
+                        (core::primitive::$ty:ident) => { $ty };
+                        (::core::primitive::$ty:ident) => { $ty };
+                        _ => {};
+                    }
+                    let [_] = native.entries(($name:ident))
+                    { (${native}, nested) }}
+              };
+              _ => {};
+          }
+          let [spec] = specification.entries((($underlying:ident, $mode:ident)))
+          let primitive = match spec.underlying { ($ty:ident) => { $ty }; _ => {}; }
+          let category = match primitive {
+              (String) => { string };
+              (bool) => { other };
+              (char) => { other };
+              (u8) => { integer };
+              (u16) => { integer };
+              (u32) => { integer };
+              (u64) => { integer };
+              (u128) => { integer };
+              (usize) => { integer };
+              (i8) => { integer };
+              (i16) => { integer };
+              (i32) => { integer };
+              (i64) => { integer };
+              (i128) => { integer };
+              (isize) => { integer };
+              (f32) => { float };
+              (f64) => { float };
+              _ => {};
+          }
+          let [_] = category.entries(($group:ident))
+          {
+              // Compile-time guarantee: strong type has the same size as its inner type
+              const _: () = assert!(
+                  core::mem::size_of::<${d.name}>() == core::mem::size_of::<${value}>(),
+              );
+
+              impl ${d.name} {
+                  pub fn new(value: impl Into<${value}>) -> Self {
+                      Self(value.into())
+                  }
+
+                  pub fn into_inner(self) -> ${value} {
+                      self.0
+                  }
+
+                  pub fn as_ref(&self) -> &${value} {
+                      &self.0
+                  }
+
+                  pub fn as_mut(&mut self) -> &mut ${value} {
+                      &mut self.0
+                  }
+              }
+
+              impl ::strong_type::StrongType for ${d.name} {
+                  type UnderlyingType = ${value};
+                  type PrimitiveType = ${primitive};
+              }
+
+              impl core::fmt::Debug for ${d.name} {
+                  fn fmt(&self, f: &mut core::fmt::Formatter) -> core::fmt::Result {
+                      f.debug_struct(stringify!(${d.name}))
+                       .field("value", &self.0)
+                       .finish()
+                  }
+              }
+
+              impl core::default::Default for ${d.name}
+              where
+                  ${value}: core::default::Default,
+              {
+                  fn default() -> Self {
+                      Self::new(<${value}>::default())
+                  }
+              }
+
+              impl core::cmp::PartialEq for ${d.name} {
+                  fn eq(&self, rhs: &Self) -> bool {
+                      self.value() == rhs.value()
+                  }
+              }
+
+              impl core::convert::AsRef<${value}> for ${d.name} {
+                  fn as_ref(&self) -> &${value} {
+                      ${d.name}::as_ref(self)
+                  }
+              }
+
+              impl core::convert::AsMut<${value}> for ${d.name} {
+                  fn as_mut(&mut self) -> &mut ${value} {
+                      ${d.name}::as_mut(self)
+                  }
+              }
+
+              ${let [_] = category.entries((string)) {
+                  impl ${d.name} {
+                      ${let direct = match spec.mode { (direct) => { yes }; _ => {}; }
+                        let [_] = direct.entries((yes))
+                        { pub fn value(&self) -> &str { self.0.as_str() } }}
+                      ${let nested = match spec.mode { (nested) => { yes }; _ => {}; }
+                        let [_] = nested.entries((yes))
+                        { pub fn value(&self) -> &${value} { &self.0 } }}
+
+                      pub fn primitive(&self) -> &str {
+                          ${let body = match spec.mode {
+                              (direct) => { self.value() };
+                              _ => { self.0.primitive() };
+                          } { $body }}
+                      }
+                  }
+
+                  impl Clone for ${d.name} {
+                      fn clone(&self) -> Self { Self(self.0.clone()) }
+                  }
+
+                  impl core::cmp::PartialOrd for ${d.name} {
+                      fn partial_cmp(&self, rhs: &Self) -> Option<core::cmp::Ordering> {
+                          Some(self.cmp(rhs))
+                      }
+                  }
+              }}
+
+              ${let [] = category.entries((string)) {
+                  impl ${d.name} {
+                      pub fn value(&self) -> ${value} { self.0 }
+                      pub const fn const_new(value: ${value}) -> Self { Self(value) }
+                      pub fn primitive(&self) -> ${primitive} {
+                          ${let body = match spec.mode {
+                              (direct) => { self.value() };
+                              _ => { self.0.primitive() };
+                          } { $body }}
+                      }
+                  }
+
+                  impl Copy for ${d.name} {}
+                  impl Clone for ${d.name} {
+                      fn clone(&self) -> Self { *self }
+                  }
+                  impl core::cmp::PartialOrd for ${d.name} {
+                      fn partial_cmp(&self, rhs: &Self) -> Option<core::cmp::Ordering> {
+                          self.value().partial_cmp(&rhs.value())
+                      }
+                  }
+              }}
+
+              ${let [] = category.entries((float)) {
+                  impl core::cmp::Eq for ${d.name} {}
+                  impl core::cmp::Ord for ${d.name} {
+                      fn cmp(&self, rhs: &Self) -> core::cmp::Ordering { self.value().cmp(&rhs.value()) }
+                  }
+                  impl core::hash::Hash for ${d.name} {
+                      fn hash<H: core::hash::Hasher>(&self, state: &mut H) {
+                          core::hash::Hash::hash(&self.value(), state);
+                      }
+                  }
+              }}
+
+              ${let [_] = category.entries((float), (integer)) {
+                  impl ${d.name} {
+                      pub const MIN: Self = Self(${value}::MIN);
+                      pub const MAX: Self = Self(${value}::MAX);
+                      ${let constants = match spec.mode {
+                          (direct) => {
+                              pub const ZERO: Self = Self(0 as ${value});
+                              pub const ONE: Self = Self(1 as ${value});
+                          };
+                          _ => {
+                              pub const ZERO: Self = Self(${value}::ZERO);
+                              pub const ONE: Self = Self(${value}::ONE);
+                          };
+                      } { $constants }}
+                  }
+              }}
+
+              ${let [_] = category.entries((float)) {
+                  impl ${d.name} {
+                      pub const NAN: Self = Self(${value}::NAN);
+                      pub const INFINITY: Self = Self(${value}::INFINITY);
+                      pub const NEG_INFINITY: Self = Self(${value}::NEG_INFINITY);
+                      pub fn is_nan(&self) -> bool { self.0.is_nan() }
+                      pub fn is_finite(&self) -> bool { self.0.is_finite() }
+                  }
+              }}
+
+              ${when none { for option in d.options(strong_type, (custom_display)) } {
+                  impl core::fmt::Display for ${d.name} {
+                      fn fmt(&self, f: &mut core::fmt::Formatter) -> core::fmt::Result {
+                          write!(f, "{}({})", stringify!(${d.name}), &self.0)
+                      }
+                  }
+              }}
+
+              ${when any { for option in d.options(strong_type, (conversion)) } {
+                  impl From<${value}> for ${d.name} {
+                      fn from(value: ${value}) -> Self {
+                          Self::new(value)
+                      }
+                  }
+
+                  impl From<${d.name}> for ${value} {
+                      fn from(value: ${d.name}) -> ${value} {
+                          value.0
+                      }
+                  }
+
+                  impl<'a> From<&'a ${value}> for ${d.name}
+                  where
+                      ${value}: Clone,
+                  {
+                      fn from(value: &'a ${value}) -> Self {
+                          Self::new(value.clone())
+                      }
+                  }
+
+                  impl<'a> From<&'a ${d.name}> for &'a ${value} {
+                      fn from(value: &'a ${d.name}) -> Self {
+                          value.as_ref()
+                      }
+                  }
+
+                  impl<'a> From<&'a mut ${d.name}> for &'a mut ${value} {
+                      fn from(value: &'a mut ${d.name}) -> Self {
+                          value.as_mut()
+                      }
+                  }
+                  ${let [_] = category.entries((string))
+                    let direct = match spec.mode { (direct) => { yes }; _ => {}; }
+                    let [_] = direct.entries((yes))
+                    {
+                        impl From<&str> for ${d.name} {
+                            fn from(value: &str) -> Self { Self::new(value) }
+                        }
+                    }}
+              }}
+          }}
+    } reads {
+        ${for attribute in d.attrs(#[strong_type($($args:tt)*)])
+          for option in attribute.args.entries((underlying = $ty:path)) {
+              ty(${option.ty});
+              note(${option.head}, underlying);
+          }}
+        ${for attribute in d.attrs(#[strong_type($($args:tt)*)])
+          for option in attribute.args.entries((conversion)) { note(${option.head}, conversion); }}
+        ${for attribute in d.attrs(#[strong_type($($args:tt)*)])
+          for option in attribute.args.entries((custom_display)) { note(${option.head}, custom_display); }}
+    };
+}

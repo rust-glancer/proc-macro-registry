@@ -1,0 +1,46 @@
+macro_rules! CReprOf {
+    derive() ($item:named_struct) => {
+        ${let [target] = item.attrs(#[target_type($ty:path)]) {
+            impl ::ffi_convert::CReprOf<${target.ty}> for ${item.name} {
+                fn c_repr_of(input: ${target.ty}) -> Result<Self, ::ffi_convert::CReprOfError> {
+                    Ok(Self {
+                        ${for field in item.fields let name = match field.name { _ => {
+                                ${let [mapping] = field.attrs(#[target_name($name:ident)]) { ${mapping.name} }}
+                                ${let [] = field.attrs(target_name) { ${field.name} }}
+                            }; }
+                            let value = match field.ty {
+                                (*const $pointee:ty) => { ::core::unimplemented!() };
+                                (*mut $pointee:ty) => { ::core::unimplemented!() };
+                                _ => { ::ffi_convert::CReprOf::c_repr_of(input.$name)? };
+                            } {
+                                ${field.name}:
+                                ${let [attr] = field.attrs(#[c_repr_of_convert($value:expr)]) { ${attr.value} }}
+                                ${let [] = field.attrs(c_repr_of_convert) { $value }},
+                            }}
+                    })
+                }
+            }
+        }}
+    } reads {
+        ${for attr in item.attrs(#[target_type($ty:path)]) { ty(${attr.ty}); }}
+        ${for field in item.fields for attr in field.attrs(#[$($raw:tt)*])
+            for marker in attr.raw.entries((nullable)) { note(${marker.head}, nullable); }}
+    };
+
+    derive() ($item:enum_item) => {
+        ${let [target] = item.attrs(#[target_type($ty:path)])
+            when none { for variant in item.variants for field in variant.fields } {
+                impl ::ffi_convert::CReprOf<${target.ty}> for ${item.name} {
+                    fn c_repr_of(input: ${target.ty}) -> Result<Self, ::ffi_convert::CReprOfError> {
+                        match input {
+                            ${for variant in item.variants {
+                                ${target.ty}::${variant.name} => Ok(Self::${variant.name}),
+                            }}
+                        }
+                    }
+                }
+            }}
+    } reads {
+        ${for attr in item.attrs(#[target_type($ty:path)]) { ty(${attr.ty}); }}
+    };
+}

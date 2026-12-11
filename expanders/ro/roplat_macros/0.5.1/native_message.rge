@@ -1,0 +1,65 @@
+macro_rules! NativeMessage {
+    derive() ($s:named_struct) => {
+        ${let [_] = s.attrs(#[repr(C)])
+          let [_] = s.attrs(repr)
+          let where_predicates = match s.where_clause {
+              (where $($predicates:tt)*) => { $predicates };
+              _ => {};
+          }
+          {
+              unsafe impl ${s.impl_generics} roplat::native_message::NativeMessage
+                  for ${s.name}${s.type_generics}
+                  ${when any { for f in s.fields }
+                    {
+                        where ${for f in s.fields { ${f.ty}: roplat::native_message::NativeMessage, }}
+                        $where_predicates
+                    }}
+                  ${when none { for f in s.fields } { ${s.where_clause} }}
+              {
+                  const LAYOUT: roplat::native_message::NativeLayout = {
+                      assert!(!::core::mem::needs_drop::<Self>());
+                      roplat::native_message::NativeLayout {
+                          size: ::core::mem::size_of::<Self>(),
+                          alignment: ::core::mem::align_of::<Self>(),
+                          kind: roplat::native_message::NativeKind::Struct {
+                              fields: &[${for f in s.fields {
+                                  roplat::native_message::NativeField {
+                                      name: stringify!(${f.name}),
+                                      offset: ::core::mem::offset_of!(Self, ${f.name}),
+                                      layout: &<${f.ty} as roplat::native_message::NativeMessage>::LAYOUT,
+                                  },
+                              }}],
+                          },
+                      }
+                  };
+
+                  const HAS_PADDING: bool = {
+                      assert!(!::core::mem::needs_drop::<Self>());
+                      ::core::mem::size_of::<Self>() != (0 ${for f in s.fields { + ::core::mem::size_of::<${f.ty}>() }})
+                          ${for f in s.fields { || <${f.ty} as roplat::native_message::NativeMessage>::HAS_PADDING }}
+                  };
+
+                  fn encode_native(&self, dst: &mut [::core::mem::MaybeUninit<u8>]) {
+                      assert_eq!(dst.len(), ::core::mem::size_of::<Self>());
+                      let mut position = 0;
+                      ${for f in s.fields {
+                          {
+                              let offset = ::core::mem::offset_of!(Self, ${f.name});
+                              for byte in &mut dst[position..offset] {
+                                  byte.write(0);
+                              }
+                              let end = offset + ::core::mem::size_of::<${f.ty}>();
+                              <${f.ty} as roplat::native_message::NativeMessage>::encode_native(
+                                  &self.${f.name}, &mut dst[offset..end],
+                              );
+                              position = end;
+                          }
+                      }}
+                      for byte in &mut dst[position..] {
+                          byte.write(0);
+                      }
+                  }
+              }
+          }}
+    };
+}

@@ -1,0 +1,53 @@
+macro_rules! BinWriter {
+    derive() ($s:named_struct) => {
+        ${let [] = s.attrs(encoding)
+          when none {
+              for field in s.fields
+              for helper in field.attrs(encoding)
+              let [] = field.attrs(#[encoding(skip)])
+          }
+          when none {
+              for field in s.fields
+              let [] = field.attrs(#[encoding(skip)])
+              let container = match field.ty.last_segment {
+                  (Vec<$item:ty>) => { yes };
+                  (Option<$item:ty>) => { yes };
+                  _ => {};
+              }
+              let [_] = container.entries((yes))
+          }
+          {
+              impl ${s.impl_generics} ::mavryk_data_encoding::enc::BinWriter for ${s.name}${s.type_generics}${s.where_clause} {
+                  fn bin_write(&self, out: &mut Vec<u8>) -> ::mavryk_data_encoding::enc::BinResult {
+                      ${for field in s.fields
+                        let [] = field.attrs(#[encoding(skip)])
+                        let write = match field.ty.last_segment {
+                            (i8) => { ::mavryk_data_encoding::enc::i8 };
+                            (u8) => { ::mavryk_data_encoding::enc::u8 };
+                            (i16) => { ::mavryk_data_encoding::enc::i16 };
+                            (u16) => { ::mavryk_data_encoding::enc::u16 };
+                            (i32) => { ::mavryk_data_encoding::enc::i32 };
+                            (u32) => { ::mavryk_data_encoding::enc::u32 };
+                            (i64) => { ::mavryk_data_encoding::enc::i64 };
+                            (f64) => { ::mavryk_data_encoding::enc::f64 };
+                            (bool) => { ::mavryk_data_encoding::enc::boolean };
+                            (String) => { ::mavryk_data_encoding::enc::string };
+                            _ => { <${field.ty} as ::mavryk_data_encoding::enc::BinWriter>::bin_write };
+                        }
+                        {
+                            ::mavryk_data_encoding::enc::field(
+                                ::core::concat!(::core::stringify!(${s.name}), "::", ::core::stringify!(${field.name})),
+                                $write,
+                            )(&self.${field.name}, out)?;
+                        }}
+                      Ok(())
+                  }
+              }
+          }}
+    } reads {
+        ${for field in s.fields
+          for option in field.options(encoding, ($key:ident))
+          for name in option.key.entries((skip))
+          { note(${name.head}, skip); }}
+    };
+}

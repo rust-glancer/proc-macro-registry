@@ -1,0 +1,46 @@
+macro_rules! catch {
+    (try { $($callee:ident)::+ ( $($arg:ident),* ) ? } $(catch $error:ident : $kind:ty $handler:block)*) => {{
+        let __try_catch_block: ::std::result::Result<_, Box<dyn ::std::error::Error>> =
+            (|| Ok({ $($callee)::+($($arg),*)? }))();
+        if let ::std::result::Result::Err(__try_catch_error) = __try_catch_block {
+            match () {
+                $(
+                    _ if __try_catch_error.is::<$kind>() => {
+                        let $error = __try_catch_error.downcast::<$kind>().unwrap();
+                        ::std::result::Result::Ok($handler)
+                    }
+                )*
+                _ => ::std::result::Result::Err(__try_catch_error),
+            }
+        } else {
+            __try_catch_block
+        }
+    }};
+
+    (try { $($callee:ident)::+ ( $($arg:ident),* ) ? } catch $error:ident $handler:block) => {{
+        let __try_catch_block: ::std::result::Result<_, Box<dyn ::std::error::Error>> =
+            (|| Ok({ $($callee)::+($($arg),*)? }))();
+        (if let ::std::result::Result::Err(__try_catch_error) = __try_catch_block {
+            let $error = __try_catch_error;
+            ::std::result::Result::Ok($handler)
+        } else {
+            __try_catch_block
+        }).ok().unwrap()
+    }};
+
+    (try { $future:ident . await ? } catch $error:ident $handler:block) => {{
+        let __try_catch_block: ::std::result::Result<_, Box<dyn ::std::error::Error>> =
+            (|| async { Ok({ $future.await? }) })().await;
+        (if let ::std::result::Result::Err(__try_catch_error) = __try_catch_block {
+            let $error = __try_catch_error;
+            ::std::result::Result::Ok($handler)
+        } else {
+            __try_catch_block
+        }).ok().unwrap()
+    }};
+
+    (try $body:block $(catch $error:ident $(: $kind:ty)? $handler:block)*) => unknown reads {
+        expr($body);
+        $($(ty($kind);)?)*
+    };
+}

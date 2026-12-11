@@ -1,0 +1,100 @@
+macro_rules! main {
+    attr($($args:tt)*) ($f:fn_item) => {
+        ${let entries = match f.name {
+            _ => { ${for opt in args.entries((entries = $value:literal)) { .with_entries(${opt.value}) }} };
+        }
+        let timer = match f.name {
+            _ => {
+                ${when any { for opt in args.entries((timer_enabled = true), (enable_timer = true), (timer = true)) } {
+                    .enable_timer()
+                }}
+            };
+        }
+        let workers = match f.name {
+            _ => { ${for opt in args.entries((worker_threads = $value:literal), (workers = $value:literal), (threads = $value:literal)) {
+                (${opt.value})
+            }} };
+        }
+        let single = match workers { () => { yes }; ((1)) => { yes }; _ => {}; }
+        let selection = match f.name {
+            _ => { ${for opt in args.entries((driver = $value:literal)) { (${opt.value}) }} };
+        }
+        let runtime = match selection {
+            () => { monoio::FusionDriver };
+            (("legacy")) => { monoio::LegacyDriver };
+            (("uring")) => { monoio::IoUringDriver };
+            (("io_uring")) => { monoio::IoUringDriver };
+            (("iouring")) => { monoio::IoUringDriver };
+            (("fusion")) => { monoio::FusionDriver };
+            (("auto")) => { monoio::FusionDriver };
+            (("detect")) => { monoio::FusionDriver };
+            _ => {};
+        }
+        let generated = match f {
+            ($(#[$attrs:meta])* $vis:vis async fn $name:ident ($($parameters:tt)*) $(-> $result:ty)? $body:block) => {
+                ${let output = match result { () => {}; _ => { -> $result }; }
+                  let replacement = match single {
+                      (yes) => {
+                          ${let wrapped = match runtime {
+                              ($driver:path) => {
+                                  ${for attr in f.attrs(#[$meta:meta]) { #[${attr.meta}] }}
+                                  $vis fn $name($parameters) $output {
+                                      monoio::RuntimeBuilder::<$driver>::new()$entries$timer
+                                          .build().expect("Failed building the Runtime").block_on(async $body)
+                                  }
+                              };
+                              _ => { $f };
+                          }
+                          { $wrapped }}
+                      };
+                      _ => {
+                          ${let threads = match workers {
+                              ((0)) => { ::std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1) };
+                              (($count:literal)) => { $count };
+                              _ => {};
+                          }
+                          let parallel = match result {
+                              () => {
+                                  ${let wrapped = match runtime {
+                                      ($driver:path) => {
+                                          ${for attr in f.attrs(#[$meta:meta]) { #[${attr.meta}] }}
+                                          $vis fn $name($parameters) {
+                                              let run = || {
+                                                  monoio::RuntimeBuilder::<$driver>::new()$entries$timer
+                                                      .build().expect("Failed building the Runtime").block_on(async $body);
+                                              };
+                                              let workers: ::std::vec::Vec<_> = (1 .. $threads)
+                                                  .map(|_| ::std::thread::spawn(run)).collect();
+                                              run();
+                                              for worker in workers { let _ = worker.join(); }
+                                          }
+                                      };
+                                      _ => { $f };
+                                  } { $wrapped }}
+                              };
+                              _ => { $f };
+                          }
+                          { $parallel }}
+                      };
+                  }
+                  { $replacement }}
+            };
+            _ => { $f };
+        }
+        { $generated }}
+    } reads {
+        ${for opt in args.entries(($key:ident = $value:literal))
+          let help = match opt.head {
+              (driver) => { note(${opt.head}, driver); };
+              (entries) => { note(${opt.head}, entries); };
+              (worker_threads) => { note(${opt.head}, worker_threads); };
+              (workers) => { note(${opt.head}, worker_threads); };
+              (threads) => { note(${opt.head}, worker_threads); };
+              (timer_enabled) => { note(${opt.head}, timer); };
+              (enable_timer) => { note(${opt.head}, timer); };
+              (timer) => { note(${opt.head}, timer); };
+              _ => {};
+          }
+          { $help }}
+    };
+}

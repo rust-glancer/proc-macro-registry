@@ -1,0 +1,73 @@
+macro_rules! SchemaBridge {
+    derive() (
+        $(#[$attrs:meta])* $vis:vis struct $name:ident($field_vis:vis $ty:ty $(,)?);
+    ) => {
+        impl ::schema_bridge::SchemaBridge for $name {
+            fn to_ts() -> String { <$ty as ::schema_bridge::SchemaBridge>::to_ts() }
+
+            fn to_schema() -> ::schema_bridge::Schema { <$ty as ::schema_bridge::SchemaBridge>::to_schema() }
+        }
+    };
+
+    derive() ($s:enum_item) => {
+        ${let plain = match s.impl_generics { () => { yes }; _ => {}; }
+          let [_] = plain.entries((yes))
+          when none {
+              for attr in s.attrs(#[serde($($opts:tt)*)])
+              for opt in attr.opts.entries((rename_all = $name:literal))
+          }
+          {
+              impl ::schema_bridge::SchemaBridge for ${s.name} {
+                  fn to_ts() -> String { unimplemented!() }
+
+                  fn to_schema() -> ::schema_bridge::Schema {
+                      ::schema_bridge::Schema::Enum(vec![
+                          ${for v in s.variants sep(,) { stringify!(${v.name}).to_string() }}
+                      ])
+                  }
+              }
+
+              ${let [_] = s.attrs(#[schema_bridge(string_conversion)])
+                when none { for v in s.variants for f in v.fields }
+                {
+                    impl ::std::fmt::Display for ${s.name} {
+                        fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+                            match self {
+                                ${for v in s.variants {
+                                    Self::${v.name} => f.write_str(stringify!(${v.name})),
+                                }}
+                            }
+                        }
+                    }
+
+                    impl ::std::str::FromStr for ${s.name} {
+                        type Err = String;
+
+                        fn from_str(s: &str) -> Result<Self, Self::Err> {
+                            match s {
+                                ${for v in s.variants {
+                                    stringify!(${v.name}) => Ok(Self::${v.name}),
+                                }}
+                                _ => Err(format!("Unknown {}: {}", stringify!(${s.name}), s)),
+                            }
+                        }
+                    }
+                }}
+          }}
+    } reads {
+        ${for attr in s.attrs(#[schema_bridge($option:ident)])
+          for opt in attr.option.entries((string_conversion)) { note(${opt.head}, string_conversion); }}
+    };
+
+    derive() ($s:struct_or_enum) => {
+        ${let plain = match s.impl_generics { () => { yes }; _ => {}; }
+          let [_] = plain.entries((yes))
+          {
+              impl ::schema_bridge::SchemaBridge for ${s.name} {
+                  fn to_ts() -> String { unimplemented!() }
+
+                  fn to_schema() -> ::schema_bridge::Schema { unimplemented!() }
+              }
+          }}
+    };
+}

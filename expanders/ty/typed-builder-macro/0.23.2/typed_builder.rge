@@ -1,0 +1,199 @@
+macro_rules! TypedBuilder {
+    derive() ($s:named_struct) => {
+        ${let applicable = match s.type_generics {
+            () => {
+                ${let [] = s.options(builder, (field_defaults($($opts:tt)*)))
+                  let [] = s.options(builder, builder_type, (vis = $vis:literal))
+                  let [] = s.options(builder, builder_method, (vis = $vis:literal))
+                  when none {
+                      for f in s.fields
+                      for option in f.attrs(#[builder($($args:tt)*)])
+                      for mutator in option.args.entries((via_mutators), (via_mutators = $init:expr), (via_mutators($($opts:tt)*)))
+                  }
+                  let builder = match s.name {
+                      _ => {
+                          ${for opt in s.options(builder, builder_type, (name = $name:ident)) { ${opt.name} }}
+                          ${let [] = s.options(builder, builder_type, (name = $name:ident)) { ${concat(${s.name}, Builder)} }}
+                      };
+                  }
+                  let entry = match s.name {
+                      _ => {
+                          ${for opt in s.options(builder, builder_method, (name = $name:ident)) { ${opt.name} }}
+                          ${let [] = s.options(builder, builder_method, (name = $name:ident)) { builder }}
+                      };
+                  }
+                  let initial = match s.name {
+                      _ => { (${for f in s.fields let [] = f.options(builder, setter, (skip)) { (), }}) };
+                  } {
+                      ${s.vis} struct ${builder}<TypedBuilderFields = ${initial}> {
+                          fields: TypedBuilderFields,
+                      }
+                      impl ${s.name} {
+                          ${s.vis} fn ${entry}() -> ${builder}<${initial}> { unimplemented!() }
+                      }
+                      impl<TypedBuilderFields: ::core::clone::Clone> ::core::clone::Clone for ${builder}<TypedBuilderFields> {
+                          fn clone(&self) -> Self { unimplemented!() }
+                      }
+
+                      ${let [] = s.options(builder, build_method, (vis = $vis:literal))
+                        let output = match s.name {
+                            _ => {
+                                ${for opt in s.options(builder, build_method, (into = $ty:ty)) { ${opt.ty} }}
+                                ${let [] = s.options(builder, build_method, (into = $ty:ty)) { ${s.name} }}
+                            };
+                        }
+                        let method = match s.name {
+                            _ => {
+                                ${for opt in s.options(builder, build_method, (name = $name:ident)) { ${opt.name} }}
+                                ${let [] = s.options(builder, build_method, (name = $name:ident)) { build }}
+                            };
+                        }
+                        let generic = match s.name {
+                            _ => { ${when any { for opt in s.options(builder, build_method, (into)) } { <Output> }} };
+                        }
+                        let result = match generic {
+                            (<Output>) => { Output where ${s.name}: ::core::convert::Into<Output> };
+                            _ => { ${output} };
+                        }
+                        let complete = match s.name {
+                            _ => { (${for f in s.fields let [] = f.options(builder, setter, (skip)) { (${f.ty},), }}) };
+                        } {
+                            impl ${builder}<${complete}> {
+                                pub fn ${method}${generic}(self) -> ${result} { unimplemented!() }
+                            }
+                            ${when any {
+                                  for f in s.fields
+                                  let [] = f.options(builder, setter, (skip))
+                              }
+                              when none {
+                                  for f in s.fields
+                                  let [] = f.options(builder, setter, (skip))
+                                  let default = match f.name {
+                                      _ => {
+                                          ${when any {
+                                              for attr in f.attrs(#[builder($($args:tt)*)])
+                                              for opt in attr.args.entries(
+                                                  (default), (default = $value:expr),
+                                                  (default_code = $code:literal), (setter(strip_bool))
+                                              )
+                                          }
+                                          let [] = f.options(builder, (default_where($($opts:tt)*)))
+                                          { optional }}
+                                      };
+                                  }
+                                  let [] = default.entries((optional))
+                              } {
+                                impl ${builder}<${initial}> {
+                                    pub fn ${method}${generic}(self) -> ${result} { unimplemented!() }
+                                }
+                            }}
+                            ${let [a, b] = s.fields
+                              let [] = a.options(builder, setter, (skip))
+                              let [] = b.options(builder, setter, (skip)) {
+                                ${when any {
+                                    for attr in a.attrs(#[builder($($args:tt)*)])
+                                    for opt in attr.args.entries((default), (default = $value:expr), (default_code = $code:literal), (setter(strip_bool)))
+                                  }
+                                  let [] = a.options(builder, (default_where($($opts:tt)*))) {
+                                    impl ${builder}<((), (${b.ty},),)> {
+                                        pub fn ${method}${generic}(self) -> ${result} { unimplemented!() }
+                                    }
+                                }}
+                                ${when any {
+                                    for attr in b.attrs(#[builder($($args:tt)*)])
+                                    for opt in attr.args.entries((default), (default = $value:expr), (default_code = $code:literal), (setter(strip_bool)))
+                                  }
+                                  let [] = b.options(builder, (default_where($($opts:tt)*))) {
+                                    impl ${builder}<((${a.ty},), (),)> {
+                                        pub fn ${method}${generic}(self) -> ${result} { unimplemented!() }
+                                    }
+                                }}
+                            }}
+                        }}
+
+                      ${let fields = match s.name {
+                            _ => {
+                                ${for field in s.fields
+                                  let [] = field.options(builder, setter, (skip)) {
+                                    (
+                                        ${field.name} [${field.ty}] [${field.ty.last_segment}]
+                                        [${for opt in field.options(builder, (setter($($args:tt)*))) { ${opt.args} }}]
+                                    ),
+                                }}
+                            };
+                        }
+                        // A setter changes its own slot and leaves the other slots generic.
+                        let states = match s.name {
+                            _ => {
+                                ${let [f] = fields.entries((($name:ident [$ty:ty] [$($last:tt)*] [$($options:tt)*]))) {
+                                    ([] [(),] [(${f.ty},),] ${f.name} [${f.ty}] [${f.last}] [${f.options}]),
+                                }}
+                                ${let [a, b] = fields.entries((($name:ident [$ty:ty] [$($last:tt)*] [$($options:tt)*]))) {
+                                    ([<OtherState>] [(), OtherState,] [(${a.ty},), OtherState,]
+                                     ${a.name} [${a.ty}] [${a.last}] [${a.options}]),
+                                    ([<OtherState>] [OtherState, (),] [OtherState, (${b.ty},),]
+                                     ${b.name} [${b.ty}] [${b.last}] [${b.options}]),
+                                }}
+                                ${let [a, b, c] = fields.entries((($name:ident [$ty:ty] [$($last:tt)*] [$($options:tt)*]))) {
+                                    ([<OtherA, OtherB>] [(), OtherA, OtherB,] [(${a.ty},), OtherA, OtherB,]
+                                     ${a.name} [${a.ty}] [${a.last}] [${a.options}]),
+                                    ([<OtherA, OtherB>] [OtherA, (), OtherB,] [OtherA, (${b.ty},), OtherB,]
+                                     ${b.name} [${b.ty}] [${b.last}] [${b.options}]),
+                                    ([<OtherA, OtherB>] [OtherA, OtherB, (),] [OtherA, OtherB, (${c.ty},),]
+                                     ${c.name} [${c.ty}] [${c.last}] [${c.options}]),
+                                }}
+                            };
+                        }
+                        for state in states.entries((([$($generics:tt)*] [$($before:tt)*] [$($after:tt)*] $name:ident [$ty:ty] [$($last:tt)*] [$($options:tt)*])))
+                        let [] = state.options.entries(
+                            (prefix = $value:literal), (suffix = $value:literal), (transform = $transform:expr),
+                            (strip_option($($args:tt)*)), (strip_bool($($args:tt)*))
+                        )
+                        let inner = match state.last {
+                            (Option $(::)? < $t:ty $(,)? >) => { $t };
+                            _ => {};
+                        }
+                        let field_type = match state.ty {
+                            _ => {
+                                ${let [] = state.options.entries((strip_option)) { ${state.ty} }}
+                                ${when any { for opt in state.options.entries((strip_option)) } { ${inner} }}
+                            };
+                        }
+                        let parameter = match field_type {
+                            ($ty:ty) => {
+                                ${let [] = state.options.entries((strip_bool)) {
+                                    , value: ${let ty = match field_type {
+                                        _ => {
+                                            ${when any { for opt in state.options.entries((into)) } {
+                                                impl ::core::convert::Into<${field_type}>
+                                            }}
+                                            ${let [] = state.options.entries((into)) { ${field_type} }}
+                                        };
+                                    } { $ty }}
+                                }}
+                            };
+                            _ => {};
+                        } {
+                            impl${state.generics} ${builder}<(${state.before})> {
+                                pub fn ${state.name}(self${parameter}) -> ${builder}<(${state.after})> { unimplemented!() }
+                            }
+                        }}
+                  }}
+            };
+            _ => {};
+        } { $applicable }}
+    } reads {
+        ${for f in s.fields for attr in f.attrs(#[builder($($args:tt)*)]) {
+            ${for opt in attr.args.entries((default), (default = $value:expr)) { note(${opt.head}, default); }}
+            ${for opt in attr.args.entries((default = $value:expr)) { expr(${opt.value}); }}
+            ${for opt in attr.args.entries((default_code = $value:literal)) { note(${opt.head}, default_code); }}
+            ${for opt in attr.args.entries((setter($($args:tt)*))) {
+                ${for key in opt.args.entries((skip)) { note(${key.head}, skip); }}
+                ${for key in opt.args.entries((into)) { note(${key.head}, into); }}
+                ${for key in opt.args.entries((strip_option), (strip_option($($options:tt)*))) { note(${key.head}, strip_option); }}
+                ${for key in opt.args.entries((strip_bool), (strip_bool($($options:tt)*))) { note(${key.head}, strip_bool); }}
+                ${for key in opt.args.entries((transform = $value:expr)) { note(${key.head}, transform); expr(${key.value}); }}
+            }}
+        }}
+    };
+}

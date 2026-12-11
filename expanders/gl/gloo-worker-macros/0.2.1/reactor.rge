@@ -1,0 +1,62 @@
+macro_rules! reactor {
+    attr($($args:tt)*) ($f:fn_item) => {
+        ${let worker = match args {
+            () => { ${f.name} };
+            ($name:ident) => { $name };
+            _ => {};
+        }
+        let [worker] = worker.entries(($name:ident))
+        let inner = match args {
+            () => { inner };
+            ($name:ident) => { ${f.name} };
+            _ => {};
+        }
+        let expansion = match f {
+            ($(#[$attrs:meta])* $vis:vis async fn $name:ident(
+                $arg:pat_param : $scope:ty $(,)?
+            ) $body:block) => {
+                ${for attr in f.attrs(#[$key:ident $($tail:tt)*])
+                  let declaration = match attr.key {
+                      (doc) => { #[doc ${attr.tail}] };
+                      (allow) => { #[allow ${attr.tail}] };
+                      _ => {};
+                  }
+                  { $declaration }}
+                $vis struct ${worker.name} {
+                    inner: ::std::pin::Pin<::std::boxed::Box<dyn ::std::future::Future<Output = ()>>>,
+                }
+
+                ${for attr in f.attrs(#[allow($($tokens:tt)*)]) { #[allow(${attr.tokens})] }}
+                impl ::gloo_worker::reactor::Reactor for ${worker.name} {
+                    type Scope = $scope;
+
+                    fn create(scope: Self::Scope) -> Self {
+                        ${f.outer_attrs}
+                        async fn $inner($arg: $scope) $body
+                        Self { inner: ::std::boxed::Box::pin(async move { $inner(scope).await }) }
+                    }
+                }
+
+                impl ::std::future::Future for ${worker.name} {
+                    type Output = ();
+                    fn poll(mut self: ::std::pin::Pin<&mut Self>, cx: &mut ::std::task::Context<'_>) -> ::std::task::Poll<Self::Output> {
+                        self.inner.as_mut().poll(cx)
+                    }
+                }
+
+                impl ::gloo_worker::Registrable for ${worker.name} {
+                    type Registrar = ::gloo_worker::reactor::ReactorRegistrar<Self>;
+                    fn registrar() -> Self::Registrar { Self::Registrar::new() }
+                }
+
+                impl ::gloo_worker::Spawnable for ${worker.name} {
+                    type Spawner = ::gloo_worker::reactor::ReactorSpawner<Self>;
+                    fn spawner() -> Self::Spawner { Self::Spawner::new() }
+                }
+            };
+            _ => {};
+        } { $expansion }}
+    } reads {
+        ${for option in args.entries(($name:ident)) { note(${option.name}, worker_name); }}
+    };
+}

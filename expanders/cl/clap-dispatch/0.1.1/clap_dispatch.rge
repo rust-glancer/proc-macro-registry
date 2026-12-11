@@ -1,0 +1,67 @@
+macro_rules! clap_dispatch {
+    attr($($args:tt)*) ($owner:enum_item) => {
+        $owner
+
+        ${let [signature] = args.entries((fn $name:ident ($($input:tt)*) $($output:tt)*))
+          let spelling = match signature.name {
+              (run) => { Run };
+              (sort) => { Sort };
+              _ => {};
+          }
+          let [dispatch] = spelling.entries(($name:ident))
+          let tail = match signature.input {
+              (self $($rest:tt)*) => { [valid] [$rest] };
+              (&self $($rest:tt)*) => { [valid] [$rest] };
+              (&mut self $($rest:tt)*) => { [valid] [$rest] };
+              _ => {};
+          }
+          let [receiver] = tail.entries(([valid] [$($args:tt)*]))
+          let parameters = match receiver.args {
+              (, $($rest:tt)*) => { $rest };
+              _ => {};
+          }
+          let [] = owner.impl_generics.entries(($($generic:tt)+))
+          when none {
+              for variant in owner.variants
+              let shape = match variant {
+                  ($(#[$attrs:meta])* $name:ident ($ty:ty $(,)?) $(= $disc:expr)?) => {};
+                  _ => { unsupported };
+              }
+              let [_] = shape.entries((unsupported))
+          } {
+            trait ${dispatch.name} {
+                fn ${signature.name}(${signature.input}) ${signature.output};
+            }
+
+            impl ${dispatch.name} for ${owner.name} {
+                fn ${signature.name}(${signature.input}) ${signature.output} {
+                    match self {
+                        ${for variant in owner.variants {
+                            Self::${variant.name}(payload) => self::${dispatch.name}::${signature.name}(
+                                payload,
+                                ${for parameter in parameters.entries(($name:ident : $ty:ty)) { ${parameter.name}, }}
+                            ),
+                        }}
+                    }
+                }
+            }
+        }}
+    } reads {
+        ${let [signature] = args.entries((fn $name:ident ($($input:tt)*) $($output:tt)*))
+          let parameters = match signature.input {
+              (self, $($rest:tt)*) => { $rest };
+              (&self, $($rest:tt)*) => { $rest };
+              (&mut self, $($rest:tt)*) => { $rest };
+              _ => {};
+          } {
+            note(${signature.name}, method);
+            ${for parameter in parameters.entries(($name:ident : $ty:ty)) {
+                ty(${parameter.ty});
+            }}
+            ${let result = match signature.output {
+                (-> $ty:ty) => { ty($ty); };
+                _ => {};
+            } { $result }}
+        }}
+    };
+}

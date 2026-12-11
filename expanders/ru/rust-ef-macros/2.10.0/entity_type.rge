@@ -1,0 +1,84 @@
+macro_rules! EntityType {
+    derive() ($d:named_struct) => {
+        ${let [] = d.impl_generics.entries(($($params:tt)+))
+        let table_name = match d.name {
+            _ => {
+                ${let [] = d.attrs(table) { "" }}
+                ${for table in d.attrs(#[table($name:literal $(,)?)]) { ${table.name} }}
+                ${for table in d.attrs(#[table($name:literal, schema = $schema:literal $(,)?)]) {
+                    concat!(${table.schema}, ".", ${table.name})
+                }}
+            };
+        }
+        {
+            impl ::rust_ef::entity::IEntityType for ${d.name} {
+                fn entity_meta() -> ::rust_ef::metadata::EntityTypeMeta { unimplemented!() }
+            }
+
+            impl ${d.name} {
+                ${when any { for _ in table_name.entries(($($value:tt)+)) } {
+                    pub const TABLE: &'static str = ${table_name};
+                }}
+                pub fn pk_column_name() -> &'static str { unimplemented!() }
+                pub fn pk_column_index() -> usize { unimplemented!() }
+                pub fn fk_column_index(column: &str) -> usize { unimplemented!() }
+                pub fn fk_column_for(target: ::std::any::TypeId) -> Option<&'static str> { unimplemented!() }
+
+                ${for field in d.fields
+                   let [] = field.attrs(not_mapped)
+                   let scalar = match field.ty.last_segment {
+                       (BelongsTo<$related:ty $(, $join:ty)? $(,)?>) => {};
+                       (HasOne<$related:ty $(, $join:ty)? $(,)?>) => {};
+                       (HasMany<$related:ty $(, $join:ty)? $(,)?>) => {};
+                       _ => { mapped };
+                   }
+                   let [_] = scalar.entries((mapped))
+                   let name = match field.name {
+                       _ => {
+                           ${let [] = field.attrs(column) { stringify!(${field.name}) }}
+                           ${for attr in field.attrs(#[column($name:literal)]) { ${attr.name} }}
+                       };
+                   }
+                   let [_] = name.entries(($value:expr))
+                   {
+                       pub const ${field.name}: ::rust_ef::query::Field<Self, ${field.ty}> =
+                           ::rust_ef::query::Field::from_column_unchecked(${name});
+                   }}
+            }
+
+            impl ::rust_ef::entity::IGetKeyValues for ${d.name} {
+                fn key_values(&self) -> ::rust_ef::entity_snapshot::EntitySnapshot { unimplemented!() }
+                fn set_auto_increment_key(&mut self, key: i64) { unimplemented!() }
+                fn set_foreign_key(&mut self, target_type: ::std::any::TypeId, key: i64) { unimplemented!() }
+            }
+
+            impl ::rust_ef::entity::IEntitySnapshot for ${d.name} {
+                fn snapshot(&self) -> ::rust_ef::entity_snapshot::EntitySnapshot { unimplemented!() }
+            }
+
+            impl ::rust_ef::row::IRow for ${d.name} {
+                fn from_row(values: &[::rust_ef::provider::DbValue]) -> ::rust_ef::error::EFResult<Self> {
+                    unimplemented!()
+                }
+                fn from_row_named(columns: &[(&str, ::rust_ef::provider::DbValue)]) -> ::rust_ef::error::EFResult<Self> {
+                    unimplemented!()
+                }
+            }
+        }}
+    } reads {
+        ${for attr in d.attrs(#[table($($args:tt)*)]) {
+            ${for opt in attr.args.entries(($name:literal), (schema = $value:literal), (comment = $comment:literal), (view))
+              let effect = match opt.head {
+                  ($name:literal) => { note(${opt.head}, table); };
+                  _ => {};
+              }
+              { ${effect} }}
+        }}
+        ${for field in d.fields {
+            ${for attr in field.attrs(#[column($name:literal)]) { note(${attr.name}, column); }}
+            ${for attr in field.attrs(#[foreign_key($kind:ty)]) { ty(${attr.kind}); }}
+            ${for attr in field.attrs(#[through($kind:ty)]) { ty(${attr.kind}); }}
+        }}
+    };
+    derive() ($d:struct_or_enum) => {};
+}

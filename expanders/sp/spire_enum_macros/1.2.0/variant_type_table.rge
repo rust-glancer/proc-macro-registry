@@ -1,0 +1,102 @@
+macro_rules! variant_type_table {
+    attr($($args:tt)*) ($e:enum_item) => {
+        $e
+
+        ${let simple = match e.impl_generics { () => { simple }; _ => {}; }
+          let [_] = simple.entries((simple))
+          when any { for _ in e.variants }
+          when none { for v in e.variants when none { let [_] = v.fields } }
+          let table = match args {
+              _ => {
+                  ${let [a] = args.entries((ty_name = $name:ident)) { ${a.name} }}
+                  ${let [] = args.entries((ty_name = $name:ident)) { ${concat(${e.name}, VariantTypeTable)} }}
+              };
+          }
+          let module = match args {
+              _ => {
+                  ${let [a] = args.entries((mod_name = $name:ident)) { ${a.name} }}
+                  ${let [] = args.entries((mod_name = $name:ident)) { ${concat(__spire_, ${e.name}, VariantTypeTable)} }}
+              };
+          } {
+            #[allow(unused_imports)]
+            pub(crate) use $module::$table;
+
+            mod $module {
+                use super::*;
+
+                ${for a in args.entries((derive($($traits:tt)*))) { #[derive(${a.traits})] }}
+                ${for list in args.entries((attrs($($attrs:tt)*)))
+                  for a in list.attrs.entries(($attr:meta)) { #[${a.attr}] }}
+                ${e.vis} struct $table  {
+                    ${for v in e.variants
+                      let [f] = v.fields
+                      { ${concat(field_, ${v.name})}: ${f.ty}, }}
+                }
+
+                impl  $table  {
+                    pub const fn new(
+                        ${for v in e.variants let [f] = v.fields { ${concat(field_, ${v.name})}: ${f.ty}, }}
+                    ) -> Self {
+                        Self { ${for v in e.variants { ${concat(field_, ${v.name})}, }} }
+                    }
+
+                    pub fn get<Key: __KeyInTable>(&self) -> &Key {
+                        Key::__get_in_table(self)
+                    }
+
+                    pub fn get_mut<Key: __KeyInTable>(&mut self) -> &mut Key {
+                        Key::__get_in_table_mut(self)
+                    }
+
+                    pub fn set<Key: __KeyInTable>(&mut self, value: Key) {
+                        *self.get_mut::<Key>() = value;
+                    }
+
+                    pub fn iter(&self) -> impl Iterator<Item = ${concat(${e.name}, Ref)}<'_ >> {
+                        [${for v in e.variants { ${concat(${e.name}, Ref)}::${v.name}(&self.${concat(field_, ${v.name})}), }}].into_iter()
+                    }
+
+                    pub fn iter_mut(&mut self) -> impl Iterator<Item = ${concat(${e.name}, Mut)}<'_ >> {
+                        [${for v in e.variants { ${concat(${e.name}, Mut)}::${v.name}(&mut self.${concat(field_, ${v.name})}), }}].into_iter()
+                    }
+                    pub fn set_enum(&mut self, value: ${e.name}) {
+                        match value {
+                            ${for v in e.variants
+                              let binding = match v {
+                                  ($(#[$attrs:meta])* $name:ident { $($fields:tt)* }) => {
+                                      { ${for f in v.fields { ${f.name}: value, }} }
+                                  };
+                                  _ => { (value) };
+                              } {
+                                ${e.name}::${v.name}$binding => self.${concat(field_, ${v.name})} = value,
+                            }}
+                        }
+                    }
+                }
+
+                ${e.vis} enum ${concat(${e.name}, Ref)}<'table > {
+                    ${for v in e.variants let [f] = v.fields { ${v.name}(&'table ${f.ty}), }}
+                }
+
+                ${e.vis} enum ${concat(${e.name}, Mut)}<'table > {
+                    ${for v in e.variants let [f] = v.fields { ${v.name}(&'table mut ${f.ty}), }}
+                }
+
+                #[doc(hidden)]
+                pub trait __KeyInTable: Sized {
+                    fn __get_in_table(table: &$table) -> &Self;
+                    fn __get_in_table_mut(table: &mut $table) -> &mut Self;
+                }
+
+                ${for v in e.variants let [f] = v.fields {
+                    impl __KeyInTable for ${f.ty} {
+                        fn __get_in_table(table: &$table) -> &Self { &table.${concat(field_, ${v.name})} }
+                        fn __get_in_table_mut(table: &mut $table) -> &mut Self { &mut table.${concat(field_, ${v.name})} }
+                    }
+                }}
+
+
+            }
+        }}
+    };
+}

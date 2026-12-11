@@ -1,0 +1,75 @@
+macro_rules! ExtractAttributes {
+    derive() ($d:struct_or_enum) => {
+        ${let root = match d.name {
+            ($name:ident) => {
+                ${let [] = d.options(deluxe, (crate = $root:path)) { ::deluxe }}
+                ${let [custom] = d.options(deluxe, (crate = $root:path)) { ${custom.root} }}
+            };
+            _ => {};
+        }
+
+          let output = match d.type_generics {
+              () => {
+                  ${when none {
+                      for f in d.all_fields
+                      for helper in f.attrs(#[deluxe($($options:tt)*)])
+                      for config in helper.options.entries((container), (container($($args:tt)*)))
+                  } {
+                      impl <T> $root::ExtractAttributes<T> for ${d.name}
+                      where
+                          T: $root::HasAttributes,
+                      {
+                          fn path_matches(path: &$root::____private::Path) -> bool { unimplemented!() }
+
+                          fn extract_attributes(obj: &mut T) -> $root::Result<Self> { unimplemented!() }
+                      }
+                  }}
+              };
+              _ => {};
+          }
+          { $output }}
+    } reads {
+        ${for attr in d.attrs(#[deluxe($($options:tt)*)]) {
+            ${for opt in attr.options.entries((crate = $root:path)) {
+                note(${opt.head}, crate_path);
+            }}
+            ${for opt in attr.options.entries((default = $value:expr)) {
+                expr(${opt.value});
+                note(${opt.head}, default);
+            }}
+            ${for opt in attr.options.entries((and_then = $value:expr)) {
+                expr(${opt.value});
+                note(${opt.head}, and_then);
+            }}
+        }}
+        ${for f in d.all_fields
+          for attr in f.attrs(#[deluxe($($options:tt)*)]) {
+              ${for opt in attr.options.entries((with = $root:path)) {
+                  note(${opt.head}, with);
+              }}
+              ${for opt in attr.options.entries(($key:ident = $value:expr))
+                let read = match opt.head {
+                    (default) => { expr(${opt.value}); note(${opt.head}, default); };
+                    (map) => { expr(${opt.value}); note(${opt.head}, map); };
+                    (and_then) => { expr(${opt.value}); note(${opt.head}, and_then); };
+                    _ => {};
+                }
+                { $read }}
+          }}
+
+        ${for attr in d.attrs(#[deluxe($($options:tt)*)])
+          for opt in attr.options.entries((attributes($($paths:tt)*))) {
+              note(${opt.head}, attributes);
+          }}
+        ${for f in d.all_fields
+          for attr in f.attrs(#[deluxe($($options:tt)*)]) {
+              ${for opt in attr.options.entries((container), (container($($options:tt)*))) {
+                  note(${opt.head}, container);
+              }}
+              ${for opt in attr.options.entries((container($($options:tt)*)))
+                for configured in opt.options.entries((ty = $container:ty)) {
+                    ty(${configured.container});
+                }}
+          }}
+    };
+}

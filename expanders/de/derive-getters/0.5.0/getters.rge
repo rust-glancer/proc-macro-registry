@@ -1,0 +1,59 @@
+macro_rules! Getters {
+    derive() ($s:named_struct) => {
+        impl ${s.impl_generics} ${s.name}${s.type_generics} ${s.where_clause} {
+            ${for f in s.fields
+              let default = match f.ty {
+                  (& $lt:lifetime $inner:ty) => { (reference $lt) };
+                  (& $inner:ty) => { (reference) };
+                  (u8) => {};
+                  (u16) => {};
+                  (u32) => {};
+                  (u64) => {};
+                  (u128) => {};
+                  (i8) => {};
+                  (i16) => {};
+                  (i32) => {};
+                  (i64) => {};
+                  (i128) => {};
+                  (f32) => {};
+                  (f64) => {};
+                  (bool) => {};
+                  (char) => {};
+                  (usize) => {};
+                  (isize) => {};
+                  ($p:path) => { (borrowed) };
+                  _ => {};
+              }
+              let mode = match f {
+                  _ => {
+                      ${let [] = f.attrs(getter) { $default }}
+                      ${let [_] = f.attrs(#[getter(copy)])
+                        let [_] = f.attrs(getter)
+                        let copy = match f.ty {
+                            (& $lt:lifetime $inner:ty) => { (reference $lt) };
+                            (& $inner:ty) => { (reference) };
+                            _ => { (copied) };
+                        } { $copy }}
+                  };
+              }
+              let [mode] = mode.entries((($kind:ident $($lifetime:tt)*)))
+              let member = match mode.kind {
+                  (reference) => { pub fn ${f.name}(&${mode.lifetime} self) -> ${f.ty} { self.${f.name} } };
+                  (borrowed) => { pub fn ${f.name}(&self) -> &${f.ty} { &self.${f.name} } };
+                  (copied) => { pub fn ${f.name}(&self) -> ${f.ty} { self.${f.name} } };
+                  _ => {};
+              } {
+                ${for attr in f.attrs(#[doc $($value:tt)*]) { #[doc ${attr.value}] }}
+                $member
+            }}
+        }
+    } reads {
+        ${for f in s.fields for a in f.attrs(#[getter($($opts:tt)*)])
+          for opt in a.opts.entries((skip), (copy), (rename = $name:literal))
+          let help = match opt.head {
+              (copy) => { note(${opt.head}, copy); };
+              (rename) => { note(${opt.head}, getter_rename); };
+              _ => { note(${opt.head}, skip); };
+          } { $help }}
+    };
+}

@@ -1,0 +1,139 @@
+macro_rules! bitfield {
+    attr($raw:ident $(, $($opts:tt)*)?) ($d:named_struct) => {
+        ${let expansion = match d.name {
+              _ => {
+                  ${let [_] = raw.entries((u8), (u16), (u32), (u64), (u128))
+                    let concrete = match d.type_generics { () => { yes }; _ => {}; }
+                    let [_] = concrete.entries((yes))
+                    let ignored = match d.name {
+                        _ => {
+                            ${for f in d.fields
+                              for bits in f.attrs(#[bits($($values:tt)*)])
+                              let arguments = match bits.values {
+                                  ($width:literal, $($rest:tt)*) => { $rest };
+                                  ($width:literal) => {};
+                                  _ => { ${bits.values} };
+                              }
+                              when any { for opt in arguments.entries((ignore = true)) }
+                              { ${f.vis} ${f.name}: ${f.ty}, }}
+                        };
+                    }
+                    let modifier = match ignored { () => { const }; _ => {}; }
+                    let storage = match ignored {
+                        () => { #[repr(transparent)] ${d.vis} struct ${d.name}($raw); };
+                        _ => { #[repr(C)] ${d.vis} struct ${d.name} { val: $raw, $ignored } };
+                    }
+                    {
+                        ${d.outer_attrs}
+                        ${let [] = opts.entries((copy = false)) { #[derive(core::marker::Copy, core::clone::Clone)] }}
+                        $storage
+
+                        impl ${d.name} {
+                            ${let [] = opts.entries((new = false)) {
+                                ${d.vis} $modifier fn new() -> Self { unimplemented!() }
+                                ${d.vis} $modifier fn new_without_defaults() -> Self { unimplemented!() }
+                            }}
+                            ${let [] = opts.entries((from_into_bits = false)) {
+                                ${d.vis} $modifier fn from_bits(bits: $raw) -> Self { unimplemented!() }
+                                ${d.vis} $modifier fn from_bits_with_defaults(bits: $raw) -> Self { unimplemented!() }
+                                ${d.vis} $modifier fn into_bits(self) -> $raw { unimplemented!() }
+                            }}
+
+                            ${for f in d.fields
+                              for bits in f.attrs(#[bits($($values:tt)*)])
+                              let arguments = match bits.values {
+                                  ($width:literal, $($rest:tt)*) => { $rest };
+                                  ($width:literal) => {};
+                                  _ => { ${bits.values} };
+                              }
+                              let [] = arguments.entries((ignore = true))
+                              let visibility = match f.vis { () => { ${d.vis} }; _ => { ${f.vis} }; }
+                              {
+                                  ${for opt in arguments.entries((access = $kind:ident))
+                                    when any { for access in opt.kind.entries((ro), (rO), (Ro), (RO), (rw), (rW), (Rw), (RW)) }
+                                    { $visibility $modifier fn ${f.name}(&self) -> ${f.ty} { unimplemented!() } }}
+                                  ${for opt in arguments.entries((access = $kind:ident))
+                                    when any { for access in opt.kind.entries((wo), (wO), (Wo), (WO), (rw), (rW), (Rw), (RW)) }
+                                    {
+                                        $visibility $modifier fn ${concat(set_, ${f.name})}(&mut self, bits: ${f.ty}) { unimplemented!() }
+                                        $visibility $modifier fn ${concat(checked_set_, ${f.name})}(&mut self, bits: ${f.ty})
+                                            -> ::core::result::Result<(), &'static str> { unimplemented!() }
+                                    }}
+                              }}
+                        }
+
+                        ${let [] = opts.entries((from_traits = false)) {
+                            impl core::convert::From<$raw> for ${d.name} {
+                                fn from(bits: $raw) -> Self { unimplemented!() }
+                            }
+                            impl core::convert::From<${d.name}> for $raw {
+                                fn from(value: ${d.name}) -> Self { unimplemented!() }
+                            }
+                        }}
+
+                        ${let [] = opts.entries((default = false)) {
+                            impl core::default::Default for ${d.name} {
+                                fn default() -> Self { unimplemented!() }
+                            }
+                        }}
+
+                        ${let [] = opts.entries((builder = false)) {
+                            ${d.vis} struct ${concat(${d.name}, Builder)} { this: ${d.name} }
+                            impl Default for ${concat(${d.name}, Builder)} {
+                                fn default() -> Self { unimplemented!() }
+                            }
+                            impl ${concat(${d.name}, Builder)} {
+                                ${d.vis} $modifier fn new() -> Self { unimplemented!() }
+                                ${d.vis} $modifier fn new_without_defaults() -> Self { unimplemented!() }
+                                ${d.vis} $modifier fn build(self) -> ${d.name} { unimplemented!() }
+                                ${for f in d.fields
+                                  for bits in f.attrs(#[bits($($values:tt)*)])
+                                  let arguments = match bits.values {
+                                      ($width:literal, $($rest:tt)*) => { $rest };
+                                      ($width:literal) => {};
+                                      _ => { ${bits.values} };
+                                  }
+                                  let [] = arguments.entries((ignore = true))
+                                  let visibility = match f.vis { () => { ${d.vis} }; _ => { ${f.vis} }; }
+                                  for opt in arguments.entries((access = $kind:ident))
+                                  when any { for access in opt.kind.entries((wo), (wO), (Wo), (WO), (rw), (rW), (Rw), (RW)) }
+                                  {
+                                      $visibility $modifier fn ${concat(with_, ${f.name})}(self, bits: ${f.ty}) -> Self { unimplemented!() }
+                                      $visibility $modifier fn ${concat(checked_with_, ${f.name})}(self, bits: ${f.ty})
+                                          -> ::core::result::Result<Self, &'static str> { unimplemented!() }
+                                  }}
+                            }
+                        }}
+                    }}
+              };
+          }
+          let rendered = match expansion { () => { $d }; _ => { $expansion }; }
+          { $rendered }}
+    } reads {
+        ${for opt in opts.entries(($key:ident = $value:literal))
+          let help = match opt.key {
+              (new) => { note(${opt.key}, new); };
+              (from_into_bits) => { note(${opt.key}, from_into_bits); };
+              (from_traits) => { note(${opt.key}, from_traits); };
+              (builder) => { note(${opt.key}, builder); };
+              (copy) => { note(${opt.key}, copy); };
+              _ => {};
+          } { $help }}
+        ${for f in d.fields
+          for bits in f.attrs(#[bits($($values:tt)*)])
+          let arguments = match bits.values {
+              ($width:literal, $($rest:tt)*) => { $rest };
+              ($width:literal) => {};
+              _ => { ${bits.values} };
+          }
+          for opt in arguments.entries(($key:ident = $value:expr))
+          let help = match opt.key {
+              (access) => { note(${opt.key}, access); };
+              (ignore) => { note(${opt.key}, ignore); };
+              (default) => { note(${opt.key}, default_value); expr(${opt.value}); };
+              (from) => { note(${opt.key}, conversion); expr(${opt.value}); };
+              (into) => { note(${opt.key}, conversion); expr(${opt.value}); };
+              _ => {};
+          } { $help }}
+    };
+}

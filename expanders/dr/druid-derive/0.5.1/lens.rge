@@ -1,0 +1,58 @@
+macro_rules! Lens {
+    derive() ($d:named_struct) => {
+        ${let output = match d.type_generics {
+            () => {
+                ${let module = match d.name {
+                    ($name:ident) => { ${concat(__druid_lenses_, $name)} };
+                    _ => {};
+                }
+                  {
+                      mod $module {
+                          ${for f in d.fields
+                            let [] = f.options(lens, (ignore))
+                            {
+                                #[allow(non_camel_case_types)]
+                                #[derive(Debug, Copy, Clone)]
+                                pub struct ${f.name};
+
+                                impl ${f.name} {
+                                    pub const fn new() -> Self { Self }
+                                }
+                            }}
+                      }
+
+                      ${for f in d.fields
+                        let [] = f.options(lens, (ignore))
+                        {
+                            impl ::druid::Lens<${d.name}, ${f.ty}> for $module::${f.name} {
+                                fn with<V, F: FnOnce(&${f.ty}) -> V>(&self, data: &${d.name}, f: F) -> V {
+                                    f(&data.${f.name})
+                                }
+
+                                fn with_mut<V, F: FnOnce(&mut ${f.ty}) -> V>(&self, data: &mut ${d.name}, f: F) -> V {
+                                    f(&mut data.${f.name})
+                                }
+                            }
+                        }}
+
+                      #[allow(non_upper_case_globals)]
+                      impl ${d.name} {
+                          ${for f in d.fields
+                            let [] = f.options(lens, (ignore))
+                            let [] = f.options(lens, (name = $value:literal))
+                            {
+                                pub const ${f.name}: $module::${f.name} = $module::${f.name}::new();
+                            }}
+                      }
+                  }}
+            };
+            _ => {};
+        } { $output }}
+    } reads {
+        ${for f in d.fields
+          for attr in f.attrs(#[lens($($options:tt)*)]) {
+              ${for opt in attr.options.entries((ignore)) { note(${opt.head}, ignore_lens); }}
+              ${for opt in attr.options.entries((name = $name:literal)) { note(${opt.head}, lens_name); }}
+          }}
+    };
+}

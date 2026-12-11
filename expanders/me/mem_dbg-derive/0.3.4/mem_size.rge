@@ -1,0 +1,55 @@
+macro_rules! MemSize {
+    derive() ($d:struct_or_enum) => {
+        ${when none {
+              for opt in d.options(mem_size, ($value:meta))
+              let [] = opt.value.entries((flat), (rec))
+          }
+          let mode = match d.name {
+              _ => {
+                  ${when any { for opt in d.options(mem_size, (flat)) } { flat, }}
+                  ${when any { for attr in d.attrs(mem_size_flat) } { flat, }}
+                  ${when any { for opt in d.options(mem_size, (rec)) } { rec, }}
+                  ${when any { for attr in d.attrs(mem_size_rec) } { rec, }}
+              };
+          }
+          when none {
+              for flat in mode.entries((flat))
+              for rec in mode.entries((rec))
+          }
+          let flat_type = match d.name {
+              _ => {
+                  ${when any { for flat in mode.entries((flat)) } { ::mem_dbg::True }}
+                  ${when none { for flat in mode.entries((flat)) } { ::mem_dbg::False }}
+              };
+          }
+          let predicates = match d.where_clause { (where $($rest:tt)*) => { $rest }; _ => {}; }
+          let bounds = match d.name {
+              _ => { ${for field in d.all_fields { ${field.ty}: ::mem_dbg::MemSize + ::mem_dbg::FlatType, }} $predicates };
+          }
+          let where_clause = match bounds { () => {}; _ => { where $bounds }; }
+          {
+              impl ${d.impl_generics} ::mem_dbg::FlatType for ${d.name}${d.type_generics} $where_clause {
+                  type Flat = $flat_type;
+              }
+
+              impl ${d.impl_generics} ::mem_dbg::MemSize for ${d.name}${d.type_generics} $where_clause {
+                  fn mem_size_rec(&self, flags: ::mem_dbg::SizeFlags, refs: &mut ::mem_dbg::HashMap<usize, usize>) -> usize {
+                      unimplemented!()
+                  }
+              }
+          }}
+    } reads {
+        ${for opt in d.options(mem_size, ($key:ident))
+          let help = match opt.key {
+              (flat) => { note(${opt.key}, flat, ::mem_dbg::True); };
+              (rec) => { note(${opt.key}, rec, ::mem_dbg::False); };
+              _ => {};
+          } { $help }}
+        ${for attr in d.attrs(#[$key:ident])
+          let help = match attr.key {
+              (mem_size_flat) => { note(${attr.key}, legacy_flat); };
+              (mem_size_rec) => { note(${attr.key}, legacy_rec); };
+              _ => {};
+          } { $help }}
+    };
+}

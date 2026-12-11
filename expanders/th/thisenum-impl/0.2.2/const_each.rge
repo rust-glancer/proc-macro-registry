@@ -1,0 +1,42 @@
+macro_rules! ConstEach {
+    derive() ($item:enum_item) => {
+        ${let shape = match item {
+              ($(#[$attrs:meta])* $vis:vis enum $name:ident {
+                  $($(#[$props:meta])* $variant:ident $(= $disc:expr)?),+ $(,)?
+              }) => { unit_variants };
+              _ => {};
+          }
+          let [_] = shape.entries((unit_variants))
+          when none {
+              for variant in item.variants
+              for attr in variant.attrs(value)
+              let [] = variant.attrs(#[value = $literal:literal])
+          }
+          {
+              #[automatically_derived]
+              impl ${item.name} {
+                  pub fn value<T: 'static>(&self) -> Option<&'static T> {
+                      match self {
+                          ${for variant in item.variants
+                            let [entry] = variant.attrs(#[value = $literal:literal]) {
+                              Self::${variant.name} => {
+                                  let val: &dyn ::std::any::Any =
+                                      ${let [arm] = variant.attrs(#[armtype($ty:ty)]) { &(${entry.literal} as ${arm.ty}) }}
+                                      ${let [] = variant.attrs(#[armtype($ty:ty)]) { &${entry.literal} }};
+                                  val.downcast_ref::<T>()
+                              },
+                          }}
+                          _ => None,
+                      }
+                  }
+              }
+          }}
+    } reads {
+        ${for variant in item.variants {
+            ${for attr in variant.attrs(#[$key:ident($ty:ty)])
+              for option in attr.key.entries((armtype)) { note(${option.head}, armtype); }}
+            ${for attr in variant.attrs(#[$key:ident = $literal:literal])
+              for option in attr.key.entries((value)) { note(${option.head}, value); }}
+        }}
+    };
+}

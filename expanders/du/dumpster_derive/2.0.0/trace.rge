@@ -1,0 +1,51 @@
+macro_rules! Trace {
+    derive() ($d:struct_or_enum) => {
+        ${let runtime = match d.name {
+              _ => {
+                  ${let [option] = d.options(dumpster, (crate = $path:path)) { ${option.path} }}
+                  ${let [] = d.options(dumpster, (crate = $path:path)) { ::dumpster }}
+              };
+          }
+          let generics = match d.type_generics {
+              () => { () };
+              (<$first:ident>) => { ($first) };
+              (<$first:ident, $second:ident>) => { ($first, $second) };
+              _ => {};
+          }
+          let [params] = generics.entries((($($names:tt)*)))
+          let header = match d.impl_generics {
+              () => { <__V: $runtime::Visitor> };
+              (< $($rest:tt)*) => { <__V: $runtime::Visitor, $rest };
+              _ => {};
+          }
+          let predicates = match d.where_clause {
+              (where $($rest:tt)*) => { $rest };
+              _ => {};
+          }
+          let named = match d {
+              ($(#[$outer:meta])* $vis:vis struct $name:ident $(<$($param:ident),+>)? { $($fields:tt)* }) => { yes };
+              _ => {};
+          }
+          {
+              unsafe impl $header $runtime::TraceWith<__V> for ${d.name}${d.type_generics}
+              ${when any { for p in params.names.entries(($name:ident)) }
+                { where ${for p in params.names.entries(($name:ident)) { ${p.name}: $runtime::TraceWith<__V>, }} $predicates }}
+              ${when none { for p in params.names.entries(($name:ident)) } { ${d.where_clause} }}
+              {
+                  fn accept(&self, visitor: &mut __V) -> ::core::result::Result<(), ()> {
+                      ${let [_] = named.entries((yes)) {
+                          ${for f in d.fields { $runtime::TraceWith::accept(&self.${f.name}, visitor)?; }}
+                          Ok(())
+                      }}
+                      ${let [] = named.entries((yes)) { ::core::unimplemented!() }}
+                  }
+              }
+          }}
+    } reads {
+        ${for option in d.options(dumpster, ($key:ident = $path:path))
+          for key in option.key.entries((crate)) {
+              note(${key.head}, crate_path);
+              ty(${option.path}::TraceWith);
+          }}
+    };
+}

@@ -1,0 +1,70 @@
+macro_rules! EnumDisplay {
+    derive() ($e:enum_item) => {
+        #[automatically_derived]
+        impl ${e.impl_generics} ::core::fmt::Display for ${e.name}${e.type_generics} ${e.where_clause} {
+            fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+                match self {
+                    ${for v in e.variants
+                      let shape = match v {
+                          ($(#[$a:meta])* $name:ident($($fields:tt)*) $(= $value:expr)?) => { tuple };
+                          ($(#[$a:meta])* $name:ident { $($fields:tt)* } $(= $value:expr)?) => { named };
+                          _ => { unit };
+                      }
+                      let pattern = match shape {
+                          (tuple) => { (..) };
+                          (named) => { { .. } };
+                          _ => {};
+                      }
+                      let text = match v {
+                          _ => {
+                              ${for a in v.attrs(#[display($($args:tt)*)])
+                                for opt in a.args.entries((format = $fmt:literal), ($fmt:literal)) {
+                                    ${opt.fmt}
+                              }}
+                          };
+                      } {
+                          ${let [] = text.entries(($fmt:literal)) {
+                              Self::${v.name}$pattern => {
+                                  ${let [] = e.options(enum_display, (case = $case:literal)) {
+                                      f.write_str(stringify!(${v.name}))
+                                  }}
+                                  ${when any { for _ in e.options(enum_display, (case = $case:literal)) } {
+                                      unimplemented!()
+                                  }}
+                              },
+                          }}
+                          ${let [format] = text.entries(($fmt:literal))
+                            let [_] = shape.entries((tuple)) {
+                                Self::${v.name}(..) => unimplemented!(),
+                          }}
+                          ${let [format] = text.entries(($fmt:literal))
+                            let [] = shape.entries((tuple))
+                            let fields = match shape {
+                                (named) => { { ${for f in v.fields sep(,) { ${f.name} }} } };
+                                _ => {};
+                            } {
+                                Self::${v.name}$fields => {
+                                    ${let [] = e.options(enum_display, (case = $case:literal)) {
+                                        let variant = stringify!(${v.name});
+                                    }}
+                                    ${when any { for _ in e.options(enum_display, (case = $case:literal)) } {
+                                        let variant: &str = unimplemented!();
+                                    }}
+                                    ::core::write!(f, ${format.fmt})
+                                },
+                          }}
+                    }}
+                }
+            }
+        }
+    } reads {
+        ${for a in e.attrs(#[enum_display($($opts:tt)*)])
+          for opt in a.opts.entries((case = $case:literal)) {
+            note(${opt.head}, case);
+        }}
+        ${for v in e.variants for a in v.attrs(#[display($($args:tt)*)])
+          for opt in a.args.entries((format = $fmt:literal), ($fmt:literal)) {
+            note(${opt.fmt}, format);
+        }}
+    };
+}

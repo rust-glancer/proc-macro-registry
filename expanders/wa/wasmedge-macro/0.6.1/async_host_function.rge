@@ -1,0 +1,35 @@
+macro_rules! async_host_function {
+    attr($($args:tt)*) ($item:fn_item) => {
+        ${let expanded = match item {
+            ($(#[$attr:meta])* $vis:vis async fn $name:ident $parameters:tt $(-> $ret:ty)? $body:block) => {
+                ${let shape = match parameters {
+                    (($caller:tt : $arg1:ty, $values:tt : $arg2:ty $(,)?)) => { two };
+                    (($caller:tt : $arg1:ty, $values:tt : $arg2:ty, $data:tt : $arg3:ty $(,)?)) => { three };
+                    _ => {};
+                }
+                  let output = match ret {
+                      ($t:ty) => { -> $t };
+                      _ => {};
+                  }
+                  let wrapped = match shape {
+                      (two) => { Box::new(${concat(inner_, ${item.name})}(Caller::new(frame), args)) };
+                      (three) => { ::core::unimplemented!() };
+                      _ => {};
+                  } {
+                      ${when none { let [_] = shape.entries(($known:ident)) } { $item }}
+                      ${let [_] = shape.entries(($known:ident)) {
+                          ${item.vis} fn ${item.name}(
+                              frame: wasmedge_sdk::CallingFrame,
+                              args: Vec<wasmedge_sdk::WasmValue>,
+                              _data: *mut ::std::ffi::c_void,
+                          ) -> Box<dyn ::std::future::Future<Output = Result<Vec<WasmValue>, HostFuncError>> + Send> {
+                              async fn ${concat(inner_, ${item.name})} $parameters $output $body
+                              $wrapped
+                          }
+                      }}
+                  }}
+            };
+            _ => { $item };
+        } { $expanded }}
+    };
+}

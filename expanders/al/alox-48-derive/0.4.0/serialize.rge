@@ -1,0 +1,124 @@
+macro_rules! Serialize {
+    derive() ($d:struct_or_enum) => {
+        ${
+          let plain = match d.impl_generics { () => { yes }; _ => {}; }
+          let [_] = plain.entries((yes))
+          let [] = d.options(marshal, (alox_crate_path = $path:literal))
+          let [] = d.options(marshal, (alox_crate_path = $path:path))
+          let shape = match d {
+              ($(#[$attrs:meta])* $vis:vis struct $name:ident { $($fields:tt)* }) => { named };
+              ($(#[$attrs:meta])* $vis:vis struct $name:ident ($field:ty $(,)?);) => { newtype };
+              _ => {
+                  ${when any {
+                      for a in d.attrs(#[marshal($($args:tt)*)])
+                      for opt in a.args.entries((into = $target:literal))
+                  }
+                  { conversion }}
+              };
+          }
+          let [_] = shape.entries((named), (newtype), (conversion))
+          let class = match d.name {
+              _ => {
+                  ${let [opt] = d.options(marshal, (class = $class:literal)) { ${opt.class} }}
+                  ${let [] = d.options(marshal, (class = $class:literal)) { stringify!(${d.name}) }}
+              };
+          }
+          let conversions = match d.name {
+              _ => {
+                  ${for opt in d.options(marshal, (into = $target:literal)) { into, }}
+                  ${for opt in d.options(marshal, (try_into = $target:literal)) { try_into, }}
+              };
+          }
+          {
+              impl ::alox_48::Serialize for ${d.name} {
+                  fn serialize<S>(&self, serializer: S) -> Result<S::Ok, ::alox_48::SerError>
+                  where S: ::alox_48::SerializerTrait,
+                  {
+                      ${let [] = conversions.entries((into), (try_into))
+                        let [_] = shape.entries((newtype))
+                        { return serializer.serialize_user_class(::alox_48::Sym::new(${class}), &self.0); }}
+                      ${let [] = conversions.entries((into), (try_into))
+                        let [_] = shape.entries((named))
+                        when none {
+                            for f in d.fields
+                            for a in f.attrs(#[marshal($($args:tt)*)])
+                            for opt in a.args.entries((with = $path:literal), (serialize_with = $path:literal))
+                        }
+                        {
+                            use ::alox_48::SerializeIvars as _;
+                            let count = 0usize
+                                ${for f in d.fields
+                                  let [] = f.options(marshal, (skip))
+                                  let [] = f.options(marshal, (skip_serializing))
+                                  { + 1usize }};
+                            let mut fields = serializer.serialize_object(&::alox_48::Sym::new(${class}), count)?;
+                            ${for f in d.fields
+                              let [] = f.options(marshal, (skip))
+                              let [] = f.options(marshal, (skip_serializing))
+                              let field_name = match f.name {
+                                  _ => {
+                                      ${let [opt] = f.options(marshal, (rename = $name:literal)) { ${opt.name} }}
+                                      ${let [] = f.options(marshal, (rename = $name:literal)) { stringify!(${f.name}) }}
+                                  };
+                              }
+                              let serialize_impl = match f.name {
+                                  _ => {
+                                      ${let [opt] = f.options(marshal, (serialize_with = $path:path)) { ${opt.path} }}
+                                      ${let [] = f.options(marshal, (serialize_with = $path:path))
+                                        let [opt] = f.options(marshal, (with = $path:path)) {
+                                            ${opt.path}::serialize_with
+                                        }}
+                                  };
+                              }
+                              {
+                                  let name = ::alox_48::Sym::new(${field_name}).to_ivar();
+                                  ${let [method] = serialize_impl.entries(($path:path)) {
+                                      struct __SerializeField<'a>(&'a ${f.ty});
+                                      impl ::alox_48::Serialize for __SerializeField<'_> {
+                                          fn serialize<S: ::alox_48::SerializerTrait>(&self, serializer: S) -> Result<S::Ok, ::alox_48::SerError> {
+                                              ${method.path}(self.0, serializer)
+                                          }
+                                      }
+                                      fields.serialize_entry(&name, &__SerializeField(&self.${f.name}))?;
+                                  }}
+                                  ${let [] = serialize_impl.entries(($path:path))
+                                    let [] = f.options(marshal, (byte_string)) {
+                                        fields.serialize_entry(&name, &self.${f.name})?;
+                                    }}
+                                  ${let [] = serialize_impl.entries(($path:path))
+                                    when any { for opt in f.options(marshal, (byte_string)) } {
+                                        fields.serialize_entry(&name, &::alox_48::SerializeByteString(self.${f.name}.as_ref()))?;
+                                    }}
+                              }}
+                            return fields.end();
+                        }}
+                      unimplemented!()
+                  }
+              }
+          }}
+    } reads {
+        ${for a in d.attrs(#[marshal($($args:tt)*)]) {
+            ${for opt in a.args.entries((alox_crate_path = $path:literal)) {
+                path_in_string(${opt.path}, module);
+                note(${opt.head}, crate);
+            }}
+            ${for opt in a.args.entries((class = $name:literal)) { note(${opt.head}, class); }}
+            ${for opt in a.args.entries((into = $path:literal), (try_into = $path:literal)) {
+                path_in_string(${opt.path}, type);
+                note(${opt.head}, convert_into);
+            }}
+        }}
+        ${for f in d.all_fields for a in f.attrs(#[marshal($($args:tt)*)]) {
+            ${for opt in a.args.entries((serialize_with = $path:literal)) {
+                path_in_string(${opt.path}, value);
+                note(${opt.head}, hook);
+            }}
+            ${for opt in a.args.entries((with = $path:literal)) {
+                path_in_string(${opt.path}, module);
+                note(${opt.head}, with);
+            }}
+            ${for opt in a.args.entries((rename = $name:literal)) { note(${opt.head}, rename); }}
+            ${for opt in a.args.entries((skip), (skip_serializing)) { note(${opt.head}, skip); }}
+        }}
+    };
+}

@@ -1,0 +1,83 @@
+macro_rules! DecodeOwned {
+    derive() ($e:enum_item) => {
+        ${let [repr] = e.attrs(#[repr($base:ident)])
+          let base = match repr.base {
+              (u8) => { u8 };
+              (u16) => { u16 };
+              (u32) => { u32 };
+              (u64) => { u64 };
+              (u128) => { u128 };
+              (i8) => { i8 };
+              (i16) => { i16 };
+              (i32) => { i32 };
+              (i64) => { i64 };
+              (i128) => { i128 };
+              _ => {};
+          }
+          let [_] = base.entries(($int:ident))
+          when none { for v in e.variants for f in v.fields }
+          when none {
+              for v in e.variants
+              let explicit = match v.discriminant { (= $value:expr) => { yes }; _ => {}; }
+              let [] = explicit.entries((yes))
+          }
+          {
+              impl ::encdec::DecodeOwned for ${e.name} {
+                  type Error = ::encdec::Error;
+
+                  type Output = Self;
+
+                  fn decode_owned(buff: &[u8]) -> Result<(Self::Output, usize), Self::Error> {
+                      let (value, length) = <$base as ::encdec::DecodeOwned>::decode_owned(buff)?;
+                      let decoded = match value {
+                          ${for v in e.variants
+                            let value = match v.discriminant { (= $value:expr) => { $value }; _ => {}; }
+                            { $value => Self::${v.name}, }}
+                          _ => return Err(::encdec::Error::Variant),
+                      };
+                      Ok((decoded, length))
+                  }
+              }
+          }}
+    };
+    derive() ($d:struct_or_enum) => {
+        ${let shape = match d {
+              ($(#[$attrs:meta])* $vis:vis struct $name:ident $($rest:tt)*) => { structure };
+              _ => {};
+          }
+          let [_] = shape.entries((structure))
+          let [] = d.options(encdec, (error = $value:literal))
+          let generics = match d.impl_generics {
+              () => { yes };
+              (<$data:lifetime>) => { yes };
+              _ => {};
+          }
+          let [_] = generics.entries((yes))
+          {
+              impl ${d.impl_generics} ::encdec::DecodeOwned for ${d.name}${d.type_generics} ${d.where_clause} {
+                  type Error = ::encdec::Error;
+
+                  type Output = Self;
+
+                  fn decode_owned(buff: &[u8]) -> Result<(Self::Output, usize), Self::Error> {
+                      ::core::unimplemented!()
+                  }
+              }
+          }}
+    } reads {
+        ${for a in d.options(encdec, ($key:ident = $value:literal))
+          let help = match a.key {
+              (error) => { note(${a.key}, error); path_in_string(${a.value}, type); };
+              _ => {};
+          }
+          { $help }}
+        ${for f in d.fields for a in f.options(encdec, ($key:ident = $value:literal))
+          let help = match a.key {
+              (length) => { note(${a.key}, length); };
+              (with) => { note(${a.key}, with); path_in_string(${a.value}, module); };
+              (dec) => { note(${a.key}, dec); path_in_string(${a.value}, value); };
+              _ => {};
+          }
+          { $help }}
+    };
+}

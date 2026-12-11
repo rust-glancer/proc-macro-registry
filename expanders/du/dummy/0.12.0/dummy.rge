@@ -1,0 +1,106 @@
+macro_rules! Dummy {
+    derive() ($d:struct_or_enum) => {
+        ${let [] = d.attrs(dummy)
+          let kind = match d {
+              ($(#[$attr:meta])* $vis:vis enum $name:ident $($rest:tt)*) => { enumeration };
+              _ => {};
+          }
+          when none {
+              let [_] = kind.entries((enumeration))
+              when any { for v in d.variants }
+              when none {
+                  for v in d.variants
+                  let [] = v.options(dummy, (skip))
+                  let [] = v.options(dummy, (skip = true))
+              }
+          }
+          let plain = match d.impl_generics {
+              () => { plain };
+              _ => {};
+          }
+          let parameters = match d.impl_generics {
+              (<$param:ident>) => { $param: ::fake::Dummy<::fake::Faker>, };
+              (<$first:ident, $second:ident>) => {
+                  $first: ::fake::Dummy<::fake::Faker>, $second: ::fake::Dummy<::fake::Faker>,
+              };
+              _ => {};
+          }
+          {
+              ${let [_] = plain.entries((plain)) {
+                  impl ::fake::Dummy<::fake::Faker> for ${d.name} ${d.where_clause} {
+                      fn dummy_with_rng<R: ::fake::RngExt + ?Sized>(
+                          _: &::fake::Faker, rng: &mut R,
+                      ) -> Self { unimplemented!() }
+                  }
+              }}
+              ${when any { for _ in parameters.entries(($name:ident : $ty:path)) }
+                let bounds = match d.where_clause {
+                    (where $($predicates:tt)*) => { $predicates };
+                    _ => {};
+                }
+                {
+                    impl ${d.impl_generics} ::fake::Dummy<::fake::Faker> for ${d.name}${d.type_generics}
+                    where $parameters ${bounds} {
+                        fn dummy_with_rng<R: ::fake::RngExt + ?Sized>(
+                            _: &::fake::Faker, rng: &mut R,
+                        ) -> Self { unimplemented!() }
+                    }
+                }}
+          }}
+    } reads {
+        ${let kind = match d {
+            ($(#[$attr:meta])* $vis:vis enum $name:ident $($rest:tt)*) => { enumeration };
+            _ => {};
+        }
+        let [_] = kind.entries((enumeration))
+        for v in d.variants
+        for attr in v.attrs(#[dummy($($args:tt)*)])
+        for opt in attr.args.entries((skip), (skip = true), (skip = false)) {
+            note(${opt.head}, skip);
+        }}
+
+        ${for opt in d.options(dummy, (crate_name = $value:literal)) {
+            path_in_string(${opt.value}, module);
+        }}
+        ${for attr in d.attrs(#[dummy($($args:tt)*)])
+          for opt in attr.args.entries((crate_name = $value:literal)) {
+              note(${opt.head}, crate_name);
+          }}
+        ${for f in d.all_fields for attr in f.attrs(#[dummy($($args:tt)*)]) {
+            ${for opt in attr.args.entries((default), (default = true)) {
+                note(${opt.head}, default, ::core::default::Default);
+            }}
+            ${when none {
+                  for opt in f.options(dummy, ($key:ident $(= $value:literal)?))
+                  let enabled = match opt.key { (default) => {
+                      ${let value = match opt.value { () => { yes }; (true) => { yes }; _ => {}; } { $value }}
+                  }; _ => {}; }
+                  for marker in enabled.entries((yes))
+              }
+              {
+                  ${for opt in attr.args.entries((expr = $value:literal)) {
+                      note(${opt.head}, expr);
+                      path_in_string(${opt.value}, value);
+                  }}
+                  ${when none { for opt in f.options(dummy, (expr = $value:literal)) }
+                    for opt in attr.args.entries((faker = $value:literal)) {
+                        note(${opt.head}, faker);
+                        path_in_string(${opt.value}, value);
+                    }}
+                  ${when any { for opt in f.options(dummy, (faker = $value:literal)) }
+                    when none { for opt in f.options(dummy, (expr = $value:literal)) }
+                    {
+                        ${for opt in attr.args.entries((from = $value:literal)) {
+                            note(${opt.head}, from);
+                            path_in_string(${opt.value}, type);
+                        }}
+                        ${when none { for opt in f.options(dummy, (from = $value:literal)) }
+                          for opt in attr.args.entries((wrapper = $value:literal)) {
+                              note(${opt.head}, wrapper);
+                              path_in_string(${opt.value}, type);
+                          }}
+                    }}
+              }}
+        }}
+    };
+}

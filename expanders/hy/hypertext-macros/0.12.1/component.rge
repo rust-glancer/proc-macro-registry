@@ -1,0 +1,44 @@
+macro_rules! component {
+    attr($vis:vis $component:ident) ($function:fn_item) => {
+        $function
+        ${let signature = match function {
+              ($(#[$attrs:meta])* $vis:vis fn $name:ident ($($params:tt)*) -> $result:ty $body:block) => {
+                  ($name) ($params)
+              };
+              _ => {};
+          }
+          let [signature] = signature.entries((($name:ident) ($($args:tt)*)))
+          let output_vis = match vis {
+              () => { ${function.vis} };
+              _ => { $vis };
+          }
+          {
+              ${when any { for param in signature.args.entries(($field:ident : $ty:ty)) }
+                {
+                    $output_vis struct $component {
+                        ${for param in signature.args.entries(($field:ident : $ty:ty))
+                          let field_type = match param.ty {
+                              (&$ty:ty) => { $ty };
+                              _ => { ${param.ty} };
+                          }
+                          { $output_vis ${param.field}: $field_type, }}
+                    }
+                }}
+              ${when none { for param in signature.args.entries(($field:ident : $ty:ty)) }
+                { $output_vis struct $component; }}
+
+              impl ::hypertext::Renderable for $component {
+                  fn render_to(&self, buffer: &mut ::hypertext::Buffer) {
+                      ::hypertext::Renderable::render_to(
+                          &${signature.name}(
+                              ${for param in signature.args.entries(($field:ident : $ty:ty))
+                                let reference = match param.ty { (&$ty:ty) => { & }; _ => {}; }
+                                { $reference self.${param.field}, }}
+                          ),
+                          buffer,
+                      );
+                  }
+              }
+          }}
+    } reads { note($component, component); };
+}

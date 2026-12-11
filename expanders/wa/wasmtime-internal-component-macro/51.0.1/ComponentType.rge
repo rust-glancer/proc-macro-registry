@@ -1,0 +1,68 @@
+macro_rules! ComponentType {
+    // Variants need a different canonical ABI layout.
+    derive() ($item:enum_item) => {} reads {
+        ${for runtime in item.attrs(#[component(wasmtime_crate = $runtime:path)]) {
+            ty(${runtime.runtime}::component::ComponentType);
+        }}
+        ${for variant in item.variants
+          for rename in variant.attrs(#[component(name = $name:literal)]) {
+              note(${rename.name}, component_name);
+          }}
+    };
+
+    derive() ($item:named_struct) => {
+        ${let [_] = item.attrs(#[component(record)])
+          let concrete = match item.impl_generics { () => { yes }; _ => {}; }
+          let [_] = concrete.entries((yes))
+          let runtime = match item {
+              _ => {
+                  ${let [] = item.attrs(#[component(wasmtime_crate = $path:path)]) { wasmtime }}
+                  ${let [opt] = item.attrs(#[component(wasmtime_crate = $path:path)]) { ${opt.path} }}
+              };
+          }
+          let [wt] = runtime.entries(($path:path))
+          {
+            const _: () = {
+                #[doc(hidden)]
+                #[derive(Clone, Copy)]
+                #[repr(C)]
+                pub struct ${concat(Lower, ${item.name})} {
+                    ${for field in item.fields {
+                        ${field.name}: <${field.ty} as ${wt.path}::component::ComponentType>::Lower,
+                    }}
+                    _align: [${wt.path}::ValRaw; 0],
+                }
+
+                unsafe impl ${wt.path}::component::ComponentType for ${item.name} ${item.where_clause} {
+                    type Lower = ${concat(Lower, ${item.name})};
+
+                    const ABI: ${wt.path}::component::__internal::CanonicalAbiInfo =
+                        ${wt.path}::component::__internal::CanonicalAbiInfo::record_static(&[
+                            ${for field in item.fields {
+                                <${field.ty} as ${wt.path}::component::ComponentType>::ABI,
+                            }}
+                        ]);
+
+                    const MAY_REQUIRE_REALLOC: bool =
+                        ${for field in item.fields {
+                            <${field.ty} as ${wt.path}::component::ComponentType>::MAY_REQUIRE_REALLOC ||
+                        }}
+                        false;
+
+                    fn typecheck(
+                        ty: &${wt.path}::component::__internal::InterfaceType,
+                        types: &${wt.path}::component::__internal::InstanceType<'_>,
+                    ) -> ${wt.path}::Result<()> { ::core::unimplemented!() }
+                }
+            };
+        }}
+    } reads {
+        ${for runtime in item.attrs(#[component(wasmtime_crate = $runtime:path)]) {
+            ty(${runtime.runtime}::component::ComponentType);
+        }}
+        ${for field in item.all_fields
+          for rename in field.attrs(#[component(name = $name:literal)]) {
+              note(${rename.name}, component_name);
+          }}
+    };
+}

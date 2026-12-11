@@ -1,0 +1,80 @@
+macro_rules! service {
+    attr($(name = $wire_name:literal $(,)?)?) (
+        $(#[$outer:meta])*
+        $vis:vis trait $service:ident {
+            $(
+                $(#[nexus_rpc::operation(name = $operation:literal)])?
+                fn $method:ident($arg:ident : $input:ty $(,)?) -> $output:ty;
+            )*
+        }
+    ) => {
+        $(#[$outer])*
+        #[derive(Clone, Copy, Debug)]
+        $vis struct $service;
+
+        impl ::nexus_rpc::NexusService for $service {
+            fn name() -> &'static str {
+                let name = stringify!($service);
+                $(let name = $wire_name;)?
+                name
+            }
+        }
+
+        impl ::nexus_rpc::NexusServiceMetadata for $service {
+            fn definition() -> &'static ::nexus_rpc::ServiceDefinition {
+                &${concat(__nexus_service_metadata_for_, $service)}::__NEXUS_SERVICE_DEFINITION
+            }
+        }
+
+        #[allow(non_upper_case_globals)]
+        impl $service {
+            $(
+                pub const $method: ${concat(__nexus_service_metadata_for_, $service)}::${concat(__NexusOperation_, $method)} =
+                    ${concat(__nexus_service_metadata_for_, $service)}::${concat(__NexusOperation_, $method)};
+            )*
+        }
+
+        #[doc(hidden)]
+        $vis mod ${concat(__nexus_service_metadata_for_, $service)} {
+            use super::*;
+
+            pub static __NEXUS_OPERATION_INFOS: &[::nexus_rpc::OperationDefinitionInfo] = &[
+                $(
+                    ::nexus_rpc::__macro_support::operation_definition_info({
+                        let name = stringify!($method);
+                        $(let name = $operation;)?
+                        name
+                    }),
+                )*
+            ];
+
+            pub static __NEXUS_SERVICE_DEFINITION: ::nexus_rpc::ServiceDefinition =
+                ::nexus_rpc::__macro_support::service_definition(
+                    {
+                        let name = stringify!($service);
+                        $(let name = $wire_name;)?
+                        name
+                    },
+                    __NEXUS_OPERATION_INFOS,
+                );
+
+            $(
+                #[allow(non_camel_case_types)]
+                #[derive(Clone, Copy, Debug)]
+                pub struct ${concat(__NexusOperation_, $method)};
+
+                impl ::nexus_rpc::NexusOperation for ${concat(__NexusOperation_, $method)} {
+                    type Service = super::$service;
+                    type Input = $input;
+                    type Output = $output;
+
+                    fn name(&self) -> &str {
+                        let name = stringify!($method);
+                        $(let name = $operation;)?
+                        name
+                    }
+                }
+            )*
+        }
+    };
+}

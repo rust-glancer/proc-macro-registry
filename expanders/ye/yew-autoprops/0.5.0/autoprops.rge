@@ -1,0 +1,69 @@
+macro_rules! autoprops {
+    attr($($args:tt)*) ($f:fn_item) => {
+        ${let default_name = match f.name {
+            ($name:ident) => { ${concat($name, Props)} };
+            _ => {};
+        }
+        let selected = match args {
+            ($name:ident) => { $name };
+            () => {
+                ${when none { for attr in f.attrs(#[component($name:ident)]) }
+                  when none { for attr in f.attrs(#[function_component($name:ident)]) } {
+                    $default_name
+                }}
+                ${for attr in f.attrs(#[component($name:ident)]) { ${concat(${attr.name}, Props)} }}
+                ${for attr in f.attrs(#[function_component($name:ident)]) { ${concat(${attr.name}, Props)} }}
+            };
+            _ => {};
+        }
+        let [selected] = selected.entries(($name:ident))
+        let declaration = match f {
+            ($(#[$attrs:meta])* $vis:vis fn $name:ident($($params:tt)+) -> $result:ty $body:block) => {
+                (($params) $result; $body)
+            };
+            _ => {};
+        }
+        let [decl] = declaration.entries(((($($params:tt)*) $result:ty; $body:block))) {
+            ${f.outer_attrs}
+            ${f.vis} fn ${f.name}(
+                ${selected.name} { ${for p in decl.params.entries(($name:ident : $type:ty)) { ${p.name}, }} }: &${selected.name},
+            ) -> ${decl.result} {
+                ${for p in decl.params.entries(($name:ident : $type:ty))
+                  let kind = match p.type {
+                      ( & $inner:ty ) => {};
+                      _ => { clone };
+                  }
+                  let [_] = kind.entries((clone)) {
+                    let ${p.name} = ::yew::html::ImplicitClone::implicit_clone(${p.name});
+                }}
+                ${decl.body}
+            }
+
+            #[derive(::yew::Properties)]
+            ${f.vis} struct ${selected.name} {
+                ${for p in decl.params.entries(($name:ident : $type:ty))
+                  let ty = match p.type {
+                      (&$inner:ty) => { $inner };
+                      _ => { ${p.type} };
+                  } {
+                    ${f.vis} ${p.name}: $ty,
+                }}
+            }
+
+            impl ::std::cmp::PartialEq for ${selected.name} {
+                fn eq(&self, rhs: &Self) -> bool {
+                    true ${for p in decl.params.entries(($name:ident : $type:ty)) {
+                        && self.${p.name} == rhs.${p.name}
+                    }}
+                }
+            }
+        }}
+        ${let declaration = match f {
+            ($(#[$attrs:meta])* $vis:vis fn $name:ident() $(-> $result:ty)? $body:block) => { empty };
+            _ => {};
+        }
+        let [_] = declaration.entries((empty)) { $f }}
+    } reads {
+        ${for name in args.entries(($name:ident)) { note(${name.name}, props_name); }}
+    };
+}

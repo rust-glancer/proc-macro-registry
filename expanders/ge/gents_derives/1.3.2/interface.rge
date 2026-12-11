@@ -1,0 +1,75 @@
+macro_rules! Interface {
+    derive() ($record:named_struct) => {
+        ${let simple = match record.impl_generics {
+            () => { (plain) };
+            _ => {};
+        }
+        let [_] = simple.entries(((plain)))
+        let [file] = record.options(ts, (file_name = $file:literal)) {
+            impl ::gents::_TsRpcInterface for ${record.name} {
+                fn __get_rpc_descriptor(manager: &mut ::gents::DescriptorManager) -> ::gents::RpcInterfaceDescriptor {
+                    ${for field in record.fields
+                      let reg = match field.ty {
+                          (fn() -> $ret:ty) => { <$ret as ::gents::TS>::_register(manager, true); };
+                          (fn($name:ident : Option<$inner:ty>) -> $ret:ty) => {
+                              <$ret as ::gents::TS>::_register(manager, true);
+                              <$inner as ::gents::TS>::_register(manager, true);
+                          };
+                          (fn($name:ident : $ty:ty) -> $ret:ty) => {
+                              <$ret as ::gents::TS>::_register(manager, true);
+                              <$ty as ::gents::TS>::_register(manager, true);
+                          };
+                          _ => {};
+                      } { $reg }}
+                    ::gents::RpcInterfaceDescriptor {
+                        name: stringify!(${record.name}).to_string(),
+                        file_name: ${file.file}.to_string(),
+                        methods: vec![
+                            ${for field in record.fields
+                              let desc = match field.ty {
+                                  (fn() -> $ret:ty) => {
+                                      ::gents::RpcMethodDescriptor {
+                                          name: stringify!(${field.name}).to_string(),
+                                          params: vec![],
+                                          ret_type: std::any::TypeId::of::<$ret>(),
+                                      }
+                                  };
+                                  (fn($name:ident : Option<$inner:ty>) -> $ret:ty) => {
+                                      ::gents::RpcMethodDescriptor {
+                                          name: stringify!(${field.name}).to_string(),
+                                          params: vec![::gents::RpcParamDescriptor {
+                                              name: stringify!($name).to_string(),
+                                              type_id: std::any::TypeId::of::<$inner>(),
+                                              optional: true,
+                                          }],
+                                          ret_type: std::any::TypeId::of::<$ret>(),
+                                      }
+                                  };
+                                  (fn($name:ident : $ty:ty) -> $ret:ty) => {
+                                      ::gents::RpcMethodDescriptor {
+                                          name: stringify!(${field.name}).to_string(),
+                                          params: vec![::gents::RpcParamDescriptor {
+                                              name: stringify!($name).to_string(),
+                                              type_id: std::any::TypeId::of::<$ty>(),
+                                              optional: false,
+                                          }],
+                                          ret_type: std::any::TypeId::of::<$ret>(),
+                                      }
+                                  };
+                                  _ => {};
+                              } sep(,) { $desc }}
+                        ],
+                    }
+                }
+            }
+        }}
+    } reads {
+        ${for attr in record.attrs(#[ts($($args:tt)*)])
+          for opt in attr.args.entries((file_name = $file:literal), (rename_all = $style:literal))
+          let help = match opt.head {
+              (file_name) => { note(${opt.head}, file_name); };
+              (rename_all) => { note(${opt.head}, rename_all); };
+              _ => {};
+          } { $help }}
+    };
+}

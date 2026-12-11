@@ -1,0 +1,166 @@
+macro_rules! ExportMetrics {
+    derive() ($s:named_struct) => {
+        ${let generics = match s.impl_generics { () => { plain }; _ => {}; }
+          let [_] = generics.entries((plain))
+          let state = match s.name { _ => { ${concat(${s.name}, DogStatsDState)} }; }
+          let fields = match s {
+              _ => {
+                  ${for f in s.fields
+                    let kind = match f.ty.last_segment {
+                        (Counter) => { counter };
+                        (Gauge) => { gauge }; (MaxGauge) => { gauge }; (MinGauge) => { gauge };
+                        (GaugeF64) => { gauge_f64 }; (MaxGaugeF64) => { gauge_f64 }; (MinGaugeF64) => { gauge_f64 };
+                        _ => { other };
+                    }
+                    let prefix = match s {
+                        _ => {
+                            ${let [a] = s.attrs(#[metric_prefix = $text:literal]) { ${a.text} }}
+                        };
+                    }
+                    let prom = match prefix {
+                        () => { stringify!(${f.name}) };
+                        ("") => { stringify!(${f.name}) };
+                        ($text:literal) => { concat!($text, "_", stringify!(${f.name})) };
+                        _ => { stringify!(${f.name}) };
+                    }
+                    let statsd = match prefix {
+                        () => { stringify!(${f.name}) };
+                        ("") => { stringify!(${f.name}) };
+                        ($text:literal) => { concat!($text, ".", stringify!(${f.name})) };
+                        _ => { stringify!(${f.name}) };
+                    }
+                    let help = match f {
+                        _ => {
+                            ${let [a] = f.attrs(#[help = $text:literal]) { ${a.text} }}
+                            ${let [] = f.attrs(#[help = $text:literal]) { stringify!(${f.name}) }}
+                        };
+                    } {
+                        field($kind, ${f.name}, $prom, $statsd, $help),
+                  }}
+              };
+          }
+          let has_other = match s {
+              _ => {
+                  ${for metric in fields.entries((field($kind:ident, $name:ident, $prom:expr, $statsd:expr, $help:expr)))
+                    let other = match metric.kind { (other) => { other }; _ => {}; } { $other }}
+              };
+          } {
+            ${s.vis} struct $state {
+                ${for metric in fields.entries((field($kind:ident, $name:ident, $prom:expr, $statsd:expr, $help:expr)))
+                  let counter = match metric.kind { (counter) => { counter }; _ => {}; }
+                  let [_] = counter.entries((counter)) { ${metric.name}: isize, }}
+            }
+
+            impl $state {
+                pub fn new() -> Self {
+                    Self {
+                        ${for metric in fields.entries((field($kind:ident, $name:ident, $prom:expr, $statsd:expr, $help:expr)))
+                          let counter = match metric.kind { (counter) => { counter }; _ => {}; }
+                          let [_] = counter.entries((counter)) { ${metric.name}: 0, }}
+                    }
+                }
+
+                pub fn tracked_label_sets(&self) -> usize {
+                    ${let [] = has_other.entries((other)) { 0 }}
+                    ${when any { for _ in has_other.entries((other)) } { unimplemented!() }}
+                }
+            }
+
+            impl Default for $state {
+                fn default() -> Self { Self::new() }
+            }
+
+            impl ::fast_telemetry::ExportMetrics for ${s.name} {
+                fn visit_metrics<V: ::fast_telemetry::MetricVisitor + ?Sized>(&self, visitor: &mut V) {
+                    ${when any { for _ in has_other.entries((other)) } { unimplemented!() }}
+                    ${let [] = has_other.entries((other)) for metric in fields.entries((field($kind:ident, $name:ident, $prom:expr, $statsd:expr, $help:expr)))
+                      let kind = match metric.kind {
+                          (counter) => { Counter };
+                          _ => { Gauge };
+                      }
+                      let metadata = match metric.kind {
+                          _ => {
+                              ::fast_telemetry::MetricMeta {
+                                  name: ${metric.prom},
+                                  help: ${metric.help},
+                                  kind: ::fast_telemetry::MetricKind::$kind,
+                                  unit: None,
+                              }
+                          };
+                      }
+                      let emit = match metric.kind {
+                          (counter) => { visitor.counter($metadata, ::fast_telemetry::MetricLabels::none(), self.${metric.name}.sum() as i64); };
+                          (gauge_f64) => { visitor.gauge_f64($metadata, ::fast_telemetry::MetricLabels::none(), self.${metric.name}.get()); };
+                          _ => { visitor.gauge_i64($metadata, ::fast_telemetry::MetricLabels::none(), self.${metric.name}.get()); };
+                      } { $emit }}
+                }
+            }
+
+            impl ${s.name} {
+                pub fn export_prometheus(&self, output: &mut String) {
+                    ${for metric in fields.entries((field($kind:ident, $name:ident, $prom:expr, $statsd:expr, $help:expr))) {
+                        ::fast_telemetry::PrometheusExport::export_prometheus(&self.${metric.name}, output, ${metric.prom}, ${metric.help});
+                    }}
+                }
+
+                pub fn export_dogstatsd(&self, output: &mut String, tags: &[(&str, &str)]) {
+                    ${for metric in fields.entries((field($kind:ident, $name:ident, $prom:expr, $statsd:expr, $help:expr))) {
+                        ::fast_telemetry::DogStatsDExport::export_dogstatsd(&self.${metric.name}, output, ${metric.statsd}, tags);
+                    }}
+                }
+
+                pub fn export_dogstatsd_delta(&self, output: &mut String, tags: &[(&str, &str)], state: &mut $state) {
+                    ${when any { for _ in has_other.entries((other)) } { unimplemented!() }}
+                    ${let [] = has_other.entries((other)) for metric in fields.entries((field($kind:ident, $name:ident, $prom:expr, $statsd:expr, $help:expr)))
+                      let emit = match metric.kind {
+                          (counter) => {
+                              let current = self.${metric.name}.sum();
+                              let delta = current - state.${metric.name};
+                              state.${metric.name} = current;
+                              ::fast_telemetry::__macro_support::__write_dogstatsd(output, ${metric.statsd}, delta, "c", tags);
+                          };
+                          _ => {
+                              ::fast_telemetry::DogStatsDExport::export_dogstatsd(&self.${metric.name}, output, ${metric.statsd}, tags);
+                          };
+                      } { $emit }}
+                }
+
+                pub fn export_dogstatsd_with_temporality(&self, output: &mut String, tags: &[(&str, &str)], temporality: ::fast_telemetry::Temporality, state: &mut $state) {
+                    match temporality {
+                        ::fast_telemetry::Temporality::Cumulative => self.export_dogstatsd(output, tags),
+                        ::fast_telemetry::Temporality::Delta => self.export_dogstatsd_delta(output, tags, state),
+                    }
+                }
+
+                pub fn visit_metrics<V: ::fast_telemetry::MetricVisitor + ?Sized>(&self, visitor: &mut V) {
+                    ::fast_telemetry::ExportMetrics::visit_metrics(self, visitor);
+                }
+
+                ${let [_] = s.attrs(#[otlp]) {
+                    pub fn export_otlp(&self, metrics: &mut Vec<::fast_telemetry::otlp::pb::Metric>, time_unix_nano: u64) {
+                        ${for metric in fields.entries((field($kind:ident, $name:ident, $prom:expr, $statsd:expr, $help:expr))) {
+                            ::fast_telemetry::OtlpExport::export_otlp(&self.${metric.name}, metrics, ${metric.prom}, ${metric.help}, time_unix_nano);
+                        }}
+                    }
+                }}
+
+                ${let [_] = s.attrs(#[clickhouse]) {
+                    pub fn export_clickhouse(&self, batch: &mut ::fast_telemetry::clickhouse::ClickHouseMetricBatch, time_unix_nano: u64) {
+                        ${for metric in fields.entries((field($kind:ident, $name:ident, $prom:expr, $statsd:expr, $help:expr))) {
+                            ::fast_telemetry::ClickHouseExport::export_clickhouse(&self.${metric.name}, batch, ${metric.prom}, ${metric.help}, time_unix_nano);
+                        }}
+                    }
+                }}
+            }
+        }}
+    } reads {
+        ${for a in s.attrs(#[metric_prefix = $text:literal]) { note(${a.text}, prefix); }}
+        ${for f in s.fields for a in f.attrs(#[help = $text:literal]) { note(${a.text}, help); }}
+        ${for a in s.attrs(#[$name:ident])
+          let help = match a.name {
+              (otlp) => { note(${a.name}, otlp); };
+              (clickhouse) => { note(${a.name}, clickhouse); };
+              _ => {};
+          } { $help }}
+    };
+}

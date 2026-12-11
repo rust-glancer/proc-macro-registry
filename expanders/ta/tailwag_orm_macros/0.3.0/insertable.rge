@@ -1,0 +1,62 @@
+macro_rules! Insertable {
+    derive() ($item:named_struct) => {
+        ${let request = match item.name {
+              ($name:ident) => {
+                  ${for opt in item.attrs(#[create_type($request:ident)]) { ${opt.request} }}
+                  ${let [] = item.attrs(create_type) { ${concat($name, CreateRequest)} }}
+              };
+              _ => {};
+          } {
+              ${let [] = item.attrs(create_type) {
+                  pub struct $request {
+                      ${for field in item.fields
+                        let [] = field.attrs(db_ignore)
+                        let [] = field.attrs(create_ignore)
+                        let column_type = match field.ty.last_segment {
+                            (Option<$inner:ty>) => { $inner };
+                            _ => { ${field.ty.last_segment} };
+                        }
+                        let relationship_type = match column_type {
+                            (String) => { ${field.ty} };
+                            (bool) => { ${field.ty} };
+                            (u32) => { ${field.ty} };
+                            (u64) => { ${field.ty} };
+                            (i32) => { ${field.ty} };
+                            (i64) => { ${field.ty} };
+                            (usize) => { ${field.ty} };
+                            (isize) => { ${field.ty} };
+                            (f32) => { ${field.ty} };
+                            (f64) => { ${field.ty} };
+                            (NaiveDateTime) => { ${field.ty} };
+                            (Uuid) => { ${field.ty} };
+                            (Vec<$element:ty>) => {
+                                Vec<<$element as tailwag::orm::queries::Insertable>::CreateRequest>
+                            };
+                            _ => { <${field.ty} as tailwag::orm::queries::Insertable>::CreateRequest };
+                        }
+                        let request_field = match field.name {
+                            (id) => {};
+                            _ => {
+                                ${let [] = field.attrs(string) { pub ${field.name}: $relationship_type, }}
+                                ${when any { for attr in field.attrs(string) } { pub ${field.name}: ${field.ty}, }}
+                            };
+                        } { $request_field }}
+                  }
+                  impl From<$request> for ${item.name} {
+                      fn from(value: $request) -> Self { unimplemented!() }
+                  }
+              }}
+
+              impl tailwag::orm::queries::Insertable for ${item.name}
+              where Self: tailwag::orm::data_manager::GetTableDefinition
+              {
+                  type CreateRequest = $request;
+                  fn get_insert_statement(&self) -> tailwag::orm::object_management::insert::InsertStatement {
+                      unimplemented!()
+                  }
+              }
+          }}
+    } reads {
+        ${for opt in item.attrs(#[create_type($request:ident)]) { ty(${opt.request}); }}
+    };
+}

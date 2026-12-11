@@ -1,0 +1,47 @@
+macro_rules! unstable_fields {
+    attr() ($item:named_struct) => {
+        ${let supported = match item.impl_generics { () => { yes }; _ => {}; } {
+          ${let [] = supported.entries((yes)) { $item }}
+          ${let [_] = supported.entries((yes)) {
+              ${item.outer_attrs}
+              ${item.vis} struct ${item.name} {
+                  ${for field in item.fields
+                    let visibility = match field {
+                        ($(#[$inner:meta])* $vis:vis $name:ident : $ty:ty) => { $vis };
+                        _ => {};
+                    }
+                    let metadata = match field.name {
+                        _ => {
+                            ${for attr in field.attrs(#[ $other:meta ])
+                              let preserved = match attr.other {
+                                  (unstable($($opts:tt)*)) => {};
+                                  _ => { #[${attr.other}] };
+                              } { $preserved }}
+                        };
+                    } {
+                        ${let [] = field.attrs(unstable) {
+                            $metadata $visibility ${field.name}: ${field.ty},
+                        }}
+                        ${let [gate] = field.attrs(#[unstable($($opts:tt)*)]) {
+                            #[cfg(feature = "unstable")]
+                            ${let [opt] = gate.opts.entries((since = $date:literal)) {
+                                #[doc = ::core::concat!("Unstable since ", ${opt.date}, ".")]
+                            }}
+                            ${let [opt] = gate.opts.entries((reason = $why:literal)) { #[doc = ${opt.why}] }}
+                            $metadata pub ${field.name}: ${field.ty},
+
+                            #[cfg(not(feature = "unstable"))]
+                            $metadata pub(crate) ${field.name}: ${field.ty},
+                        }}
+                    }}
+              }
+          }}
+        }}
+    } reads {
+        ${for field in item.fields
+          for attr in field.attrs(#[unstable($($opts:tt)*)]) {
+              ${for opt in attr.opts.entries((since = $date:literal)) { note(${opt.head}, since); }}
+              ${for opt in attr.opts.entries((reason = $why:literal)) { note(${opt.head}, reason); }}
+          }}
+    };
+}

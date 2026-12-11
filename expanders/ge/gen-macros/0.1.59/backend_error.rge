@@ -1,0 +1,42 @@
+macro_rules! BackendError {
+    derive() ($d:enum_item) => {
+        ${let [] = d.attrs(backend_error) {
+            impl ${d.impl_generics} BackendError for ${d.name}${d.type_generics} ${d.where_clause} {
+                fn is_retryable(&self) -> bool {
+                    match self {
+                        ${for v in d.variants
+                          when any { for opt in v.options(backend_error, (transient)) }
+                          let pattern = match v {
+                              ($(#[$attr:meta])* $name:ident($($fields:tt)*)) => { Self::${v.name}(..) };
+                              ($(#[$attr:meta])* $name:ident { $($fields:tt)* }) => { Self::${v.name} { .. } };
+                              _ => { Self::${v.name} };
+                          }
+                          { ${pattern} => true, }}
+                        _ => false,
+                    }
+                }
+
+                fn is_auth_failure(&self) -> bool {
+                    match self {
+                        ${for v in d.variants
+                          when any { for opt in v.options(backend_error, (auth)) }
+                          let pattern = match v {
+                              ($(#[$attr:meta])* $name:ident($($fields:tt)*)) => { Self::${v.name}(..) };
+                              ($(#[$attr:meta])* $name:ident { $($fields:tt)* }) => { Self::${v.name} { .. } };
+                              _ => { Self::${v.name} };
+                          }
+                          { ${pattern} => true, }}
+                        _ => false,
+                    }
+                }
+
+                fn kind(&self) -> &'static str { self.discriminant() }
+            }
+        }}
+    } reads {
+        ${for v in d.variants for attr in v.attrs(#[backend_error($($args:tt)*)]) {
+            ${for opt in attr.args.entries((transient)) { note(${opt.head}, transient); }}
+            ${for opt in attr.args.entries((auth)) { note(${opt.head}, auth); }}
+        }}
+    };
+}

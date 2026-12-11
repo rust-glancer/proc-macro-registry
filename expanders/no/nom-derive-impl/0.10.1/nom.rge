@@ -1,0 +1,76 @@
+macro_rules! Nom {
+    derive() ($s:struct_or_enum) => {
+        ${when none {
+              for attr in s.attrs(#[nom($($args:tt)*)])
+              for opt in attr.args.entries((Selector $($value:tt)*), (ExtraArgs $($value:tt)*))
+          }
+          let [] = s.options(nom, (ExtraArgs($($args:tt)*)))
+          let error_type = match s.name {
+              _ => {
+                  ${for opt in s.options(nom, (GenericErrors)) { NomErr }}
+                  ${let [] = s.options(nom, (GenericErrors)) { ::nom_derive::nom::error::Error<&'nom [u8]> }}
+              };
+          }
+          let error_parameter = match error_type { (NomErr) => { , NomErr }; _ => {}; }
+          let params = match s.impl_generics {
+              () => { (<'nom $error_parameter>) };
+              (<$life:lifetime>) => { (<'nom: $life, $life $error_parameter>) };
+              (<$ty:ident>) => { (<'nom, $ty $error_parameter>) };
+              (<$life:lifetime, $ty:ident>) => { (<'nom: $life, $life, $ty $error_parameter>) };
+              _ => {};
+          }
+          let [header] = params.entries((($($params:tt)+)))
+          let type_bound = match s.type_generics {
+              (<$ty:ident>) => { $ty: ::nom_derive::Parse<&'nom [u8], $error_type>, };
+              (<$life:lifetime, $ty:ident>) => { $ty: ::nom_derive::Parse<&'nom [u8], $error_type>, };
+              _ => {};
+          }
+          let existing = match s.where_clause { (where $($tokens:tt)+) => { $tokens }; _ => {}; }
+          let predicates = match error_type {
+              (NomErr) => { NomErr: ::nom_derive::nom::error::ParseError<&'nom [u8]>, $type_bound $existing };
+              _ => { $type_bound $existing };
+          }
+          let constraints = match predicates { () => {}; _ => { where $predicates }; }
+          {
+              impl ${header.params} ::nom_derive::Parse<&'nom [u8], $error_type> for ${s.name}${s.type_generics} $constraints {
+                  fn parse(input: &'nom [u8]) -> ::nom_derive::nom::IResult<&'nom [u8], Self, $error_type> { unimplemented!() }
+                  fn parse_be(input: &'nom [u8]) -> ::nom_derive::nom::IResult<&'nom [u8], Self, $error_type> { unimplemented!() }
+                  fn parse_le(input: &'nom [u8]) -> ::nom_derive::nom::IResult<&'nom [u8], Self, $error_type> { unimplemented!() }
+              }
+          }}
+        ${let nongeneric = match s.impl_generics { () => { yes }; _ => {}; }
+          let [_] = nongeneric.entries((yes))
+          let [] = s.options(nom, (Selector $($value:tt)*))
+          let [] = s.options(nom, (InputName $($value:tt)*))
+          let [] = s.options(nom, (GenericErrors))
+          let [extra] = s.options(nom, (ExtraArgs($argument:ident : $argument_type:ty))) {
+              impl<'nom> ${s.name} {
+                  pub fn parse(input: &'nom [u8], ${extra.argument}: ${extra.argument_type})
+                      -> ::nom_derive::nom::IResult<&'nom [u8], Self> { unimplemented!() }
+
+                  pub fn parse_be(input: &'nom [u8], ${extra.argument}: ${extra.argument_type})
+                      -> ::nom_derive::nom::IResult<&'nom [u8], Self> { unimplemented!() }
+
+                  pub fn parse_le(input: &'nom [u8], ${extra.argument}: ${extra.argument_type})
+                      -> ::nom_derive::nom::IResult<&'nom [u8], Self> { unimplemented!() }
+              }
+          }}
+    } reads {
+        ${for attr in s.attrs(#[nom($($args:tt)*)])
+          for opt in attr.args.entries((ExtraArgs($argument:ident : $kind:ty))) {
+              note(${opt.head}, extra_args);
+              ty(${opt.kind});
+          }}
+        ${for attr in s.attrs(#[nom($($args:tt)*)])
+          for opt in attr.args.entries((GenericErrors)) { note(${opt.head}, generic_errors); }}
+        ${for f in s.all_fields for attr in f.attrs(#[nom($($args:tt)*)]) {
+            ${for opt in attr.args.entries((Parse = $path:literal)) {
+                note(${opt.head}, parser);
+                path_in_string(${opt.path}, value);
+            }}
+            ${for opt in attr.args.entries((Count = $value:literal), (Count($value:expr))) {
+                note(${opt.head}, count);
+            }}
+        }}
+    };
+}

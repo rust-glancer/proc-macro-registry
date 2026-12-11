@@ -1,0 +1,60 @@
+macro_rules! Queryable {
+    derive() ($s:struct_or_enum) => {
+        // The SQL type parameters follow the fields in order. Leave larger rows
+        // to the compiler until the rule language can number fields.
+        ${let count = match s.name {
+              _ => { ${for f in s.fields { field }} };
+          }
+          let sql = match count {
+              (field) => { (__ST0,) };
+              (field field) => { (__ST0, __ST1,) };
+              (field field field) => { (__ST0, __ST1, __ST2,) };
+              (field field field field) => { (__ST0, __ST1, __ST2, __ST3,) };
+              (field field field field field) => { (__ST0, __ST1, __ST2, __ST3, __ST4,) };
+              (field field field field field field) => { (__ST0, __ST1, __ST2, __ST3, __ST4, __ST5,) };
+              _ => {};
+          }
+          let [sql] = sql.entries((($($fields:tt)+)))
+          let params = match s.impl_generics {
+              () => { () };
+              (<$p:lifetime>) => { ($p,) };
+              _ => {};
+          }
+          let [header] = params.entries((($($prefix:tt)*)))
+          let row = match s.name {
+              _ => {
+                  (${for f in s.fields
+                      let overrides = match f.ty {
+                          _ => {
+                              ${for helper in f.attrs(#[diesel($($args:tt)*)])
+                                for opt in helper.args.entries((deserialize_as = $ty:ty)) { (${opt.ty}), }}
+                          };
+                      }
+                      {
+                        ${let [] = overrides.entries((($ty:ty))) { ${f.ty}, }}
+                        ${let [selected] = overrides.entries((($ty:ty))) { ${selected.ty}, }}
+                      }})
+              };
+          }
+          let where_clause = match s.where_clause {
+              (where $($predicates:tt)+) => { $predicates };
+              _ => {};
+          } {
+              impl<${header.prefix} __DB: ::diesel::backend::Backend, ${sql.fields}>
+                  ::diesel::deserialize::Queryable<(${sql.fields}), __DB> for ${s.name}${s.type_generics}
+              where $row: ::diesel::deserialize::FromStaticSqlRow<(${sql.fields}), __DB>,
+                    $where_clause
+              {
+                  type Row = $row;
+
+                  fn build(row: Self::Row) -> ::diesel::deserialize::Result<Self> { unimplemented!() }
+              }
+          }}
+    } reads {
+        ${for f in s.fields for helper in f.attrs(#[diesel($($args:tt)*)])
+          for opt in helper.args.entries((deserialize_as = $ty:ty)) {
+              note(${opt.head}, deserialize_as);
+              ty(${opt.ty});
+          }}
+    };
+}

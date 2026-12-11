@@ -1,0 +1,79 @@
+macro_rules! Model {
+    derive() ($s:named_struct) => {
+        ${let plain = match s.impl_generics { () => { supported }; _ => {}; }
+          let [_] = plain.entries((supported))
+          let [table] = s.options(model, (table = $name:literal))
+          let [] = s.options(model, (id = $name:literal))
+          let id = match s.name {
+              _ => {
+                  ${for f in s.fields
+                    let primary = match f.name { (id) => { yes }; _ => {}; }
+                    let [_] = primary.entries((yes))
+                    {
+                        ${for attr in f.options(model, (column = $name:literal)) { ${attr.name} }}
+                        ${let [] = f.options(model, (column = $name:literal)) { "id" }}
+                    }}
+              };
+          }
+          let [primary_column] = id.entries(($name:literal))
+          {
+              impl ::laterite_core::model::Model for ${s.name} {
+                  const TABLE: &'static str = ${table.name};
+                  const ID: &'static str = ${primary_column.name};
+                  const COLUMNS: &'static [&'static str] = &[
+                      ${primary_column.name},
+                      ${for f in s.fields
+                        let included = match f.name { (id) => {}; _ => { other }; }
+                        let [_] = included.entries((other))
+                        {
+                            ${for attr in f.options(model, (column = $name:literal)) { ${attr.name}, }}
+                            ${let [] = f.options(model, (column = $name:literal)) { stringify!(${f.name}), }}
+                        }}
+                  ];
+
+                  fn from_row(row: &::laterite_core::model::AnyRow)
+                      -> ::std::result::Result<Self, ::laterite_core::model::Error>
+                  {
+                      Ok(Self {
+                          ${for f in s.fields
+                            let column = match f.name {
+                                _ => {
+                                    ${for attr in f.options(model, (column = $name:literal)) { ${attr.name} }}
+                                    ${let [] = f.options(model, (column = $name:literal)) { stringify!(${f.name}) }}
+                                };
+                            }
+                            {
+                                ${f.name}: ::laterite_core::model::FromColumn::from_column(row, $column)?,
+                            }}
+                      })
+                  }
+
+                  fn to_record(&self) -> ::laterite_core::Record {
+                      let mut record = ::laterite_core::Record::new(Self::TABLE);
+                      ${for f in s.fields
+                        let included = match f.name { (id) => {}; _ => { other }; }
+                        let [_] = included.entries((other))
+                        let column = match f.name {
+                            _ => {
+                                ${for attr in f.options(model, (column = $name:literal)) { ${attr.name} }}
+                                ${let [] = f.options(model, (column = $name:literal)) { stringify!(${f.name}) }}
+                            };
+                        }
+                        {
+                            record.set($column, ::laterite_core::model::ToColumn::to_column(&self.${f.name}));
+                        }}
+                      record
+                  }
+
+                  fn id(&self) -> i64 { self.id }
+              }
+          }}
+    } reads {
+        ${for attr in s.attrs(#[model($($args:tt)*)]) {
+            ${for opt in attr.args.entries((id = $name:literal)) { note(${opt.head}, id); }}
+            ${for opt in attr.args.entries((table = $name:literal)) { note(${opt.head}, table); }}
+        }}
+        ${for f in s.fields for attr in f.attrs(#[model($($args:tt)*)])
+          for opt in attr.args.entries((column = $name:literal)) { note(${opt.head}, column); }}
+    };
+}

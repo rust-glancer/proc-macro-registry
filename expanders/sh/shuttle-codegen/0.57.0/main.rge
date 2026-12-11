@@ -1,0 +1,50 @@
+macro_rules! main {
+    attr()
+    ($(#[$attr:meta])* $vis:vis async fn $name:ident($(#[$resource:path] $param:ident: $ty:ty),* $(,)?) -> $ret:path $body:block) => {
+        fn main() {
+            ::shuttle_runtime::tokio::runtime::Builder::new_multi_thread()
+                .enable_all()
+                .build()
+                .unwrap()
+                .block_on(async {
+                    ::shuttle_runtime::__internals::start(
+                        __loader,
+                        __runner,
+                        env!("CARGO_CRATE_NAME"),
+                        env!("CARGO_PKG_VERSION"),
+                    )
+                    .await;
+                })
+        }
+
+        async fn __loader(
+            _factory: ::shuttle_runtime::ResourceFactory,
+        ) -> ::std::result::Result<::std::vec::Vec<::std::vec::Vec<u8>>, ::shuttle_runtime::Error> {
+            #[allow(unused_imports)]
+            use ::shuttle_runtime::ResourceInputBuilder;
+            let mut inputs = ::std::vec::Vec::new();
+            $(
+                let input: <$resource as ResourceInputBuilder>::Input = $resource::default().build(&_factory).await?;
+                inputs.push(::shuttle_runtime::__internals::serde_json::to_vec(&input).unwrap());
+            )*
+            Ok(inputs)
+        }
+
+        async fn __runner(
+            _resources: ::std::vec::Vec<::std::vec::Vec<u8>>,
+        ) -> $ret {
+            #[allow(unused_imports)]
+            use ::shuttle_runtime::{IntoResource, ResourceInputBuilder};
+            let mut iter = _resources.into_iter();
+            $(
+                let value: <$resource as ResourceInputBuilder>::Output =
+                    ::shuttle_runtime::__internals::serde_json::from_slice(&iter.next().unwrap()).unwrap();
+                let $param: $ty = value.into_resource().await.unwrap();
+            )*
+            ${concat(__shuttle_, $name)}($($param),*).await
+        }
+
+        $(#[$attr])*
+        $vis async fn ${concat(__shuttle_, $name)}($($param: $ty),*) -> $ret $body
+    };
+}

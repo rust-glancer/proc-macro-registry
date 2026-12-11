@@ -1,0 +1,65 @@
+macro_rules! gen_stub_pyclass {
+    attr($($args:tt)*) ($item:named_struct) => {
+        ${for attr in item.attrs(#[$($raw:tt)*])
+          let retained = match attr.raw {
+              (gen_stub $($args:tt)*) => {};
+              _ => { #[${attr.raw}] };
+          } { $retained }}
+        ${item.vis} struct ${item.name} {
+            ${for field in item.fields {
+                ${for attr in field.attrs(#[$($raw:tt)*])
+                  let retained = match attr.raw {
+                      (gen_stub $($args:tt)*) => {};
+                      _ => { #[${attr.raw}] };
+                  } { $retained }}
+                ${field.vis} ${field.name}: ${field.ty},
+            }}
+        }
+        ${when none { for opt in args.entries((skip_stub_type)) }
+          let pyo3_args = match item.name {
+              _ => {
+                  ${for attr in item.attrs(#[pyclass($($options:tt)*)]) { ${attr.options}, }}
+                  ${for attr in item.attrs(#[pyo3::pyclass($($options:tt)*)]) { ${attr.options}, }}
+                  ${for attr in item.attrs(#[pyo3($($options:tt)*)]) { ${attr.options}, }}
+              };
+          }
+          let name = match pyo3_args.entry(name, (name = $name:literal)) {
+              ($name:literal) => { $name };
+              _ => { ::core::stringify!(${item.name}) };
+          }
+          let module = match args.entry(path, (module = $path:literal)) {
+              ($path:literal) => { $path.into() };
+              _ => {
+                  ${let standalone = match item.name {
+                      _ => {
+                          ${for attr in item.attrs(#[gen_stub($($options:tt)*)]) { ${attr.options}, }}
+                      };
+                  }
+                    let selected = match standalone.entry(path, (module = $path:literal)) {
+                        ($path:literal) => { $path.into() };
+                        _ => {
+                            ${let from_class = match pyo3_args.entry(path, (module = $path:literal)) {
+                                ($path:literal) => { $path.into() };
+                                _ => { ::core::default::Default::default() };
+                            } { $from_class }}
+                        };
+                    } { $selected }}
+              };
+          } {
+              impl ::pyo3_stub_gen::PyStubType for ${item.name} {
+                  fn type_output() -> ::pyo3_stub_gen::TypeInfo {
+                      ::pyo3_stub_gen::TypeInfo::locally_defined($name, $module)
+                  }
+              }
+
+              impl ::pyo3_stub_gen::runtime::PyRuntimeType for ${item.name} {
+                  fn runtime_type_object(py: ::pyo3::Python<'_>) -> ::pyo3::PyResult<::pyo3::Bound<'_, ::pyo3::PyAny>> {
+                      Ok(py.get_type::<Self>().into_any())
+                  }
+              }
+          }}
+    } reads {
+        ${for opt in args.entries((skip_stub_type)) { note(${opt.head}, skip_stub_type); }}
+        ${for opt in args.entries((module = $name:literal)) { note(${opt.head}, module); }}
+    };
+}

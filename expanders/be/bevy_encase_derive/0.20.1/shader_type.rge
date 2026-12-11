@@ -1,0 +1,98 @@
+macro_rules! ShaderType {
+    derive() ($d:named_struct) => {
+        ${let plain = match d.impl_generics { () => { supported }; _ => {}; }
+          let [_] = plain.entries((supported))
+          when any { for field in d.fields }
+          when none { for field in d.fields for attr in field.attrs(shader) }
+          let runtime = match d.name { _ => { ::bevy::render::render_resource::encase::private }; }
+          let count = match d.name {
+              _ => { { 0usize ${for field in d.fields { + { let _ = stringify!(${field.name}); 1usize } }} } };
+          }
+          {
+              impl ${runtime}::ShaderType for ${d.name}
+              where ${for field in d.fields { ${field.ty}: ${runtime}::ShaderSize, }}
+              {
+                  type ExtraMetadata = ${runtime}::StructMetadata<${count}>;
+                  const METADATA: ${runtime}::Metadata<Self::ExtraMetadata> = {
+                      let alignments = [${for field in d.fields { <${field.ty} as ${runtime}::ShaderType>::METADATA.alignment(), }}];
+                      let sizes = [${for field in d.fields { <${field.ty} as ${runtime}::ShaderSize>::SHADER_SIZE.get(), }}];
+                      let alignment = ${runtime}::AlignmentValue::max(alignments);
+                      let mut offsets = [0; ${count}];
+                      let mut paddings = [0; ${count}];
+                      let mut offset = 0;
+                      let mut index = 0;
+                      while index < ${count} {
+                          let next_offset = alignments[index].round_up(offset);
+                          if index > 0 {
+                              paddings[index - 1] = next_offset - offset;
+                          }
+                          offsets[index] = next_offset;
+                          offset = next_offset + sizes[index];
+                          index += 1;
+                      }
+                      let padded_size = alignment.round_up(offset);
+                      paddings[${count} - 1] = padded_size - offset;
+                      ${runtime}::Metadata {
+                          alignment,
+                          has_uniform_min_alignment: true,
+                          min_size: ${runtime}::SizeValue::new(padded_size),
+                          is_pod: false,
+                          extra: ${runtime}::StructMetadata { offsets, paddings },
+                      }
+                  };
+              }
+
+              impl ${runtime}::ShaderSize for ${d.name}
+              where ${for field in d.fields { ${field.ty}: ${runtime}::ShaderSize, }}
+              {}
+
+              impl ${runtime}::WriteInto for ${d.name}
+              where
+                  Self: ${runtime}::ShaderType<ExtraMetadata = ${runtime}::StructMetadata<${count}>>,
+                  ${for field in d.fields { for<'__> ${field.ty}: ${runtime}::WriteInto, }}
+              {
+                  fn write_into<B: ${runtime}::BufferMut>(&self, writer: &mut ${runtime}::Writer<B>) {
+                      let mut padding = <Self as ${runtime}::ShaderType>::METADATA.extra.paddings.into_iter();
+                      ${for field in d.fields {
+                          ${runtime}::WriteInto::write_into(&self.${field.name}, writer);
+                          writer.advance(padding.next().expect("one padding per field") as usize);
+                      }}
+                  }
+              }
+
+              impl ${runtime}::ReadFrom for ${d.name}
+              where
+                  Self: ${runtime}::ShaderType<ExtraMetadata = ${runtime}::StructMetadata<${count}>>,
+                  ${for field in d.fields { for<'__> ${field.ty}: ${runtime}::ReadFrom, }}
+              {
+                  fn read_from<B: ${runtime}::BufferRef>(&mut self, reader: &mut ${runtime}::Reader<B>) {
+                      let mut padding = <Self as ${runtime}::ShaderType>::METADATA.extra.paddings.into_iter();
+                      ${for field in d.fields {
+                          ${runtime}::ReadFrom::read_from(&mut self.${field.name}, reader);
+                          reader.advance(padding.next().expect("one padding per field") as usize);
+                      }}
+                  }
+              }
+
+              impl ${runtime}::CreateFrom for ${d.name}
+              where
+                  Self: ${runtime}::ShaderType<ExtraMetadata = ${runtime}::StructMetadata<${count}>>,
+                  ${for field in d.fields { for<'__> ${field.ty}: ${runtime}::CreateFrom, }}
+              {
+                  fn create_from<B: ${runtime}::BufferRef>(reader: &mut ${runtime}::Reader<B>) -> Self {
+                      let mut padding = <Self as ${runtime}::ShaderType>::METADATA.extra.paddings.into_iter();
+                      ${for field in d.fields {
+                          let ${field.name} = ${runtime}::CreateFrom::create_from(reader);
+                          reader.advance(padding.next().expect("one padding per field") as usize);
+                      }}
+                      Self { ${for field in d.fields { ${field.name}, }} }
+                  }
+              }
+          }}
+    } reads {
+        ${for field in d.fields for attr in field.attrs(#[shader($($args:tt)*)]) {
+            ${for option in attr.args.entries((align($($value:tt)*))) { note(${option.head}, align); }}
+            ${for option in attr.args.entries((size($($value:tt)*))) { note(${option.head}, size); }}
+        }}
+    };
+}

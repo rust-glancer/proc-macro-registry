@@ -1,0 +1,96 @@
+macro_rules! implement {
+    attr($($args:tt)*) ($e:enum_item) => {
+        $e
+        ${let params = match e.impl_generics { () => { plain }; _ => {}; }
+          let [_] = params.entries((plain))
+          when any { for _ in e.variants }
+          when none {
+              for v in e.variants
+              let shape = match v {
+                  ($(#[$meta:meta])* $name:ident($(#[$attr:meta])* $ty:ty $(,)?)) => { tuple };
+                  _ => {};
+              }
+              let [] = shape.entries((tuple))
+          } {
+            ${for v in e.variants let [f] = v.fields {
+                impl ::core::convert::From<${f.ty}> for ${e.name} {
+                    fn from(inner: ${f.ty}) -> Self { Self::${v.name}(inner) }
+                }
+
+                impl ::core::convert::TryInto<${f.ty}> for ${e.name} {
+                    type Error = ();
+                    fn try_into(self) -> Result<${f.ty}, Self::Error> {
+                        match self {
+                            ${e.name}::${v.name}(inner) => Ok(inner),
+                            _ => Err(()),
+                        }
+                    }
+                }
+
+                impl<'a> ::core::convert::TryInto<&'a ${f.ty}> for &'a ${e.name} {
+                    type Error = ();
+                    fn try_into(self) -> Result<&'a ${f.ty}, Self::Error> {
+                        match self {
+                            ${e.name}::${v.name}(inner) => Ok(inner),
+                            _ => Err(()),
+                        }
+                    }
+                }
+
+                impl<'a> ::core::convert::TryInto<&'a mut ${f.ty}> for &'a mut ${e.name} {
+                    type Error = ();
+                    fn try_into(self) -> Result<&'a mut ${f.ty}, Self::Error> {
+                        match self {
+                            ${e.name}::${v.name}(inner) => Ok(inner),
+                            _ => Err(()),
+                        }
+                    }
+                }
+            }}
+            ${let declaration = match args {
+                  ($path:path, $(#[$a:meta])* $vis:vis trait $name:ident { $($items:tt)* }) => {
+                      trait_decl(($path), ($items))
+                  };
+                  _ => {};
+              }
+              let [t] = declaration.entries((trait_decl(($path:path), ($($items:tt)*))))
+              let methods = match t.items {
+                  (fn $method:ident($($params:tt)*) -> $result:ty;) => { method $method ($params) -> $result };
+                  (fn $method:ident($($params:tt)*);) => { method $method ($params) };
+                  _ => {};
+              }
+              let [m] = methods.entries((method $name:ident ($($params:tt)*) $($result:tt)*)) {
+                impl ${t.path} for ${e.name} {
+                    fn ${m.name}(${m.params}) ${m.result} {
+                        match self {
+                            ${for v in e.variants {
+                                Self::${v.name}(target) => ${t.path}::${m.name}(target
+                                    ${for arg in m.params.entries((&self), (&mut self), (self), ($name:ident : $ty:ty))
+                                      let argument = match arg.head {
+                                          (&) => {};
+                                          (self) => {};
+                                          _ => { , ${arg.name} };
+                                      } { $argument }}
+                                ),
+                            }}
+                        }
+                    }
+                }
+            }}
+            ${let declaration = match args {
+                  ($path:path, $(#[$a:meta])* $vis:vis trait $name:ident {}) => { $path };
+                  _ => {};
+              }
+              for t in declaration.entries(($path:path)) {
+                impl ${t.path} for ${e.name} {}
+            }}
+        }}
+    } reads {
+        ${let target = match args {
+              ($path:path $(,)?) => { $path };
+              ($path:path, $($definition:tt)*) => { $path };
+              _ => {};
+          }
+          for trait_item in target.entries(($path:path)) { ty(${trait_item.path}); }}
+    };
+}

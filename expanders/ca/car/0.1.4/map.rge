@@ -1,0 +1,71 @@
+macro_rules! map {
+    ($array:expr, |$value:ident $(: $value_ty:ty)? $(, $index:ident $(: $index_ty:ty)?)?| $body:expr $(,)?) => {{
+
+        const fn reserve<T, const N: usize>() -> [::core::mem::MaybeUninit<T>; N] {
+            [const { ::core::mem::MaybeUninit::uninit() }; N]
+        }
+
+        const unsafe fn finish<T, const N: usize>(array: [::core::mem::MaybeUninit<T>; N]) -> [T; N] {
+            unsafe { ::core::mem::transmute_copy(&array) }
+        }
+
+        const fn reserve_matching<T, U, const N: usize>(
+            _: &::core::mem::ManuallyDrop<[U; N]>,
+        ) -> [::core::mem::MaybeUninit<T>; N] {
+            reserve()
+        }
+
+        const fn elements<T, const N: usize>(input: &::core::mem::ManuallyDrop<[T; N]>) -> *const T {
+            (input as *const ::core::mem::ManuallyDrop<[T; N]>).cast::<T>()
+        }
+
+        let input = ::core::mem::ManuallyDrop::new($array);
+        let mut output = reserve_matching(&input);
+        let size = output.len();
+        let elements = elements(&input);
+        let mut index = 0usize;
+        while index < size {
+            let element = unsafe { elements.add(index).read() };
+            output[index] = ::core::mem::MaybeUninit::new({
+                let $value $(: $value_ty)? = element;
+                $(let $index $(: $index_ty)? = index;)?
+                $body
+            });
+            index += 1;
+        }
+        unsafe { finish(output) }
+    }};
+
+    ($array:expr, $mapper:path $(,)?) => {{
+
+        const fn reserve<T, const N: usize>() -> [::core::mem::MaybeUninit<T>; N] {
+            [const { ::core::mem::MaybeUninit::uninit() }; N]
+        }
+
+        const unsafe fn finish<T, const N: usize>(array: [::core::mem::MaybeUninit<T>; N]) -> [T; N] {
+            unsafe { ::core::mem::transmute_copy(&array) }
+        }
+
+        const fn reserve_matching<T, U, const N: usize>(
+            _: &::core::mem::ManuallyDrop<[U; N]>,
+        ) -> [::core::mem::MaybeUninit<T>; N] {
+            reserve()
+        }
+
+        const fn elements<T, const N: usize>(input: &::core::mem::ManuallyDrop<[T; N]>) -> *const T {
+            (input as *const ::core::mem::ManuallyDrop<[T; N]>).cast::<T>()
+        }
+
+        let input = ::core::mem::ManuallyDrop::new($array);
+        let mut output = reserve_matching(&input);
+        let size = output.len();
+        let elements = elements(&input);
+        let mut index = 0usize;
+        while index < size {
+            let element = unsafe { elements.add(index).read() };
+            output[index] = ::core::mem::MaybeUninit::new($mapper(element));
+            index += 1;
+        }
+        unsafe { finish(output) }
+    }};
+}

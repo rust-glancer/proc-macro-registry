@@ -1,0 +1,71 @@
+macro_rules! Serialize_repr {
+    derive() ($e:enum_item) => {
+        ${
+          let owner = match e {
+              ($(#[$($attr:tt)*])* $vis:vis enum $name:ident { $($body:tt)* }) => {};
+              _ => { reject };
+          }
+          let [] = owner.entries((reject))
+          when any { for v in e.variants }
+          // A variant with empty braces or parentheses also has zero fields.
+          when none {
+              for v in e.variants
+              let shape = match v {
+                  ($(#[$($attr:tt)*])* $name:ident $(= $value:expr)?) => {};
+                  _ => { reject };
+              }
+              let [_] = shape.entries((reject))
+          }
+          // Keep one integer hint and accept alignment alongside it.
+          let repr = match e.name {
+              _ => {
+                  ${for hint in e.options(repr, ($value:meta))
+                    let kind = match hint.value {
+                        (u8) => { integer, };
+                        (u16) => { integer, };
+                        (u32) => { integer, };
+                        (u64) => { integer, };
+                        (u128) => { integer, };
+                        (usize) => { integer, };
+                        (i8) => { integer, };
+                        (i16) => { integer, };
+                        (i32) => { integer, };
+                        (i64) => { integer, };
+                        (i128) => { integer, };
+                        (isize) => { integer, };
+                        (align($value:literal)) => {};
+                        _ => { reject, };
+                    }
+                    { ${kind} }}
+              };
+          }
+          let invalid_repr = match repr {
+              (integer,) => {};
+              _ => { reject };
+          }
+          let [] = invalid_repr.entries((reject))
+          // Count marked variants. Repeating the option on one variant is allowed.
+          let fallbacks = match e.name {
+              _ => {
+                  ${for v in e.variants
+                    when any { for opt in v.options(serde, (other)) }
+                    { other, }}
+              };
+          }
+          let invalid_fallback = match fallbacks {
+              ($(other,)?) => {};
+              _ => { reject };
+          }
+          let [] = invalid_fallback.entries((reject))
+          {
+              impl serde::Serialize for ${e.name} {
+                  fn serialize<S>(&self, serializer: S) -> ::core::result::Result<S::Ok, S::Error>
+                  where
+                      S: serde::Serializer
+                  {
+                      unimplemented!()
+                  }
+              }
+          }}
+    };
+}

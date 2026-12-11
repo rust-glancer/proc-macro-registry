@@ -1,0 +1,173 @@
+macro_rules! nutype {
+    attr($($args:tt)*) ($d:tuple_struct) => {
+        ${let [f] = d.fields
+          let module = match d.name {
+              ($name:ident) => { ${concat(__nutype_, $name, __)} };
+              _ => {};
+          }
+          let generated_error = match d.name {
+              ($name:ident) => { ${concat($name, Error)} };
+              _ => {};
+          }
+          let arg_ty = match f.ty.last_segment {
+              (String) => { impl ::core::convert::Into<${f.ty}> };
+              _ => { ${f.ty} };
+          }
+          let as_ref_ty = match f.ty.last_segment {
+              (String) => { str };
+              _ => { ${f.ty} };
+          }
+          let constness = match d.name {
+              ($name:ident) => {
+                  ${when any { for option in args.entries((const_fn)) } { const }}
+              };
+              _ => {};
+          }
+          let constructor_vis = match d.name {
+              ($name:ident) => {
+                  ${let [] = args.entries((constructor(visibility = private)), (constructor(visibility = pub(crate)))) { pub }}
+                  ${let [option] = args.entries((constructor(visibility = private))) { pub(super) }}
+                  ${let [option] = args.entries((constructor(visibility = pub(crate)))) { pub(crate) }}
+              };
+              _ => {};
+          }
+          {
+              #[doc(hidden)]
+              mod $module {
+                  use super::*;
+
+                  ${for derive in args.entries((derive($($traits:tt)*)))
+                    for item in derive.traits.entries(($trait:ident))
+                    let attr = match item.trait {
+                        (Debug) => { #[derive(Debug)] };
+                        (Clone) => { #[derive(Clone)] };
+                        (Copy) => { #[derive(Copy)] };
+                        (PartialEq) => { #[derive(PartialEq)] };
+                        (PartialOrd) => { #[derive(PartialOrd)] };
+                        _ => {};
+                    }
+                    { $attr }}
+                  ${d.outer_attrs}
+                  pub struct ${d.name}${d.impl_generics} (${f.ty}) ${d.where_clause};
+
+                  impl ${d.impl_generics} ${d.name}${d.type_generics} ${d.where_clause} {
+                      ${let [] = args.entries((validate($($options:tt)+))) {
+                          $constructor_vis $constness fn new(raw_value: $arg_ty) -> Self { unimplemented!() }
+                      }}
+                      ${let [validation] = args.entries((validate($($options:tt)+)))
+                        let error_ty = match d.name {
+                            ($name:ident) => {
+                                ${let [] = validation.options.entries((error = $error:path)) { $generated_error }}
+                                ${let [custom] = validation.options.entries((error = $error:path)) { ${custom.error} }}
+                            };
+                            _ => {};
+                        }
+                        {
+                            $constructor_vis $constness fn try_new(raw_value: $arg_ty)
+                                -> ::core::result::Result<Self, $error_ty>
+                            {
+                                unimplemented!()
+                            }
+                        }}
+
+                      pub $constness fn into_inner(self) -> ${f.ty} { self.0 }
+                  }
+
+                  ${let [validation] = args.entries((validate($($options:tt)+)))
+                    let [] = validation.options.entries((error = $error:path))
+                    {
+                        #[derive(Debug, Clone, PartialEq, Eq)]
+                        pub enum $generated_error {
+                            ${for option in validation.options.entries(($key:ident = $value:expr), ($key:ident))
+                              let variant = match option.head {
+                                  (predicate) => { PredicateViolated, };
+                                  (greater) => { GreaterViolated, };
+                                  (greater_or_equal) => { GreaterOrEqualViolated, };
+                                  (less) => { LessViolated, };
+                                  (less_or_equal) => { LessOrEqualViolated, };
+                                  (finite) => { FiniteViolated, };
+                                  (not_empty) => { NotEmptyViolated, };
+                                  (len_char_min) => { LenCharMinViolated, };
+                                  (len_char_max) => { LenCharMaxViolated, };
+                                  (len_utf16_min) => { LenUtf16MinViolated, };
+                                  (len_utf16_max) => { LenUtf16MaxViolated, };
+                                  (regex) => { RegexViolated, };
+                                  _ => {};
+                              }
+                              { $variant }}
+                        }
+
+                        impl ::core::fmt::Display for $generated_error {
+                            fn fmt(&self, formatter: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+                                unimplemented!()
+                            }
+                        }
+                    }}
+
+                  ${when any {
+                      for derive in args.entries((derive($($traits:tt)*)))
+                      for option in derive.traits.entries((AsRef))
+                  } {
+                      impl ${d.impl_generics} ::core::convert::AsRef<$as_ref_ty>
+                          for ${d.name}${d.type_generics} ${d.where_clause}
+                      {
+                          fn as_ref(&self) -> &$as_ref_ty { &self.0 }
+                      }
+                  }}
+                  ${when any {
+                      for derive in args.entries((derive($($traits:tt)*)))
+                      for option in derive.traits.entries((Deref))
+                  } {
+                      impl ${d.impl_generics} ::core::ops::Deref
+                          for ${d.name}${d.type_generics} ${d.where_clause}
+                      {
+                          type Target = ${f.ty};
+                          fn deref(&self) -> &Self::Target { &self.0 }
+                      }
+                  }}
+              }
+
+              ${d.vis} use $module::${d.name};
+              ${let [validation] = args.entries((validate($($options:tt)+)))
+                let [] = validation.options.entries((error = $error:path))
+                { ${d.vis} use $module::$generated_error; }}
+          }}
+    } reads {
+        ${for opt in args.entries((sanitize($($options:tt)*))) {
+            note(${opt.head}, sanitize);
+            ${for sanitizer in opt.options.entries((with = $value:expr)) {
+                expr(${sanitizer.value});
+                note(${sanitizer.head}, sanitize_with);
+            }}
+        }}
+        ${for opt in args.entries((validate($($options:tt)*))) {
+            note(${opt.head}, validate);
+            ${for validator in opt.options.entries((error = $error:path)) {
+                ty(${validator.error});
+                note(${validator.head}, error);
+            }}
+            ${for validator in opt.options.entries(($key:ident = $value:expr))
+              let read = match validator.head {
+                  (with) => { expr(${validator.value}); note(${validator.head}, validate_with); };
+                  (predicate) => { expr(${validator.value}); note(${validator.head}, predicate); };
+                  (greater) => { expr(${validator.value}); note(${validator.head}, bound); };
+                  (greater_or_equal) => { expr(${validator.value}); note(${validator.head}, bound); };
+                  (less) => { expr(${validator.value}); note(${validator.head}, bound); };
+                  (less_or_equal) => { expr(${validator.value}); note(${validator.head}, bound); };
+                  (len_char_min) => { expr(${validator.value}); note(${validator.head}, bound); };
+                  (len_char_max) => { expr(${validator.value}); note(${validator.head}, bound); };
+                  (len_utf16_min) => { expr(${validator.value}); note(${validator.head}, bound); };
+                  (len_utf16_max) => { expr(${validator.value}); note(${validator.head}, bound); };
+                  (regex) => { expr(${validator.value}); note(${validator.head}, regex); };
+                  _ => {};
+              }
+              { $read }}
+        }}
+        ${for opt in args.entries((default = $value:expr)) {
+            expr(${opt.value});
+            note(${opt.head}, default);
+        }}
+        ${for opt in args.entries((constructor($($options:tt)*))) { note(${opt.head}, constructor); }}
+        ${for opt in args.entries((const_fn)) { note(${opt.head}, const_fn); }}
+    };
+}

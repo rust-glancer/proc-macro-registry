@@ -1,0 +1,46 @@
+macro_rules! main {
+    attr($($args:tt)*) ($function:fn_item) => {
+        ${let modifier = match function {
+            ($(#[$attr:meta])* $vis:vis async fn $($rest:tt)*) => { async };
+            _ => {};
+        }
+        let written = match function {
+            ($(#[$attr:meta])* $vis:vis $(async)? fn $name:ident $($rest:tt)*) => { $name $rest };
+            _ => {};
+        }
+        let generated = match written {
+            (main($($params:tt)*) $(-> $result:ty)? $body:block) => {
+                ${let output = match result {
+                    ($ty:ty) => { -> $ty };
+                    _ => {};
+                }
+                let on_error = match result {
+                    ($ty:ty) => { ? };
+                    _ => { .unwrap() };
+                }
+                let binding = match params {
+                    () => { empty };
+                    (mut $pattern:tt : $ty:ty $(,)?) => { argument(mut $pattern)($ty) };
+                    ($pattern:tt : $ty:ty $(,)?) => { argument($pattern)($ty) };
+                    ($a:tt : $first:ty, $b:tt : $second:ty $(, $($rest:tt)*)?) => { too_many };
+                    _ => {};
+                }
+                let rewritten = match binding {
+                    (empty) => { ${function.outer_attrs} $modifier fn main() $output { $body } };
+                    (argument($($pat:tt)*)($ty:ty)) => {
+                        ${function.outer_attrs}
+                        $modifier fn main() $output {
+                            let $pat = <$ty as paw::ParseArgs>::parse_args()$on_error;
+                            $body
+                        }
+                    };
+                    (too_many) => { compile_error!("fn main can take 0 or 1 arguments"); };
+                    _ => { $function };
+                } { $rewritten }}
+            };
+            (main $($rest:tt)*) => { $function };
+            ($name:ident $($rest:tt)*) => { compile_error!("only fn main can be tagged with #[paw::main]"); };
+            _ => { $function };
+        } { $generated }}
+    };
+}

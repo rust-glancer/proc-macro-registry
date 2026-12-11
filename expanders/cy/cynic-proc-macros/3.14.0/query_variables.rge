@@ -1,0 +1,65 @@
+macro_rules! QueryVariables {
+    derive() ($s:named_struct) => {
+        ${let generated = match s.type_generics {
+            () => {
+                impl ::cynic::QueryVariables for ${s.name} {
+                    type Fields = ${concat(${s.name}, Fields)};
+                    const VARIABLES: &'static [(&'static str, ::cynic::variables::VariableType)] = &[];
+                }
+
+                impl ::cynic::serde::Serialize for ${s.name} {
+                    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+                    where S: ::cynic::serde::Serializer { unimplemented!() }
+                }
+
+                ${s.vis} struct ${concat(${s.name}, Fields)};
+                impl ::cynic::QueryVariablesFields for ${concat(${s.name}, Fields)} {}
+                impl ::cynic::queries::VariableMatch<${concat(${s.name}, Fields)}> for ${concat(${s.name}, Fields)} {}
+                impl ${concat(${s.name}, Fields)} {
+                    ${for field in s.fields
+                      let [] = field.options(cynic, (graphql_type $($rest:tt)*)) {
+                        ${s.vis} fn ${field.name}() -> ::cynic::variables::VariableDefinition<Self, ${field.ty}> {
+                            unimplemented!()
+                        }
+                    }}
+                }
+            };
+            _ => {};
+        }
+        { $generated }}
+    } reads {
+        ${for attr in s.attrs(#[cynic($($args:tt)*)])
+          for opt in attr.args.entries((schema_module = $value:literal), (schema_module = $value:path), (rename_all = $value:literal))
+          let help = match opt.head {
+              (schema_module) => {
+                  note(${opt.head}, schema_module);
+                  ${let read = match opt.value {
+                      ($path:literal) => { path_in_string($path, module); };
+                      _ => {};
+                  } { $read }}
+              };
+              (rename_all) => { note(${opt.head}, rename_all); };
+              _ => {};
+          }
+          { $help }}
+        ${for field in s.fields
+          for attr in field.attrs(#[cynic($($args:tt)*)])
+          for opt in attr.args.entries(
+              (rename = $value:literal), (graphql_type = $value:literal), (graphql_type = $value:path),
+              (skip_serializing_if = $value:literal), (skip_serializing_if = $value:path)
+          )
+          let help = match opt.head {
+              (rename) => { note(${opt.head}, rename); };
+              (graphql_type) => { note(${opt.head}, graphql_type); };
+              (skip_serializing_if) => {
+                  note(${opt.head}, skip_serializing_if);
+                  ${let read = match opt.value {
+                      ($path:literal) => { path_in_string($path, value); };
+                      _ => { expr(${opt.value}); };
+                  } { $read }}
+              };
+              _ => {};
+          }
+          { $help }}
+    };
+}

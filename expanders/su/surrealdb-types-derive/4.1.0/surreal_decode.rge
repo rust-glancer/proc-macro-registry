@@ -1,0 +1,49 @@
+macro_rules! SurrealDecode {
+    derive() ($s:named_struct) => {
+        ${let [] = s.options(surreal, (crate = $path:literal))
+          when none {
+              for f in s.fields
+              when any {
+                  for attr in f.attrs(#[surreal($($args:tt)*)])
+                  for opt in attr.args.entries((flatten), (wrap))
+              }
+          }
+          // The input must outlive the one declared lifetime in this supported shape.
+          let parameters = match s.impl_generics {
+              () => { (<'__surreal_de>) };
+              (<$life:lifetime>) => { (<'__surreal_de: $life, $life>) };
+              (<$life:lifetime, $ty:ident>) => { (<'__surreal_de: $life, $life, $ty>) };
+              (<$ty:ident>) => { (<'__surreal_de, $ty>) };
+              _ => {};
+          }
+          let [header] = parameters.entries((($($params:tt)+)))
+          let written = match s.where_clause {
+              (where $($predicates:tt)+) => { $predicates };
+              _ => {};
+          }
+          {
+              impl ${header.params} ::surrealdb_types::SurrealDecode<'__surreal_de> for ${s.name}${s.type_generics}
+              ${when any { for f in s.fields } {
+                  where ${for f in s.fields { ${f.ty}: ::surrealdb_types::SurrealDecode<'__surreal_de>, }} $written
+              }}
+              ${let [] = s.fields { ${s.where_clause} }}
+              {
+                  fn decode(reader: &mut ::surrealdb_types::CborReader<'__surreal_de>) -> ::std::result::Result<Self, ::surrealdb_types::Error> {
+                      unimplemented!()
+                  }
+                  fn decode_value(value: &'__surreal_de ::surrealdb_types::Value) -> ::std::result::Result<Self, ::surrealdb_types::Error> {
+                      unimplemented!()
+                  }
+              }
+          }}
+    } reads {
+        ${for opt in s.options(surreal, (crate = $path:literal)) { path_in_string(${opt.path}, module); }}
+        ${for f in s.fields for attr in f.attrs(#[surreal($($opts:tt)*)]) {
+            ${for opt in attr.opts.entries((default)) { note(${opt.head}, default); }}
+            ${for opt in attr.opts.entries((default = $path:literal)) {
+                note(${opt.head}, default);
+                path_in_string(${opt.path}, value);
+            }}
+        }}
+    };
+}

@@ -1,0 +1,89 @@
+macro_rules! Content {
+    derive() ($d:named_struct) => {
+        ${let [] = d.type_generics.entries(($($generic:tt)+))
+          let [] = d.attrs(content)
+          when none { for field in d.fields for helper in field.attrs(content) }
+          let fields = match d.name {
+              _ => {
+                  ${for field in d.fields
+                    let option = match field.ty.last_segment {
+                        (Option<$ty:ty $(,)?>) => { value(($ty)) };
+                        _ => {};
+                    }
+                    let kind = match field.ty.last_segment {
+                        (Option<$ty:ty $(,)?>) => {
+                            ${let [inner] = option.entries((value(($ty:ty))))
+                              let item = match inner.ty {
+                                  (Vec<u8>) => { item((${inner.ty}), (Optional), optional) };
+                                  (Vec<$ty:ty>) => { item(($ty), (OptionalArray(__content::COUNT_LIMIT)), optional_array) };
+                                  (Option<$ty:ty>) => {};
+                                  _ => { item((${inner.ty}), (Optional), optional) };
+                              }
+                            { $item }}
+                        };
+                        (Vec<u8>) => { item((${field.ty}), (Required), required) };
+                        (Vec<$ty:ty>) => { item(($ty), (Array(__content::COUNT_LIMIT)), array) };
+                        _ => { item((${field.ty}), (Required), required) };
+                    }
+                  {
+                    ${let [item] = kind.entries((item(($ty:ty), ($($container:tt)*), $build:ident))) {
+                        field(${field.name}, (${item.ty}), (${item.container}), ${item.build}),
+                    }}
+                    ${let [] = kind.entries((item(($ty:ty), ($($container:tt)*), $build:ident))) { unsupported, }}
+                  }}
+              };
+          }
+          let [] = fields.entries((unsupported))
+          {
+              const _: () = {
+                  use ::base_web_content::__private as __content;
+
+                  #[automatically_derived]
+                  impl __content::Declaration for ${d.name} {
+                      const DECLARATION: __content::ContentDeclaration = __content::ContentDeclaration {
+                          group: &__content::GroupDeclaration {
+                              fields: &[
+                                  ${for field in fields.entries((field($name:ident, ($item:ty), ($($container:tt)*), $build:ident))) {
+                                      __content::FieldDeclaration {
+                                          name: stringify!(${field.name}),
+                                          kind: <${field.item} as __content::ItemDeclaration>::KIND,
+                                          container: __content::Container::${field.container},
+                                          size_limit: None,
+                                          accept: &[],
+                                      },
+                                  }}
+                              ],
+                          },
+                          limits: __content::Limits::DEFAULT,
+                          formats: __content::Formats { multipart_form_data: true, url_encoded: true },
+                      };
+                  }
+
+                  #[automatically_derived]
+                  impl __content::ItemDeclaration for ${d.name} {
+                      const KIND: __content::ItemKind = __content::ItemKind::Group(
+                          <${d.name} as __content::Declaration>::DECLARATION.group
+                      );
+                  }
+
+                  #[automatically_derived]
+                  impl<__H> __content::Item<__H> for ${d.name}
+                  where
+                      ${for field in fields.entries((field($name:ident, ($item:ty), ($($container:tt)*), $build:ident))) { ${field.item}: __content::Item<__H>, }}
+                  {
+                      fn build(value: __content::CheckedValue<__H>) -> Self {
+                          let mut __fields = __content::group_fields(value);
+                          Self {
+                              ${for field in fields.entries((field($name:ident, ($item:ty), ($($container:tt)*), $build:ident))) {
+                                  ${field.name}: __content::${field.build}::<__H, ${field.item}>(&mut __fields),
+                              }}
+                          }
+                      }
+                  }
+
+                  #[automatically_derived]
+                  impl ::base_web_content::Content for ${d.name} {}
+              };
+          }}
+    };
+}

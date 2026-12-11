@@ -1,0 +1,85 @@
+macro_rules! atomic_enum {
+    attr($($args:tt)*) ($d:enum_item) => {
+        ${let wrapper = match args {
+              () => { ${concat(Atomic, ${d.name})} };
+              ($name:ident) => { $name };
+              _ => {};
+          }
+          let [wrapper] = wrapper.entries(($name:ident))
+          when none { for variant in d.variants when any { for field in variant.fields } }
+          {
+            $d
+
+            ${d.vis} struct ${wrapper.name}(portable_atomic_enum::atomic::AtomicUsize);
+
+            impl ${wrapper.name} {
+                fn from_usize(value: usize) -> ${d.name} {
+                    match value {
+                        ${for variant in d.variants {
+                            value if value == ${d.name}::${variant.name} as usize => ${d.name}::${variant.name},
+                        }}
+                        _ => panic!("Invalid enum discriminant"),
+                    }
+                }
+
+                pub const fn new(value: ${d.name}) -> Self {
+                    Self(portable_atomic_enum::atomic::AtomicUsize::new(value as usize))
+                }
+
+                pub fn into_inner(self) -> ${d.name} {
+                    Self::from_usize(self.0.into_inner())
+                }
+
+                pub fn get(&mut self) -> ${d.name} {
+                    Self::from_usize(*self.0.get_mut())
+                }
+
+                pub fn set(&mut self, value: ${d.name}) {
+                    *self.0.get_mut() = value as usize;
+                }
+
+                pub fn swap_mut(&mut self, value: ${d.name}) -> ${d.name} {
+                    Self::from_usize(::core::mem::replace(self.0.get_mut(), value as usize))
+                }
+
+                pub fn load(&self, order: ::core::sync::atomic::Ordering) -> ${d.name} {
+                    Self::from_usize(self.0.load(order))
+                }
+
+                pub fn store(&self, value: ${d.name}, order: ::core::sync::atomic::Ordering) {
+                    self.0.store(value as usize, order);
+                }
+
+                pub fn swap(&self, value: ${d.name}, order: ::core::sync::atomic::Ordering) -> ${d.name} {
+                    Self::from_usize(self.0.swap(value as usize, order))
+                }
+
+                pub fn compare_exchange(
+                    &self, current: ${d.name}, new: ${d.name},
+                    success: ::core::sync::atomic::Ordering, failure: ::core::sync::atomic::Ordering,
+                ) -> Result<${d.name}, ${d.name}> {
+                    self.0.compare_exchange(current as usize, new as usize, success, failure)
+                        .map(Self::from_usize).map_err(Self::from_usize)
+                }
+
+                pub fn compare_exchange_weak(
+                    &self, current: ${d.name}, new: ${d.name},
+                    success: ::core::sync::atomic::Ordering, failure: ::core::sync::atomic::Ordering,
+                ) -> Result<${d.name}, ${d.name}> {
+                    self.0.compare_exchange_weak(current as usize, new as usize, success, failure)
+                        .map(Self::from_usize).map_err(Self::from_usize)
+                }
+            }
+
+            impl From<${d.name}> for ${wrapper.name} {
+                fn from(value: ${d.name}) -> Self { Self::new(value) }
+            }
+
+            impl ::core::fmt::Debug for ${wrapper.name} {
+                fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+                    ::core::fmt::Debug::fmt(&self.load(::core::sync::atomic::Ordering::SeqCst), f)
+                }
+            }
+        }}
+    };
+}

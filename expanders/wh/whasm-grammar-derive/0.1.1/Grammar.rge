@@ -1,0 +1,43 @@
+macro_rules! Grammar {
+    derive() ($item:named_struct) => {
+        ${let shape = match item.impl_generics { () => { supported }; _ => {}; }
+          let [_] = shape.entries((supported))
+          let [] = item.attrs(sized) {
+            impl whasm::grammar::Grammar for ${item.name} {
+                fn deserialize<Iter: Iterator<Item = u8>>(iter: &mut Iter) -> whasm::grammar::Result<Self> {
+                    Ok(Self {
+                        ${for field in item.fields {
+                            ${field.name}: {
+                                let val: ${field.ty} = whasm::grammar::deserialize(iter)?;
+                                ${let [cfg] = field.attrs(#[matching($pattern:pat)]) {
+                                    match val {
+                                        ${cfg.pattern} => (),
+                                        _ => Err(whasm::grammar::Error::UnsatisfiedMatch {
+                                            expected: stringify!(${cfg.pattern}).into(),
+                                            actual: format!("{:?}", val),
+                                        })?
+                                    };
+                                }}
+                                val
+                            },
+                        }}
+                    })
+                }
+            }
+        }}
+    };
+    derive() ($item:tuple_struct) => {
+        ${let shape = match item.impl_generics { () => { supported }; _ => {}; }
+          let [_] = shape.entries((supported))
+          let [] = item.attrs(sized)
+          when none { for field in item.fields for attr in field.attrs(matching) } {
+            impl whasm::grammar::Grammar for ${item.name} {
+                fn deserialize<Iter: Iterator<Item = u8>>(iter: &mut Iter) -> whasm::grammar::Result<Self> {
+                    Ok(Self(${for field in item.fields {
+                        whasm::grammar::deserialize::<${field.ty}, Iter>(iter)?,
+                    }}))
+                }
+            }
+        }}
+    };
+}

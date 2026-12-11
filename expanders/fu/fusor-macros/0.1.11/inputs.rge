@@ -1,0 +1,98 @@
+macro_rules! Inputs {
+    derive() ($d:named_struct) => {
+        ${let plain = match d.impl_generics { () => { yes }; _ => {}; }
+          let [_] = plain.entries((yes))
+          let [] = d.attrs(input)
+          let runtime = match d.name {
+              _ => {
+                  ${let [] = d.attrs(inputs) { (::fusor) }}
+                  ${let [attr] = d.attrs(#[inputs(crate = $runtime:path $(,)?)]) { (${attr.runtime}) }}
+              };
+          }
+          let [runtime] = runtime.entries((($path:path)))
+          let builder = match d.name { _ => { ${concat(${d.name}, Builder)} }; }
+          when none {
+              for field in d.fields
+              let blocked = match field.name { (build) => { yes }; _ => {}; }
+              let [_] = blocked.entries((yes))
+          }
+          when none {
+              for field in d.fields
+              when none {
+                  let [attr] = field.attrs(#[input(default $(,)?)])
+                  let [_] = field.attrs(input)
+              }
+              when none {
+                  let [attr] = field.attrs(#[input(default = $default:literal $(,)?)])
+                  let [_] = field.attrs(input)
+              }
+              when none {
+                  let default = match field.ty {
+                      (Option<$value:ty $(,)?>) => { yes };
+                      ($(::)? core::option::Option<$value:ty $(,)?>) => { yes };
+                      ($(::)? std::option::Option<$value:ty $(,)?>) => { yes };
+                      _ => {};
+                  }
+                  let [_] = default.entries((yes))
+                  let [] = field.attrs(#[input($($options:tt)*)])
+              }
+          }
+          {
+              const _: () = {
+                  ${d.vis} struct $builder {
+                      ${for field in d.fields {
+                          ${field.name}: ::core::option::Option<${field.ty}>,
+                      }}
+                  }
+
+                  impl ${runtime.path}::Inputs for ${d.name} {
+                      type Builder = $builder;
+
+                      fn builder() -> Self::Builder {
+                          $builder { ${for field in d.fields { ${field.name}: None, }} }
+                      }
+                  }
+
+                  impl $builder {
+                      ${for field in d.fields
+                        let vis = match field {
+                            ($(#[$attr:meta])* $vis:vis $name:ident : $ty:ty) => { $vis };
+                            _ => {};
+                        } {
+                            $vis fn ${field.name}(mut self, value: ${field.ty}) -> Self {
+                                self.${field.name} = Some(value);
+                                self
+                            }
+                        }}
+
+                      ${d.vis} fn build(self) -> ${d.name} {
+                          ${d.name} {
+                              ${for field in d.fields
+                                let default = match field.name {
+                                    _ => {
+                                        ${let [_] = field.attrs(#[input(default $(,)?)]) {
+                                            ::core::default::Default::default()
+                                        }}
+                                        ${let [attr] = field.attrs(#[input(default = $default:literal $(,)?)]) {
+                                            ${attr.default}
+                                        }}
+                                        ${let [] = field.attrs(#[input($($options:tt)*)]) { None }}
+                                    };
+                                } {
+                                    ${field.name}: self.${field.name}.unwrap_or_else(|| $default),
+                                }}
+                          }
+                      }
+                  }
+              };
+          }}
+    } reads {
+        ${for attr in d.attrs(#[inputs($($args:tt)*)])
+          for opt in attr.args.entries((crate = $runtime:path)) { note(${opt.head}, inputs_runtime); }}
+        ${for field in d.fields
+          for attr in field.attrs(#[input($($args:tt)*)]) {
+              ${for opt in attr.args.entries((default), (default = $default:expr)) { note(${opt.head}, input_default); }}
+              ${for opt in attr.args.entries((required)) { note(${opt.head}, input_required); }}
+          }}
+    };
+}

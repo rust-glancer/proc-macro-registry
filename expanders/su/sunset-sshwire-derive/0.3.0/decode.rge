@@ -1,0 +1,166 @@
+macro_rules! SSHDecode {
+    derive() ($d:named_struct) => {
+        ${let signature = match d.impl_generics {
+            () => { (<'de>) () };
+            (<$lifetime:lifetime $(,)?>) => { (<'de, $lifetime>) ('de: $lifetime) };
+            _ => {};
+        }
+        let [params] = signature.entries((($($generics:tt)*) ($($bound:tt)*)))
+        let [] = d.where_clause.entries(($($clause:tt)+))
+        {
+            impl ${params.generics} ::sunset::sshwire::SSHDecode<'de> for ${d.name}${d.type_generics}
+                ${for bound in params.bound.entries(($($tokens:tt)+)) { where ${bound.tokens} }}
+            {
+                fn dec<S: ::sunset::sshwire::SSHSource<'de>>(s: &mut S) -> ::sunset::sshwire::WireResult<Self> {
+                    ${when any { for field in d.fields for tag in field.attrs(#[sshwire(variant_name = $field:ident)]) } {
+                        unimplemented!()
+                    }}
+                    ${when none { for field in d.fields for tag in field.attrs(#[sshwire(variant_name = $field:ident)]) } {
+                        Ok(Self {
+                            ${for field in d.fields { ${field.name}: ::sunset::sshwire::SSHDecode::dec(s)?, }}
+                        })
+                    }}
+                }
+            }
+        }}
+    } reads {
+        ${for field in d.fields for attr in field.attrs(#[sshwire($($args:tt)*)])
+          for tag in attr.args.entries((variant_name = $name:ident)) { note(${tag.head}, variant_name); }}
+    };
+    derive() ($d:tuple_struct) => {
+        ${let signature = match d.impl_generics {
+            () => { (<'de>) () };
+            (<$lifetime:lifetime $(,)?>) => { (<'de, $lifetime>) ('de: $lifetime) };
+            _ => {};
+        }
+        let [params] = signature.entries((($($generics:tt)*) ($($bound:tt)*)))
+        let [] = d.where_clause.entries(($($clause:tt)+))
+        {
+            impl ${params.generics} ::sunset::sshwire::SSHDecode<'de> for ${d.name}${d.type_generics}
+                ${for bound in params.bound.entries(($($tokens:tt)+)) { where ${bound.tokens} }}
+            {
+                fn dec<S: ::sunset::sshwire::SSHSource<'de>>(s: &mut S) -> ::sunset::sshwire::WireResult<Self> {
+                    Ok(Self(${for field in d.fields { ::sunset::sshwire::SSHDecode::dec(s)?, }}))
+                }
+            }
+        }}
+    };
+    derive() ($d:unit_struct) => {
+        ${let signature = match d.impl_generics {
+            () => { (<'de>) () };
+            (<$lifetime:lifetime $(,)?>) => { (<'de, $lifetime>) ('de: $lifetime) };
+            _ => {};
+        }
+        let [params] = signature.entries((($($generics:tt)*) ($($bound:tt)*)))
+        let [] = d.where_clause.entries(($($clause:tt)+))
+        {
+            impl ${params.generics} ::sunset::sshwire::SSHDecode<'de> for ${d.name}${d.type_generics}
+                ${for bound in params.bound.entries(($($tokens:tt)+)) { where ${bound.tokens} }}
+            {
+                fn dec<S: ::sunset::sshwire::SSHSource<'de>>(s: &mut S) -> ::sunset::sshwire::WireResult<Self> {
+                    Ok(Self)
+                }
+            }
+        }}
+    };
+    derive() ($d:enum_item) => {
+        ${let signature = match d.impl_generics {
+            () => { (<'de>) () };
+            (<$lifetime:lifetime $(,)?>) => { (<'de, $lifetime>) ('de: $lifetime) };
+            _ => {};
+        }
+        let [params] = signature.entries((($($generics:tt)*) ($($bound:tt)*)))
+        let [] = d.where_clause.entries(($($clause:tt)+))
+        let [] = d.options(sshwire, (no_variant_names))
+        when none {
+            for variant in d.variants
+            let [] = variant.attrs(#[sshwire(unknown)])
+            let [] = variant.attrs(#[sshwire(variant = $name:tt)])
+        }
+        let unknowns = match d.name {
+            _ => {
+                ${for variant in d.variants
+                  when any { for attr in variant.attrs(#[sshwire(unknown)]) }
+                  let shape = match variant {
+                      ($(#[$attrs:meta])* $name:ident) => { supported };
+                      ($(#[$attrs:meta])* $name:ident($ty:ty $(,)?)) => { supported };
+                      _ => { unsupported };
+                  } { ${shape}, }}
+            };
+        }
+        let allowed = match d.name {
+            _ => {
+                ${let [_] = unknowns.entries((supported))
+                  let [] = unknowns.entries((unsupported))
+                  let [] = d.options(sshwire, (decode_unknown_fail)) { yes }}
+                ${let [] = unknowns.entries((supported), (unsupported))
+                  when any { for flag in d.options(sshwire, (decode_unknown_fail)) } { yes }}
+            };
+        }
+        let [_] = allowed.entries((yes))
+        {
+            ${when any { for flag in d.options(sshwire, (variant_prefix)) } {
+                impl ${params.generics} ::sunset::sshwire::SSHDecode<'de> for ${d.name}${d.type_generics}
+                    ${for bound in params.bound.entries(($($tokens:tt)+)) { where ${bound.tokens} }}
+                {
+                    fn dec<S: ::sunset::sshwire::SSHSource<'de>>(s: &mut S) -> ::sunset::sshwire::WireResult<Self> {
+                        let tag: ::sunset::sshwire::BinString = ::sunset::sshwire::SSHDecode::dec(s)?;
+                        ::sunset::sshwire::SSHDecodeEnum::dec_enum(s, tag.0)
+                    }
+                }
+            }}
+            impl ${params.generics} ::sunset::sshwire::SSHDecodeEnum<'de> for ${d.name}${d.type_generics}
+                ${for bound in params.bound.entries(($($tokens:tt)+)) { where ${bound.tokens} }}
+            {
+                fn dec_enum<S: ::sunset::sshwire::SSHSource<'de>>(
+                    s: &mut S, variant: &'de [u8],
+                ) -> ::sunset::sshwire::WireResult<Self> {
+                    let name = ::sunset::sshwire::try_as_ascii_str(variant).ok();
+                    Ok(match name {
+                        ${for v in d.variants
+                          let [] = v.attrs(#[sshwire(unknown)])
+                          let [tag] = v.attrs(#[sshwire(variant = $name:tt)])
+                          let payload = match v {
+                              ($(#[$attrs:meta])* $name:ident($($fields:tt)*)) => {
+                                  (${for field in v.fields { ::sunset::sshwire::SSHDecode::dec(s)?, }})
+                              };
+                              ($(#[$attrs:meta])* $name:ident{$($fields:tt)*}) => {
+                                  {${for field in v.fields { ${field.name}: ::sunset::sshwire::SSHDecode::dec(s)?, }}}
+                              };
+                              _ => {};
+                          } {
+                            Some(${tag.name}) => Self::${v.name}${payload},
+                        }}
+                        ${for v in d.variants
+                          when any { for flag in v.attrs(#[sshwire(unknown)]) }
+                          let payload = match v {
+                              ($(#[$attrs:meta])* $name:ident($ty:ty $(,)?)) => {
+                                  (::sunset::sshwire::Unknown::new(variant))
+                              };
+                              _ => {};
+                          } {
+                            _ => {
+                                s.ctx().seen_unknown = true;
+                                Self::${v.name}${payload}
+                            },
+                        }}
+                        ${when any { for flag in d.options(sshwire, (decode_unknown_fail)) } {
+                            _ => return Err(::sunset::sshwire::WireError::UnknownVariant),
+                        }}
+                    })
+                }
+            }
+        }}
+    } reads {
+        ${for attr in d.attrs(#[sshwire($($args:tt)*)]) {
+            ${for option in attr.args.entries((variant_prefix)) { note(${option.head}, variant_prefix); }}
+            ${for option in attr.args.entries((no_variant_names)) { note(${option.head}, no_variant_names); }}
+            ${for option in attr.args.entries((decode_unknown_fail)) { note(${option.head}, decode_unknown_fail); }}
+        }}
+        ${for variant in d.variants for attr in variant.attrs(#[sshwire($($args:tt)*)]) {
+            ${for option in attr.args.entries((variant = $name:ident)) { expr(${option.name}); }}
+            ${for option in attr.args.entries((variant = $name:tt)) { note(${option.head}, variant); }}
+            ${for option in attr.args.entries((unknown)) { note(${option.head}, unknown); }}
+        }}
+    };
+}

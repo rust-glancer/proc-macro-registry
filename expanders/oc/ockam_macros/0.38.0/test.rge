@@ -1,0 +1,55 @@
+macro_rules! test {
+    attr($($args:tt)*) ($owner:fn_item) => {
+        ${let runtime = match args.entry(path, (crate = $path:literal)) {
+            ("ockam") => { ::ockam };
+            ("ockam_node") => { ::ockam_node };
+            ("crate") => { crate };
+            () => { ::ockam_node };
+            _ => {};
+        }
+        let timeout = match args.entry(ms, (timeout = $ms:literal)) {
+            ($ms:literal) => { $ms };
+            _ => { 30000 };
+        }
+        let wrapper = match runtime {
+            ($path:path) => {
+                ${let signature = match owner {
+                    ($(#[$attrs:meta])* $vis:vis async fn $name:ident($ctx:ident : &mut $context:path $(,)?) -> $ret:ty { $($body:tt)* }) => {
+                        [$name]
+                    };
+                    _ => {};
+                }
+                let [function] = signature.entries(([$name:ident])) {
+                    #[::core::prelude::v1::test]
+                    fn ${function.name}() {
+                        $owner
+
+                        use $path::{NodeBuilder, compat::tokio::time::timeout};
+                        let (mut ctx, mut executor) = NodeBuilder::new().no_exit_on_panic().build();
+                        executor.execute(async move {
+                            let result = timeout(
+                                ::core::time::Duration::from_millis($timeout),
+                                ${function.name}(&mut ctx),
+                            ).await;
+                            let _ = ctx.shutdown_node().await;
+                            result.expect("Test timed out")
+                        })
+                        .expect("Test panicked")
+                        .expect("Test function returned error");
+                    }
+                }}
+            };
+            _ => {};
+        }
+        let output = match wrapper {
+            () => { $owner };
+            _ => { $wrapper };
+        } { $output }}
+    } reads {
+        ${for opt in args.entries((crate = $path:literal)) {
+            note(${opt.head}, crate_path);
+            path_in_string(${opt.path}, module);
+        }}
+        ${for opt in args.entries((timeout = $ms:literal)) { note(${opt.head}, timeout); }}
+    };
+}

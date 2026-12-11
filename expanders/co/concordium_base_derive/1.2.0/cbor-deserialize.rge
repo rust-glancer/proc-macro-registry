@@ -1,0 +1,93 @@
+macro_rules! CborDeserialize {
+    derive() ($owner:struct_or_enum) => {
+        ${let kind = match owner {
+            ($(#[$attr:meta])* $vis:vis enum $name:ident $($tail:tt)*) => {
+                ${when any { for option in owner.options(cbor, (map $(= true)?)) } { map_enum }}
+                ${when any { for option in owner.options(cbor, (tagged $(= true)?)) } { tagged_enum }}
+            };
+            _ => { structure };
+        }
+        let unknown_key = match kind {
+            (map_enum) => { String };
+            (tagged_enum) => { u64 };
+            _ => {};
+        }
+        let extra_method = match unknown_key {
+            () => {};
+            _ => {
+                fn deserialize_maybe_known<C: concordium_base::common::cbor::CborDecoder>(mut decoder: C)
+                    -> concordium_base::common::cbor::CborSerializationResult<concordium_base::common::cbor::CborMaybeKnown<Self>>
+                {
+                    unimplemented!()
+                }
+            };
+        }
+        let supported = match kind {
+            (structure) => { enabled };
+            (map_enum) => { enabled };
+            (tagged_enum) => { enabled };
+            _ => {};
+        }
+        let generated = match supported {
+            (enabled) => {
+                impl ${owner.impl_generics} concordium_base::common::cbor::CborDeserialize for ${owner.name}${owner.type_generics} ${owner.where_clause} {
+                    fn deserialize<C: concordium_base::common::cbor::CborDecoder>(mut decoder: C)
+                        -> concordium_base::common::cbor::CborSerializationResult<Self>
+                    {
+                        unimplemented!()
+                    }
+                    $extra_method
+                }
+            };
+            _ => {};
+        } {
+            $generated
+            ${let helper = match unknown_key {
+                () => {};
+                _ => {
+                    impl ${owner.impl_generics} ${owner.name}${owner.type_generics} ${owner.where_clause} {
+                        fn deserialize_impl<C: concordium_base::common::cbor::CborDecoder>(mut decoder: C)
+                    -> concordium_base::common::cbor::CborSerializationResult<
+                        concordium_base::common::cbor::__private::MaybeKnown<Self, ($unknown_key, concordium_base::common::cbor::value::Value)>
+                    >
+                        {
+                    unimplemented!()
+                        }
+                    }
+                };
+            } { $helper }}
+        }}
+    } reads {
+        ${for attr in owner.attrs(#[cbor($($args:tt)*)])
+          for option in attr.args.entries((tag = $value:expr), (transparent), (map), (tagged))
+          let read = match option.head {
+              (tag) => { note(${option.head}, tag); expr(${option.value}); };
+              (transparent) => { note(${option.head}, transparent); };
+              (map) => { note(${option.head}, map); };
+              (tagged) => { note(${option.head}, tagged); };
+              _ => {};
+          } { $read }}
+        ${for field in owner.all_fields
+          for attr in field.attrs(#[cbor($($args:tt)*)])
+          for option in attr.args.entries((key = $value:expr), (other))
+          let read = match option.head {
+              (key) => { note(${option.head}, key); expr(${option.value}); };
+              (other) => { note(${option.head}, other); };
+              _ => {};
+          } { $read }}
+        ${let variant_reads = match owner {
+            ($(#[$attr:meta])* $vis:vis enum $name:ident $($tail:tt)*) => {
+                ${for variant in owner.variants
+                  for attr in variant.attrs(#[cbor($($args:tt)*)])
+                  for option in attr.args.entries((tag = $value:expr), (peek_tag = $value:expr), (other))
+                  let read = match option.head {
+                      (tag) => { note(${option.head}, tag); expr(${option.value}); };
+                      (peek_tag) => { note(${option.head}, peek_tag); expr(${option.value}); };
+                      (other) => { note(${option.head}, other); };
+                      _ => {};
+                  } { $read }}
+            };
+            _ => {};
+        } { $variant_reads }}
+    };
+}

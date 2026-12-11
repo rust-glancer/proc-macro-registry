@@ -1,0 +1,92 @@
+macro_rules! AttributeOptions {
+    derive() ($s:named_struct) => {
+        impl ${s.impl_generics} ::macroific::attr_parse::AttributeOptions for ${s.name}${s.type_generics} ${s.where_clause} {
+            fn from_iter(span: ::proc_macro2::Span, attributes: impl IntoIterator<Item = ::syn::Attribute>) -> ::syn::Result<Self> {
+                ${for f in s.fields {
+                    let mut ${concat(__option_, ${f.name})}: Option<${f.ty}> = None;
+                }}
+                for attr in attributes {
+                    attr.parse_nested_meta(|meta| {
+                        let ident = ::macroific::attr_parse::__private::get_attr_ident(&meta.path)?;
+                        match ident.to_string().as_str() {
+                            ${for f in s.fields
+                              let label = match f {
+                                  _ => {
+                                      ${let [rename] = f.options(attr_opts, (rename = $text:literal)) { ${rename.text} }}
+                                      ${let [rename] = f.options(attr_opts, (rename($text:literal))) { ${rename.text} }}
+                                      ${let [] = f.options(attr_opts, (rename = $text:literal))
+                                        let [] = f.options(attr_opts, (rename($text:literal))) { stringify!(${f.name}) }}
+                                  };
+                              } {
+                                candidate if candidate == $label => ::macroific::attr_parse::__private::decode_attr_options_field(&mut ${concat(__option_, ${f.name})}, ident, meta.input),
+                            }}
+                            other => Err(::syn::Error::new(
+                                ::syn::spanned::Spanned::span(ident), format!("Unrecognised attribute: `{}`", other)
+                            )),
+                        }
+                    })?;
+                }
+
+                Ok(Self {
+                    ${for f in s.fields
+                      let label = match f {
+                          _ => {
+                              ${let [rename] = f.options(attr_opts, (rename = $text:literal)) { ${rename.text} }}
+                              ${let [rename] = f.options(attr_opts, (rename($text:literal))) { ${rename.text} }}
+                              ${let [] = f.options(attr_opts, (rename = $text:literal))
+                                let [] = f.options(attr_opts, (rename($text:literal))) { stringify!(${f.name}) }}
+                          };
+                      }
+                      let default = match f {
+                          _ => {
+                              ${let [value] = f.options(attr_opts, (default = $arg:literal)) { ${value.arg} }}
+                              ${let [value] = f.options(attr_opts, (default = $arg:path)) { ${value.arg} }}
+                              ${let [value] = f.options(attr_opts, (default($arg:literal))) { ${value.arg} }}
+                              ${let [value] = f.options(attr_opts, (default($arg:path))) { ${value.arg} }}
+                          };
+                      }
+                      let value = match default {
+                          (false) => {
+                              ${concat(__option_, ${f.name})}.ok_or_else(|| ::syn::Error::new(
+                                  span, format!("Missing required attribute: `{}`", $label)
+                              ))?
+                          };
+                          (true) => { ${concat(__option_, ${f.name})}.unwrap_or_default() };
+                          ($path:path) => { ${concat(__option_, ${f.name})}.unwrap_or_else($path) };
+                          _ => { ${concat(__option_, ${f.name})}.unwrap_or_default() };
+                      } { ${f.name}: $value, }}
+                })
+            }
+        }
+    } reads {
+        ${for f in s.fields for a in f.attrs(#[attr_opts($($opts:tt)*)])
+          for opt in a.opts.entries((rename = $text:literal), (rename($text:literal)), (default = $value:path), (default($value:path)), (default = $flag:literal), (default($flag:literal)), (default))
+          let help = match opt.head {
+              (rename) => { note(${opt.head}, rename); };
+              (default) => { note(${opt.head}, default); };
+              _ => {};
+          } { $help }}
+    };
+
+    derive() ($s:unit_struct) => {
+        impl ${s.impl_generics} ::macroific::attr_parse::AttributeOptions for ${s.name}${s.type_generics} ${s.where_clause} {
+            fn from_attr(_: ::syn::Attribute) -> ::syn::Result<Self> { Ok(Self) }
+
+            fn from_iter(_: ::proc_macro2::Span, _: impl IntoIterator<Item = ::syn::Attribute>) -> ::syn::Result<Self> {
+                Ok(Self)
+            }
+        }
+    };
+
+    derive() ($s:tuple_struct) => {
+        ${let [] = s.fields {
+            impl ${s.impl_generics} ::macroific::attr_parse::AttributeOptions for ${s.name}${s.type_generics} ${s.where_clause} {
+                fn from_attr(_: ::syn::Attribute) -> ::syn::Result<Self> { Ok(Self()) }
+
+                fn from_iter(_: ::proc_macro2::Span, _: impl IntoIterator<Item = ::syn::Attribute>) -> ::syn::Result<Self> {
+                    Ok(Self())
+                }
+            }
+        }}
+    };
+}

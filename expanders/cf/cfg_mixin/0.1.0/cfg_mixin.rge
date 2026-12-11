@@ -1,0 +1,40 @@
+macro_rules! cfg_mixin {
+    attr($($cfg:tt)+) ($s:named_struct) => {
+        ${let simple = match s {
+              ($(#[$attr:meta])* $vis:vis struct $name:ident <$param:ident> $($rest:tt)*) => { yes };
+              ($(#[$attr:meta])* $vis:vis struct $name:ident <$lt:lifetime> $($rest:tt)*) => { yes };
+              _ => {
+                  ${let plain = match s.type_generics { () => { yes }; _ => {}; } { $plain }}
+              };
+          }
+          let [_] = simple.entries((yes))
+          let active = match s.name { _ => { ($cfg) }; }
+          let [cfg] = active.entries((($($cond:tt)+)))
+          {
+              ${for attr in s.attrs(#[$meta:meta])
+                let output = match attr.meta {
+                    (on($($meta:tt)*)) => { #[cfg_attr(${cfg.cond}, $meta)] };
+                    (off($($meta:tt)*)) => { #[cfg_attr(not(${cfg.cond}), $meta)] };
+                    (cfg(on)) => {};
+                    (cfg(off)) => {};
+                    _ => { #[${attr.meta}] };
+                }
+                { $output }}
+              ${s.vis} struct ${s.name}${s.impl_generics} ${s.where_clause} {
+                  ${for field in s.fields
+                    {
+                        ${for attr in field.attrs(#[$meta:meta])
+                          let output = match attr.meta {
+                              (on($($meta:tt)*)) => { #[cfg_attr(${cfg.cond}, $meta)] };
+                              (off($($meta:tt)*)) => { #[cfg_attr(not(${cfg.cond}), $meta)] };
+                              (cfg(on)) => { #[cfg(${cfg.cond})] };
+                              (cfg(off)) => { #[cfg(not(${cfg.cond}))] };
+                              _ => { #[${attr.meta}] };
+                          }
+                          { $output }}
+                        ${field.vis} ${field.name}: ${field.ty},
+                    }}
+              }
+          }}
+    };
+}

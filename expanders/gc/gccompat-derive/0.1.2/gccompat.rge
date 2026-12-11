@@ -1,0 +1,115 @@
+macro_rules! GcCompat {
+    derive() ($d:struct_or_enum) => {
+        ${let params = match d.impl_generics {
+            () => { () };
+            (<$t:ident>) => { (<$t: libspecr::hidden::GcCompat>) };
+            (<$t:ident : $bound:path>) => { (<$t: $bound + libspecr::hidden::GcCompat>) };
+            (<$t:ident, $u:ident>) => { (<$t: libspecr::hidden::GcCompat, $u: libspecr::hidden::GcCompat>) };
+            _ => {};
+        }
+        let [g] = params.entries((($($decl:tt)*)))
+        let [] = d.where_clause.entries((where $($rest:tt)*))
+        let shape = match d {
+            ($(#[$attr:meta])* $vis:vis enum $name:ident $($tail:tt)*) => { (enumeration) };
+            _ => {
+                ${let tuples = match d.name {
+                    _ => {
+                        ${for f in d.fields
+                          let marker = match f {
+                              ($(#[$attr:meta])* $vis:vis $ty:ty) => { () };
+                              _ => {};
+                          }
+                          { $marker }}
+                    };
+                }
+                let class = match tuples { () => { (record) }; _ => { (tuple $tuples) }; }
+                { $class }}
+            };
+        }
+        {
+            impl ${g.decl} libspecr::hidden::GcCompat for ${d.name}${d.type_generics} {
+                fn points_to(&self, s: &mut std::collections::HashSet<usize>) {
+                    ${let body = match shape {
+                        ((record)) => {
+                            ${for field in d.fields { self.${field.name}.points_to(s); }}
+                        };
+                        ((tuple $($positions:tt)*)) => {
+                            ${let traversals = match positions {
+                        (()) => {
+                            self.0.points_to(s);
+                        };
+                        (() ()) => {
+                            self.0.points_to(s);
+                            self.1.points_to(s);
+                        };
+                        (() () ()) => {
+                            self.0.points_to(s);
+                            self.1.points_to(s);
+                            self.2.points_to(s);
+                        };
+                        (() () () ()) => {
+                            self.0.points_to(s);
+                            self.1.points_to(s);
+                            self.2.points_to(s);
+                            self.3.points_to(s);
+                        };
+                                _ => { unimplemented!() };
+                            } { $traversals }}
+                        };
+                        ((enumeration)) => {
+                            let _ = s;
+                            match self {
+                                ${for variant in d.variants
+                                  let arm = match variant {
+                                      ($(#[$attr:meta])* $name:ident { $($fields:tt)* } $($rest:tt)*) => {
+                                          Self::${variant.name} { ${for f in variant.fields sep(,) { ${f.name} }} } => {
+                                              ${for f in variant.fields { ${f.name}.points_to(s); }}
+                                          }
+                                      };
+                                      ($(#[$attr:meta])* $name:ident ($($fields:tt)*) $($rest:tt)*) => {
+                                          ${let members = match variant.name {
+                                              _ => { ${for f in variant.fields { () }} };
+                                          }
+                                          let arm = match members {
+                                              () => { Self::${variant.name}() => {} };
+                                (()) => {
+                                    Self::${variant.name}(a0) => {
+                                        a0.points_to(s);
+                                    }
+                                };
+                                (() ()) => {
+                                    Self::${variant.name}(a0, a1) => {
+                                        a0.points_to(s);
+                                        a1.points_to(s);
+                                    }
+                                };
+                                (() () ()) => {
+                                    Self::${variant.name}(a0, a1, a2) => {
+                                        a0.points_to(s);
+                                        a1.points_to(s);
+                                        a2.points_to(s);
+                                    }
+                                };
+                                (() () () ()) => {
+                                    Self::${variant.name}(a0, a1, a2, a3) => {
+                                        a0.points_to(s);
+                                        a1.points_to(s);
+                                        a2.points_to(s);
+                                        a3.points_to(s);
+                                    }
+                                };
+                                              _ => { Self::${variant.name}(..) => { unimplemented!() } };
+                                          } { $arm }}
+                                      };
+                                      _ => { Self::${variant.name} => {} };
+                                  }
+                                  { $arm }}
+                            }
+                        };
+                        _ => {};
+                    } { $body }}
+                }
+            }
+        }}
+    };
+}

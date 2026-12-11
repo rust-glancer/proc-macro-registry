@@ -1,0 +1,110 @@
+macro_rules! account {
+    attr($($args:tt)*) ($d:struct_or_enum) => {
+        ${let shape = match d {
+              ($(#[$attr:meta])* $vis:vis struct $($rest:tt)*) => { supported };
+              _ => {};
+          }
+          let [_] = shape.entries((supported))
+          let mode = match args {
+              () => { (ordinary () local) };
+              ("" $(,)?) => { (ordinary () local) };
+              ($namespace:literal $(,)?) => { (ordinary () namespaced) };
+              (discriminator = [$($bytes:tt)*] $(,)?) => { (ordinary (&[$bytes]) local) };
+              (discriminator = $path:path $(,)?) => { (ordinary ($path) local) };
+              (zero_copy $(,)?) => { (zero_copy () local) };
+              (zero_copy, discriminator = [$($bytes:tt)*] $(,)?) => { (zero_copy (&[$bytes]) local) };
+              (zero_copy, discriminator = $path:path $(,)?) => { (zero_copy ($path) local) };
+              (zero_copy(unsafe) $(,)?) => { (unsafe_copy () local) };
+              (zero_copy(unsafe), discriminator = [$($bytes:tt)*] $(,)?) => { (unsafe_copy (&[$bytes]) local) };
+              (zero_copy(unsafe), discriminator = $path:path $(,)?) => { (unsafe_copy ($path) local) };
+              _ => {};
+          }
+          let [settings] = mode.entries((($style:ident $discriminator:tt $scope:ident)))
+          {
+              ${let [_] = settings.style.entries((ordinary)) {
+                  #[derive(anchor_lang::AnchorSerialize, anchor_lang::AnchorDeserialize, Clone)]
+                  $d
+
+                  impl ${d.impl_generics} anchor_lang::AccountSerialize
+                      for ${d.name}${d.type_generics} ${d.where_clause}
+                  {
+                      fn try_serialize<W: ::std::io::Write>(&self, writer: &mut W) -> anchor_lang::Result<()> {
+                          unimplemented!()
+                      }
+                  }
+              }}
+
+              ${let [_] = settings.style.entries((zero_copy)) {
+                  #[anchor_lang::zero_copy]
+                  $d
+
+                  impl ${d.impl_generics} anchor_lang::ZeroCopy
+                      for ${d.name}${d.type_generics} ${d.where_clause} {}
+              }}
+              ${let [_] = settings.style.entries((unsafe_copy)) {
+                  #[anchor_lang::zero_copy(unsafe)]
+                  $d
+
+                  unsafe impl ${d.impl_generics} anchor_lang::__private::bytemuck::Pod
+                      for ${d.name}${d.type_generics} ${d.where_clause} {}
+                  unsafe impl ${d.impl_generics} anchor_lang::__private::bytemuck::Zeroable
+                      for ${d.name}${d.type_generics} ${d.where_clause} {}
+                  impl ${d.impl_generics} anchor_lang::ZeroCopy
+                      for ${d.name}${d.type_generics} ${d.where_clause} {}
+              }}
+
+              impl ${d.impl_generics} anchor_lang::AccountDeserialize
+                  for ${d.name}${d.type_generics} ${d.where_clause}
+              {
+                  fn try_deserialize(buffer: &mut &[u8]) -> anchor_lang::Result<Self> {
+                      unimplemented!()
+                  }
+                  fn try_deserialize_unchecked(buffer: &mut &[u8]) -> anchor_lang::Result<Self> {
+                      unimplemented!()
+                  }
+              }
+
+              ${let [_] = settings.scope.entries((local)) {
+                  impl ${d.impl_generics} anchor_lang::Owner for ${d.name}${d.type_generics} ${d.where_clause} {
+                      fn owner() -> anchor_lang::solana_program::pubkey::Pubkey {
+                          #[cfg(not(doctest))]
+                          { crate::ID }
+                          #[cfg(doctest)]
+                          { ID }
+                      }
+                  }
+              }}
+
+              impl ${d.impl_generics} anchor_lang::Discriminator
+                  for ${d.name}${d.type_generics} ${d.where_clause}
+              {
+                  const DISCRIMINATOR: &'static [u8] = {
+                      ${let discriminator = match settings.discriminator {
+                          (()) => { unimplemented!() };
+                          (($expr:expr)) => {
+                              let discriminator = $expr;
+                              if discriminator.is_empty() {
+                                  panic!("all-zero or empty discriminators are not supported");
+                              }
+                              let mut index = 0;
+                              while index < discriminator.len() && discriminator[index] == 0 {
+                                  index += 1;
+                              }
+                              if index == discriminator.len() {
+                                  panic!("all-zero or empty discriminators are not supported");
+                              }
+                              discriminator
+                          };
+                          _ => {};
+                      } { ${discriminator} }}
+                  };
+              }
+          }}
+    } reads {
+        ${for opt in args.entries(($namespace:literal)) { note(${opt.namespace}, namespace); }}
+        ${for opt in args.entries((discriminator = $value:expr)) {
+            note(${opt.head}, discriminator);
+            expr(${opt.value});
+        }}
+    };
+}

@@ -1,0 +1,82 @@
+macro_rules! CosmwasmExt {
+    derive() ($item:named_struct) => {
+        ${let supported = match item.impl_generics { () => { yes }; _ => {}; }
+          for shape in supported.entries((yes))
+          let [message] = item.options(proto_message, (type_url = $url:literal))
+        {
+            impl ${item.name} {
+                pub const TYPE_URL: &'static str = ${message.url};
+
+                pub fn to_proto_bytes(&self) -> Vec<u8> {
+                    let mut bytes = Vec::new();
+                    prost::Message::encode(self, &mut bytes).expect("Message encoding must be infallible");
+                    bytes
+                }
+
+                pub fn to_any(&self) -> crate::shim::Any {
+                    crate::shim::Any {
+                        type_url: Self::TYPE_URL.to_string(),
+                        value: self.to_proto_bytes(),
+                    }
+                }
+
+                ${let [path] = item.options(proto_query, (path = $value:literal))
+                  let [response] = item.options(proto_query, (response_type = $ty:ident))
+                {
+                    pub fn query(
+                        self,
+                        querier: &cosmwasm_std::QuerierWrapper<impl cosmwasm_std::CustomQuery>,
+                    ) -> cosmwasm_std::StdResult<${response.ty}> {
+                        querier.query::<${response.ty}>(&self.into())
+                    }
+                }}
+            }
+
+            ${let [path] = item.options(proto_query, (path = $value:literal))
+              let [response] = item.options(proto_query, (response_type = $ty:ident))
+            {
+                impl<Q: cosmwasm_std::CustomQuery> From<${item.name}> for cosmwasm_std::QueryRequest<Q> {
+                    fn from(msg: ${item.name}) -> Self {
+                        Self::Stargate { path: ${path.value}.to_string(), data: msg.into() }
+                    }
+                }
+            }}
+
+            impl From<${item.name}> for cosmwasm_std::Binary {
+                fn from(msg: ${item.name}) -> Self {
+                    cosmwasm_std::Binary::new(msg.to_proto_bytes())
+                }
+            }
+
+            impl<T> From<${item.name}> for cosmwasm_std::CosmosMsg<T> {
+                fn from(msg: ${item.name}) -> Self {
+                    Self::Stargate { type_url: ${message.url}.to_string(), value: msg.into() }
+                }
+            }
+
+            impl TryFrom<cosmwasm_std::Binary> for ${item.name} {
+                type Error = cosmwasm_std::StdError;
+
+                fn try_from(binary: cosmwasm_std::Binary) -> Result<Self, Self::Error> {
+                    use ::prost::Message;
+                    Self::decode(&binary[..]).map_err(|error| cosmwasm_std::StdError::parse_err(
+                        stringify!(${item.name}),
+                        format!("Unable to decode binary: \n  - base64: {}\n  - bytes array: {:?}\n{:?}", binary, binary.to_vec(), error),
+                    ))
+                }
+            }
+
+            impl TryFrom<cosmwasm_std::SubMsgResult> for ${item.name} {
+                type Error = cosmwasm_std::StdError;
+
+                fn try_from(result: cosmwasm_std::SubMsgResult) -> Result<Self, Self::Error> {
+                    result.into_result()
+                        .map_err(cosmwasm_std::StdError::generic_err)?
+                        .data
+                        .ok_or_else(|| cosmwasm_std::StdError::not_found("cosmwasm_std::SubMsgResult::<T>"))?
+                        .try_into()
+                }
+            }
+        }}
+    };
+}

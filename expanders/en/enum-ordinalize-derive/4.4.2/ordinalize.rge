@@ -1,0 +1,147 @@
+macro_rules! Ordinalize {
+    derive() ($e:enum_item) => {
+        ${when any { for _ in e.variants }
+          when none {
+              for v in e.variants
+              let unit = match v {
+                  ($(#[$a:meta])* $name:ident $(= $value:expr)?) => { yes };
+                  _ => {};
+              }
+              let [] = unit.entries((yes))
+          }
+          let width = match e {
+              _ => {
+                  ${for a in e.attrs(#[repr($($args:tt)*)])
+                    for opt in a.args.entries(($name:ident))
+                    let ty = match opt.name {
+                        (i8) => { i8, }; (i16) => { i16, }; (i32) => { i32, };
+                        (i64) => { i64, }; (i128) => { i128, }; (isize) => { isize, };
+                        (u8) => { u8, }; (u16) => { u16, }; (u32) => { u32, };
+                        (u64) => { u64, }; (u128) => { u128, }; (usize) => { usize, };
+                        _ => {};
+                    } { $ty }}
+              };
+          }
+          let repr = match width {
+              () => {
+                  ${when none {
+                      for v in e.variants
+                      let explicit = match v.discriminant { () => {}; _ => { yes }; }
+                      let [_] = explicit.entries((yes))
+                    }
+                    let variants = match e {
+                        _ => { ${for _ in e.variants { v }} };
+                    }
+                    // Implicit discriminants start at zero. The 129th variant needs more than i8.
+                    let small = match variants {
+                        (v v v v v v v v v v v v v v v v
+                         v v v v v v v v v v v v v v v v
+                         v v v v v v v v v v v v v v v v
+                         v v v v v v v v v v v v v v v v
+                         v v v v v v v v v v v v v v v v
+                         v v v v v v v v v v v v v v v v
+                         v v v v v v v v v v v v v v v v
+                         v v v v v v v v v v v v v v v v v $($rest:tt)*) => {};
+                        _ => { yes };
+                    }
+                    let [_] = small.entries((yes)) { i8 }}
+              };
+              _ => { $width };
+          }
+          let [repr] = repr.entries(($ty:ident))
+          let count = match e { _ => { 0 ${for _ in e.variants { + 1 }} }; }
+          let variants = match e { _ => { [${for v in e.variants { Self::${v.name}, }}] }; }
+          let values = match e { _ => { [${for v in e.variants { Self::${v.name} as ${repr.ty}, }}] }; }
+          let decode = match e {
+              _ => {
+                  ${for v in e.variants {
+                      if number == Self::${v.name} as ${repr.ty} { return Some(Self::${v.name}); }
+                  }}
+                  None
+              };
+          }
+          let encode = match e {
+              _ => {
+                  match self {
+                      ${for v in e.variants { Self::${v.name} => Self::${v.name} as ${repr.ty}, }}
+                  }
+              };
+          } {
+            ${let [] = e.options(ordinalize, (impl_trait = false)) {
+                impl ${e.impl_generics} ::enum_ordinalize::Ordinalize for ${e.name}${e.type_generics} ${e.where_clause} {
+                    type VariantType = ${repr.ty};
+                    const VARIANT_COUNT: usize = $count;
+                    const VARIANTS: &'static [Self] = &$variants;
+                    const VALUES: &'static [Self::VariantType] = &$values;
+
+                    fn ordinal(&self) -> Self::VariantType { $encode }
+
+                    fn from_ordinal(number: Self::VariantType) -> Option<Self> { $decode }
+
+                    unsafe fn from_ordinal_unsafe(number: Self::VariantType) -> Self {
+                        match <Self as ::enum_ordinalize::Ordinalize>::from_ordinal(number) {
+                            Some(value) => value,
+                            None => panic!("Invalid enum discriminant"),
+                        }
+                    }
+                }
+            }}
+
+            ${let members = match e {
+                  _ => {
+                      ${for a in e.attrs(#[ordinalize($($options:tt)*)])
+                        for opt in a.options.entries(($key:ident($($member:tt)*)))
+                        let member = match opt.member {
+                            ($vis:vis $(const)? fn $name:ident $(, $($meta:tt)*)?) => { function(($vis) ($name)) };
+                            ($vis:vis const $name:ident $(, $($meta:tt)*)?) => { constant(($vis) ($name)) };
+                            ($vis:vis $name:ident $(, $($meta:tt)*)?) => { constant(($vis) ($name)) };
+                            _ => {};
+                        }
+                        let [member] = member.entries(($kind:ident(($vis:vis) ($name:ident))))
+                        let value = match opt.key {
+                            (variant_count) => { spec((usize) ($count)) };
+                            (variants) => { spec(([Self; $count]) ($variants)) };
+                            (values) => { spec(([${repr.ty}; $count]) ($values)) };
+                            _ => {};
+                        } {
+                          ${let [spec] = value.entries((spec(($ty:ty) ($($value:tt)*))))
+                            let item = match member.kind {
+                                (function) => {
+                                    ${member.vis} const fn ${member.name}() -> ${spec.ty} { ${spec.value} }
+                                };
+                                _ => { ${member.vis} const ${member.name}: ${spec.ty} = ${spec.value}; };
+                            } { $item }}
+                          ${let function = match member.kind { (function) => { yes }; _ => {}; }
+                            let [_] = function.entries((yes))
+                            let item = match opt.key {
+                                (ordinal) => {
+                                    ${member.vis} const fn ${member.name}(&self) -> ${repr.ty} { $encode }
+                                };
+                                (from_ordinal) => {
+                                    ${member.vis} const fn ${member.name}(number: ${repr.ty}) -> Option<Self> { $decode }
+                                };
+                                (from_ordinal_unsafe) => {
+                                    ${member.vis} const unsafe fn ${member.name}(number: ${repr.ty}) -> Self {
+                                        ${for v in e.variants {
+                                            if number == Self::${v.name} as ${repr.ty} { return Self::${v.name}; }
+                                        }}
+                                        panic!("Invalid enum discriminant")
+                                    }
+                                };
+                                _ => {};
+                            } { $item }}
+                        }}
+                  };
+              }
+              let output = match members {
+                  () => {};
+                  _ => {
+                      impl ${e.impl_generics} ${e.name}${e.type_generics} ${e.where_clause} { $members }
+                  };
+              } { $output }}
+        }}
+    } reads {
+        ${for a in e.attrs(#[ordinalize($($options:tt)*)])
+          for opt in a.options.entries((impl_trait = $flag:literal)) { note(${opt.head}, impl_trait); }}
+    };
+}

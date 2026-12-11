@@ -1,0 +1,40 @@
+macro_rules! SecureSanitizeOnDrop {
+    derive() ($d:struct_or_enum) => {
+        ${let structure = match d {
+              ($(#[$attrs:meta])* $vis:vis struct $name:ident $($rest:tt)*) => { yes };
+              _ => {};
+          }
+          let [_] = structure.entries((yes))
+          when none {
+              for attr in d.attrs(#[sanitization($($options:tt)*)])
+              for opt in attr.options.entries((crate = $value:literal))
+          }
+          {
+              impl ${d.impl_generics} ::core::ops::Drop for ${d.name}${d.type_generics} ${d.where_clause} {
+                  fn drop(&mut self) {
+                      fn require_drop_contract<T: ?Sized + ::sanitization::DropSafeSanitize + ::core::marker::Unpin>() {}
+                      require_drop_contract::<Self>();
+                      ::sanitization::SecureSanitize::secure_sanitize(self);
+                  }
+              }
+          }}
+    } reads {
+        ${for attr in d.attrs(#[sanitization($($options:tt)*)])
+          for option in attr.options.entries(($key:ident = $value:literal))
+          let help = match option.key {
+              (crate) => { note(${option.key}, crate_path); path_in_string(${option.value}, ty); };
+              (bound) => { note(${option.key}, bound); };
+              _ => {};
+          } { $help }}
+        ${for field in d.all_fields
+          for option in field.options(sanitization, ($key:ident))
+          for key in option.key.entries((skip)) { note(${key.head}, skip); }}
+        ${for field in d.all_fields
+          for option in field.options(sanitization, ($key:ident = $value:literal))
+          let help = match option.key {
+              (reason) => { note(${option.key}, reason); };
+              (bound) => { note(${option.key}, bound); };
+              _ => {};
+          } { $help }}
+    };
+}

@@ -1,0 +1,128 @@
+macro_rules! SetGet {
+    derive() ($owner:named_struct) => {
+        ${let exposed = match owner.name {
+            (Cvars) => {
+                ${for field in owner.fields
+                  when none { for flag in field.options(cvars, (skip)) } {
+                      (${field.name}: ${field.ty}),
+                  }}
+            };
+            _ => {};
+        }
+        let generated = match owner.name {
+            (Cvars) => {
+                #[automatically_derived]
+                impl Cvars {
+                    pub fn get<T: SetGetType>(&self, cvar_name: &str) -> Result<T, String> {
+                        SetGetType::get(self, cvar_name)
+                    }
+
+                    pub fn get_string(&self, cvar_name: &str) -> Result<String, String> {
+                        match cvar_name {
+                            ${for field in owner.fields
+                              when none { for flag in field.options(cvars, (skip)) } {
+                                  stringify!(${field.name}) => Ok(self.${field.name}.to_string()),
+                              }}
+                            _ => Err(format!("Cvar named {} not found", cvar_name)),
+                        }
+                    }
+
+                    pub fn set<T: SetGetType>(&mut self, cvar_name: &str, value: T) -> Result<(), String> {
+                        SetGetType::set(self, cvar_name, value)
+                    }
+
+                    pub fn set_str(&mut self, cvar_name: &str, str_value: &str) -> Result<(), String> {
+                        fn parse_into<T: ::core::str::FromStr>(
+                            target: &mut T, mut value: &str,
+                        ) -> Result<(), String>
+                        where
+                            T::Err: ::core::fmt::Display,
+                        {
+                            if ::std::any::type_name::<T>() == "bool" {
+                                value = match value {
+                                    "t" | "1" => "true",
+                                    "f" | "0" => "false",
+                                    _ => value,
+                                };
+                            }
+                            *target = value.parse().map_err(|err| format!(
+                                "failed to parse {} as type {}: {}",
+                                value, ::std::any::type_name::<T>(), err
+                            ))?;
+                            Ok(())
+                        }
+
+                        match cvar_name {
+                            ${for field in owner.fields
+                              when none { for flag in field.options(cvars, (skip)) } {
+                                  stringify!(${field.name}) => parse_into(&mut self.${field.name}, str_value),
+                              }}
+                            _ => Err(format!("Cvar named {} not found", cvar_name)),
+                        }
+                    }
+
+                    pub fn cvar_count(&self) -> usize {
+                        Self::CVAR_COUNT
+                    }
+
+                    pub const CVAR_COUNT: usize = {
+                        let fields: &[&str] = &[
+                            ${for field in owner.fields
+                              when none { for flag in field.options(cvars, (skip)) } {
+                                  stringify!(${field.name}),
+                              }}
+                        ];
+                        fields.len()
+                    };
+                }
+
+                #[automatically_derived]
+                impl ::cvars::SetGet for Cvars {
+                    fn get_string(&self, cvar_name: &str) -> Result<String, String> {
+                        self.get_string(cvar_name)
+                    }
+                    fn set_str(&mut self, cvar_name: &str, cvar_value: &str) -> Result<(), String> {
+                        self.set_str(cvar_name, cvar_value)
+                    }
+                    fn cvar_count(&self) -> usize {
+                        self.cvar_count()
+                    }
+                }
+
+                pub trait SetGetType {
+                    fn get(cvars: &Cvars, cvar_name: &str) -> Result<Self, String> where Self: Sized;
+                    fn set(cvars: &mut Cvars, cvar_name: &str, value: Self) -> Result<(), String>;
+                }
+
+                ${let [field] = exposed.entries((($name:ident: $ty:ty))) {
+                      #[automatically_derived]
+                      impl SetGetType for ${field.ty} {
+                          fn get(cvars: &Cvars, cvar_name: &str) -> Result<Self, String> {
+                              match cvar_name {
+                                  stringify!(${field.name}) => Ok(cvars.${field.name}.clone()),
+                                  _ => Err(format!("Cvar named {} with type {} not found", cvar_name, stringify!(${field.ty}))),
+                              }
+                          }
+                          fn set(cvars: &mut Cvars, cvar_name: &str, value: Self) -> Result<(), String> {
+                              match cvar_name {
+                                  stringify!(${field.name}) => Ok(cvars.${field.name} = value),
+                                  _ => Err(format!("Cvar named {} with type {} not found", cvar_name, stringify!(${field.ty}))),
+                              }
+                          }
+                      }
+                  }}
+            };
+            _ => {};
+        } { $generated }}
+    } reads {
+        ${for attr in owner.attrs(#[cvars($($args:tt)*)])
+          for option in attr.args.entries((sorted)) {
+              note(${option.head}, sorted);
+          }}
+        ${for field in owner.fields
+          for attr in field.attrs(#[cvars($($args:tt)*)])
+          for option in attr.args.entries((skip)) {
+              note(${option.head}, skip);
+          }}
+    };
+}

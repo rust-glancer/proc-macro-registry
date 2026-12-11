@@ -1,0 +1,69 @@
+macro_rules! filter_fn {
+    attr() ($(#[$attr:meta])* $vis:vis fn $name:ident($input:tt: $input_ty:ty, $env:tt: $env_ty:ty $(,)?) -> $output:ty $body:block) => {
+        $vis struct $name<'filter> { _lifetime: ::core::marker::PhantomData<&'filter ()> }
+        impl ::core::default::Default for $name<'_> {
+            fn default() -> Self { Self { _lifetime: ::core::marker::PhantomData } }
+        }
+        impl $name<'_> {
+            pub fn execute(self, $input: $input_ty, $env: $env_ty) -> $output $body
+        }
+        impl ::askama::filters::ValidFilterInvocation for $name<'_> {}
+    };
+
+    attr() ($(#[$attr:meta])* $vis:vis fn $name:ident(
+        $input:tt: $input_ty:ty, $env:tt: $env_ty:ty, #[optional($default:expr)] $extra:ident: $extra_ty:ident $(< $type_arg:ident >)? $(,)?
+    ) -> $output:ty $body:block) => {
+        $vis struct $name<'filter> {
+            _lifetime: ::core::marker::PhantomData<&'filter ()>,
+            $extra: $extra_ty $(< $type_arg >)?,
+        }
+        impl ::core::default::Default for $name<'_> {
+            fn default() -> Self { Self { _lifetime: ::core::marker::PhantomData, $extra: $default } }
+        }
+        impl $name<'_> {
+            pub fn ${concat(with_, $extra)}(mut self, value: $extra_ty $(< $type_arg >)?) -> Self {
+                self.$extra = value;
+                self
+            }
+
+            pub fn with_0(self, value: $extra_ty $(< $type_arg >)?) -> Self {
+                self.${concat(with_, $extra)}(value)
+            }
+            pub fn execute(self, $input: $input_ty, $env: $env_ty) -> $output {
+                let $extra = self.$extra;
+                $body
+            }
+        }
+        impl ::askama::filters::ValidArgIdx<0> for $name<'_> {}
+        impl ::askama::filters::ValidFilterInvocation for $name<'_> {}
+    };
+
+    attr() ($(#[$attr:meta])* $vis:vis fn $name:ident(
+        $input:tt: $input_ty:ty, $env:tt: $env_ty:ty, $extra:ident: $extra_ty:ident $(< $type_arg:ident >)? $(,)?
+    ) -> $output:ty $body:block) => {
+        $vis struct $name<'filter, const REQUIRED_ARG_FLAG_0: bool = false> {
+            _lifetime: ::core::marker::PhantomData<&'filter ()>,
+            $extra: ::core::option::Option<$extra_ty $(< $type_arg >)?>,
+        }
+        impl ::core::default::Default for $name<'_> {
+            fn default() -> Self { Self { _lifetime: ::core::marker::PhantomData, $extra: None } }
+        }
+        impl<'filter, const Flag: bool> $name<'filter, Flag> {
+            pub fn ${concat(with_, $extra)}(self, value: $extra_ty $(< $type_arg >)?) -> $name<'filter, true> {
+                $name { _lifetime: self._lifetime, $extra: ::core::option::Option::Some(value) }
+            }
+
+            pub fn with_0(self, value: $extra_ty $(< $type_arg >)?) -> $name<'filter, true> {
+                self.${concat(with_, $extra)}(value)
+            }
+        }
+        impl $name<'_, true> {
+            pub fn execute(self, $input: $input_ty, $env: $env_ty) -> $output {
+                let $extra = self.$extra.expect("required argument was set");
+                $body
+            }
+        }
+        impl ::askama::filters::ValidArgIdx<0> for $name<'_> {}
+        impl ::askama::filters::ValidFilterInvocation for $name<'_, true> {}
+    };
+}

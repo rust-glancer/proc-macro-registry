@@ -1,0 +1,192 @@
+macro_rules! fxstruct {
+    attr($($args:tt)*) ($d:named_struct) => {
+        ${let supported = match d.name {
+              ($name:ident) => {
+                  ${when none {
+                        for opt in args.entries(($meta:meta))
+                        let kind = match opt.meta {
+                            (get) => { yes };
+                            (get(copy)) => { yes };
+                            (get(clone)) => { yes };
+                            (get(off)) => { yes };
+                            (get_mut) => { yes };
+                            (get_mut(off)) => { yes };
+                            (set) => { yes };
+                            (set(off)) => { yes };
+                            (plain) => { yes };
+                            (mode(plain)) => { yes };
+                            (new) => { yes };
+                            (new(off)) => { yes };
+                            (no_new) => { yes };
+                            (default) => { yes };
+                            (default(off)) => { yes };
+                            _ => {};
+                        }
+                        let [] = kind.entries((yes))
+                    }
+                    when none {
+                        for f in d.fields
+                        for a in f.attrs(#[fieldx($($attrs:tt)*)])
+                        for opt in a.attrs.entries(($meta:meta))
+                        let kind = match opt.meta {
+                            (get) => { yes };
+                            (get(copy)) => { yes };
+                            (get(clone)) => { yes };
+                            (get(off)) => { yes };
+                            (get_mut) => { yes };
+                            (get_mut(off)) => { yes };
+                            (set) => { yes };
+                            (set(off)) => { yes };
+                            (skip) => { yes };
+                            (default($value:expr)) => { yes };
+                            _ => {};
+                        }
+                        let [] = kind.entries((yes))
+                    }
+                    let generics = match d.impl_generics { () => { plain }; _ => {}; }
+                    let [_] = generics.entries((plain))
+                    { supported }}
+              };
+              _ => {};
+          }
+          {
+              ${let [] = supported.entries((supported)) { ${d} }}
+              ${let [_] = supported.entries((supported)) {
+                  ${d.outer_attrs}
+                  ${d.vis} struct ${d.name} ${d.where_clause} {
+                      ${for f in d.fields {
+                          ${for attribute in f.attrs(#[$($tokens:tt)*])
+                            let passthrough = match attribute.tokens {
+                                (fieldx($($opts:tt)*)) => {};
+                                _ => { #[${attribute.tokens}] };
+                            }
+                            { $passthrough }}
+                          ${f.vis} ${f.name}: ${f.ty},
+                      }}
+                  }
+
+                  impl ${d.name} ${d.where_clause} {
+                      ${when none { for opt in args.entries((new(off)), (no_new)) } {
+                          pub fn new() -> Self {
+                              Self {
+                                  ${for f in d.fields {
+                                      ${let [value] = f.options(fieldx, (default($expr:expr))) { ${f.name}: ${value.expr}, }}
+                                      ${let [] = f.options(fieldx, (default($expr:expr))) { ${f.name}: ::core::default::Default::default(), }}
+                                  }}
+                              }
+                          }
+                      }}
+
+                      ${for f in d.fields
+                        when none { for item in f.options(fieldx, (skip)) }
+                        let vis = match f.vis { () => { ${d.vis} }; _ => { ${f.vis} }; }
+                        let mode = match f.name {
+                            ($name:ident) => {
+                                ${for item in f.options(fieldx, (get)) { borrowed }}
+                                ${for item in f.options(fieldx, (get(copy))) { copied }}
+                                ${for item in f.options(fieldx, (get(clone))) { cloned }}
+                                ${when none { for item in f.options(fieldx, (get)) }
+                                  when none { for item in f.options(fieldx, (get($($opt:tt)*))) }
+                                  {
+                                      ${for item in args.entries((get)) { borrowed }}
+                                      ${for item in args.entries((get(copy))) { copied }}
+                                      ${for item in args.entries((get(clone))) { cloned }}
+                                  }}
+                            };
+                            _ => {};
+                        }
+                        let getter = match mode {
+                            (borrowed) => { ${vis} fn ${f.name}(&self) -> &${f.ty} { &self.${f.name} } };
+                            (copied) => { ${vis} fn ${f.name}(&self) -> ${f.ty} { self.${f.name} } };
+                            (cloned) => { ${vis} fn ${f.name}(&self) -> ${f.ty} { self.${f.name}.clone() } };
+                            _ => {};
+                        }
+                        {
+                            $getter
+
+                            ${let enabled = match f.name {
+                                  ($name:ident) => {
+                                      ${for item in f.options(fieldx, (get_mut)) { enabled }}
+                                      ${when none { for item in f.options(fieldx, (get_mut)) }
+                                        when none { for item in f.options(fieldx, (get_mut(off))) }
+                                        for item in args.entries((get_mut))
+                                        { enabled }}
+                                  };
+                                  _ => {};
+                              }
+                              let [_] = enabled.entries((enabled))
+                              {
+                                  ${vis} fn ${concat(${f.name}, _mut)}(&mut self) -> &mut ${f.ty} {
+                                      &mut self.${f.name}
+                                  }
+                              }}
+
+                            ${let enabled = match f.name {
+                                  ($name:ident) => {
+                                      ${for item in f.options(fieldx, (set)) { enabled }}
+                                      ${when none { for item in f.options(fieldx, (set)) }
+                                        when none { for item in f.options(fieldx, (set(off))) }
+                                        for item in args.entries((set))
+                                        { enabled }}
+                                  };
+                                  _ => {};
+                              }
+                              let [_] = enabled.entries((enabled))
+                              {
+                                  ${vis} fn ${concat(set_, ${f.name})}(&mut self, value: ${f.ty}) -> ${f.ty} {
+                                      ::core::mem::replace(&mut self.${f.name}, value)
+                                  }
+                              }}
+                        }}
+                  }
+
+                  ${let should_default = match d.name {
+                        ($name:ident) => {
+                            ${for opt in args.entries((default)) { yes }}
+                            ${when none { for opt in args.entries((default), (default(off))) }
+                              when any { for f in d.fields for opt in f.options(fieldx, (default($value:expr))) }
+                              { yes }}
+                        };
+                        _ => {};
+                    }
+                    let [_] = should_default.entries((yes))
+                    {
+                        impl ::core::default::Default for ${d.name} ${d.where_clause}
+                        {
+                            fn default() -> Self {
+                                Self {
+                                    ${for f in d.fields {
+                                        ${let [value] = f.options(fieldx, (default($expr:expr))) { ${f.name}: ${value.expr}, }}
+                                        ${let [] = f.options(fieldx, (default($expr:expr))) { ${f.name}: ::core::default::Default::default(), }}
+                                    }}
+                                }
+                            }
+                        }
+                    }}
+              }}
+          }}
+    } reads {
+        ${for f in d.fields
+          for a in f.attrs(#[fieldx($($args:tt)*)])
+          for opt in a.args.entries((get), (get($($etc:tt)*))) { note(${opt.head}, get); }}
+        ${for f in d.fields
+          for a in f.attrs(#[fieldx($($args:tt)*)])
+          for opt in a.args.entries((get_mut), (get_mut($($etc:tt)*))) { note(${opt.head}, get_mut); }}
+        ${for f in d.fields
+          for a in f.attrs(#[fieldx($($args:tt)*)])
+          for opt in a.args.entries((set), (set($($etc:tt)*))) { note(${opt.head}, set); }}
+        ${for f in d.fields
+          for a in f.attrs(#[fieldx($($args:tt)*)])
+          for opt in a.args.entries((skip)) { note(${opt.head}, skip); }}
+        ${for f in d.fields
+          for a in f.attrs(#[fieldx($($args:tt)*)])
+          for opt in a.args.entries((default($value:expr))) {
+              note(${opt.head}, default);
+              expr(${opt.value});
+          }}
+        ${for opt in args.entries((get), (get($($etc:tt)*))) { note(${opt.head}, get); }}
+        ${for opt in args.entries((get_mut), (get_mut($($etc:tt)*))) { note(${opt.head}, get_mut); }}
+        ${for opt in args.entries((set), (set($($etc:tt)*))) { note(${opt.head}, set); }}
+        ${for opt in args.entries((no_new), (new(off))) { note(${opt.head}, no_new); }}
+    };
+}

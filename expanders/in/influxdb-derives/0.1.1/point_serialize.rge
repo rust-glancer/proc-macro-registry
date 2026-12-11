@@ -1,0 +1,86 @@
+macro_rules! PointSerialize {
+    derive() ($owner:named_struct) => {
+        ${let [measurement] = owner.attrs(#[point(measurement = $name:literal)])
+          let timestamps = match owner.name {
+              _ => {
+                  ${for field in owner.fields
+                    when any { for opt in field.options(point, (timestamp)) }
+                    let ty = match field.ty { (Timestamp) => { yes }; _ => {}; }
+                    let [_] = ty.entries((yes)) {
+                      [${field.name}]
+                  }}
+              };
+          }
+          let [timestamp] = timestamps.entries(([$name:ident]))
+          when any {
+              for field in owner.fields
+              for attr in field.attrs(#[point($($args:tt)*)])
+              for opt in attr.args.entries((field), (field = $name:literal))
+          } {
+            impl PointSerialize for ${owner.name} {
+                fn serialize(&self) -> String {
+                    use ::std::fmt::Write;
+                    let mut output = String::from(${measurement.name});
+                    ${for field in owner.fields
+                      when any {
+                          for attr in field.attrs(#[point($($args:tt)*)])
+                          for opt in attr.args.entries((tag), (tag = $name:literal))
+                      }
+                      let explicit = match field.name {
+                          _ => {
+                              ${for attr in field.attrs(#[point(tag = $name:literal)]) { ${attr.name} }}
+                          };
+                      }
+                      let key = match explicit {
+                          ($name:literal) => { $name };
+                          _ => { stringify!(${field.name}) };
+                      } {
+                        write!(&mut output, ",{}={}", $key, self.${field.name})
+                            .expect("formatting a point failed");
+                    }}
+                    let mut separator = " ";
+                    ${for field in owner.fields
+                      when any {
+                          for attr in field.attrs(#[point($($args:tt)*)])
+                          for opt in attr.args.entries((field), (field = $name:literal))
+                      }
+                      let explicit = match field.name {
+                          _ => {
+                              ${for attr in field.attrs(#[point(field = $name:literal)]) { ${attr.name} }}
+                          };
+                      }
+                      let key = match explicit {
+                          ($name:literal) => { $name };
+                          _ => { stringify!(${field.name}) };
+                      } {
+                        write!(&mut output, "{}{}={:?}", separator, $key, self.${field.name})
+                            .expect("formatting a point failed");
+                        separator = ",";
+                    }}
+                    output
+                }
+
+                fn serialize_with_timestamp(&self, timestamp: Option<Timestamp>) -> String {
+                    match timestamp {
+                        Some(timestamp) => format!("{} {}", self.serialize(), timestamp.to_string()),
+                        None => format!("{} {}", self.serialize(), self.${timestamp.name}.to_string()),
+                    }
+                }
+            }
+        }}
+    } reads {
+        ${for attr in owner.attrs(#[point($($args:tt)*)])
+          for opt in attr.args.entries((measurement = $name:literal)) {
+            note(${opt.head}, measurement);
+        }}
+        ${for field in owner.fields
+          for attr in field.attrs(#[point($($args:tt)*)])
+          for opt in attr.args.entries(($key:ident), ($key:ident = $value:literal))
+          let read = match opt.key {
+              (field) => { note(${opt.head}, field); };
+              (tag) => { note(${opt.head}, tag); };
+              (timestamp) => { note(${opt.head}, timestamp); };
+              _ => {};
+          } { $read }}
+    };
+}

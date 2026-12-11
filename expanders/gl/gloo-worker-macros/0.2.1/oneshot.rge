@@ -1,0 +1,75 @@
+macro_rules! oneshot {
+    attr($($args:tt)*) ($f:fn_item) => {
+        ${let worker = match args {
+            () => { ${f.name} };
+            ($name:ident) => { $name };
+            _ => {};
+        }
+        let [worker] = worker.entries(($name:ident))
+        let inner = match args {
+            () => { inner };
+            ($name:ident) => { ${f.name} };
+            _ => {};
+        }
+        let signature = match f {
+            ($(#[$attrs:meta])* $vis:vis async fn $name:ident(
+              $arg:pat_param : $input:ty $(,)?
+            ) $(-> $output:ty)? $body:block) => {
+                ($vis; $arg: $input; ($output); $body; (async); (.await))
+            };
+            ($(#[$attrs:meta])* $vis:vis fn $name:ident(
+              $arg:pat_param : $input:ty $(,)?
+            ) $(-> $output:ty)? $body:block) => {
+                ($vis; $arg: $input; ($output); $body; (); ())
+            };
+            _ => {};
+        }
+        let [sig] = signature.entries((($vis:vis; $arg:pat_param: $input:ty; ($($result:tt)*); $body:block; ($($qualifier:tt)*); ($($await:tt)*))))
+        let result = match sig.result {
+            () => { () };
+            ($ty:ty) => { $ty };
+            _ => {};
+        } {
+            ${for attr in f.attrs(#[$key:ident $($tail:tt)*])
+                let declaration = match attr.key {
+                    (doc) => { #[doc ${attr.tail}] };
+                    (allow) => { #[allow ${attr.tail}] };
+                    _ => {};
+                }
+                { $declaration }}
+            ${sig.vis} struct ${worker.name} {
+                inner: ::std::pin::Pin<::std::boxed::Box<dyn ::std::future::Future<Output = $result>>>,
+            }
+
+            ${for attr in f.attrs(#[allow($($tokens:tt)*)]) { #[allow(${attr.tokens})] }}
+            impl ::gloo_worker::oneshot::Oneshot for ${worker.name} {
+                type Input = ${sig.input};
+
+                fn create(input: Self::Input) -> Self {
+                    ${f.outer_attrs}
+                    ${sig.qualifier} fn $inner(${sig.arg}: ${sig.input}) -> $result ${sig.body}
+                    Self { inner: ::std::boxed::Box::pin(async move { $inner(input)${sig.await} }) }
+                }
+            }
+
+            impl ::std::future::Future for ${worker.name} {
+                type Output = $result;
+                fn poll(mut self: ::std::pin::Pin<&mut Self>, cx: &mut ::std::task::Context<'_>) -> ::std::task::Poll<Self::Output> {
+                    self.inner.as_mut().poll(cx)
+                }
+            }
+
+            impl ::gloo_worker::Registrable for ${worker.name} {
+                type Registrar = ::gloo_worker::oneshot::OneshotRegistrar<Self>;
+                fn registrar() -> Self::Registrar { Self::Registrar::new() }
+            }
+
+            impl ::gloo_worker::Spawnable for ${worker.name} {
+                type Spawner = ::gloo_worker::oneshot::OneshotSpawner<Self>;
+                fn spawner() -> Self::Spawner { Self::Spawner::new() }
+            }
+        }}
+    } reads {
+        ${for option in args.entries(($name:ident)) { note(${option.name}, worker_name); }}
+    };
+}

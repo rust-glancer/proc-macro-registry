@@ -1,0 +1,88 @@
+macro_rules! Termination {
+    derive() ($e:enum_item) => {
+        ${let available = match e.impl_generics { () => { yes }; _ => {}; }
+          let [_] = available.entries((yes))
+          let default_msg = match e {
+              _ => {
+                  ${for a in e.options(termination, (msg($text:literal $($args:tt)*))) {
+                      (${a.text} (${a.args}))
+                  }}
+              };
+          }
+          let fallback = match e {
+              _ => {
+                  ${for a in e.options(termination, (exit_code($code:literal))) {
+                      std::process::ExitCode::from(${a.code} as u8)
+                  }}
+              };
+          }
+          let default = match fallback {
+              () => { std::process::ExitCode::FAILURE };
+              _ => { $fallback };
+          } {
+            impl std::process::Termination for ${e.name} {
+                fn report(self) -> std::process::ExitCode {
+                    ${when none { for v in e.variants } { std::process::ExitCode::SUCCESS }}
+                    ${when any { for v in e.variants } {
+                        match self {
+                            ${for v in e.variants
+                              let specific = match v {
+                                  _ => {
+                                      ${for a in v.options(termination, (exit_code($code:literal))) {
+                                          std::process::ExitCode::from(${a.code} as u8)
+                                      }}
+                                  };
+                              }
+                              let code = match specific {
+                                  () => { $default };
+                                  _ => { $specific };
+                              } { Self::${v.name} { .. } => $code, }}
+                        }
+                    }}
+                }
+            }
+
+            impl std::fmt::Debug for ${e.name} {
+                fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                    ${when none { for v in e.variants } { write!(f, "{}", stringify!(${e.name})) }}
+                    ${when any { for v in e.variants } {
+                        match self {
+                            ${for v in e.variants
+                              let shape = match v {
+                                  ($(#[$attr:meta])* $name:ident { $($fields:tt)* }) => { named };
+                                  ($(#[$attr:meta])* $name:ident ($($fields:tt)*)) => { tuple };
+                                  _ => { unit };
+                              }
+                              let pattern = match shape {
+                                  (named) => {
+                                      Self::${v.name} { ${for field in v.fields { ${field.name}, }} }
+                                  };
+                                  _ => { Self::${v.name} { .. } };
+                              }
+                              let local_msg = match v {
+                                  _ => {
+                                      ${for a in v.options(termination, (msg($text:literal $($args:tt)*))) {
+                                          (${a.text} (${a.args}))
+                                      }}
+                                  };
+                              }
+                              let message = match local_msg {
+                                  () => { $default_msg };
+                                  _ => { $local_msg };
+                              }
+                              let body = match message {
+                                  (($text:literal ($($args:tt)*))) => {
+                                      ${let message = match shape {
+                                          (tuple) => { unimplemented!() };
+                                          _ => { write!(f, $text $args) };
+                                      } { $message }}
+                                  };
+                                  _ => { std::fmt::Display::fmt(self, f) };
+                              } { $pattern => $body, }}
+                        }
+                    }}
+                }
+            }
+        }}
+    };
+}

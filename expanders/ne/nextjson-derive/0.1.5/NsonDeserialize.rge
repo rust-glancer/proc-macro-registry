@@ -1,0 +1,191 @@
+macro_rules! NsonDeserialize {
+    derive() ($d:struct_or_enum) => {
+        ${
+            let override_path = match d.name {
+                _ => {
+                    ${for attr in d.attrs(#[$helper:ident($($args:tt)*)])
+                        let kind = match attr.helper {
+                            (njson) => { yes };
+                            (nextjson) => { yes };
+                            (serde) => { yes };
+                            _ => {};
+                        }
+                        let [_] = kind.entries((yes))
+                       for opt in attr.args.entries((crate = $path:path)) { (${opt.path}), }}
+                };
+            }
+            let runtime = match override_path {
+                () => { (::nextjson) };
+                (($path:path),) => { ($path) };
+                _ => {};
+            }
+            let [rt] = runtime.entries((($path:path)))
+            when none {
+                for attr in d.attrs(#[$helper:ident($($args:tt)*)])
+                    let kind = match attr.helper {
+                        (njson) => { yes };
+                        (nextjson) => { yes };
+                        (serde) => { yes };
+                        _ => {};
+                    }
+                    let [_] = kind.entries((yes))
+                for opt in attr.args.entries((crate = $path:literal), (remote = $path:literal), (bound = $value:literal), (bound($($bound:tt)*)), (from = $ty:literal), (try_from = $other:literal))
+            }
+            let existing = match d.where_clause {
+                () => {};
+                (where $($preds:tt)*) => { $preds };
+                _ => {};
+            }
+            let policy = match d.name {
+                _ => {
+                    ${for attr in d.attrs(#[$helper:ident($($args:tt)*)])
+                      let kind = match attr.helper {
+                          (njson) => { yes };
+                          (nextjson) => { yes };
+                          (serde) => { yes };
+                          _ => {};
+                      }
+                      let [_] = kind.entries((yes))
+                      for opt in attr.args.entries((default), (default = $path:literal)) { fallback, }}
+                    ${for field in d.all_fields
+                      for attr in field.attrs(#[$helper:ident($($args:tt)*)])
+                      let kind = match attr.helper {
+                          (njson) => { yes };
+                          (nextjson) => { yes };
+                          (serde) => { yes };
+                          _ => {};
+                      }
+                      let [_] = kind.entries((yes))
+                      {
+                          ${for opt in attr.args.entries((borrow), (borrow = $list:literal)) { borrow, }}
+                          ${for opt in attr.args.entries((flatten)) { flatten, }}
+                          ${
+                            let kind = match field.ty.last_segment {
+                                (PhantomData<$inner:ty>) => {};
+                                _ => { regular };
+                            }
+                            let [_] = kind.entries((regular))
+                            {
+                                ${for opt in attr.args.entries((default)) { fallback, }}
+                                ${let [] = attr.args.entries((default = $path:literal))
+                                  for opt in attr.args.entries((skip), (skip_deserializing)) { fallback, }}
+                            }
+                          }
+                      }}
+                };
+            }
+            let lifetime = match d.type_generics {
+                (<$lt:lifetime>) => {
+                    ${when any { for opt in policy.entries((borrow)) } { ('de: $lt, $lt) }}
+                    ${let [] = policy.entries((borrow)) { ('de, $lt) }}
+                };
+                _ => {};
+            }
+            let trait_bound = match d.name {
+                _ => {
+                    ${when any { for opt in policy.entries((flatten)) }
+                        { for<'__Nested> ${rt.path}::NsonDeserialize<'__Nested> }}
+                    ${let [] = policy.entries((flatten)) { ${rt.path}::NsonDeserialize<'de> }}
+                    ${when any { for opt in policy.entries((fallback)) } { + ::core::default::Default }}
+                };
+            }
+            let header = match d.impl_generics {
+                () => { (<'de>)() };
+                (<$lt:lifetime>) => {
+                    ${let [binding] = lifetime.entries((($($lifetimes:tt)*)))
+                      { (<${binding.lifetimes}>)() }}
+                };
+                (<$type:ident>) => { (<'de, $type>)($type: ${trait_bound},) };
+                (<$type:ident : $bound:path>) => { (<'de, $type: $bound>)($type: ${trait_bound},) };
+                _ => {};
+            }
+            let [shape] = header.entries((($($generics:tt)*)($($bounds:tt)*)))
+            let clauses = match shape.bounds {
+                () => { ${d.where_clause} };
+                _ => { where ${shape.bounds} ${existing} };
+            }
+            let expecting = match d.name {
+                _ => {
+                    ${for attr in d.attrs(#[$helper:ident($($args:tt)*)])
+                        let kind = match attr.helper {
+                            (njson) => { yes };
+                            (nextjson) => { yes };
+                            (serde) => { yes };
+                            _ => {};
+                        }
+                        let [_] = kind.entries((yes))
+                       for opt in attr.args.entries((expecting = $text:literal)) { (${opt.text}), }}
+                };
+            }
+            let description = match expecting {
+                (( $text:literal ),) => { fn expecting() -> &'static str { $text } };
+                _ => {};
+            }
+            {
+                impl ${shape.generics} ${rt.path}::NsonDeserialize<'de> for ${d.name}${d.type_generics} ${clauses} {
+                    ${description}
+
+                    fn nextdecode_into<__Decoder: ${rt.path}::FormatDecoder<'de>>(
+                        decoder: &mut __Decoder,
+                        output: &mut ${rt.path}::DecodeSlot<Self>,
+                    ) -> ::core::result::Result<(), __Decoder::Error> {
+                        unimplemented!()
+                    }
+                }
+            }
+        }
+    } reads {
+        ${for attr in d.attrs(#[$helper:ident($($args:tt)*)])
+            let kind = match attr.helper {
+                (njson) => { yes };
+                (nextjson) => { yes };
+                (serde) => { yes };
+                _ => {};
+            }
+            let [_] = kind.entries((yes)) {
+            ${for opt in attr.args.entries((crate = $path:literal)) {
+                path_in_string(${opt.path}, module);
+                note(${opt.head}, crate_path);
+            }}
+            ${for opt in attr.args.entries((crate = $path:path)) { note(${opt.head}, crate_path); }}
+            ${for opt in attr.args.entries((rename = $value:literal)) { note(${opt.head}, rename); }}
+            ${for opt in attr.args.entries((rename_all = $value:literal)) { note(${opt.head}, rename_all); }}
+            ${for opt in attr.args.entries((tag = $value:literal)) { note(${opt.head}, tag); }}
+            ${for opt in attr.args.entries((content = $value:literal)) { note(${opt.head}, content); }}
+            ${for opt in attr.args.entries((remote = $path:literal)) {
+                path_in_string(${opt.path}, type);
+                note(${opt.head}, remote);
+            }}
+            ${for opt in attr.args.entries((expecting = $text:literal)) { note(${opt.head}, expecting); }}
+            ${for opt in attr.args.entries((from = $path:literal), (try_from = $path:literal)) {
+                path_in_string(${opt.path}, type);
+                note(${opt.head}, conversion);
+            }}
+        }}
+        ${for field in d.all_fields
+          for attr in field.attrs(#[$helper:ident($($args:tt)*)])
+              let kind = match attr.helper {
+                  (njson) => { yes };
+                  (nextjson) => { yes };
+                  (serde) => { yes };
+                  _ => {};
+              }
+              let [_] = kind.entries((yes)) {
+            ${for opt in attr.args.entries((rename = $value:literal)) { note(${opt.head}, rename); }}
+            ${for opt in attr.args.entries((with = $path:literal)) {
+                path_in_string(${opt.path}, module);
+                note(${opt.head}, with);
+            }}
+            ${for opt in attr.args.entries((deserialize_with = $path:literal)) {
+                path_in_string(${opt.path}, value);
+                note(${opt.head}, deserialize_with);
+            }}
+            ${for opt in attr.args.entries((default = $path:literal)) {
+                path_in_string(${opt.path}, value);
+                note(${opt.head}, default);
+            }}
+            ${for opt in attr.args.entries((default)) { note(${opt.head}, default); }}
+            ${for opt in attr.args.entries((borrow), (borrow = $lifetimes:literal)) { note(${opt.head}, borrow); }}
+        }}
+    };
+}

@@ -1,0 +1,34 @@
+macro_rules! Decode {
+    derive() ($d:struct_or_enum) => {
+        ${let written = match d.where_clause { (where $($predicates:tt)+) => { $predicates }; _ => {}; }
+        let bounds = match d.type_generics {
+            () => { (${d.where_clause}) };
+            (<$type:ident>) => { (where $type: ::lencode::prelude::Decode, $written) };
+            _ => {};
+        }
+        let [bounds] = bounds.entries((($($clause:tt)*)))
+        let body = match d {
+            ($(#[$attribute:meta])* $vis:vis struct $name:ident { $($fields:tt)* }) => {
+                Ok(Self {
+                    ${for f in d.fields {
+                        ${f.name}: <${f.ty} as ::lencode::prelude::Decode>::decode_ext(reader, ctx.as_deref_mut())?,
+                    }}
+                })
+            };
+            ($(#[$attribute:meta])* $vis:vis struct $name:ident($($fields:tt)*);) => {
+                Ok(Self(${for f in d.fields {
+                    <${f.ty} as ::lencode::prelude::Decode>::decode_ext(reader, ctx.as_deref_mut())?,
+                }}))
+            };
+            ($(#[$attribute:meta])* $vis:vis struct $name:ident;) => { Ok(Self) };
+            _ => { unimplemented!() };
+        } {
+            impl ${d.impl_generics} ::lencode::prelude::Decode for ${d.name}${d.type_generics} ${bounds.clause} {
+                fn decode_ext(reader: &mut impl ::lencode::io::Read,
+                    mut ctx: Option<&mut ::lencode::context::DecoderContext>) -> ::lencode::Result<Self> {
+                    $body
+                }
+            }
+        }}
+    };
+}

@@ -1,0 +1,90 @@
+macro_rules! OverrideArgs {
+    derive() ($s:named_struct) => {
+        ${let shape = match s.impl_generics { () => { simple }; _ => {}; }
+          let [_] = shape.entries((simple)) {
+            #[derive(::clap::Parser, ::core::fmt::Debug, ::core::clone::Clone, ::serde::Serialize)]
+            #[command(version)]
+            ${s.vis} struct ${concat(${s.name}, Override)} {
+                ${for path in s.attrs(#[default_config_path($path:expr)]) {
+                    #[arg(help = "Path to the configuration file", long, default_value = ${path.path})]
+                    pub config_path: ::std::string::String,
+                }}
+
+                ${for field in s.fields let [] = field.options(clap, (flatten))
+                  let ty = match field.ty.last_segment {
+                      (Option<$inner:ty>) => { ${field.ty} };
+                      _ => { Option<${field.ty}> };
+                  } {
+                    ${for arg in field.options(arg, (help = $help:literal)) { #[arg(help = ${arg.help})] }}
+                    ${let [_] = field.options(arg, (short)) { #[arg(short, long)] }}
+                    ${let [] = field.options(arg, (short)) { #[arg(long)] }}
+                    ${let boolean = match field.ty.last_segment { (bool) => { yes }; _ => {}; }
+                      let [_] = boolean.entries((yes)) {
+                        #[arg(action = ::clap::ArgAction::Set)]
+                        #[arg(num_args = 0..=1)]
+                        #[arg(default_missing_value = "true")]
+                    }}
+                    ${field.vis} ${field.name}: $ty,
+                }}
+                ${for field in s.fields let [_] = field.options(clap, (flatten)) {
+                    ${field.outer_attrs}
+                    ${field.vis} ${field.name}: <${field.ty} as ::arch_network_config::OverrideOf>::Override,
+                }}
+            }
+
+            impl ::arch_network_config::OverrideOf for ${s.name} {
+                type Override = ${concat(${s.name}, Override)};
+
+                const DEFAULT_CONFIG_PATH: &'static str =
+                    ${let [] = s.attrs(default_config_path) { "~/.arch/config.toml" }}
+                    ${for path in s.attrs(#[default_config_path($path:expr)]) { ${path.path} }};
+            }
+
+            impl ::arch_network_config::RequiredSpec for ${s.name} {
+                const REQUIRED_FIELDS: &'static [::arch_network_config::RequiredFieldSpec] = &[
+                    ${for field in s.fields let [] = field.options(clap, (flatten)) {
+                        ${let [_] = field.attrs(required_non_empty) {
+                            ::arch_network_config::RequiredFieldSpec {
+                                path: stringify!(${field.name}),
+                                non_empty: true,
+                                required_if: None,
+                                required_if_not: None,
+                            },
+                        }}
+                        ${let [_] = field.attrs(required) let [] = field.attrs(required_non_empty) {
+                            ::arch_network_config::RequiredFieldSpec {
+                                path: stringify!(${field.name}),
+                                non_empty: false,
+                                required_if: None,
+                                required_if_not: None,
+                            },
+                        }}
+                        ${let [] = field.attrs(required) let [] = field.attrs(required_non_empty)
+                          when any {
+                              for attr in field.attrs(#[required_if($expr:literal)])
+                          } {
+                            ::arch_network_config::RequiredFieldSpec {
+                                path: stringify!(${field.name}),
+                                non_empty: false,
+                                required_if: ${for attr in field.attrs(#[required_if($expr:literal)]) { Some(${attr.expr}) }},
+                                required_if_not:
+                                    ${let [] = field.attrs(required_if_not) { None }}
+                                    ${for attr in field.attrs(#[required_if_not($expr:literal)]) { Some(${attr.expr}) }},
+                            },
+                        }}
+                        ${let [] = field.attrs(required) let [] = field.attrs(required_non_empty)
+                          let [] = field.attrs(required_if)
+                          for attr in field.attrs(#[required_if_not($expr:literal)]) {
+                            ::arch_network_config::RequiredFieldSpec {
+                                path: stringify!(${field.name}),
+                                non_empty: false,
+                                required_if: None,
+                                required_if_not: Some(${attr.expr}),
+                            },
+                        }}
+                    }}
+                ];
+            }
+        }}
+    };
+}

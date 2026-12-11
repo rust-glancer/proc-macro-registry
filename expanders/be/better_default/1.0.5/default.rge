@@ -1,0 +1,72 @@
+macro_rules! Default {
+    derive() ($s:named_struct) => {
+        ${let [] = s.attrs(default) {
+            impl ${s.impl_generics} ::core::default::Default for ${s.name}${s.type_generics} ${s.where_clause} {
+                fn default() -> Self {
+                    Self {
+                        ${for f in s.fields {
+                            ${f.name}:
+                            ${for attr in f.attrs(#[default($value:expr)]) { ${attr.value} }}
+                            ${let [] = f.attrs(default) { <${f.ty} as ::core::default::Default>::default() }},
+                        }}
+                    }
+                }
+            }
+        }}
+    };
+    derive() ($s:tuple_struct) => {
+        ${let [] = s.attrs(default) {
+            impl ${s.impl_generics} ::core::default::Default for ${s.name}${s.type_generics} ${s.where_clause} {
+                fn default() -> Self {
+                    Self(${for f in s.fields sep(,) {
+                        ${for attr in f.attrs(#[default($value:expr)]) { ${attr.value} }}
+                        ${let [] = f.attrs(default) { <${f.ty} as ::core::default::Default>::default() }}
+                    }})
+                }
+            }
+        }}
+    };
+    derive() ($s:unit_struct) => {
+        ${let [] = s.attrs(default) {
+            impl ${s.impl_generics} ::core::default::Default for ${s.name}${s.type_generics} ${s.where_clause} {
+                fn default() -> Self { Self }
+            }
+        }}
+    };
+    derive() ($s:enum_item) => {
+        ${let [] = s.attrs(default)
+          let marked = match s.name {
+              _ => { ${for v in s.variants when any { for attr in v.attrs(default) } { selected, }} };
+          }
+          let [_] = marked.entries((selected))
+          for v in s.variants
+          let [_] = v.attrs(#[default])
+          let shape = match v {
+              ($(#[$($attrs:tt)*])* $name:ident { $($fields:tt)* }) => { named };
+              ($(#[$($attrs:tt)*])* $name:ident ($($fields:tt)*)) => { tuple };
+              _ => { unit };
+          }
+          {
+              impl ${s.impl_generics} ::core::default::Default for ${s.name}${s.type_generics} ${s.where_clause} {
+                  fn default() -> Self {
+                      Self::${v.name}
+                      ${let [_] = shape.entries((named)) {
+                          {
+                              ${for f in v.fields {
+                                  ${f.name}:
+                                  ${for attr in f.attrs(#[default($value:expr)]) { ${attr.value} }}
+                                  ${let [] = f.attrs(default) { <${f.ty} as ::core::default::Default>::default() }},
+                              }}
+                          }
+                      }}
+                      ${let [_] = shape.entries((tuple)) {
+                          (${for f in v.fields sep(,) {
+                              ${for attr in f.attrs(#[default($value:expr)]) { ${attr.value} }}
+                              ${let [] = f.attrs(default) { <${f.ty} as ::core::default::Default>::default() }}
+                          }})
+                      }}
+                  }
+              }
+          }}
+    };
+}

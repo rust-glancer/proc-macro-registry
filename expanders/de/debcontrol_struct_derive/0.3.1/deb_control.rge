@@ -1,0 +1,81 @@
+macro_rules! DebControl {
+    derive() ($owner:named_struct) => {
+        ${let supported = match owner.impl_generics { () => { yes }; _ => {}; }
+          let [_] = supported.entries((yes))
+          {
+            const _: () = {
+                fn paragraph_key(field_name: &str) -> String {
+                    let mut key = String::new();
+                    for (index, part) in field_name.split('_').enumerate() {
+                        if index > 0 {
+                            key.push('-');
+                        }
+                        let mut letters = part.chars();
+                        if let Some(first) = letters.next() {
+                            key.extend(first.to_uppercase());
+                            key.push_str(letters.as_str());
+                        }
+                    }
+                    key
+                }
+
+                impl DebControl for ${owner.name} {
+                    fn from_paragraph(paragraph: &Paragraph) -> Result<Self, &'static str> {
+                        let lookup = |field_name: &str| {
+                            let key = paragraph_key(field_name);
+                            paragraph
+                                .fields
+                                .iter()
+                                .rev()
+                                .find(|field| field.name == key)
+                                .map(|field| field.value.clone())
+                        };
+
+                        Ok(Self {
+                            ${for field in owner.fields
+                              let value = match field.ty {
+                                  (Option<$value:ty>) => { lookup(stringify!(${field.name})) };
+                                  _ => {
+                                      lookup(stringify!(${field.name}))
+                                          .ok_or(concat!("Missing mandatory field: ", stringify!(${field.name})))?
+                                  };
+                              } { ${field.name}: $value, }}
+                        })
+                    }
+
+                    fn to_paragraph(&self) -> Paragraph {
+                        let mut paragraph = Paragraph {
+                            fields: vec![
+                                ${for field in owner.fields
+                                  let entry = match field.ty {
+                                      (Option<$value:ty>) => {};
+                                      _ => {
+                                          Field {
+                                              name: paragraph_key(stringify!(${field.name})),
+                                              value: self.${field.name}.clone(),
+                                          },
+                                      };
+                                  } { $entry }}
+                            ],
+                        };
+
+                        ${for field in owner.fields
+                          let optional = match field.ty {
+                              (Option<$value:ty>) => {
+                                  if let Some(value) = &self.${field.name} {
+                                      paragraph.fields.push(Field {
+                                          name: paragraph_key(stringify!(${field.name})),
+                                          value: value.to_string(),
+                                      });
+                                  }
+                              };
+                              _ => {};
+                          } { $optional }}
+
+                        paragraph
+                    }
+                }
+            };
+        }}
+    };
+}

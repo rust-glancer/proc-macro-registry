@@ -1,0 +1,63 @@
+macro_rules! Output {
+    derive() ($item:struct_or_enum) => {
+        ${let generics = match item.impl_generics {
+            () => { () };
+            (<$t:ident>) => { (<$t: reflectapi::Output>) };
+            (<$t:ident, $u:ident>) => { (<$t: reflectapi::Output, $u: reflectapi::Output>) };
+            _ => {};
+        }
+        let [params] = generics.entries((($($bounds:tt)*))) {
+            #[allow(unused_doc_comments)]
+            impl ${params.bounds} reflectapi::Output for ${item.name}${item.type_generics} ${item.where_clause} {
+                fn reflectapi_output_type(schema: &mut reflectapi::Typespace) -> reflectapi::TypeReference {
+                    let resolved_type_name = format!("{}::{}", std::module_path!(), stringify!(${item.name}));
+                    if schema.reserve_type(resolved_type_name.as_ref()) {
+                        ${for field in item.all_fields
+                          when none { for opt in field.options(reflectapi, (skip)) }
+                          when none { for opt in field.options(reflectapi, (output_skip)) }
+                          when none { for opt in field.options(serde, (skip)) }
+                          when none { for opt in field.options(serde, (skip_serializing)) }
+                          when none { for opt in field.options(reflectapi, (type = $_r:literal)) }
+                          when none { for opt in field.options(reflectapi, (output_type = $_r:literal)) } {
+                            let _ = <${field.ty} as reflectapi::Output>::reflectapi_output_type(schema);
+                        }}
+                    }
+                    reflectapi::TypeReference::new(resolved_type_name, Vec::new())
+                }
+            }
+
+            #[allow(unused_doc_comments)]
+            impl ${params.bounds} ${item.name}${item.type_generics} ${item.where_clause} {
+                fn reflectapi_output() -> (reflectapi::TypeReference, reflectapi::Typespace) {
+                    let mut schema = reflectapi::Typespace::new();
+                    let reference = <Self as reflectapi::Output>::reflectapi_output_type(&mut schema);
+                    schema.sort_types();
+                    (reference, schema)
+                }
+            }
+        }}
+    } reads {
+        ${for field in item.all_fields
+          for attr in field.attrs(#[reflectapi($($args:tt)*)])
+          for opt in attr.args.entries((output_type = $type:literal), (type = $type:literal), (output_transform = $transform:literal), (transform = $transform:literal), (output_skip), (skip))
+          let help = match opt.head {
+              (output_type) => {
+                  path_in_string(${opt.type}, type);
+                  note(${opt.head}, substitute);
+              };
+              (type) => {
+                  path_in_string(${opt.type}, type);
+                  note(${opt.head}, substitute);
+              };
+              (output_transform) => {
+                  path_in_string(${opt.transform}, value);
+                  note(${opt.head}, transform);
+              };
+              (transform) => {
+                  path_in_string(${opt.transform}, value);
+                  note(${opt.head}, transform);
+              };
+              _ => { note(${opt.head}, skip); };
+          } { $help }}
+    };
+}

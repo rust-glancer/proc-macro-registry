@@ -1,0 +1,37 @@
+macro_rules! Bytecode {
+    derive() ($(#[$outer:meta])* $vis:vis enum $name:ident {
+        $($(#[$attr:meta])* $variant:ident $(= $value:expr)?),+ $(,)?
+    }) => {
+        impl crate::mir::stack::Bytecode for $name {
+            const INFO: crate::mir::stack::BytecodeInfo =
+                crate::mir::stack::BytecodeInfo::FieldlessEnum {
+                    variant_count: [$(::core::stringify!($variant),)+].len(),
+                };
+
+            fn unfolding_code(&self) -> Option<::core::num::NonZeroU8> {
+                #[repr(u8)]
+                enum Code {
+                    __BytecodeStart,
+                    $($variant,)+
+                }
+                ::core::num::NonZeroU8::new(match self {
+                    $(Self::$variant => Code::$variant as u8,)+
+                })
+            }
+
+            fn from_unfolding_code(code: u8) -> Option<Self> {
+                let values = [$(Self::$variant,)+];
+                IntoIterator::into_iter(values).nth(usize::from(code.checked_sub(1)?))
+            }
+
+            fn to_bytes(&self, _: &mut Vec<u8>) -> usize {
+                (u8::from(self.unfolding_code().unwrap()) - 1) as usize
+            }
+
+            fn from_bytes(buf: &[u8]) -> Option<(&[u8], Self)> {
+                let (code, rest) = buf.split_first()?;
+                Self::from_unfolding_code(*code).map(|value| (rest, value))
+            }
+        }
+    };
+}

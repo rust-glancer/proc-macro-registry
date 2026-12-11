@@ -1,0 +1,38 @@
+macro_rules! Redactable {
+    derive() ($item:struct_or_enum) => {
+        ${let [field] = item.fields
+          when none { for attr in field.attrs(redact) }
+          let shape = match item {
+              ($(#[$attr:meta])* $vis:vis struct $($rest:tt)+) => { supported };
+              _ => {};
+          }
+          let [_] = shape.entries((supported))
+          let length = match item.name {
+              _ => {
+                  ${for option in item.options(redact, (fixed = $len:literal)) {
+                      veil::private::RedactionLength::Fixed(::core::num::NonZeroU8::new(${option.len}).unwrap())
+                  }}
+                  ${when none { for option in item.options(redact, (fixed = $len:literal)) } {
+                      ${when any { for option in item.options(redact, (partial)) } { veil::private::RedactionLength::Partial }}
+                      ${when none { for option in item.options(redact, (partial)) } { veil::private::RedactionLength::Full }}
+                  }}
+              };
+          } {
+              impl ${item.impl_generics} veil::Redactable for ${item.name}${item.type_generics} ${item.where_clause} {
+                  fn redact(&self) -> String {
+                      ${when any { for option in item.options(redact, (with = $value:literal)) } { ::core::unimplemented!() }}
+                      ${when none { for option in item.options(redact, (with = $value:literal)) } {
+                          veil::private::derived_redactable(self, veil::private::RedactFlags {
+                              redact_length: $length,
+                              redact_content: veil::private::RedactionContent::Asterisks,
+                          })
+                      }}
+                  }
+
+                  fn redact_into(&self, buffer: &mut dyn ::std::fmt::Write) -> ::std::fmt::Result {
+                      buffer.write_str(self.redact().as_str())
+                  }
+              }
+          }}
+    };
+}

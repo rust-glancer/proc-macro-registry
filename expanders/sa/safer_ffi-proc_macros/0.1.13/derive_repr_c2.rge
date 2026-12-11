@@ -1,0 +1,62 @@
+macro_rules! derive_ReprC2 {
+    attr() ($item:named_struct) => {
+        $item
+        ${let implementation = match item.impl_generics {
+              () => {
+                  ${let [_] = item.attrs(#[repr(C)])
+                    when any { for field in item.fields }
+                  {
+                      #[repr(C)]
+                      #[derive(Clone, Copy)]
+                      ${item.vis} struct ${concat(${item.name}, _Layout)} {
+                          ${for field in item.fields {
+                              pub ${field.name}: ::safer_ffi::layout::CLayoutOf<${field.ty}>,
+                          }}
+                      }
+
+                      unsafe impl ::safer_ffi::layout::CType for ${concat(${item.name}, _Layout)} {
+                          type OPAQUE_KIND = ::safer_ffi::layout::OpaqueKind::Concrete;
+                      }
+
+                      unsafe impl ::safer_ffi::layout::ReprC for ${item.name} {
+                          type CLayout = ${concat(${item.name}, _Layout)};
+
+                          fn is_valid(layout: &Self::CLayout) -> bool {
+                              true ${for field in item.fields {
+                                  && (::core::mem::size_of::<${field.ty}>() == 0
+                                      || <${field.ty} as ::safer_ffi::layout::ReprC>::is_valid(&layout.${field.name}))
+                              }}
+                          }
+                      }
+                  }}
+                  ${let [_] = item.attrs(#[repr(transparent)]) let [field] = item.fields {
+                      unsafe impl ::safer_ffi::layout::ReprC for ${item.name} {
+                          type CLayout = ::safer_ffi::layout::CLayoutOf<${field.ty}>;
+
+                          fn is_valid(layout: &Self::CLayout) -> bool {
+                              <${field.ty} as ::safer_ffi::layout::ReprC>::is_valid(layout)
+                          }
+                      }
+                  }}
+              };
+              _ => {};
+          } { ${implementation} }}
+    };
+
+    attr() ($item:tuple_struct) => {
+        $item
+        ${let [_] = item.attrs(#[repr(transparent)]) let [field] = item.fields
+          let implementation = match item.impl_generics {
+              () => {
+                  unsafe impl ::safer_ffi::layout::ReprC for ${item.name} {
+                      type CLayout = ::safer_ffi::layout::CLayoutOf<${field.ty}>;
+
+                      fn is_valid(layout: &Self::CLayout) -> bool {
+                          <${field.ty} as ::safer_ffi::layout::ReprC>::is_valid(layout)
+                      }
+                  }
+              };
+              _ => {};
+          } { ${implementation} }}
+    };
+}

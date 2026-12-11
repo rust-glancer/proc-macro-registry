@@ -1,0 +1,48 @@
+macro_rules! EsSnapshot {
+    derive() ($d:named_struct) => {
+        ${
+          let plain = match d.impl_generics { () => { yes }; _ => {}; }
+          let [_] = plain.entries((yes))
+          let [_] = d.options(es_snapshot, (version = $version:literal))
+          let forgettable = match d.name {
+              _ => {
+                  ${for f in d.fields
+                    let mark = match f.ty.last_segment {
+                        (Forgettable<$inner:ty>) => { ${f.name}, };
+                        _ => {};
+                    }
+                    { ${mark} }}
+              };
+          }
+          {
+              impl es_entity::EsSnapshot for ${d.name} {
+                  const IS_SNAPSHOT: bool = true;
+                  const FINGERPRINT: i64 = unimplemented!();
+                  const HAS_FORGETTABLE_FIELDS: bool =
+                      false ${for f in forgettable.entries(($member:ident)) { || true }};
+                  const FORGETTABLE_JSON_FIELDS: &'static [&'static str] = &[
+                      ${for f in forgettable.entries(($member:ident)) { stringify!(${f.member}), }}
+                  ];
+
+                  fn extract_forgettable_payloads(&self) -> Option<es_entity::prelude::serde_json::Value> {
+                      let mut payload = es_entity::prelude::serde_json::Map::new();
+                      ${for f in forgettable.entries(($member:ident)) {
+                          if let Some(value) = self.${f.member}.__extract_payload_value() {
+                              payload.insert(stringify!(${f.member}).to_string(), value);
+                          }
+                      }}
+                      if payload.is_empty() { None } else { Some(payload.into()) }
+                  }
+
+                  fn forget_forgettable_payloads(&mut self) {
+                      ${for f in forgettable.entries(($member:ident)) {
+                          self.${f.member} = es_entity::Forgettable::forgotten();
+                      }}
+                  }
+              }
+          }}
+    } reads {
+        ${for a in d.attrs(#[es_snapshot($($args:tt)*)])
+          for opt in a.args.entries((version = $version:literal)) { note(${opt.head}, version); }}
+    };
+}

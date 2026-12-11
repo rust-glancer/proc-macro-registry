@@ -1,0 +1,35 @@
+macro_rules! Inspect {
+    derive() ($d:named_struct) => {
+        #[allow(clippy::type_complexity)]
+        impl ${d.impl_generics} ${d.name}${d.type_generics} ${d.where_clause} {
+            ${for field in d.fields let [marker] = field.attrs(inspect) {
+                ${let [_] = field.attrs(#[inspect]) {
+                    pub fn ${concat(inspect_, ${field.name})}(&self) -> ${field.ty} {
+                        ::core::clone::Clone::clone(&self.${field.name})
+                    }
+                }}
+                ${for marker in field.attrs(#[inspect($($args:tt)*)])
+                  let pair = match marker.args {
+                      (ret = $ty:ty, with = $callback:expr $(,)?) => { ($ty, $callback) };
+                      (with = $callback:expr, ret = $ty:ty $(,)?) => { ($ty, $callback) };
+                      _ => {};
+                  }
+                  let [parts] = pair.entries((($ty:ty, $callback:expr)))
+                  {
+                      pub fn ${concat(inspect_, ${field.name})}(&self) -> ${parts.ty} {
+                          let project: &dyn ::core::ops::Fn(&${field.ty}) -> ${parts.ty} = &(${parts.callback});
+                          project(&self.${field.name})
+                      }
+                  }}
+            }}
+        }
+    } reads {
+        ${for field in d.fields for attr in field.attrs(#[inspect($($args:tt)*)])
+          for option in attr.args.entries((ret = $ty:ty), (with = $with:expr))
+          let kind = match option.head { (ret) => { return_value }; (with) => { projection }; _ => {}; }
+          {
+              ${let [_] = kind.entries((return_value)) { note(${option.head}, ret); }}
+              ${let [_] = kind.entries((projection)) { note(${option.head}, with); }}
+          }}
+    };
+}

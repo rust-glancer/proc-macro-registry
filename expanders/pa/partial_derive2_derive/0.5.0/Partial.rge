@@ -1,0 +1,122 @@
+macro_rules! Partial {
+    derive() ($item:named_struct) => {
+        ${let simple = match item.impl_generics { () => { yes }; _ => {}; }
+        for supported in simple.entries((yes))
+        let partial = match item.name { _ => { ${concat(Partial, ${item.name})} }; }
+        let diff = match item.name { _ => { ${concat(${item.name}, Diff)} }; }
+        {
+            ${for option in item.attrs(#[partial_derive($($traits:tt)*)]) {
+                #[derive(${option.traits})]
+            }}
+            ${item.vis} struct $partial {
+                ${for field in item.fields {
+                    ${for doc in field.attrs(#[doc = $text:literal]) { #[doc = ${doc.text}] }}
+                    ${for choice in field.attrs(#[partial_attr($($attribute:tt)*)]) { #[${choice.attribute}] }}
+                    ${when any {
+                        for attr in item.attrs(#[partial($($options:tt)*)])
+                        for flag in attr.options.entries((skip_serializing_none))
+                    } { #[serde(skip_serializing_if = "Option::is_none")] }}
+                    ${field.vis} ${field.name}: partial_derive2::make_option!(${field.ty}),
+                }}
+            }
+
+            impl partial_derive2::HasPartial for ${item.name} {
+                type Partial = $partial;
+
+                fn merge_partial(self, partial: Self::Partial) -> ${item.name} {
+                    Self {
+                        ${for field in item.fields {
+                            ${field.name}: partial_derive2::value_maybe_as_option!(
+                                ${field.ty}, partial.${field.name}.unwrap_or(self.${field.name}), partial.${field.name}
+                            ),
+                        }}
+                    }
+                }
+            }
+
+            impl partial_derive2::MaybeNone for $partial {
+                fn is_none(&self) -> bool {
+                    true ${for field in item.fields { && self.${field.name}.is_none() }}
+                }
+            }
+
+            impl ::core::convert::From<${item.name}> for $partial {
+                fn from(value: ${item.name}) -> Self {
+                    Self {
+                        ${for field in item.fields {
+                            ${field.name}: partial_derive2::value_as_option!(${field.ty}, value.${field.name}),
+                        }}
+                    }
+                }
+            }
+
+            ${when any {
+                for attr in item.attrs(#[partial($($options:tt)*)])
+                for flag in attr.options.entries((from))
+            } {
+                impl ::core::convert::From<$partial> for ${item.name} {
+                    fn from(value: $partial) -> Self {
+                        Self {
+                            ${for field in item.fields let fallback = match field.name {
+                                _ => {
+                                    ${let [] = field.attrs(#[partial_default($value:expr)]) {
+                                        ::core::default::Default::default()
+                                    }}
+                                    ${let [option] = field.attrs(#[partial_default($value:expr)]) {
+                                        ${option.value}
+                                    }}
+                                };
+                            } {
+                                ${field.name}: partial_derive2::value_maybe_as_option!(
+                                    ${field.ty}, value.${field.name}.unwrap_or($fallback), value.${field.name}
+                                ),
+                            }}
+                        }
+                    }
+                }
+            }}
+
+            ${when any {
+                for attr in item.attrs(#[partial($($options:tt)*)])
+                for flag in attr.options.entries((diff))
+            } {
+                ${for option in item.attrs(#[diff_derive($($traits:tt)*)]) {
+                    #[derive(${option.traits})]
+                }}
+                ${item.vis} struct $diff {
+                    ${for field in item.fields {
+                        ${when any {
+                            for attr in item.attrs(#[partial($($options:tt)*)])
+                            for flag in attr.options.entries((skip_serializing_none))
+                        } { #[serde(skip_serializing_if = "Option::is_none")] }}
+                        ${field.vis} ${field.name}: ::core::option::Option<(${field.ty}, ${field.ty})>,
+                    }}
+                }
+
+                impl partial_derive2::MaybeNone for $diff {
+                    fn is_none(&self) -> bool {
+                        true ${for field in item.fields { && self.${field.name}.is_none() }}
+                    }
+                }
+
+                impl ::core::convert::From<$diff> for $partial {
+                    fn from(value: $diff) -> Self {
+                        ::core::unimplemented!()
+                    }
+                }
+
+                impl partial_derive2::Diff for $diff {
+                    fn iter_field_diffs(&self) -> impl ::core::iter::Iterator<Item = partial_derive2::FieldDiff> {
+                        ::core::iter::empty()
+                    }
+                }
+
+                impl partial_derive2::PartialDiff<$partial, $diff> for ${item.name} {
+                    fn partial_diff(&self, partial: $partial) -> $diff {
+                        ::core::unimplemented!()
+                    }
+                }
+            }}
+        }}
+    };
+}

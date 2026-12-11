@@ -1,0 +1,61 @@
+macro_rules! CborRepr {
+    derive() ($s:named_struct) => {
+        ${let [] = s.type_generics.entries(($($generics:tt)+))
+          when any { for field in s.fields }
+          when none { for field in s.fields for helper in field.attrs(cborrepr) }
+          let layout = match s.name {
+              _ => {
+                  ${let [] = s.attrs(cborrepr) { flat }}
+                  ${let [_] = s.attrs(#[cborrepr(structure = "flat")]) { flat }}
+                  ${let [_] = s.attrs(#[cborrepr(structure = "array")]) { array }}
+              };
+          }
+          let [_] = layout.entries(($mode:ident))
+          {
+              impl ::cbored::Encode for ${s.name} {
+                  fn encode(&self, writer: &mut ::cbored::Writer) {
+                      ${let [_] = layout.entries((flat)) {
+                          ${for field in s.fields { writer.encode(&self.${field.name}); }}
+                      }}
+                      ${let [_] = layout.entries((array)) {
+                          let len = [ ${for field in s.fields { ::core::stringify!(${field.name}), }} ].len();
+                          writer.array_build(::cbored::StructureLength::from(len as u64), |writer| {
+                              ${for field in s.fields { writer.encode(&self.${field.name}); }}
+                          });
+                      }}
+                  }
+              }
+
+              impl ::cbored::Decode for ${s.name} {
+                  fn decode<'a>(reader: &mut ::cbored::Reader<'a>) -> Result<Self, ::cbored::DecodeError> {
+                      ${let [_] = layout.entries((flat)) {
+                          Ok(Self {
+                              ${for field in s.fields {
+                                  ${field.name}: reader.decode().map_err(|e| e.push_str(::core::stringify!(${field.name})))?,
+                              }}
+                          })
+                      }}
+                      ${let [_] = layout.entries((array)) {
+                          let array = reader.array().map_err(::cbored::DecodeErrorKind::ReaderError)
+                              .map_err(|e| e.context::<Self>())?;
+                          let len = [ ${for field in s.fields { ::core::stringify!(${field.name}), }} ].len();
+                          if array.len() != len {
+                              return Err(::cbored::DecodeErrorKind::Custom(
+                                  format!("wrong number of items got {} expected {}", array.len(), len),
+                              ).context::<Self>());
+                          }
+                          let mut fields = array.iter();
+                          Ok(Self {
+                              ${for field in s.fields {
+                                  ${field.name}: fields.next().expect("array length checked").decode()
+                                      .map_err(|e| e.push_str(::core::stringify!(${field.name})).push::<Self>())?,
+                              }}
+                          })
+                      }}
+                  }
+              }
+          }}
+    } reads {
+        ${for option in s.options(cborrepr, (structure = $value:literal)) { note(${option.value}, structure); }}
+    };
+}

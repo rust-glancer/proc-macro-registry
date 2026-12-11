@@ -1,0 +1,83 @@
+macro_rules! ZeroCopy {
+    derive() ($d:struct_or_enum) => {
+        ${
+          let crates = match d.name {
+              _ => { ${for a in d.attrs(#[bincode($($args:tt)*)]) for opt in a.args.entries((crate = $p:literal)) { ${opt.p}, }} };
+          }
+          let runtime = match crates {
+              () => { standard };
+              ("bincode_next",) => { standard };
+              ("::bincode_next",) => { standard };
+              _ => {};
+          }
+          let [_] = runtime.entries((standard))
+          let params = match d.impl_generics { () => { plain }; _ => {}; }
+          let [_] = params.entries((plain))
+          let kind = match d {
+              ($(#[$meta:meta])* $vis:vis enum $name:ident $($body:tt)*) => { enum_item };
+              _ => { struct_item };
+          }
+          let has_repr = match kind {
+              (enum_item) => {
+                  ${when any { for opt in d.options(repr, (C)) } { c }}
+                  ${for a in d.attrs(#[repr($($args:tt)*)])
+                    when any { for opt in a.args.entries((u8), (u16), (u32), (u64), (i8), (i16), (i32), (i64)) }
+                    { integer }}
+              };
+              _ => {
+                  ${when any { for opt in d.options(repr, (C)) } { c }}
+                  ${when any { for opt in d.options(repr, (transparent)) } { transparent }}
+              };
+          }
+          let supported = match has_repr { () => {}; _ => { yes }; }
+          let [_] = supported.entries((yes))
+          {
+            impl ::bincode_next::relative_ptr::StaticSize for ${d.name} {
+                const SIZE: usize = ::core::mem::size_of::<Self>();
+            }
+            unsafe impl ::bincode_next::relative_ptr::ZeroCopy for ${d.name} {
+                const ALIGN: usize = ::core::mem::align_of::<Self>();
+                fn write_repr(&self, dst: &mut [u8]) { unimplemented!() }
+                fn is_valid_repr(bytes: &[u8]) -> bool { unimplemented!() }
+            }
+            impl ::bincode_next::relative_ptr::Validator for ${d.name} {
+                fn is_valid(&self, buffer: &[u8]) -> bool { unimplemented!() }
+            }
+            impl ::bincode_next::relative_ptr::DeepValidator for ${d.name} {
+                fn is_valid_deep(&self, buffer: &[u8]) -> bool { unimplemented!() }
+            }
+            ${let named = match d {
+                  ($(#[$meta:meta])* $vis:vis struct $name:ident { $($fields:tt)* }) => { yes };
+                  _ => {};
+              }
+              let [_] = named.entries((yes))
+              when none {
+                  for a in d.attrs(#[bincode($($args:tt)*)])
+                  for opt in a.args.entries((align = $value:literal))
+              }
+              let vis = match d.vis { (pub) => { pub }; _ => {}; }
+              let name = match d.name { _ => { ${concat(${d.name}, Builder)} }; }
+              {
+                  ${vis} struct ${name} {
+                      ${for f in d.fields {
+                          ${vis} ${f.name}: <${f.ty} as ::bincode_next::relative_ptr::ZeroCopyType<::bincode_next::relative_ptr::NativeEndian>>::Builder,
+                      }}
+                  }
+                  impl ::bincode_next::relative_ptr::ZeroCopyType<::bincode_next::relative_ptr::NativeEndian> for ${d.name} {
+                      type Builder = ${name};
+                  }
+                  impl ::bincode_next::relative_ptr::ZeroCopyBuilder<::bincode_next::relative_ptr::NativeEndian, 0> for ${name} {
+                      type Target = ${d.name};
+                      fn build_to_target(self, builder: &mut ::bincode_next::relative_ptr::ZeroBuilder, offset: usize) -> Self::Target {
+                          unimplemented!()
+                      }
+                  }
+              }}
+          }}
+    } reads {
+        ${for a in d.attrs(#[bincode($($args:tt)*)]) {
+            ${for opt in a.args.entries((crate = $path:literal)) { path_in_string(${opt.path}, module); }}
+            ${for opt in a.args.entries((align = $value:literal)) { note(${opt.head}, align); }}
+        }}
+    };
+}

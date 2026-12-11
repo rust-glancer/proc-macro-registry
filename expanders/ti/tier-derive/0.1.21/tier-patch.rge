@@ -1,0 +1,89 @@
+macro_rules! TierPatch {
+    derive() ($owner:named_struct) => {
+        impl ${owner.impl_generics} ::tier::TierPatch for ${owner.name}${owner.type_generics} ${owner.where_clause} {
+            fn write_layer(
+                &self, __tier_builder: &mut ::tier::patch::PatchLayerBuilder, __tier_prefix: &str,
+            ) -> ::std::result::Result<(), ::tier::ConfigError> {
+                ${when any {
+                    for attr in owner.attrs(#[serde($($args:tt)*)])
+                    for option in attr.args.entries((rename_all = $value:literal), (rename_all($($args:tt)*)))
+                } { unimplemented!() }}
+
+                ${when none {
+                    for attr in owner.attrs(#[serde($($args:tt)*)])
+                    for option in attr.args.entries((rename_all = $value:literal), (rename_all($($args:tt)*)))
+                } {
+                    ${for field in owner.fields
+                      when none { for flag in field.options(tier, (skip)) }
+                      when none {
+                          for attr in field.attrs(#[serde($($args:tt)*)])
+                          for opt in attr.args.entries((skip), (skip_deserializing))
+                      }
+                      let paths = match field.name {
+                          ($name:ident) => {
+                              ${for option in field.options(tier, (path_expr = $value:expr)) { path_expr(${option.value}) }}
+                              ${for option in field.options(tier, (path = $value:literal)) { path(${option.value}) }}
+                              ${for option in field.options(serde, (rename = $value:literal)) { rename(${option.value}) }}
+                          };
+                          _ => {};
+                      }
+                      let path = match paths {
+                          (path_expr($value:expr) $($options:tt)*) => { $value };
+                          (path($value:literal) $($options:tt)*) => { $value };
+                          (rename($value:literal)) => { $value };
+                          _ => { stringify!(${field.name}) };
+                      }
+                      let flattened = match field.name {
+                          ($name:ident) => { ${when any { for flag in field.options(serde, (flatten)) } { flat }} };
+                          _ => {};
+                      }
+                      let prefix = match flattened {
+                          (flat) => { ::std::string::String::from(__tier_prefix) };
+                          _ => { ::tier::patch::join_patch_prefix(__tier_prefix, $path) };
+                      }
+                      let nested = match flattened {
+                          (flat) => { nested };
+                          _ => { ${when any { for flag in field.options(tier, (nested)) } { nested }} };
+                      }
+                      let call = match nested {
+                          (nested) => { ::tier::TierPatch::write_layer(value, __tier_builder, &__tier_path)?; };
+                          _ => { __tier_builder.insert_serialized(&__tier_path, value)?; };
+                      }
+                      let value = match field.ty.last_segment {
+                          (Option<$value:ty>) => {
+                              if let Some(value) = &self.${field.name} {
+                                  let __tier_path = $prefix;
+                                  $call
+                              }
+                          };
+                          (Patch<$value:ty>) => {
+                              if let Some(value) = self.${field.name}.as_ref() {
+                                  let __tier_path = $prefix;
+                                  $call
+                              }
+                          };
+                          _ => {
+                              {
+                                  let value = &self.${field.name};
+                                  let __tier_path = $prefix;
+                                  $call
+                              }
+                          };
+                      } { $value }}
+                    Ok(())
+                }}
+            }
+        }
+    } reads {
+        ${for field in owner.fields
+          for attr in field.attrs(#[tier($($args:tt)*)])
+          for opt in attr.args.entries((path_expr = $path:expr), (path = $path:literal), (nested), (skip))
+          let read = match opt.head {
+              (path_expr) => { note(${opt.head}, path_expr); expr(${opt.path}); };
+              (path) => { note(${opt.head}, path); };
+              (nested) => { note(${opt.head}, nested); };
+              (skip) => { note(${opt.head}, skip); };
+              _ => {};
+          } { $read }}
+    };
+}

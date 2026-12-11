@@ -1,0 +1,56 @@
+macro_rules! bolt_structure {
+    attr($signature:expr) ($d:named_struct) => {
+        ${let concrete = match d.impl_generics { () => { yes }; _ => {}; }
+          let [_] = concrete.entries((yes))
+          {
+              $d
+
+              impl crate::serialization::BoltValue for ${d.name} {
+                  fn marker(&self) -> crate::error::SerializeResult<u8> {
+                      let fields: &[&str] = &[ ${for f in d.fields { ::core::stringify!(${f.name}), }} ];
+                      let marker = match fields.len() {
+                          len @ 0..=15 => 0xB0 | len as u8,
+                          16..=255 => 0xDC,
+                          _ => 0xDD,
+                      };
+                      Ok(marker)
+                  }
+
+                  fn serialize(self) -> crate::error::SerializeResult<::bytes::Bytes> {
+                      use ::bytes::BufMut;
+                      use crate::serialization::BoltStructure;
+
+                      let marker = self.marker()?;
+                      let signature = self.signature();
+                      let mut result = ::bytes::BytesMut::new();
+                      result.put_u8(marker);
+                      result.put_u8(signature);
+
+                      ${for f in d.fields {
+                          result.put(crate::serialization::BoltValue::serialize(crate::Value::from(self.${f.name}))?);
+                      }}
+                      Ok(result.freeze())
+                  }
+
+                  fn deserialize<B>(mut bytes: B) -> crate::error::DeserializeResult<(Self, B)>
+                  where
+                      B: ::bytes::Buf + ::std::panic::UnwindSafe,
+                  {
+                      ${for f in d.fields {
+                          let (${f.name}, remaining) = <crate::Value as crate::serialization::BoltValue>::deserialize(bytes)?;
+                          bytes = remaining;
+                      }}
+                      Ok((Self {
+                          ${for f in d.fields { ${f.name}: ${f.name}.try_into()?, }}
+                      }, bytes))
+                  }
+              }
+
+              impl crate::serialization::BoltStructure for ${d.name} {
+                  fn signature(&self) -> u8 {
+                      $signature
+                  }
+              }
+          }}
+    } reads { expr($signature); };
+}

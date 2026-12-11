@@ -1,0 +1,108 @@
+macro_rules! Settings {
+    derive() ($s:named_struct) => {
+        ${when none { let [_] = s.options(settings, (resolve_with = $path:literal)) }
+          when none { for f in s.fields let [_] = f.options(setting, (resolve_with = $path:literal)) }
+          when none { for f in s.fields let [_] = f.options(setting, (envs = [$($env:literal),* $(,)?])) } {
+            impl ${s.impl_generics} ::conflaguration::Settings for ${s.name} ${s.type_generics} ${s.where_clause} {
+                const PREFIX: Option<&'static str> =
+                    ${let [p] = s.options(settings, (prefix = $prefix:literal)) { Some(${p.prefix}) }}
+                    ${let [] = s.options(settings, (prefix = $prefix:literal)) { None }};
+
+                fn from_env() -> ::conflaguration::Result<Self> {
+                    Self::from_env_with_prefix(Self::PREFIX.unwrap_or(""))
+                }
+
+                fn from_env_with_prefix(prefix: &str) -> ::conflaguration::Result<Self> {
+                    Ok(Self {
+                        ${for f in s.fields {
+                            ${let [_] = f.options(setting, (skip)) {
+                                ${f.name}: ::core::default::Default::default(),
+                            }}
+                            ${let [_] = f.options(setting, (flatten)) {
+                                ${f.name}: <${f.ty} as ::conflaguration::Settings>::from_env_with_prefix(prefix)?,
+                            }}
+                            ${let [_] = f.options(setting, (nested)) {
+                                ${f.name}: {
+                                    let child = ${let [option] = f.options(setting, (override_prefix = $prefix:literal)) { ${option.prefix}.to_owned() }}
+                                        ${let [] = f.options(setting, (override_prefix = $prefix:literal)) {
+                                            ${let [option] = f.options(setting, (prefix = $prefix:literal)) { ::conflaguration::join_key(prefix, ${option.prefix}) }}
+                                            ${let [] = f.options(setting, (prefix = $prefix:literal)) { ::conflaguration::join_key(prefix, &stringify!(${f.name}).to_uppercase()) }}
+                                        }};
+                                    <${f.ty} as ::conflaguration::Settings>::from_env_with_prefix(&child)?
+                                },
+                            }}
+                            ${let [] = f.options(setting, (skip))
+                              let [] = f.options(setting, (nested))
+                              let [] = f.options(setting, (flatten)) {
+                                ${f.name}: {
+                                    let segment = ${let [env] = f.options(setting, (envs = $env:literal)) { ${env.env}.to_owned() }}
+                                        ${let [] = f.options(setting, (envs = $env:literal)) { stringify!(${f.name}).to_uppercase() }};
+                                    let key = ${when any { let [_] = f.options(setting, (r#override)) } { segment }}
+                                        ${when none { let [_] = f.options(setting, (r#override)) } { ::conflaguration::join_key(prefix, &segment) }};
+                                    let keys = &[key.as_str()];
+                                    ${let [opt] = f.options(setting, (default_str = $value:literal)) {
+                                        ::conflaguration::resolve_or_parse(keys, ${opt.value})?
+                                    }}
+                                    ${let [opt] = f.options(setting, (default = $value:literal))
+                                      let call = match f.ty.last_segment {
+                                          (String) => { ::conflaguration::resolve_or_parse(keys, ${opt.value})? };
+                                          _ => { ::conflaguration::resolve_or(keys, ${opt.value})? };
+                                      } { $call }}
+                                    ${let [_] = f.options(setting, (default)) {
+                                        ::conflaguration::resolve_or_else(keys, ::core::default::Default::default)?
+                                    }}
+                                    ${let [] = f.options(setting, (default))
+                                      let [] = f.options(setting, (default = $value:literal))
+                                      let [] = f.options(setting, (default_str = $value:literal)) {
+                                        ::conflaguration::resolve(keys)?
+                                    }}
+                                },
+                            }}
+                        }}
+                    })
+                }
+
+                fn override_from_env(&mut self) -> ::conflaguration::Result<()> {
+                    self.override_from_env_with_prefix(Self::PREFIX.unwrap_or(""))
+                }
+
+                fn override_from_env_with_prefix(&mut self, prefix: &str) -> ::conflaguration::Result<()> {
+                    ${for f in s.fields {
+                        ${let [_] = f.options(setting, (flatten)) {
+                            ::conflaguration::Settings::override_from_env_with_prefix(&mut self.${f.name}, prefix)?;
+                        }}
+                        ${let [_] = f.options(setting, (nested)) {
+                            {
+                                let child = ${let [option] = f.options(setting, (override_prefix = $prefix:literal)) { ${option.prefix}.to_owned() }}
+                                    ${let [] = f.options(setting, (override_prefix = $prefix:literal)) {
+                                        ${let [option] = f.options(setting, (prefix = $prefix:literal)) { ::conflaguration::join_key(prefix, ${option.prefix}) }}
+                                        ${let [] = f.options(setting, (prefix = $prefix:literal)) { ::conflaguration::join_key(prefix, &stringify!(${f.name}).to_uppercase()) }}
+                                    }};
+                                ::conflaguration::Settings::override_from_env_with_prefix(&mut self.${f.name}, &child)?;
+                            }
+                        }}
+                        ${let [] = f.options(setting, (skip))
+                          let [] = f.options(setting, (nested))
+                          let [] = f.options(setting, (flatten)) {
+                            {
+                                let segment = ${let [env] = f.options(setting, (envs = $env:literal)) { ${env.env}.to_owned() }}
+                                    ${let [] = f.options(setting, (envs = $env:literal)) { stringify!(${f.name}).to_uppercase() }};
+                                let key = ${when any { let [_] = f.options(setting, (r#override)) } { segment }}
+                                    ${when none { let [_] = f.options(setting, (r#override)) } { ::conflaguration::join_key(prefix, &segment) }};
+                                if ::std::env::var(&key).is_ok() {
+                                    self.${f.name} = ::conflaguration::resolve(&[key.as_str()])?;
+                                }
+                            }
+                        }}
+                    }}
+                    Ok(())
+                }
+            }
+        }}
+    } reads {
+        ${for opt in s.options(settings, (resolve_with = $path:literal)) { path_in_string(${opt.path}, value); }}
+        ${for f in s.fields for opt in f.options(setting, (resolve_with = $path:literal)) { path_in_string(${opt.path}, value); }}
+    };
+
+    derive() ($item:item) => {};
+}

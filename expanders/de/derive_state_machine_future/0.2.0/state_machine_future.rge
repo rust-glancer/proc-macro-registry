@@ -1,0 +1,144 @@
+macro_rules! StateMachineFuture {
+    derive() ($machine:enum_item) => {
+        ${let simple = match machine.impl_generics {
+            () => { (supported) };
+            _ => {};
+        }
+        let [_] = simple.entries(((supported)))
+        when none { for attr in machine.attrs(#[state_machine_future($($args:tt)*)])
+                    for _context in attr.args.entries((context = $context:literal)) }
+        when none { for stage in machine.variants
+                    when none { let [] = stage.fields }
+                    when none { for attr in stage.attrs(#[state_machine_future($($args:tt)*)])
+            for _option in attr.args.entries((ready)) }
+                    when none { for attr in stage.attrs(#[state_machine_future($($args:tt)*)])
+            for _option in attr.args.entries((error)) } } {
+            ${for stage in machine.variants {
+                ${let [] = stage.fields {
+                    ${machine.vis} struct ${stage.name};
+                }}
+
+                ${let [field] = stage.fields {
+                    ${machine.vis} struct ${stage.name}(pub ${field.ty});
+                }}
+
+                ${when none { for attr in stage.attrs(#[state_machine_future($($args:tt)*)])
+            for _option in attr.args.entries((ready)) }
+                  when none { for attr in stage.attrs(#[state_machine_future($($args:tt)*)])
+            for _option in attr.args.entries((error)) } {
+                    ${machine.vis} enum ${concat(After, ${stage.name})} {
+                        ${for attr in stage.attrs(#[state_machine_future($($args:tt)*)])
+                          for option in attr.args.entries((transitions($($stages:tt)*)))
+                          for next in option.stages.entries(($target:ident)) {
+                            ${next.target}(${next.target}),
+                        }}
+                    }
+
+                    ${for attr in stage.attrs(#[state_machine_future($($args:tt)*)])
+                      for option in attr.args.entries((transitions($($stages:tt)*)))
+                      for next in option.stages.entries(($target:ident)) {
+                        impl From<${next.target}> for ${concat(After, ${stage.name})} {
+                            fn from(state: ${next.target}) -> Self {
+                                Self::${next.target}(state)
+                            }
+                        }
+                    }}
+                }}
+            }}
+
+            ${machine.vis} enum ${concat(${machine.name}, States)} {
+                ${for stage in machine.variants { ${stage.name}(${stage.name}), }}
+            }
+
+            ${for stage in machine.variants {
+                impl From<${stage.name}> for ${concat(${machine.name}, States)} {
+                    fn from(state: ${stage.name}) -> Self {
+                        Self::${stage.name}(state)
+                    }
+                }
+            }}
+
+            #[must_use = "futures do nothing unless polled"]
+            ${machine.vis} struct ${concat(${machine.name}, Future)} {
+                current_state: Option<${concat(${machine.name}, States)}>,
+            }
+
+            impl ::state_machine_future::StateMachineFuture for ${machine.name} {
+                type Future = ${concat(${machine.name}, Future)};
+            }
+
+            ${for ready in machine.variants
+              for attr in ready.attrs(#[state_machine_future($($args:tt)*)])
+            for _option in attr.args.entries((ready))
+              let [item] = ready.fields
+              for error in machine.variants
+              for attr in error.attrs(#[state_machine_future($($args:tt)*)])
+            for _option in attr.args.entries((error))
+              let [err] = error.fields {
+                impl ::futures::Future for ${concat(${machine.name}, Future)} {
+                    type Item = ${item.ty};
+                    type Error = ${err.ty};
+
+                    fn poll(&mut self) -> ::futures::Poll<Self::Item, Self::Error> {
+                        unimplemented!()
+                    }
+                }
+
+                ${machine.vis} trait ${concat(Poll, ${machine.name})}: ::state_machine_future::StateMachineFuture {
+                    ${for stage in machine.variants
+                      when none { for attr in stage.attrs(#[state_machine_future($($args:tt)*)])
+            for _option in attr.args.entries((ready)) }
+                      when none { for attr in stage.attrs(#[state_machine_future($($args:tt)*)])
+            for _option in attr.args.entries((error)) }
+                      let method = match stage.name {
+                          (Begin) => { (poll_begin) };
+                          (Start) => { (poll_start) };
+                          (Idle) => { (poll_idle) };
+                          (Pending) => { (poll_pending) };
+                          (Running) => { (poll_running) };
+                          (Waiting) => { (poll_waiting) };
+                          (Connecting) => { (poll_connecting) };
+                          (Reading) => { (poll_reading) };
+                          (Writing) => { (poll_writing) };
+                          _ => {};
+                      }
+                      let [poll] = method.entries((($name:ident))) {
+                        fn ${poll.name}<'smf_poll_state, 'smf_poll_context>(
+                            _: &'smf_poll_state mut ::state_machine_future::RentToOwn<'smf_poll_state, ${stage.name}>
+                        ) -> ::futures::Poll<${concat(After, ${stage.name})}, ${err.ty}>;
+                    }}
+                }
+            }}
+
+            impl ${machine.name} {
+                ${for stage in machine.variants
+                  for attr in stage.attrs(#[state_machine_future($($args:tt)*)])
+            for _option in attr.args.entries((start))
+                  let [] = stage.fields {
+                    ${machine.vis} fn start() -> ${concat(${machine.name}, Future)} {
+                        ${concat(${machine.name}, Future)} {
+                            current_state: Some(${concat(${machine.name}, States)}::${stage.name}(${stage.name})),
+                        }
+                    }
+                }}
+
+                ${machine.vis} fn start_in<STATE: Into<${concat(${machine.name}, States)}>>(state: STATE) -> ${concat(${machine.name}, Future)} {
+                    ${concat(${machine.name}, Future)} { current_state: Some(state.into()) }
+                }
+            }
+        }}
+    } reads {
+        ${for attr in machine.attrs(#[state_machine_future($($args:tt)*)])
+          for opt in attr.args.entries((context = $context:literal)) {
+              note(${opt.head}, context);
+              path_in_string(${opt.context}, type);
+          }}
+        ${for stage in machine.variants
+          for attr in stage.attrs(#[state_machine_future($($args:tt)*)]) {
+              ${for opt in attr.args.entries((start)) { note(${opt.head}, start); }}
+              ${for opt in attr.args.entries((ready)) { note(${opt.head}, ready); }}
+              ${for opt in attr.args.entries((error)) { note(${opt.head}, error); }}
+              ${for opt in attr.args.entries((transitions($($states:tt)*))) { note(${opt.head}, transitions); }}
+          }}
+    };
+}

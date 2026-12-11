@@ -1,0 +1,102 @@
+version = "0.13.0"
+
+[[case]]
+export = "EffectData"
+name = "named types use fieldwise equality and hashing and acquire their generic data bounds"
+input = "struct Entry<T> { id: u32, value: T }"
+contains = ["impl<T:::core::hash::Hash+::core::cmp::Eq+::core::cmp::PartialEq>::core::cmp::PartialEqforEntry<T>", "true&&self.id==other.id&&self.value==other.value", "::core::hash::Hash::hash(&self.value,state)"]
+
+[[case]]
+export = "effect_tagged"
+name = "the tag adds a public field, the named constant and the trait implementation"
+args = '"user-id"'
+input = "pub struct User { pub value: u32 }"
+contains = ["pubstructUser{pub_tag:&'staticstr,pubvalue:u32,}", "impl::id_effect::match_::HasTagforUser", "EFFECT_TAGGED_TAG:&'staticstr=\"user-id\""]
+notes = ['tag "user-id"']
+
+[[case]]
+export = "ProviderSpec"
+name = "the service drives the layer type, and constructor and release remain expressions"
+input = "#[provides(Clock, with = build, release = cleanup)] struct ClockLive;"
+contains = ["implClockLive", "pubfnlayer<E:::core::marker::Send+'static>()", "::id_effect::Layer<::id_effect::HCons<Clock,::id_effect::HNil>,E>"]
+reads = ["ty Clock", "expr build", "expr cleanup"]
+
+[[case]]
+export = "ProviderSpec"
+name = "a bare service is a valid source type"
+input = "#[provides(Clock)] struct ClockLive;"
+contains = ["::id_effect::HCons<Clock,::id_effect::HNil>"]
+reads = ["ty Clock"]
+
+[[case]]
+export = "match_effect"
+name = "unit, tuple and record patterns are made exhaustive via the enum path"
+input = "Color, next(), { Red => 1, Blue(value) => value, Rgb { red, .. } => red }"
+contains = ["match(next())", "Color::Red=>1", "Color::Blue(value)=>value", "Color::Rgb{red,..}=>red"]
+
+[[case]]
+export = "effect"
+name = "typed environments bind through their effect context"
+input = "|env: &Environment| { env.value }"
+contains = ["::id_effect::Effect::<_,_,Environment>::from_ctx", "letenv=::id_effect::Ctx::env(&context)", "env.value"]
+
+[[case]]
+export = "effect_local"
+name = "plain local effects keep the compiler-visible async body"
+input = "{ value }"
+contains = ["::id_effect::LocalEffect::<_,_,_>::from_ctx", "asyncmove", "::core::result::Result::Ok({value})"]
+
+[[case]]
+export = "caps"
+name = "capabilities become a nested environment type in input order"
+position = "type"
+input = "Clock, crate::Db, Cache<u32>"
+contains = ["::id_effect::HCons<Clock,::id_effect::HCons<crate::Db,::id_effect::HCons<Cache<u32>,::id_effect::HNil>>>"]
+
+[[case]]
+export = "Optics"
+name = "optional fields receive a lens and optional focus while skipped fields do not"
+input = "struct User { name: String, favorite: Option<u32>, #[optics(skip)] cache: bool }"
+contains = ["pubfnname_lens()->::id_effect_optics::Lens<Self,String>", "pubfnfavorite_lens()->::id_effect_optics::Lens<Self,Option<u32>>", "pubfnfavorite_optional()->::id_effect_optics::Optional<Self,u32>"]
+excludes = ["cache_lens"]
+
+[[case]]
+export = "Fsm"
+name = "fieldless transitions qualify bare event variants and preserve explicit paths"
+input = "#[fsm(event = DoorEvent, initial = Closed)] enum Door { #[fsm(on(Open => Opened))] Closed, #[fsm(on(DoorEvent::Close => Closed))] Opened }"
+contains = ["impl::id_effect_fsm::FsmforDoor", "typeEvent=DoorEvent", "fninitial()->Self{Self::Closed}", ".on(Self::Closed,DoorEvent::Open,Self::Opened).on(Self::Opened,DoorEvent::Close,Self::Closed)"]
+
+[[case]]
+export = "Schema"
+name = "the schema is typed over the named struct and JSON-shaped input"
+input = '#[derive(Clone)] struct Todo { #[schema("title_text")] title: String }'
+contains = ["pubfnschema()->::id_effect::schema::Schema<Self,::id_effect::schema::Unknown,()>", "impl::id_effect::schema::HasSchemaforTodo", "typeI=::id_effect::schema::Unknown"]
+notes = ['rename "title_text"']
+
+[[case]]
+export = "FromRow"
+name = "typed row copies respect rename, default and flatten modes"
+input = '#[from_row(crate = crate::sql)] struct Row { #[from_row(rename = "user_name", default)] name: String, #[from_row(flatten)] audit: Audit, #[schema("row_id")] id: i64 }'
+contains = ["implcrate::sql::FromRowforRow", 'get_or_default::<String>(row,"user_name")?', "<Auditascrate::sql::FromRow>::from_row(row)?", 'row.get::<i64>("row_id")?']
+notes = ["column rename", "default default", "flatten flatten"]
+
+[[case]]
+export = "FromRow"
+name = "schema mode decodes the whole row through HasSchema"
+input = "#[from_row(schema)] struct Row { id: u32 }"
+contains = ["::id_effect_sql::from_row::from_row_with_schema::<Self>(row)"]
+notes = ["schema schema"]
+
+[[case]]
+export = "Entity"
+name = "the explicitly named table has its written id type and accessor"
+input = '#[entity(table = "entries")] struct Entry { #[entity(id)] id: i64, name: String }'
+contains = ["impl::id_effect_sql::repository::EntityforEntry", "typeId=i64", "TABLE:&'staticstr=\"entries\"", "fnid(&self)->Self::Id{::core::clone::Clone::clone(&self.id)}"]
+notes = ["table table", "id id"]
+
+[[case]]
+export = "distributed_behavior"
+name = "the struct keeps its fields and gains typed registry registration"
+args = '"counter"'
+input = "pub struct Counter { value: u64 }"
+contains = ["pubstructCounter{value:u64}", "BEHAVIOR_NAME:&'staticstr=\"counter\"", "fnregister_behavior(registry:&mutid_effect_node::BehaviorRegistry)", "registry.register::<Self>(Self::BEHAVIOR_NAME)"]

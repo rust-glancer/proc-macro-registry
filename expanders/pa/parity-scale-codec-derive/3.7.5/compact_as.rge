@@ -1,0 +1,60 @@
+macro_rules! CompactAs {
+    derive() ($e:enum_item) => {};
+    derive() ($d:struct_or_enum) => {
+        ${
+          let override_path = match d.name {
+              _ => {
+                  ${for opt in d.attrs(#[codec(crate = $path:path)]) { (${opt.path}), }}
+              };
+          }
+          let runtime = match override_path {
+              () => { (::parity_scale_codec) };
+              (($path:path),) => { ($path) };
+              _ => {};
+          }
+          let [c] = runtime.entries((($path:path)))
+          let infer = match d.impl_generics {
+              () => { no_types };
+              (<$($l:lifetime),+ $(,)?>) => { no_types };
+              (<$(const $n:ident : $ty:ty),+ $(,)?>) => { no_types };
+              _ => {};
+          }
+          let [_] = infer.entries((no_types))
+          let bounds = match d.name { _ => { ${d.where_clause} }; }
+          let candidates = match d.name {
+              _ => {
+                  ${for f in d.fields let [] = f.options(codec, (skip)) {
+                      (${f.ty}),
+                  }}
+              };
+          }
+          let [inner] = candidates.entries((($ty:ty)))
+          {
+              impl ${d.impl_generics} ${c.path}::CompactAs for ${d.name}${d.type_generics} ${bounds} {
+                  type As = ${inner.ty};
+
+                  fn encode_as(&self) -> &Self::As { unimplemented!() }
+
+                  fn decode_from(value: Self::As) -> ::core::result::Result<Self, ${c.path}::Error> {
+                      unimplemented!()
+                  }
+              }
+
+              impl ${d.impl_generics} ::core::convert::From<${c.path}::Compact<${d.name}${d.type_generics}>>
+                  for ${d.name}${d.type_generics} ${bounds} {
+                  fn from(value: ${c.path}::Compact<${d.name}${d.type_generics}>) -> Self {
+                      unimplemented!()
+                  }
+              }
+          }}
+    } reads {
+        ${for opt in d.attrs(#[codec($keyword:ident = $path:path)])
+          for name in opt.keyword.entries((crate)) {
+              ty(${opt.path});
+              note(${name.head}, crate_path);
+          }}
+        ${for f in d.fields
+          for attr in f.attrs(#[codec($($args:tt)*)])
+          for opt in attr.args.entries((skip)) { note(${opt.head}, skip); }}
+    };
+}

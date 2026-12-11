@@ -1,0 +1,79 @@
+version = "0.2.0"
+
+[[case]]
+export = "SerializeIndexed"
+name = "explicit field indexes use the declared offset"
+input = '''
+#[serde_indexed(offset = 4)]
+struct Record {
+    #[serde(index = 1)]
+    pub value: u16,
+    #[serde(skip)]
+    pub temp: bool,
+}
+'''
+contains = [
+    "impl::serde::SerializeforRecord",
+    "letoffset:usize=4",
+    "serialize_entry(&(offset+1),&self.value)?",
+]
+excludes = ["&self.temp"]
+notes = ["offset offset", "index index", "skip skip"]
+
+[[case]]
+export = "SerializeIndexed"
+name = "auto-indexed fields retain order and skip(no_increment) leaves no slot"
+input = '''
+#[serde(auto_index, offset = 13)]
+struct Record {
+    pub first: u16,
+    #[serde(skip(no_increment))]
+    pub temp: bool,
+    pub second: u16,
+}
+'''
+contains = [
+    "map.serialize_entry(&index,&self.first)?;index+=1;map.serialize_entry(&index,&self.second)?",
+    "letoffset:usize=13",
+]
+excludes = ["&self.temp"]
+notes = ["auto_index auto_index", "offset offset", "skip_no_increment skip"]
+
+[[case]]
+export = "SerializeIndexed"
+name = "predicate and serialization functions retain navigation from strings"
+input = '''
+#[serde(auto_index)]
+struct Record {
+    #[serde(skip_serializing_if = "Option::is_none", serialize_with = "codec::write")]
+    value: Option<String>,
+}
+'''
+contains = ["impl::serde::SerializeforRecord", "fnserialize<S:::serde::Serializer>"]
+notes = ["auto_index auto_index", "serialize_with serialize_with", "skip_serializing_if skip_serializing_if"]
+reads = ['value "codec::write"', 'value "Option::is_none"']
+
+[[case]]
+export = "DeserializeIndexed"
+name = "borrowed and generic fields supply lifetime and serde bounds"
+input = '''
+#[serde(auto_index)]
+struct Borrowed<'src, T> {
+    #[serde(with = "codec")]
+    label: &'src str,
+    #[serde(deserialize_with = "codec::read")]
+    value: T,
+}
+'''
+contains = [
+    "impl<'de:'src,'src,T:::serde::Deserialize<'de>>::serde::Deserialize<'de>forBorrowed<'src,T>",
+    "fndeserialize<D:::serde::Deserializer<'de>>",
+]
+notes = ["auto_index auto_index", "with with", "deserialize_with deserialize_with"]
+reads = ['module "codec"', 'value "codec::read"']
+
+[[case]]
+export = "DeserializeIndexed"
+name = "an unindexed field without auto-indexing withholds the impl"
+input = "struct Missing { value: u16 }"
+excludes = ["::serde::Deserialize"]

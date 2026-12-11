@@ -1,0 +1,85 @@
+macro_rules! Merge {
+    derive() ($item:named_struct) => {
+        impl ${item.impl_generics} ::merge2::Merge for ${item.name}${item.type_generics} ${item.where_clause} {
+            fn merge(&mut self, other: &mut Self) {
+                ${for field in item.fields
+                  let [] = field.options(merge, (skip)) {
+                      ${for opt in field.options(merge, (strategy = $strategy:path)) {
+                          ${opt.strategy}(&mut self.${field.name}, &mut other.${field.name});
+                      }}
+                      ${let [] = field.options(merge, (strategy = $strategy:path)) {
+                          ${for opt in item.options(merge, (strategy = $strategy:path)) {
+                              ${opt.strategy}(&mut self.${field.name}, &mut other.${field.name});
+                          }}
+                          ${let [] = item.options(merge, (strategy = $strategy:path)) {
+                              ::merge2::Merge::merge(&mut self.${field.name}, &mut other.${field.name});
+                          }}
+                      }}
+                }}
+            }
+        }
+    } reads {
+        ${for opt in item.options(merge, ($key:ident = $strategy:path))
+          let detail = match opt.key {
+              (strategy) => { note(${opt.key}, strategy); expr(${opt.strategy}); };
+              _ => {};
+          } { $detail }}
+        ${for field in item.fields
+          for opt in field.options(merge, ($key:ident = $strategy:path))
+          let detail = match opt.key {
+              (strategy) => { note(${opt.key}, strategy); expr(${opt.strategy}); };
+              _ => {};
+          } { $detail }}
+        ${for field in item.fields
+          for opt in field.options(merge, ($key:ident))
+          let detail = match opt.key {
+              (skip) => { note(${opt.key}, skip); };
+              _ => {};
+          } { $detail }}
+    };
+
+    derive() ($item:tuple_struct) => {
+        impl ${item.impl_generics} ::merge2::Merge for ${item.name}${item.type_generics} ${item.where_clause} {
+            fn merge(&mut self, other: &mut Self) {
+                ${let [field] = item.fields
+                  let [] = field.options(merge, (skip)) {
+                      ${for option in field.options(merge, (strategy = $strategy:path)) {
+                          ${option.strategy}(&mut self.0, &mut other.0);
+                      }}
+                      ${let [] = field.options(merge, (strategy = $strategy:path)) {
+                          ${for option in item.options(merge, (strategy = $strategy:path)) {
+                              ${option.strategy}(&mut self.0, &mut other.0);
+                          }}
+                          ${let [] = item.options(merge, (strategy = $strategy:path)) {
+                              ::merge2::Merge::merge(&mut self.0, &mut other.0);
+                          }}
+                      }}
+                }}
+                ${when none { let [_] = item.fields }
+                  when any { for _ in item.fields } {
+                      unimplemented!()
+                  }}
+            }
+        }
+    } reads {
+        ${for attr in item.attrs(#[merge($($options:tt)*)])
+          for option in attr.options.entries((strategy = $strategy:path)) {
+              note(${option.head}, strategy);
+              expr(${option.strategy});
+          }}
+        ${for field in item.fields
+          for attr in field.attrs(#[merge($($options:tt)*)])
+          for option in attr.options.entries((strategy = $strategy:path), (skip))
+          let help = match option.head {
+              (strategy) => { note(${option.head}, strategy); expr(${option.strategy}); };
+              (skip) => { note(${option.head}, skip); };
+              _ => {};
+          } { $help }}
+    };
+
+    derive() ($item:unit_struct) => {
+        impl ::merge2::Merge for ${item.name} {
+            fn merge(&mut self, _other: &mut Self) {}
+        }
+    };
+}

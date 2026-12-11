@@ -1,0 +1,85 @@
+macro_rules! ConfigDeserialize {
+    derive() ($s:named_struct) => {
+        ${let [] = s.impl_generics.entries(($($generic:tt)+))
+          let visitor = match s.name { _ => { ${concat(${s.name}, Visitor)} }; } {
+            #[derive(Default)]
+            struct $visitor;
+
+            impl<'de> ::serde::de::Visitor<'de> for $visitor {
+                type Value = ${s.name};
+
+                fn expecting(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+                    formatter.write_str("a mapping")
+                }
+
+                fn visit_map<M>(self, mut map: M) -> Result<Self::Value, M::Error>
+                where M: ::serde::de::MapAccess<'de> {
+                    let mut config = Self::Value::default();
+                    let mut unused = ::toml::Table::new();
+                    while let Some((key, value)) = map.next_entry::<String, ::toml::Value>()? {
+                        match key.as_str() {
+                            ${for f in s.fields
+                              let [] = f.options(config, (skip))
+                              let [] = f.options(config, (flatten)) {
+                                stringify!(${f.name}) ${for opt in f.options(config, (alias = $alias:literal)) { | ${opt.alias} }} => {
+                                    ${let option = match f.ty.last_segment {
+                                      (Option<$inner:ty>) => {
+                                          if value.as_str().is_some_and(|s| s.eq_ignore_ascii_case("none")) {
+                                              config.${f.name} = None;
+                                              continue;
+                                          }
+                                      };
+                                      _ => {};
+                                    } { $option }}
+                                    if let Ok(value) = ::serde::Deserialize::deserialize(value) {
+                                        config.${f.name} = value;
+                                    }
+                                }
+                            }}
+                            _ => { unused.insert(key, value); }
+                        }
+                    }
+
+                    ${for f in s.fields let [_] = f.options(config, (flatten)) {
+                        config.${f.name} = ::serde::Deserialize::deserialize(unused).unwrap_or_default();
+                    }}
+                    Ok(config)
+                }
+            }
+
+            impl<'de> ::serde::Deserialize<'de> for ${s.name} {
+                fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+                where D: ::serde::Deserializer<'de> {
+                    deserializer.deserialize_map($visitor)
+                }
+            }
+
+
+            impl ::larashell_config::SerdeReplace for ${s.name} {
+                fn replace(&mut self, value: ::toml::Value) -> Result<(), Box<dyn ::std::error::Error>> {
+                    if let Some(table) = value.as_table() {
+                        for (field, next_value) in table {
+                            match field.as_str() {
+                                ${for f in s.fields let [] = f.options(config, (flatten)) {
+                                    stringify!(${f.name}) ${for opt in f.options(config, (alias = $alias:literal)) { | ${opt.alias} }} => {
+                                        ::larashell_config::SerdeReplace::replace(&mut self.${f.name}, next_value.clone())?;
+                                    }
+                                }}
+                                ${for f in s.fields let [_] = f.options(config, (flatten)) {
+                                    _ => ::larashell_config::SerdeReplace::replace(&mut self.${f.name}, value.clone())?,
+                                }}
+                                ${when none { for f in s.fields for opt in f.options(config, (flatten)) } {
+                                    _ => return Err(format!("Field {} does not exist", field).into()),
+                                }}
+                            }
+                        }
+                    } else {
+                        *self = ::serde::Deserialize::deserialize(value)?;
+                    }
+                    Ok(())
+                }
+            }
+
+        }}
+    };
+}

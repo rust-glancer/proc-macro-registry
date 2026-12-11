@@ -1,0 +1,40 @@
+macro_rules! event {
+    attr($($args:tt)*) ($f:fn_item) => {
+        ${let handler = match args {
+              (fetch $(,)?) => { (_worker_fetch _fetch_glue fetch ::worker::worker_sys::web_sys::Request; ::worker::worker_sys::Context) };
+              (fetch, respond_with_errors $(,)?) => { (_worker_fetch _fetch_glue fetch ::worker::worker_sys::web_sys::Request; ::worker::worker_sys::Context) };
+              (respond_with_errors, fetch $(,)?) => { (_worker_fetch _fetch_glue fetch ::worker::worker_sys::web_sys::Request; ::worker::worker_sys::Context) };
+              (scheduled $(,)?) => { (_worker_scheduled _scheduled_glue scheduled ::worker::worker_sys::ScheduledEvent; ::worker::worker_sys::ScheduleContext) };
+              _ => {};
+          }
+          let output = match handler {
+              () => { $f };
+              _ => {
+                  ${let [route] = handler.entries((($module:ident $suffix:ident $name:ident $request:ty; $context:ty)))
+                    let expanded = match f {
+                        ($(#[$attr:meta])* $vis:vis async fn $name:ident($req:ident: $req_ty:ty, $env:ident: $env_ty:ty, $ctx:ident: $ctx_ty:ty $(,)?) $(-> $ret:ty)? $body:block) => {
+                            ${f.outer_attrs}
+                            $vis async fn ${concat($name, ${route.suffix})}($req: $req_ty, $env: $env_ty, $ctx: $ctx_ty)
+                                ${let output = match ret { ($ty:ty) => { -> $ty }; _ => {}; } { $output }}
+                            $body
+
+                            mod ${route.module} {
+                                pub async fn ${route.name}(
+                                    request: ${route.request},
+                                    env: ::worker::Env,
+                                    context: ${route.context},
+                                ) -> ::std::result::Result<::worker::wasm_bindgen::JsValue, ::worker::wasm_bindgen::JsValue> {
+                                    unimplemented!()
+                                }
+                            }
+                        };
+                        _ => { $f };
+                    } { $expanded }}
+              };
+          } { $output }}
+    } reads {
+        ${for opt in args.entries((fetch)) { note(${opt.head}, event_fetch); }}
+        ${for opt in args.entries((scheduled)) { note(${opt.head}, event_scheduled); }}
+        ${for opt in args.entries((respond_with_errors)) { note(${opt.head}, respond_with_errors); }}
+    };
+}

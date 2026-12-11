@@ -1,0 +1,73 @@
+macro_rules! Decode {
+    derive() ($item:struct_or_enum) => {
+        ${let shapes = match item.impl_generics {
+              () => { ()() };
+              (<$lt:lifetime>) => { (<$lt>)(where '__de: $lt) };
+              _ => {};
+          }
+          let [params] = shapes.entries((($($generics:tt)*)($($constraint:tt)*)))
+          when none { for opt in item.options(bitcode, (crate = $value:literal)) }
+          let generics = match params.generics {
+              () => { (<'__de>) };
+              (<$lt:lifetime>) => { (<$lt, '__de>) };
+              _ => {};
+          }
+          let [impl_params] = generics.entries((($($values:tt)*)))
+          let extra_bounds = match params.constraint {
+              (where $($new:tt)*) => { $new };
+              _ => {};
+          }
+          let clause = match item.where_clause {
+              () => { ${params.constraint} };
+              (where $($written:tt)*) => {
+                  ${let extra = match extra_bounds {
+                        () => {};
+                        _ => { $extra_bounds, };
+                    } { where $extra $written }}
+              };
+              _ => {};
+          }
+          let decoder = match item.name { _ => { ${concat(${item.name}, Decoder)} }; }
+          {
+              const _: () = {
+                  impl ${impl_params.values} bitcode::__private::Decode<'__de>
+                      for ${item.name} ${item.type_generics} $clause
+                  {
+                      type Decoder = $decoder<'__de>;
+                  }
+
+                  #[derive(Default)]
+                  pub struct $decoder<'__de> {
+                      _lifetime: ::core::marker::PhantomData<&'__de ()>,
+                  }
+
+                  impl<'__de> bitcode::__private::View<'__de> for $decoder<'__de> {
+                      fn populate(&mut self, input: &mut &'__de [u8], length: usize) -> bitcode::__private::Result<()> {
+                          ::core::unimplemented!()
+                      }
+                  }
+
+                  impl ${impl_params.values} bitcode::__private::Decoder<'__de, ${item.name} ${item.type_generics}>
+                      for $decoder<'__de> $clause
+                  {
+                      fn decode_in_place(&mut self, out: &mut ::core::mem::MaybeUninit<${item.name} ${item.type_generics}>) {
+                          ::core::unimplemented!()
+                      }
+                  }
+              };
+          }}
+    } reads {
+        ${for attr in item.attrs(#[bitcode($($options:tt)*)])
+          for opt in attr.options.entries((crate = $value:literal))
+          { note(${opt.head}, crate); path_in_string(${opt.value}, module); }}
+
+        ${for field in item.all_fields
+          for attr in field.attrs(#[bitcode($($options:tt)*)])
+          for opt in attr.options.entries((skip), (bound_type = $value:literal))
+          let hint = match opt.head {
+              (skip) => { note(${opt.head}, skip); };
+              (bound_type) => { note(${opt.head}, bound_type); path_in_string(${opt.value}, type); };
+              _ => {};
+          } { $hint }}
+    };
+}

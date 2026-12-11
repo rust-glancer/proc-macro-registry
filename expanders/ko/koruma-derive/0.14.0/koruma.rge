@@ -1,0 +1,61 @@
+macro_rules! Koruma {
+    derive() ($s:named_struct) => {
+        ${let supported = match s.impl_generics { () => { yes }; _ => {}; }
+          let [_] = supported.entries((yes))
+          let error = match s.name { _ => { ${concat(${s.name}, KorumaValidationError)} }; }
+          {
+              #[derive(Debug, Default)]
+              pub struct $error {}
+
+              impl ::koruma::ValidationError for $error {
+                  fn is_empty(&self) -> bool { unimplemented!() }
+              }
+
+              impl ::koruma::ValidationIssues for $error {
+                  fn issues(&self) -> ::std::vec::Vec<::koruma::ValidationIssue> { unimplemented!() }
+              }
+
+              impl ${s.name} {
+                  pub fn validate(&self) -> Result<(), $error> { unimplemented!() }
+
+                  ${when any { for opt in s.options(koruma, (try_new)) } {
+                      pub fn try_new(${for f in s.fields sep(,) { ${f.name}: ${f.ty} }})
+                          -> Result<Self, $error>
+                      {
+                          let instance = Self { ${for f in s.fields { ${f.name}, }} };
+                          instance.validate()?;
+                          Ok(instance)
+                      }
+                  }}
+              }
+
+              impl ::koruma::ValidateExt for ${s.name} {
+                  type Error = $error;
+
+                  fn validate(&self) -> Result<(), Self::Error> { Self::validate(self) }
+              }
+
+              impl ::koruma::__private::KorumaWasDerived for ${s.name} {}
+
+              ${when any { for opt in s.options(koruma, (try_from)) }
+                let fields = match s.name { _ => { ${for f in s.fields { (${f.name}: ${f.ty}), }} }; }
+                let [field] = fields.entries((($name:ident : $ty:ty)))
+                {
+                    impl TryFrom<${field.ty}> for ${s.name} {
+                        type Error = $error;
+
+                        fn try_from(value: ${field.ty}) -> Result<Self, Self::Error> {
+                            let instance = Self { ${field.name}: value };
+                            instance.validate()?;
+                            Ok(instance)
+                        }
+                    }
+                }}
+          }}
+    } reads {
+        ${for attr in s.attrs(#[koruma($($args:tt)*)]) {
+            ${for opt in attr.args.entries((try_new)) { note(${opt.head}, try_new); }}
+            ${for opt in attr.args.entries((try_from)) { note(${opt.head}, try_from); }}
+        }}
+    };
+}

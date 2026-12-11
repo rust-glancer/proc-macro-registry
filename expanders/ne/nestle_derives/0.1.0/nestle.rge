@@ -1,0 +1,65 @@
+macro_rules! Nestle {
+    derive() ($s:named_struct) => {
+        ${let [width] = s.options(nestle, ($key:ident = $width:literal))
+          let [_] = width.key.entries((width))
+          when any { for field in s.fields }
+          {
+              impl ${s.impl_generics} ::nestle::core::Nestle for ${s.name}${s.type_generics}${s.where_clause} {
+                  const WIDTH: u8 = ${width.width};
+                  const TYPE_NAME: &'static str = ::core::stringify!(${s.name});
+
+                  fn decode_from(id: i64, offset: &mut u8) -> Result<Self, ::nestle::core::error::DecodeError> {
+                      ::nestle::core::check_i64_width(Self::TYPE_NAME, Self::WIDTH, *offset)?;
+                      Ok(Self {
+                          ${for field in s.fields {
+                              ${field.name}: <${field.ty} as ::nestle::core::Nestle>::decode_from(id, offset)?,
+                          }}
+                      })
+                  }
+
+                  fn encode_into(&self, id: &mut i64, mut offset: u8) -> Result<(), ::nestle::core::error::EncodeError> {
+                      ::nestle::core::check_i64_width(Self::TYPE_NAME, Self::WIDTH, offset)?;
+                      ${for field in s.fields {
+                          <${field.ty} as ::nestle::core::Nestle>::encode_into(&self.${field.name}, id, offset)?;
+                          offset += <${field.ty} as ::nestle::core::Nestle>::WIDTH;
+                      }}
+                      Ok(())
+                  }
+              }
+          }}
+    } reads {
+        ${for width in s.options(nestle, ($key:ident = $value:literal))
+          for name in width.key.entries((width))
+          { note(${name.head}, width); }}
+    };
+
+    derive() (
+        #[nestle(width = $width:literal)]
+        $(#[$attrs:meta])* $vis:vis struct $name:ident(
+            $($(#[$field_attr:meta])* $field_vis:vis $ty:ty),+ $(,)?
+        );
+    ) => {
+        impl ::nestle::core::Nestle for $name {
+            const WIDTH: u8 = $width;
+            const TYPE_NAME: &'static str = ::core::stringify!($name);
+
+            fn decode_from(id: i64, offset: &mut u8) -> Result<Self, ::nestle::core::error::DecodeError> {
+                ::nestle::core::check_i64_width(Self::TYPE_NAME, Self::WIDTH, *offset)?;
+                Ok(Self(
+                    $(<$ty as ::nestle::core::Nestle>::decode_from(id, offset)?,)+
+                ))
+            }
+
+            fn encode_into(&self, id: &mut i64, mut offset: u8) -> Result<(), ::nestle::core::error::EncodeError> {
+                ::nestle::core::check_i64_width(Self::TYPE_NAME, Self::WIDTH, offset)?;
+                $(
+                    <$ty as ::nestle::core::Nestle>::encode_into(&self.${index()}, id, offset)?;
+                    offset += <$ty as ::nestle::core::Nestle>::WIDTH;
+                )+
+                Ok(())
+            }
+        }
+    } reads {
+        note($width, width);
+    };
+}

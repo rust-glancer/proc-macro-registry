@@ -1,0 +1,188 @@
+macro_rules! Fmt {
+    derive() ($s:named_struct) => {
+        ${let modes = match s { _ => { Debug, Display }; }
+          for mode in modes.entries(($name:ident))
+          let formats = match s {
+              _ => {
+                  ${for a in s.attrs(#[$helper:ident($format:literal)])
+                    let supported = match a.helper {
+                        (fmt) => { yes };
+                        (debug) => { ${let [] = mode.name.entries((Display)) { yes }} };
+                        (display) => { ${let [] = mode.name.entries((Debug)) { yes }} };
+                        _ => {};
+                    }
+                    let [_] = supported.entries((yes)) { format(${a.format}), }}
+              };
+          }
+          {
+            impl ${s.impl_generics} ::core::fmt::${mode.name} for ${s.name}${s.type_generics} ${s.where_clause} {
+                fn fmt(&self, out: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+                    let Self { ${for f in s.fields sep(,) { ${f.name} }} } = self;
+                    ${let [opt] = formats.entries((format($text:literal))) {
+                        ::core::write!(out, ${opt.text})
+                    }}
+                    ${let [] = formats.entries((format($text:literal))) {
+                        use ::fmt_derive::_rt;
+                        use _rt::Replacement;
+
+                        let mut writer = out.debug_struct(stringify!(${s.name}));
+                        ${for f in s.fields
+                          let ignored = match f {
+                              _ => {
+                                  ${when any { for _ in f.attrs(#[fmt(ignore)]) } { yes, }}
+                                  ${let [] = mode.name.entries((Display)) when any { for _ in f.attrs(#[debug(ignore)]) } { yes, }}
+                                  ${let [] = mode.name.entries((Debug)) when any { for _ in f.attrs(#[display(ignore)]) } { yes, }}
+                              };
+                          }
+                          let [] = ignored.entries((yes))
+                          let formats = match f {
+                              _ => {
+                                  ${for a in f.attrs(#[$helper:ident($format:literal)])
+                                    let supported = match a.helper {
+                                        (fmt) => { yes };
+                                        (debug) => { ${let [] = mode.name.entries((Display)) { yes }} };
+                                        (display) => { ${let [] = mode.name.entries((Debug)) { yes }} };
+                                        _ => {};
+                                    }
+                                    let [_] = supported.entries((yes)) { format(${a.format}), }}
+                              };
+                          }
+                          {
+                            ${let [] = formats.entries((format($text:literal))) {
+                                _rt::${concat(${mode.name}, OrReplacement)}::<${f.ty}>(&${f.name})
+                                    .struct_field(stringify!(${f.name}), concat!("<", stringify!(${f.ty}), ">"), &mut writer);
+                            }}
+                            ${let [opt] = formats.entries((format($text:literal))) {
+                                writer.field(stringify!(${f.name}), &_rt::DebugDisplay(&::core::format_args!(${opt.text})));
+                            }}
+                        }}
+                        writer.finish()
+                    }}
+                }
+            }
+        }}
+    };
+
+    derive() ($s:unit_struct) => {
+        ${let modes = match s { _ => { Debug, Display }; }
+          for mode in modes.entries(($name:ident))
+          let formats = match s {
+              _ => {
+                  ${for a in s.attrs(#[$helper:ident($format:literal)])
+                    let supported = match a.helper {
+                        (fmt) => { yes };
+                        (debug) => { ${let [] = mode.name.entries((Display)) { yes }} };
+                        (display) => { ${let [] = mode.name.entries((Debug)) { yes }} };
+                        _ => {};
+                    }
+                    let [_] = supported.entries((yes)) { format(${a.format}), }}
+              };
+          }
+          {
+            impl ::core::fmt::${mode.name} for ${s.name} {
+                fn fmt(&self, out: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+                    ${let [opt] = formats.entries((format($text:literal))) { ::core::write!(out, ${opt.text}) }}
+                    ${let [] = formats.entries((format($text:literal))) { out.debug_struct(stringify!(${s.name})).finish() }}
+                }
+            }
+        }}
+    };
+
+    derive() ($e:enum_item) => {
+        ${let modes = match e { _ => { Debug, Display }; }
+          for mode in modes.entries(($name:ident))
+          let formats = match e {
+              _ => {
+                  ${for a in e.attrs(#[$helper:ident($format:literal)])
+                    let supported = match a.helper {
+                        (fmt) => { yes };
+                        (debug) => { ${let [] = mode.name.entries((Display)) { yes }} };
+                        (display) => { ${let [] = mode.name.entries((Debug)) { yes }} };
+                        _ => {};
+                    }
+                    let [_] = supported.entries((yes)) { format(${a.format}), }}
+              };
+          }
+          {
+            impl ${e.impl_generics} ::core::fmt::${mode.name} for ${e.name}${e.type_generics} ${e.where_clause} {
+                fn fmt(&self, out: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+                    ${let [opt] = formats.entries((format($text:literal))) { ::core::write!(out, ${opt.text}) }}
+                    ${let [] = formats.entries((format($text:literal))) {
+                        match self {
+                            ${for v in e.variants
+                              let variant = match v {
+                                  ($(#[$a:meta])* $name:ident { $($fields:tt)* } $(= $disc:expr)?) => {
+                                      named((Self::$name { ${for f in v.fields sep(,) { ${f.name} }} }))
+                                  };
+                                  ($(#[$a:meta])* $name:ident ($($fields:tt)*) $(= $disc:expr)?) => {
+                                      tuple((Self::$name(..)))
+                                  };
+                                  _ => { unit((Self::${v.name})) };
+                              }
+                              let [record] = variant.entries(($shape:ident(($($pat:tt)*))))
+                              let formats = match v {
+                                  _ => {
+                                      ${for a in v.attrs(#[$helper:ident($format:literal)])
+                                        let supported = match a.helper {
+                                            (fmt) => { yes };
+                                            (debug) => { ${let [] = mode.name.entries((Display)) { yes }} };
+                                            (display) => { ${let [] = mode.name.entries((Debug)) { yes }} };
+                                            _ => {};
+                                        }
+                                        let [_] = supported.entries((yes)) { format(${a.format}), }}
+                                  };
+                              }
+                              let default = match record.shape {
+                                  (named) => {
+                                      use ::fmt_derive::_rt;
+                                      use _rt::Replacement;
+
+                                      let mut writer = out.debug_struct(stringify!(${v.name}));
+                                      ${for f in v.fields
+                                        let ignored = match f {
+                                            _ => {
+                                                ${when any { for _ in f.attrs(#[fmt(ignore)]) } { yes, }}
+                                                ${let [] = mode.name.entries((Display)) when any { for _ in f.attrs(#[debug(ignore)]) } { yes, }}
+                                                ${let [] = mode.name.entries((Debug)) when any { for _ in f.attrs(#[display(ignore)]) } { yes, }}
+                                            };
+                                        }
+                                        let [] = ignored.entries((yes))
+                                        let formats = match f {
+                                            _ => {
+                                                ${for a in f.attrs(#[$helper:ident($format:literal)])
+                                                  let supported = match a.helper {
+                                                      (fmt) => { yes };
+                                                      (debug) => { ${let [] = mode.name.entries((Display)) { yes }} };
+                                                      (display) => { ${let [] = mode.name.entries((Debug)) { yes }} };
+                                                      _ => {};
+                                                  }
+                                                  let [_] = supported.entries((yes)) { format(${a.format}), }}
+                                            };
+                                        }
+                                        {
+                                          ${let [] = formats.entries((format($text:literal))) {
+                                              _rt::${concat(${mode.name}, OrReplacement)}::<${f.ty}>(&${f.name})
+                                                  .struct_field(stringify!(${f.name}), concat!("<", stringify!(${f.ty}), ">"), &mut writer);
+                                          }}
+                                          ${let [opt] = formats.entries((format($text:literal))) {
+                                              writer.field(stringify!(${f.name}), &_rt::DebugDisplay(&::core::format_args!(${opt.text})));
+                                          }}
+                                      }}
+                                      writer.finish()
+                                  };
+                                  (tuple) => { unimplemented!() };
+                                  _ => { out.debug_struct(stringify!(${v.name})).finish() };
+                              } {
+                                ${record.pat} => {
+                                    ${let [opt] = formats.entries((format($text:literal))) { ::core::write!(out, ${opt.text}) }}
+                                    ${let [] = formats.entries((format($text:literal))) { $default }}
+                                },
+                            }}
+                            _ => unimplemented!(),
+                        }
+                    }}
+                }
+            }
+        }}
+    };
+}

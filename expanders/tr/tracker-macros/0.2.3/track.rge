@@ -1,0 +1,111 @@
+macro_rules! track {
+    attr() ($s:named_struct) => {
+        ${let plain = match s.impl_generics { () => { supported }; _ => {}; }
+          let fields = match s.name {
+              _ => {
+                  ${for f in s.fields
+                    when none { for opt in f.attrs(#[tracker::do_not_track]) }
+                    when none { for opt in f.attrs(#[do_not_track]) }
+                    { tracked }}
+              };
+          }
+          let width = match fields {
+              () => { small };
+              (tracked) => { small };
+              (tracked tracked) => { small };
+              (tracked tracked tracked) => { small };
+              (tracked tracked tracked tracked) => { small };
+              (tracked tracked tracked tracked tracked) => { small };
+              (tracked tracked tracked tracked tracked tracked) => { small };
+              (tracked tracked tracked tracked tracked tracked tracked) => { small };
+              (tracked tracked tracked tracked tracked tracked tracked tracked) => { small };
+              _ => {};
+          }
+          {
+              ${when none { let [_] = plain.entries((supported)) let [_] = width.entries((small)) } { $s }}
+              ${let [_] = plain.entries((supported)) let [_] = width.entries((small)) {
+                  ${s.outer_attrs}
+                  ${s.vis} struct ${s.name} {
+                      ${for f in s.fields
+                        let vis = match f {
+                            ($(#[$($attrs:tt)*])* $vis:vis $name:ident : $ty:ty) => { $vis };
+                            _ => {};
+                        }
+                        {
+                            ${for attr in f.attrs(#[$($tokens:tt)*])
+                              let kept = match attr.tokens {
+                                  (no_eq) => {};
+                                  (tracker::no_eq) => {};
+                                  (do_not_track) => {};
+                                  (tracker::do_not_track) => {};
+                                  _ => { #[${attr.tokens}] };
+                              } { $kept }}
+                            $vis ${f.name}: ${f.ty},
+                        }}
+                      tracker: u8,
+                  }
+
+                  impl ${s.name} {
+                      ${for f in s.fields
+                        let [] = f.attrs(#[tracker::do_not_track])
+                        let [] = f.attrs(#[do_not_track])
+                        let vis = match f {
+                            ($(#[$($attrs:tt)*])* $vis:vis $name:ident : $ty:ty) => { $vis };
+                            _ => {};
+                        }
+                        let equal = match f.name {
+                            _ => {
+                                ${let [] = f.attrs(#[tracker::no_eq]) let [] = f.attrs(#[no_eq]) { compare }}
+                            };
+                        }
+                        {
+                            $vis fn ${concat(get_, ${f.name})}(&self) -> &${f.ty} { &self.${f.name} }
+
+                            $vis fn ${concat(get_mut_, ${f.name})}(&mut self) -> &mut ${f.ty} {
+                                self.tracker |= Self::${f.name}();
+                                &mut self.${f.name}
+                            }
+
+                            $vis fn ${concat(set_, ${f.name})}(&mut self, value: ${f.ty}) {
+                                ${let [_] = equal.entries((compare)) {
+                                    if self.${f.name} != value {
+                                        self.tracker |= Self::${f.name}();
+                                    }
+                                }}
+                                ${let [] = equal.entries((compare)) { self.tracker |= Self::${f.name}(); }}
+                                self.${f.name} = value;
+                            }
+
+                            $vis fn ${concat(update_, ${f.name})}<F: FnOnce(&mut ${f.ty})>(&mut self, update: F) {
+                                self.tracker |= Self::${f.name}();
+                                update(&mut self.${f.name});
+                            }
+
+                            $vis fn ${concat(changed_, ${f.name})}(&self) -> bool { self.changed(Self::${f.name}()) }
+
+                            $vis fn ${f.name}() -> u8 { unimplemented!() }
+                        }}
+
+                      ${s.vis} fn track_all() -> u8 { u8::MAX }
+
+                      ${s.vis} fn mark_all_changed(&mut self) { self.tracker = u8::MAX; }
+
+                      ${s.vis} fn changed(&self, mask: u8) -> bool { self.tracker & mask != 0 }
+
+                      ${s.vis} fn changed_any(&self) -> bool { self.tracker != 0 }
+
+                      ${s.vis} fn reset(&mut self) { self.tracker = 0; }
+                  }
+              }}
+          }}
+    } reads {
+        ${for f in s.fields
+          for attr in f.attrs(#[$($tokens:tt)*])
+          for opt in attr.tokens.entries((tracker::$key:ident), ($key:ident))
+          let help = match opt.key {
+              (no_eq) => { note(${opt.key}, no_eq); };
+              (do_not_track) => { note(${opt.key}, do_not_track); };
+              _ => {};
+          } { $help }}
+    };
+}

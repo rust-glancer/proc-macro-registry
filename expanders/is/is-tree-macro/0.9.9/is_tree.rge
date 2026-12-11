@@ -1,0 +1,73 @@
+macro_rules! IsTree {
+    derive() ($d:named_struct) => {
+        impl<'a> ::is_tree::HasGetMut<'a> for ${d.name} {
+            fn get_mut<T>(&'a mut self, segment: impl Into<String>) -> Option<T>
+            where
+                &'a mut Self: ::is_tree::HasGet + ::is_tree::HasBranches<T>,
+                T: ::is_tree::HasPathSegment + 'a,
+            {
+                use ::is_tree::HasGet;
+                self.get_impl::<T>(segment)
+            }
+        }
+
+        ${let segments = match d {
+            ($($owner:tt)*) => {
+                ${for f in d.fields when any { for part in f.attrs(#[tree(path_segment)]) } {
+                    ${f.name},
+                }}
+            };
+            _ => {};
+        }
+        let [segment] = segments.entries(($field:ident)) {
+            impl ::is_tree::HasPathSegment for ${d.name} {
+                fn path_segment(&self) -> String { self.${segment.field}.to_string() }
+            }
+        }}
+
+        // A single selected branch can publish its typed iterators. Repeated branch
+        // types need to be grouped before implementing HasBranches.
+        ${let branches = match d {
+            ($($owner:tt)*) => {
+                ${for f in d.fields when any { for all in d.attrs(#[tree(branches)]) } {
+                    (${f.name}: ${f.ty}),
+                }}
+                ${for f in d.fields
+                  when none { for all in d.attrs(#[tree(branches)]) }
+                  when any { for branch in f.attrs(#[tree(branch)]) } {
+                    (${f.name}: ${f.ty}),
+                }}
+            };
+            _ => {};
+        }
+        let [branch] = branches.entries((($field:ident: $ty:ty)))
+        let iter = match branch.ty {
+            (Vec<$element:ty>) => { ($element; (self.${branch.field}.iter()); (self.${branch.field}.iter_mut())) };
+            (Option<$element:ty>) => { ($element; (self.${branch.field}.iter()); (self.${branch.field}.iter_mut())) };
+            ($element:path) => { ($element; (::std::iter::once(&self.${branch.field})); (::std::iter::once(&mut self.${branch.field}))) };
+            _ => {};
+        }
+        let [info] = iter.entries((($branch:ty; ($shared:expr); ($unique:expr)))) {
+            impl<'a> ::is_tree::HasBranches<&'a ${info.branch}> for &'a ${d.name} {
+                fn branches_impl(self) -> impl Iterator<Item = &'a ${info.branch}> {
+                    ${info.shared}
+                }
+            }
+
+            impl<'a> ::is_tree::HasBranches<&'a mut ${info.branch}> for &'a mut ${d.name} {
+                fn branches_impl(self) -> impl Iterator<Item = &'a mut ${info.branch}> {
+                    ${info.unique}
+                }
+            }
+        }}
+    } reads {
+        ${for f in d.fields for helper in f.attrs(#[tree($name:ident)]) {
+            ${let kind = match helper.name { (path_segment) => { path_segment }; _ => {}; }
+              let [_] = kind.entries((path_segment))
+              { note(${helper.name}, path_segment, ::is_tree::HasPathSegment); }}
+            ${let kind = match helper.name { (branch) => { branch }; _ => {}; }
+              let [_] = kind.entries((branch))
+              { note(${helper.name}, branch, ::is_tree::HasBranches); }}
+        }}
+    };
+}

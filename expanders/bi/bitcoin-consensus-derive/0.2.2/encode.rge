@@ -1,0 +1,106 @@
+macro_rules! Encodable {
+    derive() ($d:named_struct) => {
+        ${
+          let parameters = match d.impl_generics { () => { plain }; _ => {}; }
+          let [_] = parameters.entries((plain))
+          let body = match d {
+              _ => {
+                  ${when none {
+                      for f in d.fields
+                      let nested = match f.ty {
+                          (Option<Option<$item:ty>>) => { yes };
+                          (Option<[$item:ty; $size:expr]>) => { yes };
+                          _ => {};
+                      }
+                      let [_] = nested.entries((yes))
+                  } { supported }}
+              };
+          }
+          {
+              impl ::bitcoin::consensus::Encodable for ${d.name} {
+                  fn consensus_encode<W: ::bitcoin::io::Write + ?Sized>(&self, w: &mut W)
+                      -> ::core::result::Result<usize, ::bitcoin::io::Error>
+                  {
+                      ${let [_] = body.entries((supported)) {
+                          let mut len = 0;
+                          ${for f in d.fields
+                              let field = match f.ty {
+                                  (u8) => { (number) (()) };
+                                  (u16) => { (number) (()) };
+                                  (u32) => { (number) (()) };
+                                  (u64) => { (number) (()) };
+                                  (u128) => { (number) (()) };
+                                  (i8) => { (number) (()) };
+                                  (i16) => { (number) (()) };
+                                  (i32) => { (number) (()) };
+                                  (i64) => { (number) (()) };
+                                  (i128) => { (number) (()) };
+                                  ([$inner:ty; $size:literal]) => { (array) ($size) };
+                                  (Option<$inner:ty>) => { (option) ($inner) };
+                                  _ => { (usual) (()) };
+                              }
+                              let [codec] = field.entries((( $kind:ident ) ( $($data:tt)* )))
+                              {
+                                  ${let [_] = codec.kind.entries((number)) {
+                                      let bytes = self.${f.name}.to_be_bytes();
+                                      w.write_all(&bytes)?;
+                                      len += bytes.len();
+                                  }}
+                                  ${let [_] = codec.kind.entries((array)) {
+                                      for value in &self.${f.name} {
+                                          len += ::bitcoin::consensus::Encodable::consensus_encode(value, w)?;
+                                      }
+                                  }}
+                                  ${let [_] = codec.kind.entries((option)) {
+                                      len += ::bitcoin::consensus::Encodable::consensus_encode(&self.${f.name}.is_some(), w)?;
+                                      if let Some(inner) = &self.${f.name} {
+                                          ${let numeric = match codec.data {
+                                            (u8) => { yes };
+                                            (u16) => { yes };
+                                            (u32) => { yes };
+                                            (u64) => { yes };
+                                            (u128) => { yes };
+                                            (i8) => { yes };
+                                            (i16) => { yes };
+                                            (i32) => { yes };
+                                            (i64) => { yes };
+                                            (i128) => { yes };
+                                            _ => {};
+                                          }
+                                          {
+                                              ${let [_] = numeric.entries((yes)) {
+                                                  let bytes = inner.to_be_bytes();
+                                                  w.write_all(&bytes)?;
+                                                  len += bytes.len();
+                                              }}
+                                              ${let [] = numeric.entries((yes)) {
+                                                  len += ::bitcoin::consensus::Encodable::consensus_encode(inner, w)?;
+                                              }}
+                                          }}
+                                      }
+                                  }}
+                                  ${let [_] = codec.kind.entries((usual)) {
+                                      len += ::bitcoin::consensus::Encodable::consensus_encode(&self.${f.name}, w)?;
+                                  }}
+                              }}
+                          Ok(len)
+                      }}
+                      ${let [] = body.entries((supported)) { unimplemented!() }}
+                  }
+              }
+          }}
+    };
+
+    derive() ($d:tuple_struct) => {
+        ${
+          let parameters = match d.impl_generics { () => { plain }; _ => {}; }
+          let [_] = parameters.entries((plain))
+          {
+              impl ::bitcoin::consensus::Encodable for ${d.name} {
+                  fn consensus_encode<W: ::bitcoin::io::Write + ?Sized>(&self, w: &mut W)
+                      -> ::core::result::Result<usize, ::bitcoin::io::Error>
+                  { unimplemented!() }
+              }
+          }}
+    };
+}

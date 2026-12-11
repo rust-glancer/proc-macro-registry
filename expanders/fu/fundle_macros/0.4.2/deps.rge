@@ -1,0 +1,34 @@
+macro_rules! deps {
+    attr($($args:tt)*) ($item:named_struct) => {
+        $item
+
+        ${when any { for field in item.fields }
+          let combined = match item.impl_generics {
+              () => { (<__FundleFromT>) };
+              (<$t:ident>) => { (<$t, __FundleFromT>) };
+              (<$t:ident, $u:ident>) => { (<$t, $u, __FundleFromT>) };
+              _ => {};
+          }
+          let [params] = combined.entries((($($tokens:tt)*)))
+          let bounds = match item.where_clause {
+              (where $($bounds:tt)*) => { , $bounds };
+              _ => {};
+          }
+          {
+              #[allow(private_bounds)]
+              impl ${params.tokens} ::std::convert::From<__FundleFromT> for
+                  ${item.name} ${item.type_generics}
+              where
+                  __FundleFromT: ${for field in item.fields sep(+) { ::std::convert::AsRef<${field.ty}> }} $bounds
+              {
+                  fn from(value: __FundleFromT) -> Self {
+                      Self {
+                          ${for field in item.fields sep(,) {
+                              ${field.name}: <__FundleFromT as ::std::convert::AsRef<${field.ty}>>::as_ref(&value).to_owned()
+                          }}
+                      }
+                  }
+              }
+          }}
+    };
+}

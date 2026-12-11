@@ -1,0 +1,106 @@
+macro_rules! Args {
+    derive() ($owner:named_struct) => {
+        ${let supported = match owner.impl_generics { () => { yes }; _ => {}; }
+          let [_] = supported.entries((yes))
+          let [_] = owner.options(args, (name = $name:literal))
+          when none {
+              for field in owner.fields
+              let [] = field.options(arg, (flag = $flag:literal))
+          }
+          let empty = match owner.name {
+              _ => {
+                  ${for option in owner.options(args, (allow_no_args = $value:literal)) {
+                      ${option.value},
+                  }}
+              };
+          }
+          let allow_empty = match empty { (true,) => { true }; _ => { false }; }
+          {
+            impl ${owner.name} {
+                pub fn usage() { unimplemented!() }
+
+                pub fn help() { unimplemented!() }
+
+                pub fn parse() -> Result<Self, ::std::process::ExitCode> {
+                    let mut args = ::std::env::args().skip(1).peekable();
+                    if !$allow_empty && args.peek().is_none() {
+                        Self::usage();
+                        return Err(::std::process::ExitCode::FAILURE);
+                    }
+
+                    let mut parsed = Self {
+                        ${for field in owner.fields
+                          let initial = match field.ty.last_segment {
+                              (Option<$value:ty>) => { None::<$value> };
+                              _ => { false };
+                          }
+                          { ${field.name}: $initial, }}
+                    };
+
+                    while let Some(argument) = args.next() {
+                        if !argument.starts_with('-') || argument.len() < 2 {
+                            Self::usage();
+                            return Err(::std::process::ExitCode::FAILURE);
+                        }
+
+                        let mut position = 1;
+                        while let Some(&byte) = argument.as_bytes().get(position) {
+                            match byte as char {
+                                'h' => {
+                                    Self::help();
+                                    return Err(::std::process::ExitCode::SUCCESS);
+                                }
+                                ${for field in owner.fields
+                                  let [flag] = field.options(arg, (flag = $flag:literal))
+                                  let action = match field.ty.last_segment {
+                                      (Option<$value:ty>) => {
+                                          let value = if position + 1 < argument.len() {
+                                              argument[position + 1..].to_owned()
+                                          } else {
+                                              args.next().ok_or_else(|| {
+                                                  Self::usage();
+                                                  ::std::process::ExitCode::FAILURE
+                                              })?
+                                          };
+                                          ${let result = match value {
+                                                (String) => { value };
+                                                (Box<str>) => { value.into_boxed_str() };
+                                                _ => { value.parse::<$value>().map_err(|_| {
+                                                    Self::usage();
+                                                    ::std::process::ExitCode::FAILURE
+                                                })? };
+                                            }
+                                            { parsed.${field.name} = Some($result); }}
+                                          break;
+                                      };
+                                      _ => { parsed.${field.name} = true; position += 1; };
+                                  }
+                                  { ${flag.flag} => { $action }, }}
+                                _ => {
+                                    Self::usage();
+                                    return Err(::std::process::ExitCode::FAILURE);
+                                }
+                            }
+                        }
+                    }
+
+                    Ok(parsed)
+                }
+            }
+        }}
+    } reads {
+        ${for attr in owner.attrs(#[args($($args:tt)*)])
+          for option in attr.args.entries((name = $value:literal), (allow_no_args = $value:literal))
+          let note = match option.head {
+              (name) => { note(${option.head}, name); };
+              _ => { note(${option.head}, allow_no_args); };
+          } { $note }}
+        ${for field in owner.fields
+          for attr in field.attrs(#[arg($($args:tt)*)])
+          for option in attr.args.entries((flag = $value:literal), (help = $value:literal))
+          let note = match option.head {
+              (flag) => { note(${option.head}, flag); };
+              _ => { note(${option.head}, help); };
+          } { $note }}
+    };
+}

@@ -1,0 +1,45 @@
+macro_rules! provider {
+    attr($($args:tt)*) ($f:fn_item) => {
+        $f
+
+        ${let shape = match f {
+              ($(#[$a:meta])* $vis:vis async fn $name:ident () -> Result<$ok:ty, DependencyError> $body:block) => { async_fallible };
+              ($(#[$a:meta])* $vis:vis async fn $name:ident () -> $ret:ty $body:block) => { async_plain };
+              ($(#[$a:meta])* $vis:vis fn $name:ident () -> Result<$ok:ty, DependencyError> $body:block) => { fallible };
+              ($(#[$a:meta])* $vis:vis fn $name:ident () -> $ret:ty $body:block) => { plain };
+              _ => {};
+          }
+          let lifetime = match args {
+              () => { request };
+              (singleton) => { singleton };
+              (request) => { request };
+              (transient) => { transient };
+              _ => {};
+          }
+          let selected = match shape {
+              (plain) => { $lifetime };
+              (fallible) => { ${for plan in lifetime.entries(($name:ident)) { ${concat(try_, ${plan.name})} }} };
+              (async_plain) => {
+                  ${let [] = lifetime.entries((singleton))
+                    for plan in lifetime.entries(($name:ident)) { ${concat(${plan.name}, _async)} }}
+              };
+              (async_fallible) => {
+                  ${let [] = lifetime.entries((singleton))
+                    for plan in lifetime.entries(($name:ident)) { ${concat(try_, ${plan.name}, _async)} }}
+              };
+              _ => {};
+          }
+          let [call] = selected.entries(($name:ident)) {
+            #[doc(hidden)]
+            ${f.vis} mod ${f.name} {
+                #[allow(unused_imports)]
+                use super::*;
+
+                #[must_use]
+                pub fn provider() -> ::blazingly::Provider {
+                    ::blazingly::Provider::${call.name}(super::${f.name})
+                }
+            }
+        }}
+    };
+}

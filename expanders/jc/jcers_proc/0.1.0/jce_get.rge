@@ -1,0 +1,39 @@
+macro_rules! JceGet {
+    derive() ($s:named_struct) => {
+        ${let [] = s.type_generics.entries(($($generics:tt)+))
+          when none {
+              for field in s.fields
+              let [] = field.attrs(#[jce($tag:literal)])
+          }
+          {
+              impl jcers::JceGet for ${s.name} {
+                  fn jce_get<B: bytes::Buf + ?Sized>(jce: &mut jcers::Jce<B>) -> jcers::JceResult<Self> {
+                      Ok(if jce.head.ty == jcers::JceType::Struct {
+                          let mut sub_jce = jce.sub_jce();
+                          let value = Self {
+                              ${for field in s.fields let [option] = field.attrs(#[jce($tag:literal)]) {
+                                  ${field.name}: sub_jce.get_by_tag::<${field.ty}>(${option.tag})?,
+                              }}
+                          };
+                          jce.end_struct()?;
+                          value
+                      } else {
+                          Self {
+                              ${for field in s.fields let [option] = field.attrs(#[jce($tag:literal)]) {
+                                  ${field.name}: jce.get_by_tag::<${field.ty}>(${option.tag})?,
+                              }}
+                          }
+                      })
+                  }
+
+                  fn empty() -> jcers::JceResult<Self> {
+                      Ok(Self::default())
+                  }
+              }
+          }}
+    } reads {
+        ${for field in s.fields for option in field.attrs(#[jce($tag:literal)]) {
+            note(${option.tag}, tag);
+        }}
+    };
+}

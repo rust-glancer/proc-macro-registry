@@ -1,0 +1,132 @@
+macro_rules! Valuable {
+    derive() ($item:named_struct) => {
+        ${when any { for opt in item.options(valuable, (transparent)) } {
+              ${let [field] = item.fields {
+                  impl ${item.impl_generics} ::valuable::Valuable for ${item.name} ${item.type_generics} ${item.where_clause} {
+                      fn as_value(&self) -> ::valuable::Value<'_> {
+                          ::valuable::Valuable::as_value(&self.${field.name})
+                      }
+                      fn visit(&self, visitor: &mut dyn ::valuable::Visit) {
+                          ::valuable::Valuable::visit(&self.${field.name}, visitor);
+                      }
+                  }
+              }}
+          }}
+        ${when none { for opt in item.options(valuable, (transparent)) } {
+              const _: () = {
+                  static FIELDS: &[::valuable::NamedField<'static>] = &[
+                      ${for field in item.fields when none { for opt in field.options(valuable, (skip)) } {
+                          ::valuable::NamedField::new(
+                              ${when none { for opt in field.options(valuable, (rename = $name:literal)) } {
+                                  ::core::stringify!(${field.name})
+                              }}
+                              ${for opt in field.options(valuable, (rename = $name:literal)) { ${opt.name} }}
+                          ),
+                      }}
+                  ];
+
+                  impl ${item.impl_generics} ::valuable::Structable for ${item.name} ${item.type_generics} ${item.where_clause} {
+                      fn definition(&self) -> ::valuable::StructDef<'_> {
+                          ::valuable::StructDef::new_static(
+                              ${when none { for opt in item.options(valuable, (rename = $name:literal)) } {
+                                  ::core::stringify!(${item.name})
+                              }}
+                              ${for opt in item.options(valuable, (rename = $name:literal)) { ${opt.name} }},
+                              ::valuable::Fields::Named(FIELDS),
+                          )
+                      }
+                  }
+
+                  impl ${item.impl_generics} ::valuable::Valuable for ${item.name} ${item.type_generics} ${item.where_clause} {
+                      fn as_value(&self) -> ::valuable::Value<'_> { ::valuable::Value::Structable(self) }
+                      fn visit(&self, visitor: &mut dyn ::valuable::Visit) {
+                          visitor.visit_named_fields(&::valuable::NamedValues::new(
+                              FIELDS,
+                              &[${for field in item.fields when none { for opt in field.options(valuable, (skip)) } {
+                                  ::valuable::Valuable::as_value(&self.${field.name}),
+                              }}],
+                          ));
+                      }
+                  }
+              };
+          }}
+    } reads {
+        ${for attr in item.attrs(#[valuable($($options:tt)*)]) {
+              ${for opt in attr.options.entries((transparent)) { note(${opt.head}, transparent); }}
+              ${for opt in attr.options.entries((rename = $name:literal)) { note(${opt.head}, rename); }}
+          }}
+        ${for field in item.fields for attr in field.attrs(#[valuable($($options:tt)*)]) {
+              ${for opt in attr.options.entries((skip)) { note(${opt.head}, skip); }}
+              ${for opt in attr.options.entries((rename = $name:literal)) { note(${opt.head}, rename); }}
+          }}
+    };
+
+    derive() ($item:enum_item) => {
+        impl ${item.impl_generics} ::valuable::Enumerable for ${item.name} ${item.type_generics} ${item.where_clause} {
+            fn definition(&self) -> ::valuable::EnumDef<'_> { ::core::unimplemented!() }
+            fn variant(&self) -> ::valuable::Variant<'_> { ::core::unimplemented!() }
+        }
+
+        impl ${item.impl_generics} ::valuable::Valuable for ${item.name} ${item.type_generics} ${item.where_clause} {
+            fn as_value(&self) -> ::valuable::Value<'_> { ::valuable::Value::Enumerable(self) }
+            fn visit(&self, visitor: &mut dyn ::valuable::Visit) { ::core::unimplemented!() }
+        }
+    } reads {
+        ${for attr in item.attrs(#[valuable($($options:tt)*)])
+          for opt in attr.options.entries((rename = $name:literal)) { note(${opt.head}, rename); }}
+        ${for variant in item.variants
+          for attr in variant.attrs(#[valuable($($options:tt)*)])
+          for opt in attr.options.entries((rename = $name:literal)) { note(${opt.head}, rename); }}
+        ${for field in item.all_fields
+          for attr in field.attrs(#[valuable($($options:tt)*)]) {
+              ${for opt in attr.options.entries((skip)) { note(${opt.head}, skip); }}
+              ${for opt in attr.options.entries((rename = $name:literal)) { note(${opt.head}, rename); }}
+          }}
+    };
+
+    derive() ($item:tuple_struct) => {
+        ${when any { for opt in item.options(valuable, (transparent)) }
+          let [_] = item.fields {
+              impl ${item.impl_generics} ::valuable::Valuable for ${item.name} ${item.type_generics} ${item.where_clause} {
+                  fn as_value(&self) -> ::valuable::Value<'_> { ::valuable::Valuable::as_value(&self.0) }
+                  fn visit(&self, visitor: &mut dyn ::valuable::Visit) {
+                      ::valuable::Valuable::visit(&self.0, visitor);
+                  }
+              }
+          }}
+        ${when none { for opt in item.options(valuable, (transparent)) } {
+              impl ${item.impl_generics} ::valuable::Structable for ${item.name} ${item.type_generics} ${item.where_clause} {
+                  fn definition(&self) -> ::valuable::StructDef<'_> { ::core::unimplemented!() }
+              }
+
+              impl ${item.impl_generics} ::valuable::Valuable for ${item.name} ${item.type_generics} ${item.where_clause} {
+                  fn as_value(&self) -> ::valuable::Value<'_> { ::valuable::Value::Structable(self) }
+                  fn visit(&self, visitor: &mut dyn ::valuable::Visit) { ::core::unimplemented!() }
+              }
+          }}
+    } reads {
+        ${for attr in item.attrs(#[valuable($($options:tt)*)])
+          for opt in attr.options.entries((transparent)) { note(${opt.head}, transparent); }}
+    };
+
+    derive() ($item:unit_struct) => {
+        ${when none { for opt in item.options(valuable, (transparent)) } {
+              impl ${item.impl_generics} ::valuable::Structable for ${item.name} ${item.type_generics} ${item.where_clause} {
+                  fn definition(&self) -> ::valuable::StructDef<'_> {
+                      ::valuable::StructDef::new_static(
+                          ${when none { for opt in item.options(valuable, (rename = $name:literal)) } {
+                              ::core::stringify!(${item.name})
+                          }}
+                          ${for opt in item.options(valuable, (rename = $name:literal)) { ${opt.name} }},
+                          ::valuable::Fields::Unnamed(0),
+                      )
+                  }
+              }
+
+              impl ${item.impl_generics} ::valuable::Valuable for ${item.name} ${item.type_generics} ${item.where_clause} {
+                  fn as_value(&self) -> ::valuable::Value<'_> { ::valuable::Value::Structable(self) }
+                  fn visit(&self, visitor: &mut dyn ::valuable::Visit) { visitor.visit_unnamed_fields(&[]); }
+              }
+          }}
+    };
+}

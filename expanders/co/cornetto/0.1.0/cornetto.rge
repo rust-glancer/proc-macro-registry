@@ -1,0 +1,120 @@
+macro_rules! Cornetto {
+    derive() ($owner:named_struct) => {
+        ${let supported = match owner.impl_generics {
+            () => { yes };
+            _ => {};
+        }
+        let [_] = supported.entries((yes))
+        let accessor = match owner.name {
+            ($name:ident) => { ${concat(Cornetto, $name)} };
+            _ => {};
+        } {
+            impl ::core::default::Default for ${owner.name} {
+                fn default() -> Self {
+                    Self {
+                        ${for field in owner.fields
+                          let [attr] = field.attrs(#[cornetto($($args:tt)*)])
+                          let tokens = match attr.args {
+                              ($kind:ident, $value:literal $(,)?) => { [$kind] [$value] };
+                              ($value:literal, $kind:ident $(,)?) => { [$kind] [$value] };
+                              _ => {};
+                          }
+                          let [setting] = tokens.entries(([$kind:ident] [$value:literal]))
+                          let default = match field.ty.last_segment {
+                              (String) => { ${setting.value}.to_string() };
+                              _ => { ${setting.value} };
+                          } {
+                            ${field.name}: $default,
+                        }}
+                    }
+                }
+            }
+
+            #[derive(Default)]
+            pub struct $accessor {
+                #[cfg(test)]
+                p_fields: ::std::sync::Mutex<${owner.name}>,
+            }
+
+            impl $accessor {
+                ${for field in owner.fields
+                  let [attr] = field.attrs(#[cornetto($($args:tt)*)])
+                  let tokens = match attr.args {
+                      ($kind:ident, $value:literal $(,)?) => { [$kind] [$value] };
+                      ($value:literal, $kind:ident $(,)?) => { [$kind] [$value] };
+                      _ => {};
+                  }
+                  let [setting] = tokens.entries(([$kind:ident] [$value:literal]))
+                  let default = match field.ty.last_segment {
+                      (String) => { ${setting.value}.to_string() };
+                      _ => { ${setting.value} };
+                  }
+                  let stored = match field.ty.last_segment {
+                      (String) => { self.p_fields.lock().unwrap().${field.name}.to_string() };
+                      _ => { self.p_fields.lock().unwrap().${field.name} };
+                  } {
+                    ${let selected = match setting.kind { (mut) => { yes }; _ => {}; }
+                      let [_] = selected.entries((yes)) {
+                        #[cfg(not(test))]
+                        pub fn ${field.name}(&self) -> ${field.ty} { $default }
+
+                        #[cfg(test)]
+                        pub fn ${field.name}(&self) -> ${field.ty} { $stored }
+                    }}
+                    ${let selected = match setting.kind { (const) => { yes }; _ => {}; }
+                      let [_] = selected.entries((yes)) {
+                        pub fn ${field.name}(&self) -> ${field.ty} { $default }
+                    }}
+                }}
+
+                #[cfg(test)]
+                pub fn _reset(
+                    &self,
+                    ${for field in owner.fields
+                      when any {
+                          for attr in field.attrs(#[cornetto($($args:tt)*)])
+                          let mutable = match attr.args {
+                              (mut, $value:literal $(,)?) => { yes };
+                              ($value:literal, mut $(,)?) => { yes };
+                              _ => {};
+                          }
+                          let [_] = mutable.entries((yes))
+                      } {
+                        ${field.name}: ${field.ty},
+                    }}
+                ) {
+                    let mut lock = self.p_fields.lock().unwrap();
+                    ${for field in owner.fields
+                      when any {
+                          for attr in field.attrs(#[cornetto($($args:tt)*)])
+                          let mutable = match attr.args {
+                              (mut, $value:literal $(,)?) => { yes };
+                              ($value:literal, mut $(,)?) => { yes };
+                              _ => {};
+                          }
+                          let [_] = mutable.entries((yes))
+                      } {
+                        lock.${field.name} = ${field.name};
+                    }}
+                }
+            }
+        }}
+    } reads {
+        ${for field in owner.fields
+          for attr in field.attrs(#[cornetto($($args:tt)*)])
+          let parts = match attr.args {
+              ($kind:ident, $value:literal $(,)?) => { [$kind] [$value] };
+              ($value:literal, $kind:ident $(,)?) => { [$kind] [$value] };
+              _ => {};
+          }
+          let [setting] = parts.entries(([$kind:ident] [$value:literal]))
+          let mode = match setting.kind {
+              (const) => { note(${setting.kind}, constant); };
+              (mut) => { note(${setting.kind}, mutable); };
+              _ => {};
+          } {
+            $mode
+            note(${setting.value}, value);
+        }}
+    };
+}

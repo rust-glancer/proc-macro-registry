@@ -1,0 +1,75 @@
+macro_rules! Builder {
+    derive() ($owner:named_struct) => {
+        ${let supported = match owner.impl_generics { () => { yes }; _ => {}; }
+          let [_] = supported.entries((yes))
+          let builder = match owner.name { _ => { ${concat(${owner.name}, Builder)} }; }
+          {
+            impl ${owner.name} {
+                pub fn builder() -> $builder { $builder::new() }
+            }
+
+            #[derive(Default, Debug)]
+            pub struct $builder {
+                ${for field in owner.fields
+                  let storage = match field.ty.last_segment {
+                      (Option<$inner:ty>) => {};
+                      _ => { ${field.name}: Option<${field.ty}>, };
+                  } { $storage }}
+                ${for field in owner.fields
+                  let storage = match field.ty.last_segment {
+                      (Option<$inner:ty>) => { ${field.name}: ${field.ty}, };
+                      _ => {};
+                  } { $storage }}
+            }
+
+            impl $builder {
+                pub fn new() -> $builder { $builder::default() }
+
+                ${for field in owner.fields
+                  let setter = match field.ty.last_segment {
+                      (Option<$inner:ty>) => {
+                          ${let text = match field.ty {
+                                (Option<String>) => { yes };
+                                (Option<std::string::String>) => { yes };
+                                (Option<::std::string::String>) => { yes };
+                                (Option<alloc::string::String>) => { yes };
+                                (Option<::alloc::string::String>) => { yes };
+                                _ => {};
+                            }
+                            let converted = match text {
+                                (yes) => { [&str] [${field.name}.to_string()] };
+                                _ => { [$inner] [${field.name}] };
+                            } { $converted }}
+                      };
+                      (String) => { [&str] [${field.name}.to_string()] };
+                      _ => { [${field.ty}] [${field.name}] };
+                  }
+                  let [input] = setter.entries(([$parameter:ty] [$value:expr]))
+                  {
+                    pub fn ${field.name}(&mut self, ${field.name}: ${input.parameter}) -> &mut Self {
+                        self.${field.name} = Some(${input.value});
+                        self
+                    }
+                }}
+                pub fn build(&self) -> Result<${owner.name}, String> {
+                    Ok(${owner.name} {
+                        ${for field in owner.fields
+                          let value = match field.ty.last_segment {
+                              (Option<$inner:ty>) => {};
+                              _ => {
+                                  ${field.name}: self.${field.name}.clone().ok_or_else(|| {
+                                      format!("{} is not set", stringify!(${field.name}))
+                                  })?,
+                              };
+                          } { $value }}
+                        ${for field in owner.fields
+                          let value = match field.ty.last_segment {
+                              (Option<$inner:ty>) => { ${field.name}: self.${field.name}.clone(), };
+                              _ => {};
+                          } { $value }}
+                    })
+                }
+            }
+        }}
+    };
+}

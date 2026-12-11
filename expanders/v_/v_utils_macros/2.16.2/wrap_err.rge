@@ -1,0 +1,88 @@
+macro_rules! wrap_err {
+    attr($($args:tt)*) ($item:named_struct) => {
+        ${let implementation = match item.impl_generics {
+              () => {
+                  ${item.outer_attrs}
+                  ${item.vis} struct ${item.name} ${item.where_clause} {
+                      ${for field in item.fields {
+                          ${field.outer_attrs}
+                          ${field.vis} ${field.name}: ${field.ty},
+                      }}
+                      backtrace: ::std::backtrace::Backtrace,
+                      spantrace: ::tracing_error::SpanTrace,
+                  }
+
+                  impl ${item.name} {
+                      ${item.vis} fn new(${for field in item.fields sep(,) { ${field.name}: ${field.ty} }}) -> Self {
+                          Self {
+                              ${for field in item.fields { ${field.name}, }}
+                              backtrace: ::std::backtrace::Backtrace::capture(),
+                              spantrace: ::tracing_error::SpanTrace::capture(),
+                          }
+                      }
+                  }
+              };
+              _ => { $item };
+          } { ${implementation} }}
+    };
+
+    attr($($args:tt)*) ($item:enum_item) => {
+        ${let implementation = match item.impl_generics {
+              () => {
+                  ${item.outer_attrs}
+                  ${item.vis} enum ${item.name} ${item.where_clause} {
+                      ${for variant in item.variants {
+                          ${when any { for attr in variant.attrs(leaf) } {
+                              ${for attribute in variant.attrs(#[$($contents:tt)*])
+                                when none { for role in attribute.contents.entries((leaf), (foreign), (own)) } { #[${attribute.contents}] }}
+                              ${variant.name} {
+                                  ${for field in variant.fields {
+                                      ${field.outer_attrs}
+                                      ${field.name}: ${field.ty},
+                                  }}
+                                  backtrace: ::std::backtrace::Backtrace,
+                                  spantrace: ::tracing_error::SpanTrace,
+                              } ${variant.discriminant},
+                          }}
+                          ${when any { for attr in variant.attrs(foreign) }
+                            let [field] = variant.fields {
+                              ${for attribute in variant.attrs(#[$($contents:tt)*])
+                                when none { for role in attribute.contents.entries((leaf), (foreign), (own)) } { #[${attribute.contents}] }}
+                              ${let [] = variant.attrs(error) { #[error("{source}")] }}
+                              ${variant.name} {
+                                  source: ${field.ty},
+                                  backtrace: ::std::backtrace::Backtrace,
+                                  spantrace: ::tracing_error::SpanTrace,
+                              },
+                          }}
+                          ${when any { for attr in variant.attrs(own) }
+                            let [field] = variant.fields {
+                              ${for attribute in variant.attrs(#[$($contents:tt)*])
+                                when none { for role in attribute.contents.entries((leaf), (foreign), (own)) } { #[${attribute.contents}] }}
+                              ${let [] = variant.attrs(error) { #[error(transparent)] }}
+                              ${variant.name}( ${field.outer_attrs} #[from] #[backtrace] ${field.ty} ),
+                          }}
+                          ${let [] = variant.attrs(leaf)
+                            let [] = variant.attrs(foreign)
+                            let [] = variant.attrs(own) { ${variant}, }}
+                      }}
+                  }
+
+                  ${for variant in item.variants
+                    when any { for attr in variant.attrs(foreign) }
+                    let [field] = variant.fields {
+                        impl ::core::convert::From<${field.ty}> for ${item.name} {
+                            fn from(source: ${field.ty}) -> Self {
+                                Self::${variant.name} {
+                                    source,
+                                    backtrace: ::std::backtrace::Backtrace::capture(),
+                                    spantrace: ::tracing_error::SpanTrace::capture(),
+                                }
+                            }
+                        }
+                    }}
+              };
+              _ => { $item };
+          } { ${implementation} }}
+    };
+}

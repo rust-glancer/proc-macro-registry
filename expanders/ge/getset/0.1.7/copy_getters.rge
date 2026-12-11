@@ -1,0 +1,124 @@
+macro_rules! CopyGetters {
+    derive() ($s:struct_or_enum) => {
+        ${let members = match s {
+            _ => {
+                ${for f in s.fields
+                  // Both the standalone helper and an entry in getset(...) can select a method.
+                  let helpers = match f {
+                      _ => {
+                          ${for a in f.attrs(#[get_copy $($args:tt)*]) { (local (get_copy ${a.args})), }}
+                          ${for a in f.attrs(#[getset($($args:tt)*)]) { (local (${a.args})), }}
+                          ${for a in s.attrs(#[get_copy $($args:tt)*]) { (default (get_copy ${a.args})), }}
+                          ${for a in s.attrs(#[getset($($args:tt)*)]) { (default (${a.args})), }}
+                      };
+                  }
+                  let settings = match helpers {
+                      _ => {
+                          ${for a in helpers.entries((($scope:ident ($($opts:tt)*))))
+                            for opt in a.opts.entries(
+                                (get_copy $(= $value:expr)?), (get_copy $value:tt),
+                                (skip $(= $value:expr)?), (skip $value:tt)
+                            )
+                            let setting = match opt.head {
+                                (skip) => { (skip ()) };
+                                _ => {
+                                    ${let setting = match opt.value {
+                                        () => { (plain ()) };
+                                        (($($args:tt)*)) => { (plain ()) };
+                                        ("") => { (plain ()) };
+                                        ("with_prefix") => { (prefixed ()) };
+                                        ("pub") => { (plain (pub)) };
+                                        ("pub with_prefix") => { (prefixed (pub)) };
+                                        ("with_prefix pub") => { (prefixed (pub)) };
+                                        ("pub(crate)") => { (plain (pub(crate))) };
+                                        ("pub(crate) with_prefix") => { (prefixed (pub(crate))) };
+                                        ("with_prefix pub(crate)") => { (prefixed (pub(crate))) };
+                                        ("pub(super)") => { (plain (pub(super))) };
+                                        ("pub(super) with_prefix") => { (prefixed (pub(super))) };
+                                        ("with_prefix pub(super)") => { (prefixed (pub(super))) };
+                                        ("pub(self)") => { (plain (pub(self))) };
+                                        ("pub(self) with_prefix") => { (prefixed (pub(self))) };
+                                        ("with_prefix pub(self)") => { (prefixed (pub(self))) };
+                                        _ => { (unknown ()) };
+                                    } { $setting }}
+                                };
+                            } { (${a.scope} $setting), }}
+                      };
+                  }
+                  // A field setting overrides the struct default. The match also
+                  // keeps the default's prefix when the field overrides visibility.
+                  let choice = match settings {
+                      ((local $value:tt), (default $default:tt),) => { ($value $default) };
+                      ((local $value:tt),) => { ($value (plain ())) };
+                      ((default $value:tt),) => { ($value (plain ())) };
+                      _ => {};
+                  }
+                  for choice in choice.entries((($value:tt $default:tt)))
+                  let signature = match choice.value {
+                      ((plain $vis:tt)) => { (plain $vis) };
+                      ((prefixed $vis:tt)) => { (prefixed $vis) };
+                      _ => {};
+                  }
+                  for option in signature.entries((($style:ident ($($vis:tt)*))))
+                  let method = match f {
+                      ($(#[$attr:meta])* $vis:vis $field:ident : $ty:ty) => {
+                          ${let style = match option.style {
+                              (prefixed) => { prefixed };
+                              _ => {
+                                  ${let style = match choice.default {
+                                      ((plain $vis:tt)) => { plain };
+                                      ((skip $vis:tt)) => { plain };
+                                      ((prefixed $vis:tt)) => { prefixed };
+                                      _ => {};
+                                  } { $style }}
+                              };
+                          }
+                          let method = match style {
+                              (plain) => { $field };
+                              (prefixed) => { ${concat(get_, $field)} };
+                              _ => {};
+                          } { $method }}
+                      };
+                      _ => { ${let [_] = s.fields { get }} };
+                  }
+                  for name in method.entries(($method:ident)) {
+                    ${for doc in f.attrs(#[doc $($value:tt)*]) { #[doc ${doc.value}] }}
+                    ${option.vis} fn ${name.method}(&self) -> ${f.ty} { unimplemented!() }
+                }}
+            };
+        }
+        let output = match members {
+            () => {};
+            _ => {
+                impl ${s.impl_generics} ${s.name}${s.type_generics} ${s.where_clause} { $members }
+            };
+        } { $output }}
+    } reads {
+        ${let helpers = match s {
+            _ => {
+                ${for attr in s.attrs(#[$key:ident $($args:tt)*]) { (${attr.key} ${attr.args}), }}
+                ${for f in s.fields for attr in f.attrs(#[$key:ident $($args:tt)*]) { (${attr.key} ${attr.args}), }}
+            };
+        }
+        for attr in helpers.entries((($key:ident $($args:tt)*)))
+        let notes = match attr.key {
+            (getset) => {
+                note(${attr.key}, getset);
+                ${for list in attr.args.entries((($($opts:tt)*)))
+                  for opt in list.opts.entries((get_copy $(= $value:literal)?), (skip $(= $value:literal)?))
+                  let help = match opt.head {
+                      (get_copy) => { note(${opt.head}, get_copy); };
+                      _ => { note(${opt.head}, skip); };
+                  } {
+                    $help
+                    ${for value in opt.value.entries(($value:literal)) { note(${value.value}, getter_visibility); }}
+                }}
+            };
+            (get_copy) => {
+                note(${attr.key}, get_copy);
+                ${for value in attr.args.entries((= $value:literal)) { note(${value.value}, getter_visibility); }}
+            };
+            _ => {};
+        } { $notes }}
+    };
+}

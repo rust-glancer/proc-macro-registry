@@ -1,0 +1,153 @@
+macro_rules! FromXml {
+    derive() ($d:named_struct) => {
+        ${let plain = match d.impl_generics { () => { supported }; _ => {}; }
+          let [_] = plain.entries((supported))
+          when none {
+              for attr in d.attrs(#[xml($($args:tt)*)])
+              for option in attr.args.entries(($written:meta))
+              let [] = option.written.entries((rename = $name:literal))
+          }
+          when none {
+              for field in d.fields
+              for attr in field.attrs(#[xml($($args:tt)*)])
+              for option in attr.args.entries(($written:meta))
+              let [] = option.written.entries((rename = $name:literal), (attribute))
+          }
+          let name = match d.name {
+              _ => {
+                  ${let [] = d.options(xml, (rename = $value:literal)) { stringify!(${d.name}) }}
+                  ${let [rename] = d.options(xml, (rename = $value:literal)) { ${rename.value} }}
+              };
+          }
+          {
+              impl<'xml> ::instant_xml::FromXml<'xml> for ${d.name} ${d.where_clause} {
+                  type Accumulator = Option<Self>;
+                  const KIND: ::instant_xml::Kind = ::instant_xml::Kind::Element;
+
+                  fn matches(id: ::instant_xml::Id<'_>, _field: Option<::instant_xml::Id<'_>>) -> bool {
+                      id == ::instant_xml::Id { ns: "", name: ${name} }
+                  }
+
+                  fn deserialize<'cx>(
+                      into: &mut Self::Accumulator,
+                      _field: &'static str,
+                      deserializer: &mut ::instant_xml::Deserializer<'cx, 'xml>,
+                  ) -> ::std::result::Result<(), ::instant_xml::Error> {
+                      use ::instant_xml::Accumulate;
+                      use ::instant_xml::de::Node;
+
+                      ${for field in d.fields {
+                          let mut ${concat(__xml_, ${field.name})} =
+                              <${field.ty} as ::instant_xml::FromXml<'xml>>::Accumulator::default();
+                      }}
+
+                      while let Some(node) = deserializer.next() {
+                          match node? {
+                              Node::Attribute(attr) => {
+                                  let id = deserializer.attribute_id(&attr)?;
+                                  ${for field in d.fields
+                                    when any { for attr in field.options(xml, (attribute)) }
+                                    let tag = match field.name {
+                                        _ => {
+                                            ${let [] = field.options(xml, (rename = $value:literal)) { stringify!(${field.name}) }}
+                                            ${let [rename] = field.options(xml, (rename = $value:literal)) { ${rename.value} }}
+                                        };
+                                    }
+                                    {
+                                        if <${field.ty} as ::instant_xml::FromXml<'xml>>::matches(
+                                            id, Some(::instant_xml::Id { ns: "", name: ${tag} }),
+                                        ) {
+                                            let mut nested = deserializer.for_node(Node::AttributeValue(attr.value));
+                                            <${field.ty} as ::instant_xml::FromXml<'xml>>::deserialize(
+                                                &mut ${concat(__xml_, ${field.name})},
+                                                concat!(stringify!(${d.name}), "::", stringify!(${field.name})),
+                                                &mut nested,
+                                            )?;
+                                            continue;
+                                        }
+                                    }}
+                              }
+                              Node::Open(data) => {
+                                  let id = deserializer.element_id(&data)?;
+                                  ${for field in d.fields
+                                    let [] = field.options(xml, (attribute))
+                                    let tag = match field.name {
+                                        _ => {
+                                            ${let [] = field.options(xml, (rename = $value:literal)) { stringify!(${field.name}) }}
+                                            ${let [rename] = field.options(xml, (rename = $value:literal)) { ${rename.value} }}
+                                        };
+                                    }
+                                    {
+                                        if <${field.ty} as ::instant_xml::FromXml<'xml>>::matches(
+                                            id, Some(::instant_xml::Id { ns: "", name: ${tag} }),
+                                        ) {
+                                            let mut nested = deserializer.nested(data);
+                                            <${field.ty} as ::instant_xml::FromXml<'xml>>::deserialize(
+                                                &mut ${concat(__xml_, ${field.name})},
+                                                concat!(stringify!(${d.name}), "::", stringify!(${field.name})),
+                                                &mut nested,
+                                            )?;
+                                            if let ::instant_xml::Kind::Scalar = <${field.ty} as ::instant_xml::FromXml<'xml>>::KIND {
+                                                nested.ignore()?;
+                                            }
+                                            continue;
+                                        }
+                                    }}
+                                  deserializer.nested(data).ignore()?;
+                              }
+                              node => return Err(::instant_xml::Error::UnexpectedNode(format!("{:?} in {}", node, stringify!(${d.name})))),
+                          }
+                      }
+
+                      *into = Some(Self {
+                          ${for field in d.fields {
+                              ${field.name}: ${concat(__xml_, ${field.name})}.try_done(
+                                  concat!(stringify!(${d.name}), "::", stringify!(${field.name})),
+                              )?,
+                          }}
+                      });
+                      Ok(())
+                  }
+              }
+          }}
+    } reads {
+        ${for attr in d.attrs(#[xml($($args:tt)*)])
+          for opt in attr.args.entries((rename = $name:literal)) { note(${opt.head}, rename); }}
+        ${for field in d.fields for attr in field.attrs(#[xml($($args:tt)*)]) {
+            ${for opt in attr.args.entries((rename = $name:literal)) { note(${opt.head}, rename); }}
+            ${for opt in attr.args.entries((attribute)) { note(${opt.head}, attribute); }}
+            ${for opt in attr.args.entries((deserialize_with = $path:literal)) {
+                note(${opt.head}, callback);
+                path_in_string(${opt.path}, value);
+            }}
+        }}
+    };
+
+    derive() ($d:enum_item) => {
+        ${let [_] = d.options(xml, (scalar))
+          let plain = match d.impl_generics { () => { supported }; _ => {}; }
+          let [_] = plain.entries((supported))
+          when none { for field in d.all_fields }
+          {
+              impl<'xml> ::instant_xml::FromXml<'xml> for ${d.name} {
+                  type Accumulator = Option<Self>;
+                  const KIND: ::instant_xml::Kind = ::instant_xml::Kind::Scalar;
+
+                  fn matches(id: ::instant_xml::Id<'_>, field: Option<::instant_xml::Id<'_>>) -> bool {
+                      unimplemented!()
+                  }
+
+                  fn deserialize<'cx>(
+                      into: &mut Self::Accumulator,
+                      field: &'static str,
+                      deserializer: &mut ::instant_xml::Deserializer<'cx, 'xml>,
+                  ) -> Result<(), ::instant_xml::Error> { unimplemented!() }
+              }
+          }}
+    } reads {
+        ${for a in d.attrs(#[xml($($args:tt)*)])
+          for opt in a.args.entries((scalar)) { note(${opt.head}, scalar); }}
+        ${for v in d.variants for a in v.attrs(#[xml($($args:tt)*)])
+          for opt in a.args.entries((rename = $name:literal)) { note(${opt.head}, rename); }}
+    };
+}

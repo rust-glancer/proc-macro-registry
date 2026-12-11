@@ -1,0 +1,70 @@
+macro_rules! Display {
+    derive() ($s:struct_or_enum) => {
+        ${let documented = match s {
+            ($(#[$a:meta])* $vis:vis enum $name:ident $($rest:tt)*) => {
+                ${when none {
+                    for v in s.variants
+                    let [] = v.attrs(#[doc = $text:literal])
+                    let [] = v.attrs(#[displaydoc($text:literal)])
+                }
+                when none {
+                    for v in s.variants
+                    let [_] = s.attrs(prefix_enum_doc_attributes)
+                    let [] = s.attrs(#[doc = $text:literal])
+                    let [] = s.attrs(#[displaydoc($text:literal)])
+                } { yes }}
+            };
+            _ => {
+                ${when any { for _ in s.attrs(#[doc = $text:literal]) } { yes, }}
+                ${when any { for _ in s.attrs(#[displaydoc($text:literal)]) } { yes, }}
+            };
+        }
+        when any { for _ in documented.entries((yes)) }
+        let bounds = match s.impl_generics {
+            () => { (${s.where_clause}) };
+            (<$name:ident $(,)?>) => {
+                ${let where_clause = match s.where_clause {
+                    () => { (where $name: ::core::fmt::Display) };
+                    _ => {};
+                } { $where_clause }}
+            };
+            (<$first:ident, $second:ident $(,)?>) => {
+                ${let where_clause = match s.where_clause {
+                    () => { (where $first: ::core::fmt::Display, $second: ::core::fmt::Display) };
+                    _ => {};
+                } { $where_clause }}
+            };
+            (<$name:ident: $bound:path>) => { (${s.where_clause}) };
+            _ => {};
+        }
+        let [bounds] = bounds.entries((($($where:tt)*))) {
+            impl ${s.impl_generics} ::core::fmt::Display for ${s.name}${s.type_generics} ${bounds.where} {
+                fn fmt(&self, formatter: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+                    unimplemented!()
+                }
+            }
+        }}
+    } reads {
+        ${for a in s.attrs(#[$key:ident])
+          let help = match a.key {
+              (prefix_enum_doc_attributes) => { note(${a.key}, prefix); };
+              (ignore_extra_doc_attributes) => { note(${a.key}, ignore_extra); };
+              _ => {};
+          } { $help }}
+        ${for a in s.attrs(#[$key:ident($text:literal)])
+          let help = match a.key {
+              (displaydoc) => { note(${a.key}, format); };
+              _ => {};
+          } { $help }}
+        ${let notes = match s {
+            ($(#[$a:meta])* $vis:vis enum $name:ident $($rest:tt)*) => {
+                ${for v in s.variants for a in v.attrs(#[$key:ident($text:literal)])
+                  let help = match a.key {
+                      (displaydoc) => { note(${a.key}, format); };
+                      _ => {};
+                  } { $help }}
+            };
+            _ => {};
+        } { $notes }}
+    };
+}

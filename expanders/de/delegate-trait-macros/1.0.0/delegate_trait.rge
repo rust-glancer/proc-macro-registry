@@ -1,0 +1,36 @@
+macro_rules! delegate_trait {
+    attr($marker:ident)
+        ($(#[$attr:meta])* $vis:vis trait $name:ident { $($body:tt)* }) => {
+            $(#[$attr])*
+            $vis trait $name { $($body)* }
+
+            $vis trait $marker: $name {}
+        };
+
+    attr($($args:tt)*) ($d:struct_or_enum) => {
+        ${let parsed = match args {
+              ($marker:path) => { ($marker, $marker) };
+              ($marker:path + $first:ident) => { ($marker, $marker + $first) };
+              ($marker:path + $first:ident + $second:ident) => { ($marker, $marker + $first + $second) };
+              _ => {};
+          }
+          let [binding] = parsed.entries((($marker:path, $($bounds:tt)*)))
+          let plain = match d.where_clause { () => { plain }; _ => {}; }
+          let [_] = plain.entries((plain))
+          {
+            $d
+
+            impl ${d.impl_generics} ${binding.marker} for ${d.name}${d.type_generics} {}
+
+            impl ${d.impl_generics} ::delegate_trait::DelegateProvider for ${d.name}${d.type_generics}
+            where
+                Self: ${binding.bounds} + 'static,
+            {
+                type Target = dyn ${binding.bounds};
+
+                #[inline]
+                fn delegate_ref<'a>(&'a self) -> &'a Self::Target { self }
+            }
+        }}
+    };
+}

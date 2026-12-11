@@ -1,0 +1,53 @@
+macro_rules! tool {
+    attr($(title = $title:literal $(,)?)?)
+    (
+        $(#[$attr:meta])* $vis:vis async fn $name:ident($state:ident: &$state_ty:ty $(,)?)
+        -> ::tmcp::ToolResult<$result:ty> $body:block
+    ) => {
+        $(#[$attr])*
+        $vis async fn $name($state: &$state_ty) -> ::tmcp::ToolResult<$result> $body
+
+        #[doc(hidden)]
+        #[allow(non_camel_case_types)]
+        $vis struct ${concat(__TmcpTool_, $name)};
+
+        impl ${concat(__TmcpTool_, $name)} {
+            pub const NAME: &str = stringify!($name);
+            pub const SUPPORTS_TASKS: bool = false;
+
+            pub fn schema() -> ::tmcp::schema::Tool {
+                let tool = ::tmcp::schema::Tool::new(Self::NAME, ::tmcp::schema::ToolSchema::default())
+                    .with_output_schema(::tmcp::schema::ToolSchema::from_json_schema::<$result>());
+                $(let tool = tool.with_annotation_title($title);)?
+                tool
+            }
+
+            pub fn call<'a, S>(
+                state: S,
+                _context: &'a ::tmcp::ServerCtx,
+                _arguments: Option<::tmcp::Arguments>,
+                task: Option<::tmcp::schema::TaskMetadata>,
+            ) -> ::tmcp::ToolCallFuture<'a>
+            where
+                S: ::std::borrow::Borrow<$state_ty> + Send + 'a,
+                $state_ty: Sync,
+            {
+                Box::pin(async move {
+                    if task.is_some() {
+                        return Err(::tmcp::Error::InvalidParams("tool does not accept task metadata".to_owned()));
+                    }
+
+                    let result = match $name(::std::borrow::Borrow::borrow(&state)).await {
+                        Ok(value) => value.into(),
+                        Err(error) => error.into(),
+                    };
+                    Ok(::tmcp::schema::CallToolResponse::Result(result))
+                })
+            }
+        }
+    };
+
+    attr($($args:tt)*) ($f:fn_item) => { $f } reads {
+        ${for opt in args.entries((output_schema = $ty:ty)) { ty(${opt.ty}); }}
+    };
+}

@@ -1,0 +1,71 @@
+macro_rules! Decode {
+    derive() ($d:struct_or_enum) => {
+        ${
+            let option = match d.name {
+                _ => {
+                    ${for attr in d.attrs(#[trait_decode($($args:tt)*)]) {
+                        ${for opt in attr.args.entries((trait = $bound:path)) { (trait = ${opt.bound}), }}
+                        ${for opt in attr.args.entries((context_type = $ctx:path)) { (context_type = ${opt.ctx}), }}
+                    }}
+                };
+            }
+            let config = match option {
+                () => { (__Context)() };
+                ((trait = $bound:path),) => { (__Context)(__Context: $bound,) };
+                ((context_type = $ctx:path),) => { ($ctx)() };
+                _ => {};
+            }
+            let [cfg] = config.entries((($ctx:path)($($bound:tt)*)))
+            let written = match d.where_clause {
+                (where $($preds:tt)+) => { $preds };
+                _ => {};
+            }
+            let needs_context = match option {
+                ((context_type = $ctx:path),) => { concrete };
+                _ => { generic };
+            }
+            let header = match needs_context {
+                (concrete) => {
+                    ${let allowed = match d.impl_generics { () => { ()() }; _ => {}; }
+                    { $allowed }}
+                };
+                _ => {
+                    ${let params = match d.impl_generics {
+                        () => { (<__Context>)() };
+                        (<$lt:lifetime>) => { (<$lt, __Context>)() };
+                        (<$name:ident>) => { (<$name, __Context>)($name: ::bincode::Decode<__Context>,) };
+                        (<$name:ident : $bound:path>) => { (<$name: $bound, __Context>)($name: ::bincode::Decode<__Context>,) };
+                        _ => {};
+                    }
+                    { $params }}
+                };
+            }
+            let [args] = header.entries((($($params:tt)*)($($type_bounds:tt)*)))
+            let where_clause = match d.name {
+                _ => { ${cfg.bound} ${args.type_bounds} ${written} };
+            }
+            let predicates = match where_clause {
+                () => {};
+                _ => { where ${where_clause} };
+            }
+            {
+                impl ${args.params} ::bincode::Decode<${cfg.ctx}> for ${d.name}${d.type_generics} ${predicates} {
+                    fn decode<__Decoder: ::bincode::de::Decoder<Context = ${cfg.ctx}>>(decoder: &mut __Decoder) -> ::core::result::Result<Self, ::bincode::error::DecodeError> {
+                        unimplemented!()
+                    }
+                }
+            }
+        }
+    } reads {
+        ${for a in d.attrs(#[trait_decode($($args:tt)*)]) {
+            ${for opt in a.args.entries((trait = $path:path)) {
+                ty(${opt.path});
+                note(${opt.head}, context_trait);
+            }}
+            ${for opt in a.args.entries((context_type = $path:path)) {
+                ty(${opt.path});
+                note(${opt.head}, context_type);
+            }}
+        }}
+    };
+}

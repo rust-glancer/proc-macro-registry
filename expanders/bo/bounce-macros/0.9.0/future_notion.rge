@@ -1,0 +1,52 @@
+macro_rules! future_notion {
+    attr($($args:tt)*) ($f:fn_item) => {
+        ${let owner = match args {
+            () => { ${f.name} };
+            ($name:ident) => { $name };
+            _ => {};
+        }
+        let [owner] = owner.entries(($name:ident))
+        let inner = match args {
+            () => { inner };
+            ($name:ident) => { ${f.name} };
+            _ => {};
+        }
+        let signature = match f {
+            ($(#[$attrs:meta])* $vis:vis async fn $name:ident(
+                $state:pat_param: $state_ty:ty, $arg:pat_param: &$input:ty $(,)?
+            ) $(-> $output:ty)? $body:block) => {
+                ($vis; $input; ($output); ($state: $state_ty, $arg: &$input); (states, input); $body)
+            };
+            ($(#[$attrs:meta])* $vis:vis async fn $name:ident(
+                $arg:pat_param: &$input:ty $(,)?
+            ) $(-> $output:ty)? $body:block) => {
+                ($vis; $input; ($output); ($arg: &$input); (input); $body)
+            };
+            _ => {};
+        }
+        let [sig] = signature.entries((($vis:vis; $input:ty; ($($output:tt)*); ($($params:tt)*); ($($call:tt)*); $body:block)))
+        let output = match sig.output {
+            () => { () };
+            ($ty:ty) => { $ty };
+            _ => {};
+        } {
+            ${sig.vis} struct ${owner.name} {
+                _marker: ::std::marker::PhantomData<()>,
+            }
+
+            impl ::bounce::FutureNotion for ${owner.name} {
+                type Input = ${sig.input};
+                type Output = $output;
+
+                fn run<'a>(states: &'a ::bounce::BounceStates, input: &'a Self::Input)
+                    -> ::bounce::__vendored::futures::future::LocalBoxFuture<'a, Self::Output>
+                {
+                    async fn $inner(${sig.params}) -> $output ${sig.body}
+                    ::std::boxed::Box::pin($inner(${sig.call}))
+                }
+            }
+        }}
+    } reads {
+        ${for option in args.entries(($name:ident)) { note(${option.name}, notion_name); }}
+    };
+}

@@ -1,0 +1,104 @@
+macro_rules! GraphQLEnum {
+    derive() ($e:enum_item) => {
+        ${let [] = e.type_generics.entries(($($generics:tt)+))
+          let [_] = e.options(graphql, (rename_all = "none"))
+          let [] = e.options(graphql, (context = $ty:ty))
+          let [] = e.options(graphql, (scalar = $ty:ty))
+          when none {
+              for variant in e.variants
+              for field in variant.fields
+          }
+          when none {
+              for variant in e.variants
+              let [_] = variant.options(graphql, (ignore))
+          }
+          let enum_name = match e.name {
+              _ => {
+                  ${let [name] = e.options(graphql, (name = $value:literal)) { ${name.value} }}
+                  ${let [] = e.options(graphql, (name = $value:literal)) { ::core::stringify!(${e.name}) }}
+              };
+          }
+          let variants = match e.name {
+              _ => {
+                  ${for variant in e.variants
+                    let name = match variant.name {
+                        _ => {
+                            ${let [option] = variant.options(graphql, (name = $value:literal)) { ${option.value} }}
+                            ${let [] = variant.options(graphql, (name = $value:literal)) { ::core::stringify!(${variant.name}) }}
+                        };
+                    }
+                    { (${variant.name} ($name)), }}
+              };
+          }
+          {
+              impl<S: ::coasys_juniper::ScalarValue> ::coasys_juniper::GraphQLValue<S> for ${e.name} {
+                  type Context = ();
+                  type TypeInfo = ();
+
+                  fn type_name<'a>(&self, info: &'a Self::TypeInfo) -> Option<&'a str> {
+                      <Self as ::coasys_juniper::GraphQLType<S>>::name(info)
+                  }
+
+                  fn resolve(
+                      &self,
+                      _: &(),
+                      _: Option<&[::coasys_juniper::Selection<S>]>,
+                      _: &::coasys_juniper::Executor<Self::Context, S>,
+                  ) -> ::coasys_juniper::ExecutionResult<S> {
+                      match self {
+                          ${for variant in variants.entries((($name:ident ($($label:tt)*)))) {
+                              Self::${variant.name} => Ok(::coasys_juniper::Value::scalar(String::from(${variant.label}))),
+                          }}
+                      }
+                  }
+              }
+
+              impl<S: ::coasys_juniper::ScalarValue> ::coasys_juniper::GraphQLType<S> for ${e.name} {
+                  fn name(_: &Self::TypeInfo) -> Option<&'static str> {
+                      Some($enum_name)
+                  }
+
+                  fn meta<'r>(
+                      info: &Self::TypeInfo,
+                      registry: &mut ::coasys_juniper::Registry<'r, S>,
+                  ) -> ::coasys_juniper::meta::MetaType<'r, S> where S: 'r {
+                      let variants = [
+                          ${for variant in variants.entries((($name:ident ($($label:tt)*)))) {
+                              ::coasys_juniper::meta::EnumValue::new(${variant.label}),
+                          }}
+                      ];
+                      registry.build_enum_type::<Self>(info, &variants).into_meta()
+                  }
+              }
+
+              impl<S: ::coasys_juniper::ScalarValue> ::coasys_juniper::FromInputValue<S> for ${e.name} {
+                  type Error = String;
+
+                  fn from_input_value(value: &::coasys_juniper::InputValue<S>) -> Result<Self, Self::Error> {
+                      match value.as_enum_value().or_else(|| value.as_string_value()) {
+                          ${for variant in variants.entries((($name:ident ($($label:tt)*)))) {
+                              Some(${variant.label}) => Ok(Self::${variant.name}),
+                          }}
+                          _ => Err(format!("Unknown enum value: {}", value)),
+                      }
+                  }
+              }
+
+              impl<S: ::coasys_juniper::ScalarValue> ::coasys_juniper::ToInputValue<S> for ${e.name} {
+                  fn to_input_value(&self) -> ::coasys_juniper::InputValue<S> {
+                      match self {
+                          ${for variant in variants.entries((($name:ident ($($label:tt)*)))) {
+                              Self::${variant.name} => ::coasys_juniper::InputValue::<S>::scalar(String::from(${variant.label})),
+                          }}
+                      }
+                  }
+              }
+
+              impl<S: ::coasys_juniper::ScalarValue> ::coasys_juniper::marker::IsInputType<S> for ${e.name} {}
+              impl<S: ::coasys_juniper::ScalarValue> ::coasys_juniper::marker::IsOutputType<S> for ${e.name} {}
+          }}
+    } reads {
+        ${for option in e.options(graphql, (name = $value:literal)) { note(${option.value}, name); }}
+        ${for variant in e.variants for option in variant.options(graphql, (name = $value:literal)) { note(${option.value}, name); }}
+    };
+}

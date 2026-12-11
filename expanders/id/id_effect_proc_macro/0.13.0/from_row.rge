@@ -1,0 +1,61 @@
+macro_rules! FromRow {
+    derive() ($d:named_struct) => {
+        ${let root = match d.name {
+            _ => {
+                ${let [] = d.options(from_row, (crate = $path:path)) { ::id_effect_sql }}
+                ${for opt in d.options(from_row, (crate = $path:path)) { ${opt.path} }}
+            };
+        }
+        {
+            impl ${d.impl_generics} ${root}::FromRow for ${d.name}${d.type_generics} ${d.where_clause} {
+                fn from_row(row: &${root}::SqlRow) -> ::core::result::Result<Self, ${root}::SqlError> {
+                    ${when any { for flag in d.options(from_row, (schema)) } {
+                        ${root}::from_row::from_row_with_schema::<Self>(row)
+                    }}
+                    ${let [] = d.options(from_row, (schema)) {
+                        Ok(Self {
+                            ${for field in d.fields {
+                                ${field.name}: {
+                                    ${when any { for flag in field.options(from_row, (flatten)) } {
+                                        <${field.ty} as ${root}::FromRow>::from_row(row)?
+                                    }}
+                                    ${let [] = field.options(from_row, (flatten))
+                                      let column = match field.name {
+                                          _ => {
+                                              ${for opt in field.options(from_row, (rename = $name:literal)) {
+                                                  ${opt.name}
+                                              }}
+                                              ${let [] = field.options(from_row, (rename = $name:literal))
+                                                for opt in field.attrs(#[schema($name:literal)]) { ${opt.name} }}
+                                              ${let [] = field.options(from_row, (rename = $name:literal))
+                                                let [] = field.attrs(#[schema($name:literal)]) {
+                                                  stringify!(${field.name})
+                                              }}
+                                          };
+                                      }
+                                      {
+                                          ${when any { for flag in field.options(from_row, (default)) } {
+                                              ${root}::from_row::get_or_default::<${field.ty}>(row, ${column})?
+                                          }}
+                                          ${let [] = field.options(from_row, (default)) {
+                                              row.get::<${field.ty}>(${column})?
+                                          }}
+                                      }}
+                                },
+                            }}
+                        })
+                    }}
+                }
+            }
+        }}
+    } reads {
+        ${for attr in d.attrs(#[from_row($($args:tt)*)])
+          for opt in attr.args.entries((schema)) { note(${opt.head}, schema); }}
+        ${for field in d.fields for attr in field.attrs(#[from_row($($args:tt)*)]) {
+            ${for opt in attr.args.entries((rename = $name:literal)) { note(${opt.head}, column); }}
+            ${for opt in attr.args.entries((default)) { note(${opt.head}, default); }}
+            ${for opt in attr.args.entries((flatten)) { note(${opt.head}, flatten); }}
+        }}
+    };
+    derive() ($d:struct_or_enum) => {};
+}

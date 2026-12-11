@@ -1,0 +1,77 @@
+macro_rules! TypeInfo {
+    derive() ($d:struct_or_enum) => {
+        ${
+          let accepted = match d.where_clause { () => { yes }; _ => {}; }
+          let [_] = accepted.entries((yes))
+          let mode = match d.name {
+              _ => {
+                  ${let [_] = d.options(epserde, (zero_copy))
+                    let [] = d.options(epserde, (deep_copy))
+                    when any { for opt in d.options(repr, (C)) } { zero }}
+                  ${let [] = d.options(epserde, (zero_copy)) { deep }}
+              };
+          }
+          let [_] = mode.entries((zero), (deep))
+          let params = match d.impl_generics {
+              () => { yes };
+              (<$t:ident $(: $bound:path)? $(,)?>) => { yes };
+              (<$(const $name:ident : $ty:ty),+ $(,)?>) => { yes };
+              _ => {};
+          }
+          let [_] = params.entries((yes))
+          when none {
+              for a in d.attrs(#[epserde($($args:tt)*)])
+              for opt in a.args.entries((bound($($ignored:tt)*)), (full_copy($($ignored:tt)*)), (phantom($($ignored:tt)*)))
+          }
+          when none { for f in d.all_fields for a in f.attrs(epserde) }
+          {
+              ${let fields = match d.name {
+                    _ => {
+                        ${for f in d.all_fields
+                          let bound = match mode {
+                              (zero) => { ::epserde::traits::TypeHash };
+                              _ => { ::epserde::ser::SerInner<SerType: ::epserde::traits::TypeHash> };
+                          }
+                          { ${f.ty}: ${bound}, }}
+                    };
+                }
+                let where_clause = match fields { () => {}; _ => { where ${fields} }; }
+                {
+                    impl ${d.impl_generics} ::epserde::traits::TypeHash for ${d.name}${d.type_generics} ${where_clause} {
+                        fn type_hash(hasher: &mut impl ::core::hash::Hasher) { unimplemented!() }
+                    }
+                }}
+              ${let fields = match d.name {
+                    _ => {
+                        ${for f in d.all_fields
+                          let bound = match mode {
+                              (zero) => { ::epserde::traits::AlignHash };
+                              _ => { ::epserde::ser::SerInner<SerType: ::epserde::traits::AlignHash> };
+                          }
+                          { ${f.ty}: ${bound}, }}
+                    };
+                }
+                let where_clause = match fields { () => {}; _ => { where ${fields} }; }
+                {
+                    impl ${d.impl_generics} ::epserde::traits::AlignHash for ${d.name}${d.type_generics} ${where_clause} {
+                        fn align_hash(hasher: &mut impl ::core::hash::Hasher, offset: &mut usize) { unimplemented!() }
+                    }
+                }}
+              ${let [_] = mode.entries((zero))
+                let fields = match d.name {
+                    _ => { ${for f in d.all_fields { ${f.ty}: ::epserde::traits::PadTo, }} };
+                }
+                let where_clause = match fields { () => {}; _ => { where ${fields} }; }
+                {
+                    impl ${d.impl_generics} ::epserde::traits::PadTo for ${d.name}${d.type_generics} ${where_clause} {
+                        fn pad_to() -> usize { unimplemented!() }
+                    }
+                }}
+          }}
+    } reads {
+        ${for a in d.attrs(#[epserde($($args:tt)*)]) {
+            ${for opt in a.args.entries((zero_copy)) { note(${opt.head}, zero_copy); }}
+            ${for opt in a.args.entries((deep_copy)) { note(${opt.head}, deep_copy); }}
+        }}
+    };
+}

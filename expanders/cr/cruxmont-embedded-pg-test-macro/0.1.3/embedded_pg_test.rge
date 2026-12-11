@@ -1,0 +1,31 @@
+macro_rules! embedded_pg_test {
+    attr($($args:tt)*)
+    ($(#[$attrs:meta])* $vis:vis async fn $name:ident () $(-> $ret:ty)? $body:block) => {
+        #[test]
+        fn $name() {
+            let rt = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .expect("create Tokio runtime");
+
+            let test_result = rt.block_on(async {
+                static SQLX_POSTGRES_TEST_POOL: ::std::sync::LazyLock<sqlx::Pool<sqlx::Postgres>> =
+                    ::std::sync::LazyLock::new(|| unimplemented!());
+
+                struct TestDbHandle;
+
+                impl cruxmont::dal::connections::sqlx_postgres::YieldPostGresPool for TestDbHandle {
+                    fn yield_pool() -> &'static sqlx::Pool<sqlx::Postgres> {
+                        &*SQLX_POSTGRES_TEST_POOL
+                    }
+                }
+
+                let handle = tokio::spawn(async {
+                    $body
+                });
+                handle.await
+            });
+            test_result.unwrap();
+        }
+    };
+}

@@ -1,0 +1,61 @@
+macro_rules! Write {
+    derive() ($d:struct_or_enum) => {
+        ${let layout = match d {
+              ($(#[$attr:meta])* $vis:vis struct $($tail:tt)*) => { supported };
+              _ => {};
+          }
+          let [_] = layout.entries((supported))
+          let marked = match d.name {
+              _ => {
+                  ${for field in d.fields
+                    when any { for attr in field.attrs(write) }
+                    { (found), }}
+              };
+          }
+          let [_] = marked.entries(((found)))
+          for field in d.fields
+          let [_] = field.attrs(write)
+          when none {
+              for attr in field.attrs(#[write($($args:tt)*)])
+              for opt in attr.args.entries(($written:meta))
+              let [] = opt.written.entries((write = $callback:ident), (flush = $callback:ident))
+          }
+          let access = match field {
+              ($(#[$attr:meta])* $vis:vis $name:ident : $ty:ty) => { ($name) };
+              _ => { ${let [_] = d.fields { (0) }} };
+          }
+          let [member] = access.entries((($part:tt)))
+          {
+              impl ${d.impl_generics} ::std::io::Write for ${d.name}${d.type_generics}
+              ${let predicates = match d.where_clause {
+                  (where $($written:tt)*) => { where ${field.ty}: ::std::io::Write, $written };
+                  _ => { where ${field.ty}: ::std::io::Write };
+              } { ${predicates} }}
+              {
+                  fn write(&mut self, buf: &[u8]) -> ::std::io::Result<usize> {
+                      ${let [] = field.options(write, (write = $callback:ident)) {
+                          ::std::io::Write::write(&mut self.${member.part}, buf)
+                      }}
+                      ${let [override] = field.options(write, (write = $callback:ident)) {
+                          ${override.callback}(&mut self.${member.part}, buf)
+                      }}
+                  }
+
+                  fn flush(&mut self) -> ::std::io::Result<()> {
+                      ${let [] = field.options(write, (flush = $callback:ident)) {
+                          ::std::io::Write::flush(&mut self.${member.part})
+                      }}
+                      ${let [override] = field.options(write, (flush = $callback:ident)) {
+                          ${override.callback}(&mut self.${member.part})
+                      }}
+                  }
+              }
+          }}
+    } reads {
+        ${for field in d.all_fields for attr in field.attrs(#[write($($args:tt)*)])
+          for opt in attr.args.entries((write = $callback:ident), (flush = $callback:ident)) {
+              note(${opt.head}, callback);
+              expr(${opt.callback});
+          }}
+    };
+}

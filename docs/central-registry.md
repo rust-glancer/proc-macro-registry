@@ -7,14 +7,15 @@ the Rust Glancer checkout identify the exact snapshot shipped with the binary.
 
 After [writing and testing the changed expanders](expanders.md), use a clean checkout of the
 registry commit you want to ship. Run the full check and pack the snapshot from the registry root
-with a Rust Glancer binary that supports the registry format and rule language.
+with Python 3.11 or later and a Rust Glancer binary that supports the registry format and rule
+language. The check validates the directory layout and requires adjacent version ranges, with
+the newest bundle open-ended.
 
 ```sh
-rust-glancer registry check
-rust-glancer registry pack . registry.rgpack
+python3 tools/check.py --pack registry.rgpack
 ```
 
-The pack command writes `registry.rgpack` and prints its SHA-256.
+After the checks pass, Rust Glancer writes `registry.rgpack` and prints its SHA-256.
 
 ## Update the Rust Glancer checkout
 

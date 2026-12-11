@@ -1,0 +1,52 @@
+macro_rules! AsyncRead {
+    derive() ($d:struct_or_enum) => {
+        ${let layout = match d {
+              ($(#[$attr:meta])* $vis:vis struct $($tail:tt)*) => { supported };
+              _ => {};
+          }
+          let [_] = layout.entries((supported))
+          let marked = match d.name {
+              _ => {
+                  ${for field in d.fields
+                    when any { for attr in field.attrs(read) }
+                    { (found), }}
+              };
+          }
+          let [_] = marked.entries(((found)))
+          for field in d.fields
+          let [_] = field.attrs(read)
+          when none {
+              for attr in field.attrs(#[read($($args:tt)*)])
+              for opt in attr.args.entries(($written:meta))
+              let [] = opt.written.entries((poll_read = $callback:ident))
+          }
+          let access = match field {
+              ($(#[$attr:meta])* $vis:vis $name:ident : $ty:ty) => { ($name) };
+              _ => { ${let [_] = d.fields { (0) }} };
+          }
+          let [member] = access.entries((($part:tt)))
+          {
+              impl ${d.impl_generics} ::tokio::io::AsyncRead for ${d.name}${d.type_generics}
+              ${let predicates = match d.where_clause {
+                  (where $($written:tt)*) => { where ${field.ty}: ::tokio::io::AsyncRead, $written };
+                  _ => { where ${field.ty}: ::tokio::io::AsyncRead };
+              } { ${predicates} }}
+              {
+                  fn poll_read(self: ::std::pin::Pin<&mut Self>, cx: &mut ::std::task::Context<'_>, buf: &mut ::tokio::io::ReadBuf<'_>) -> ::std::task::Poll<::std::io::Result<()>> {
+                      ${let [] = field.options(read, (poll_read = $callback:ident)) {
+                          ::tokio::io::AsyncRead::poll_read(unsafe { self.map_unchecked_mut(|this| &mut this.${member.part}) }, cx, buf)
+                      }}
+                      ${let [override] = field.options(read, (poll_read = $callback:ident)) {
+                          ${override.callback}(unsafe { self.map_unchecked_mut(|this| &mut this.${member.part}) }, cx, buf)
+                      }}
+                  }
+              }
+          }}
+    } reads {
+        ${for field in d.all_fields for attr in field.attrs(#[read($($args:tt)*)])
+          for opt in attr.args.entries((poll_read = $callback:ident)) {
+              note(${opt.head}, callback);
+              expr(${opt.callback});
+          }}
+    };
+}

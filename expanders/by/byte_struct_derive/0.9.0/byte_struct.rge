@@ -1,0 +1,82 @@
+macro_rules! ByteStruct {
+    derive() ($s:named_struct) => {
+        ${let plain = match s.impl_generics { () => { yes }; _ => {}; }
+          let [_] = plain.entries((yes))
+          when any { for f in s.fields }
+          when none { for le in s.attrs(byte_struct_le) for be in s.attrs(byte_struct_be) }
+          when none {
+              for f in s.fields
+              for le in f.attrs(byte_struct_le)
+              for be in f.attrs(byte_struct_be)
+          }
+          let order = match s.name {
+              _ => {
+                  ${when any { for attr in s.attrs(byte_struct_le) } { default_le }}
+                  ${when any { for attr in s.attrs(byte_struct_be) } { default_be }}
+                  ${when none { for attr in s.attrs(byte_struct_le) }
+                    when none { for attr in s.attrs(byte_struct_be) } { fixed }}
+              };
+          }
+          {
+              impl ByteStruct for ${s.name} {
+                  fn write_bytes(&self, bytes: &mut [u8]) {
+                      let mut offset = 0;
+                      ${for f in s.fields
+                        let write = match order {
+                            (default_le) => { write_bytes_default_le };
+                            (default_be) => { write_bytes_default_be };
+                            _ => { write_bytes };
+                        }
+                        {
+                            let len = <${f.ty}>::BYTE_LEN;
+                            self.${f.name}.
+                                ${when any { for attr in f.attrs(byte_struct_le) } { write_bytes_default_le }}
+                                ${when any { for attr in f.attrs(byte_struct_be) } { write_bytes_default_be }}
+                                ${when none { for attr in f.attrs(byte_struct_le) }
+                                  when none { for attr in f.attrs(byte_struct_be) } { $write }}
+                                (&mut bytes[offset..offset + len]);
+                            offset += len;
+                        }}
+                  }
+
+                  fn read_bytes(bytes: &[u8]) -> Self {
+                      let mut offset = 0;
+                      Self {
+                          ${for f in s.fields
+                            let read = match order {
+                                (default_le) => { read_bytes_default_le };
+                                (default_be) => { read_bytes_default_be };
+                                _ => { read_bytes };
+                            }
+                            {
+                                ${f.name}: {
+                                    let len = <${f.ty}>::BYTE_LEN;
+                                    let field = <${f.ty}>::
+                                        ${when any { for attr in f.attrs(byte_struct_le) } { read_bytes_default_le }}
+                                        ${when any { for attr in f.attrs(byte_struct_be) } { read_bytes_default_be }}
+                                        ${when none { for attr in f.attrs(byte_struct_le) }
+                                          when none { for attr in f.attrs(byte_struct_be) } { $read }}
+                                        (&bytes[offset..offset + len]);
+                                    offset += len;
+                                    field
+                                },
+                            }}
+                      }
+                  }
+              }
+
+              impl ByteStructLen for ${s.name} {
+                  const BYTE_LEN: usize = ${for f in s.fields sep(+) { <${f.ty}>::BYTE_LEN }};
+              }
+          }}
+    } reads {
+        ${for attr in s.attrs(#[$name:ident])
+          for option in attr.name.entries((byte_struct_le)) { note(${option.head}, little); }}
+        ${for attr in s.attrs(#[$name:ident])
+          for option in attr.name.entries((byte_struct_be)) { note(${option.head}, big); }}
+        ${for f in s.fields for attr in f.attrs(#[$name:ident])
+          for option in attr.name.entries((byte_struct_le)) { note(${option.head}, little); }}
+        ${for f in s.fields for attr in f.attrs(#[$name:ident])
+          for option in attr.name.entries((byte_struct_be)) { note(${option.head}, big); }}
+    };
+}

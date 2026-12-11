@@ -1,0 +1,73 @@
+macro_rules! EmptyType {
+    derive() ($s:named_struct) => {
+        ${let plain = match s.impl_generics { () => { supported }; _ => {}; }
+          let [_] = plain.entries((supported))
+          let [] = s.options(empty, (deserialize))
+          {
+            #[derive(Default)]
+            ${s.vis} struct ${concat(___Empty, ${s.name})} {
+                ${for field in s.fields
+                  let wrapped = match field.ty {
+                      (bool) => { bool };
+                      _ => {
+                          ${let optional = match field.ty.last_segment {
+                                (Option $(::)? < $inner:ty $(,)? >) => { ($inner) };
+                                _ => {};
+                            }
+                            let [inner] = optional.entries((($ty:ty))) {
+                                empty_type::Optional<${inner.ty}>
+                            }}
+                          ${let optional = match field.ty.last_segment {
+                                (Option $(::)? < $inner:ty $(,)? >) => { optional };
+                                _ => {};
+                            }
+                            let [] = optional.entries((optional)) {
+                                std::option::Option<${field.ty}>
+                            }}
+                      };
+                  }
+                  let safe = match field.name {
+                      _ => {
+                          ${for option in s.options(empty, (fail_safe)) { requested, }}
+                          ${for option in field.options(empty, (fail_safe)) { requested, }}
+                      };
+                  }
+                  {
+                    ${field.vis} ${field.name}:
+                        ${when any { for option in safe.entries((requested)) } { empty_type::Fallible<$wrapped> }}
+                        ${let [] = safe.entries((requested)) { $wrapped }},
+                }}
+            }
+
+            impl empty_type::EmptyType for ${s.name} {
+                type Container = ${concat(___Empty, ${s.name})};
+            }
+
+            impl empty_type::Container for ${concat(___Empty, ${s.name})} {
+                type Value = ${s.name};
+
+                fn try_open(&mut self) -> Result<Self::Value, Box<dyn std::error::Error>> {
+                    Ok(${s.name} {
+                        ${for field in s.fields
+                          let fallback = match field.name {
+                              _ => {
+                                  ${for option in s.options(empty, (fail_safe)) { requested, }}
+                                  ${for option in field.options(empty, (fail_safe)) { requested, }}
+                                  ${for option in field.options(empty, (default)) { requested, }}
+                              };
+                          }
+                          {
+                            ${field.name}:
+                                ${when any { for option in fallback.entries((requested)) } {
+                                    empty_type::Container::open_or_default(&mut self.${field.name})
+                                }}
+                                ${let [] = fallback.entries((requested)) {
+                                    empty_type::Container::try_open_with_meta(&mut self.${field.name}, stringify!(${field.name}))?
+                                }},
+                        }}
+                    })
+                }
+            }
+        }}
+    };
+}

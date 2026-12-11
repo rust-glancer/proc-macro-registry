@@ -1,0 +1,59 @@
+macro_rules! with_methods {
+    attr($($args:tt)*) ($e:enum_item) => {
+        $e
+        ${when none {
+              for variant in e.variants
+              let [] = variant.fields
+          }
+          let spec = match args {
+              ($vis:vis fn $name:ident ($($params:tt)*) $(-> $return:ty)?) => { (($vis) $name ($params) ($return)) };
+              _ => {};
+          }
+          let [method] = spec.entries(((($vis:vis) $name:ident ($($params:tt)*) ($($return:tt)*))))
+          let parameters = match method.params {
+              (& $($args:tt)*) => { ${method.params} };
+              (self $($args:tt)*) => { ${method.params} };
+              (mut self $($args:tt)*) => { ${method.params} };
+              _ => { &self, ${method.params} };
+          }
+          let output = match method.return {
+              () => {};
+              ($ty:ty) => { -> $ty };
+              _ => {};
+          }
+          let delegated = match method.params {
+              (& mut self $(, $($rest:tt)*)?) => { first, $rest };
+              (& self $(, $($rest:tt)*)?) => { first, $rest };
+              (mut self $(, $($rest:tt)*)?) => { first, $rest };
+              (self $(, $($rest:tt)*)?) => { first, $rest };
+              _ => { ${method.params} };
+          } {
+            impl ${e.impl_generics} ${e.name} ${e.type_generics} ${e.where_clause} {
+                ${method.vis} fn ${method.name}($parameters) $output {
+                    match self {
+                        ${for v in e.variants
+                          let first = match v {
+                          ($(#[$attr:meta])* $name:ident { $(#[$fa:meta])* $field:ident : $ty:ty $(, $($tail:tt)*)? } $(= $disc:expr)?) => {
+                              (named $field ($ty))
+                          };
+                          ($(#[$attr:meta])* $name:ident ($(#[$fa:meta])* $ty:ty $(, $($tail:tt)*)?) $(= $disc:expr)?) => {
+                              (tuple ($ty))
+                          };
+                          _ => {};
+                      }
+                      let [member] = first.entries((($kind:ident $($field:ident)? ($ty:ty))))
+                      let pattern = match member.kind {
+                          (named) => { Self::${v.name} { ${member.field}: first, .. } };
+                          _ => { Self::${v.name}(first, ..) };
+                      }
+                          {
+                            $pattern => <${member.ty}>::${method.name}(
+                                ${for arg in delegated.entries(($arg:ident : $ty:ty), ($arg:ident)) { ${arg.arg}, }}
+                            ),
+                        }}
+                    }
+                }
+            }
+        }}
+    };
+}

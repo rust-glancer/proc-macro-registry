@@ -1,0 +1,233 @@
+macro_rules! TransactionEnvelope {
+    derive() ($envelope:enum_item) => {
+        ${let type_name = match envelope.name {
+            _ => { ${for option in envelope.options(envelope, (tx_type_name = $name:ident)) { ${option.name} }} };
+        }
+        let transaction_type = match type_name {
+            ($name:ident) => { $name };
+            _ => { ${concat(${envelope.name}, Type)} };
+        }
+        let crate_path = match envelope.name {
+            _ => { ${for option in envelope.options(envelope, (alloy_consensus = $path:path)) { ${option.path} }} };
+        }
+        let runtime = match crate_path {
+            ($path:path) => { $path };
+            _ => { ::alloy_consensus };
+        }
+        let plain = match envelope.type_generics {
+            () => { yes };
+            _ => {};
+        }
+        let declarations = match plain {
+            (yes) => {
+                ${when any { for variant in envelope.variants }
+                  when none {
+                      for variant in envelope.variants
+                      let [] = variant.options(envelope, (ty = $id:literal))
+                      let [] = variant.options(envelope, (flatten))
+                  }
+                  when none {
+                      for variant in envelope.variants
+                      let shape = match variant {
+                          ($(#[$attr:meta])* $name:ident($(#[$field_attr:meta])* $ty:ty $(,)?) $(= $discriminant:expr)?) => {};
+                          _ => { invalid };
+                      }
+                      let [_] = shape.entries((invalid))
+                  } {
+                    #[repr(u8)]
+                    #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+                    pub enum $transaction_type {
+                        ${for variant in envelope.variants {
+                            ${let [option] = variant.options(envelope, (ty = $id:literal)) {
+                                ${variant.name} = ${option.id},
+                            }}
+                            ${let [_] = variant.options(envelope, (flatten))
+                              let [field] = variant.fields {
+                                ${variant.name}(<${field.ty} as $runtime::TransactionEnvelope>::TxType),
+                            }}
+                        }}
+                    }
+
+                    impl $runtime::Typed2718 for $transaction_type {
+                        fn ty(&self) -> u8 { unimplemented!() }
+                    }
+
+                    impl ::core::convert::From<$transaction_type> for u8 {
+                        fn from(value: $transaction_type) -> Self {
+                            match value {
+                                ${for variant in envelope.variants {
+                                    ${let [option] = variant.options(envelope, (ty = $id:literal)) {
+                                        $transaction_type::${variant.name} => ${option.id},
+                                    }}
+                                    ${let [_] = variant.options(envelope, (flatten)) {
+                                        $transaction_type::${variant.name}(inner) => inner.into(),
+                                    }}
+                                }}
+                            }
+                        }
+                    }
+
+                    impl ::core::convert::TryFrom<u8> for $transaction_type {
+                        type Error = $runtime::private::alloy_eips::eip2718::Eip2718Error;
+
+                        fn try_from(value: u8) -> Result<Self, Self::Error> {
+                            ${for variant in envelope.variants {
+                                ${let [option] = variant.options(envelope, (ty = $id:literal)) {
+                                    if value == ${option.id} {
+                                        return Ok(Self::${variant.name});
+                                    }
+                                }}
+                                ${let [_] = variant.options(envelope, (flatten)) {
+                                    if let Ok(inner) = ::core::convert::TryFrom::try_from(value) {
+                                        return Ok(Self::${variant.name}(inner));
+                                    }
+                                }}
+                            }}
+                            Err($runtime::private::alloy_eips::eip2718::Eip2718Error::UnexpectedType(value))
+                        }
+                    }
+
+                    impl $runtime::private::alloy_eips::eip2718::IsTyped2718 for $transaction_type {
+                        fn is_type(type_id: u8) -> bool { Self::try_from(type_id).is_ok() }
+                    }
+
+                    impl $runtime::private::alloy_eips::eip2718::IsTyped2718 for ${envelope.name} {
+                        fn is_type(type_id: u8) -> bool {
+                            <$transaction_type as $runtime::private::alloy_eips::eip2718::IsTyped2718>::is_type(type_id)
+                        }
+                    }
+
+                    impl $runtime::Typed2718 for ${envelope.name}
+                    where
+                        ${for variant in envelope.variants let [field] = variant.fields {
+                            ${field.ty}: $runtime::private::alloy_eips::eip2718::Typed2718,
+                        }}
+                    {
+                        fn ty(&self) -> u8 { unimplemented!() }
+                    }
+
+                    impl $runtime::Transaction for ${envelope.name}
+                    where
+                        Self: ::core::fmt::Debug,
+                        ${for variant in envelope.variants let [field] = variant.fields {
+                            ${field.ty}: $runtime::Transaction,
+                        }}
+                    {
+                        fn chain_id(&self) -> Option<u64> { unimplemented!() }
+                        fn nonce(&self) -> u64 { unimplemented!() }
+                        fn gas_limit(&self) -> u64 { unimplemented!() }
+                        fn gas_price(&self) -> Option<u128> { unimplemented!() }
+                        fn max_fee_per_gas(&self) -> u128 { unimplemented!() }
+                        fn max_priority_fee_per_gas(&self) -> Option<u128> { unimplemented!() }
+                        fn max_fee_per_blob_gas(&self) -> Option<u128> { unimplemented!() }
+                        fn priority_fee_or_price(&self) -> u128 { unimplemented!() }
+                        fn effective_gas_price(&self, base_fee: Option<u64>) -> u128 { unimplemented!() }
+                        fn is_dynamic_fee(&self) -> bool { unimplemented!() }
+                        fn kind(&self) -> $runtime::private::alloy_primitives::TxKind { unimplemented!() }
+                        fn is_create(&self) -> bool { unimplemented!() }
+                        fn value(&self) -> $runtime::private::alloy_primitives::U256 { unimplemented!() }
+                        fn input(&self) -> &$runtime::private::alloy_primitives::Bytes { unimplemented!() }
+                        fn access_list(&self) -> Option<&$runtime::private::alloy_eips::eip2930::AccessList> { unimplemented!() }
+                        fn blob_versioned_hashes(&self) -> Option<&[$runtime::private::alloy_primitives::B256]> { unimplemented!() }
+                        fn authorization_list(&self) -> Option<&[$runtime::private::alloy_eips::eip7702::SignedAuthorization]> { unimplemented!() }
+                    }
+
+                    impl $runtime::private::alloy_eips::Encodable2718 for ${envelope.name}
+                    where
+                        ${for variant in envelope.variants let [field] = variant.fields {
+                            ${field.ty}: $runtime::private::alloy_eips::Encodable2718,
+                        }}
+                    {
+                        fn encode_2718_len(&self) -> usize { unimplemented!() }
+                        fn encode_2718(&self, out: &mut dyn $runtime::private::alloy_rlp::BufMut) {
+                            unimplemented!()
+                        }
+                        fn trie_hash(&self) -> $runtime::private::alloy_primitives::B256 {
+                            unimplemented!()
+                        }
+                    }
+
+                    impl $runtime::private::alloy_eips::Decodable2718 for ${envelope.name}
+                    where
+                        ${for variant in envelope.variants let [field] = variant.fields {
+                            ${field.ty}: $runtime::private::alloy_eips::Decodable2718,
+                        }}
+                    {
+                        fn typed_decode(ty: u8, buf: &mut &[u8]) -> $runtime::private::alloy_eips::eip2718::Eip2718Result<Self> {
+                            unimplemented!()
+                        }
+                        fn fallback_decode(buf: &mut &[u8]) -> $runtime::private::alloy_eips::eip2718::Eip2718Result<Self> {
+                            unimplemented!()
+                        }
+                    }
+
+                    impl $runtime::TransactionEnvelope for ${envelope.name}
+                    where Self: $runtime::Transaction
+                    {
+                        type TxType = $transaction_type;
+
+                        fn tx_type(&self) -> Self::TxType {
+                            match self {
+                                ${for variant in envelope.variants {
+                                    ${let [_] = variant.options(envelope, (ty = $id:literal)) {
+                                        Self::${variant.name}(_) => $transaction_type::${variant.name},
+                                    }}
+                                    ${let [_] = variant.options(envelope, (flatten)) {
+                                        Self::${variant.name}(inner) => $transaction_type::${variant.name}(
+                                            $runtime::TransactionEnvelope::tx_type(inner),
+                                        ),
+                                    }}
+                                }}
+                            }
+                        }
+                    }
+
+                    ${let [typed] = envelope.options(envelope, (typed = $name:ident)) {
+                        #[derive(Clone, Debug, PartialEq, Eq, Hash)]
+                        pub enum ${typed.name} {
+                            ${for variant in envelope.variants
+                              let [field] = variant.fields
+                              let override_type = match variant.name {
+                                  _ => { ${for option in variant.options(envelope, (typed = $name:ident)) { ${option.name} }} };
+                              }
+                              let ty = match override_type {
+                                  ($name:ident) => { $name };
+                                  _ => {
+                                      ${let unwrapped = match field.ty.last_segment {
+                                          (Signed<$inner:ty>) => { $inner };
+                                          (Sealed<$inner:ty>) => { $inner };
+                                          _ => { ${field.ty} };
+                                      } { $unwrapped }}
+                                  };
+                              } { ${variant.name}($ty), }}
+                        }
+                    }}
+                }}
+            };
+            _ => {};
+        } { $declarations }}
+    } reads {
+        ${for attr in envelope.attrs(#[envelope($($args:tt)*)])
+          for option in attr.args.entries(
+              (alloy_consensus = $path:path), (tx_type_name = $name:ident), (typed = $name:ident),
+              (serde_cfg($($args:tt)*)), (arbitrary_cfg($($args:tt)*))
+          )
+          let read = match option.head {
+              (alloy_consensus) => { note(${option.head}, alloy_consensus); };
+              (arbitrary_cfg) => { note(${option.head}, arbitrary_cfg); };
+              (serde_cfg) => { note(${option.head}, serde_cfg); };
+              (tx_type_name) => { note(${option.head}, tx_type_name); };
+              (typed) => { note(${option.head}, typed_enum); };
+              _ => {};
+          } { $read }}
+        ${for variant in envelope.variants
+          for attr in variant.attrs(#[envelope($($args:tt)*)])
+          for option in attr.args.entries((ty = $id:literal), (flatten), (typed = $name:ident))
+          let read = match option.head {
+              (ty) => { note(${option.head}, type_id); };
+              (flatten) => { note(${option.head}, flatten); };
+              (typed) => { note(${option.head}, typed_variant); ty(${option.name}); };
+              _ => {};
+          } { $read }}
+    };
+}

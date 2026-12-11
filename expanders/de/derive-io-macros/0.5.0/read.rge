@@ -1,0 +1,52 @@
+macro_rules! Read {
+    derive() ($d:struct_or_enum) => {
+        ${let layout = match d {
+              ($(#[$attr:meta])* $vis:vis struct $($tail:tt)*) => { supported };
+              _ => {};
+          }
+          let [_] = layout.entries((supported))
+          let marked = match d.name {
+              _ => {
+                  ${for field in d.fields
+                    when any { for attr in field.attrs(read) }
+                    { (found), }}
+              };
+          }
+          let [_] = marked.entries(((found)))
+          for field in d.fields
+          let [_] = field.attrs(read)
+          when none {
+              for attr in field.attrs(#[read($($args:tt)*)])
+              for opt in attr.args.entries(($written:meta))
+              let [] = opt.written.entries((read = $callback:ident))
+          }
+          let access = match field {
+              ($(#[$attr:meta])* $vis:vis $name:ident : $ty:ty) => { ($name) };
+              _ => { ${let [_] = d.fields { (0) }} };
+          }
+          let [member] = access.entries((($part:tt)))
+          {
+              impl ${d.impl_generics} ::std::io::Read for ${d.name}${d.type_generics}
+              ${let predicates = match d.where_clause {
+                  (where $($written:tt)*) => { where ${field.ty}: ::std::io::Read, $written };
+                  _ => { where ${field.ty}: ::std::io::Read };
+              } { ${predicates} }}
+              {
+                  fn read(&mut self, buf: &mut [u8]) -> ::std::io::Result<usize> {
+                      ${let [] = field.options(read, (read = $callback:ident)) {
+                          ::std::io::Read::read(&mut self.${member.part}, buf)
+                      }}
+                      ${let [override] = field.options(read, (read = $callback:ident)) {
+                          ${override.callback}(&mut self.${member.part}, buf)
+                      }}
+                  }
+              }
+          }}
+    } reads {
+        ${for field in d.all_fields for attr in field.attrs(#[read($($args:tt)*)])
+          for opt in attr.args.entries((read = $callback:ident)) {
+              note(${opt.head}, callback);
+              expr(${opt.callback});
+          }}
+    };
+}

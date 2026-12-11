@@ -1,0 +1,46 @@
+macro_rules! EnumFromStr {
+    derive() ($e:enum_item) => {
+        ${let [] = e.options(delve, (rename_all = $rule:literal))
+          let [] = e.options(delve, (rename_variants = $rule:literal)) {
+            impl ${e.impl_generics} ::core::str::FromStr for ${e.name} ${e.type_generics} ${e.where_clause} {
+                type Err = ::delve::ParseError;
+
+                fn from_str(value: &str) -> Result<Self, Self::Err> {
+                    match value {
+                        ${for v in e.variants let [] = v.options(delve, (skip))
+                          let target = match v {
+                              ($(#[$a:meta])* $name:ident ($($fields:tt)*) $(= $d:expr)?) => {
+                                  Self::$name(${for _ in v.fields sep(,) { ::core::default::Default::default() }})
+                              };
+                              ($(#[$a:meta])* $name:ident { $($fields:tt)* } $(= $d:expr)?) => {
+                                  Self::$name { ${for f in v.fields { ${f.name}: ::core::default::Default::default(), }} }
+                              };
+                              _ => { Self::${v.name} };
+                          }
+                          let labels = match v.name {
+                              _ => {
+                                  ${for alias in v.options(delve, (from = $label:literal)) { ${alias.label}, }}
+                                  ${let [] = v.options(delve, (from = $label:literal)) {
+                                      ${let [rename] = v.options(delve, (rename_variant = $label:literal)) { ${rename.label} }}
+                        ${let [] = v.options(delve, (rename_variant = $label:literal)) { stringify!(${v.name}) }},
+                                  }}
+                              };
+                          } {
+                            ${for entry in labels.entries(($label:literal), ($label:expr)) {
+                                ${let [_] = v.options(delve, (ascii_case_insensitive)) {
+                                    text if text.eq_ignore_ascii_case(${entry.label}) => Ok($target),
+                                }}
+                                ${let [] = v.options(delve, (ascii_case_insensitive)) {
+                                    ${entry.label} => Ok($target),
+                                }}
+                            }}
+                        }}
+                        _ => Err(::delve::ParseError::VariantNotFound),
+                    }
+                }
+            }
+        }}
+    };
+
+    derive() ($item:item) => {};
+}

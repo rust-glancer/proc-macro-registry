@@ -1,0 +1,84 @@
+macro_rules! Config {
+    derive() ($s:struct_or_enum) => {
+        ${let shape = match s {
+            ($(#[$attr:meta])* $vis:vis struct $name:ident { $($fields:tt)* }) => { record };
+            ($(#[$attr:meta])* $vis:vis struct $name:ident ;) => { record };
+            ($(#[$attr:meta])* $vis:vis enum $name:ident $($rest:tt)*) => { enumeration };
+            _ => {};
+        }
+        let receiver = match s.type_generics {
+            () => { (${shape}) };
+            _ => {};
+        }
+        let generated = match receiver {
+            (($kind:ident)) => {
+                impl burn::config::Config for ${s.name} {}
+                impl ::core::clone::Clone for ${s.name} {
+                    fn clone(&self) -> Self { unimplemented!() }
+                }
+                impl ::core::fmt::Display for ${s.name} {
+                    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+                        unimplemented!()
+                    }
+                }
+                impl burn::serde::Serialize for ${s.name} {
+                    fn serialize<S: burn::serde::Serializer>(&self, serializer: S)
+                        -> ::core::result::Result<S::Ok, S::Error> {
+                        unimplemented!()
+                    }
+                }
+                impl<'de> burn::serde::Deserialize<'de> for ${s.name} {
+                    fn deserialize<D: burn::serde::Deserializer<'de>>(deserializer: D)
+                        -> ::core::result::Result<Self, D::Error> {
+                        unimplemented!()
+                    }
+                }
+                ${let methods = match shape {
+                    (record) => {
+                        impl ${s.name} {
+                            pub fn new(${for field in s.fields
+                              let [] = field.attrs(config)
+                              let param = match field.ty.last_segment {
+                                  (Option) => {};
+                                  (Option<$inner:ty $(,)?>) => {};
+                                  _ => { ${field.name}: ${field.ty} };
+                              }
+                              sep(,) { $param }}) -> Self {
+                                unimplemented!()
+                            }
+
+                            ${for field in s.fields
+                              let is_optional = match field.ty.last_segment {
+                                  (Option) => { optional };
+                                  (Option<$inner:ty $(,)?>) => { optional };
+                                  _ => {};
+                              }
+                              let setter = match is_optional {
+                                  (optional) => { setter };
+                                  _ => {
+                                      ${when any { for attr in field.attrs(config) } { setter }}
+                                  };
+                              }
+                              let method = match setter {
+                                  (setter) => {
+                                      pub fn ${concat(with_, ${field.name})}(self, value: ${field.ty}) -> Self {
+                                          unimplemented!()
+                                      }
+                                  };
+                                  _ => {};
+                              }
+                              { $method }}
+                        }
+                    };
+                    _ => {};
+                } { $methods }}
+            };
+            _ => {};
+        }
+        { $generated }}
+    } reads {
+        ${for field in s.all_fields
+          for attr in field.attrs(#[config($($args:tt)*)])
+          for opt in attr.args.entries((default = $value:literal)) { note(${opt.head}, default); }}
+    };
+}

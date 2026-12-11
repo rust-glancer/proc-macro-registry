@@ -1,0 +1,160 @@
+macro_rules! borrowme {
+    attr($($args:tt)*) ($d:named_struct) => {
+        ${
+          let lifetime = match d.impl_generics {
+              (<$name:lifetime>) => { borrowed };
+              _ => {};
+          }
+          let [_] = lifetime.entries((borrowed))
+          let [] = d.where_clause.entries((where $($rest:tt)*))
+          let [] = d.attrs(borrowme)
+          let [] = args.entries((std))
+          when none {
+              for f in d.fields
+              for flag in f.options(borrowme, (std))
+          }
+          when none {
+              for f in d.fields
+              let field = match f.ty {
+                  (&'static $rest:ty) => { supported };
+                  (&$lifetime:lifetime $rest:ty) => { supported };
+                  (&$lifetime:lifetime mut $rest:ty) => { supported };
+                  ($type:ident<$lifetime:lifetime>) => { supported };
+                  ($type:ident) => { supported };
+                  _ => {};
+              }
+              let [] = field.entries((supported))
+              when none { for a in f.attrs(#[owned($override:ty)]) }
+              when none { for a in f.options(borrowme, (owned = $override:ty)) }
+          }
+          let name = match args {
+              (name = $explicit:ident $(,)?) => { $explicit };
+              () => { ${concat(Owned, ${d.name})} };
+              _ => {};
+          }
+          let [owner] = name.entries(($name:ident))
+          let requested_mut = match d {
+              _ => {
+                  ${when any { for f in d.fields for opt in f.options(borrowme, (mut)) } { yes }}
+              };
+          }
+          let needs_mut = match requested_mut {
+              (yes) => { yes };
+              _ => {
+                  ${when any {
+                      for f in d.fields
+                      let field = match f.ty {
+                          (&'static $rest:ty) => {};
+                          (&$lifetime:lifetime mut $rest:ty) => { yes };
+                          _ => {};
+                      }
+                      let [_] = field.entries((yes))
+                  } { yes }}
+              };
+          }
+          {
+              ${for a in d.attrs(#[$meta:meta]) {
+                  ${let selected = match a.meta {
+                        (borrowed_attr($inner:meta)) => { #[$inner] };
+                        (owned_attr($inner:meta)) => {};
+                        (borrowme($($args:tt)*)) => {};
+                        _ => { #[${a.meta}] };
+                    }
+                    { ${selected} }}
+              }}
+              ${d.vis} struct ${d.name}${d.impl_generics} {
+                  ${for f in d.fields {
+                      ${for a in f.attrs(#[$meta:meta]) {
+                          ${let selected = match a.meta {
+                                (borrowed_attr($inner:meta)) => { #[$inner] };
+                                (owned_attr($inner:meta)) => {};
+                                (borrowme($($args:tt)*)) => {};
+                                (copy) => {};
+                                (no_copy) => {};
+                                (owned($($args:tt)*)) => {};
+                                _ => { #[${a.meta}] };
+                            }
+                            { ${selected} }}
+                      }}
+                      ${f.vis} ${f.name}: ${f.ty},
+                  }}
+              }
+
+              ${for a in d.attrs(#[$meta:meta]) {
+                  ${let selected = match a.meta {
+                        (owned_attr($inner:meta)) => { #[$inner] };
+                        (borrowed_attr($inner:meta)) => {};
+                        (borrowme($($args:tt)*)) => {};
+                        _ => { #[${a.meta}] };
+                    }
+                    { ${selected} }}
+              }}
+              ${d.vis} struct ${owner.name} {
+                  ${for f in d.fields {
+                      ${for a in f.attrs(#[$meta:meta]) {
+                          ${let selected = match a.meta {
+                                (owned_attr($inner:meta)) => { #[$inner] };
+                                (borrowed_attr($inner:meta)) => {};
+                                (borrowme($($args:tt)*)) => {};
+                                (copy) => {};
+                                (no_copy) => {};
+                                (owned($($args:tt)*)) => {};
+                                _ => { #[${a.meta}] };
+                            }
+                            { ${selected} }}
+                      }}
+                      ${let setting = match f.ty {
+                            (&'static $rest:ty) => { ${f.ty} };
+                            (&$lifetime:lifetime mut $rest:ty) => { <&'static $rest as ::borrowme::ToOwned>::Owned };
+                            (&$lifetime:lifetime $rest:ty) => { <&'static $rest as ::borrowme::ToOwned>::Owned };
+                            ($type:ident<'static>) => { ${f.ty} };
+                            ($type:ident<$lifetime:lifetime>) => { <$type<'static> as ::borrowme::ToOwned>::Owned };
+                            _ => { ${f.ty} };
+                        }
+                        {
+                            ${f.vis} ${f.name}:
+                                ${let [] = f.options(borrowme, (owned = $written:ty)) let [] = f.attrs(#[owned($written:ty)]) { ${setting} }}
+                                ${let [chosen] = f.options(borrowme, (owned = $written:ty)) { ${chosen.written} }}
+                                ${let [] = f.options(borrowme, (owned = $written:ty)) let [chosen] = f.attrs(#[owned($written:ty)]) { ${chosen.written} }},
+                        }}
+                  }}
+              }
+
+              impl ${d.impl_generics} ::borrowme::ToOwned for ${d.name}${d.type_generics} {
+                  type Owned = ${owner.name};
+
+                  fn to_owned(&self) -> Self::Owned { unimplemented!() }
+              }
+
+              ${let [] = needs_mut.entries((yes)) {
+                  impl ::borrowme::Borrow for ${owner.name} {
+                      type Target<'this> = ${d.name}<'this>;
+
+                      fn borrow(&self) -> Self::Target<'_> { unimplemented!() }
+                  }
+              }}
+
+              ${let [_] = needs_mut.entries((yes)) {
+                  impl ::borrowme::BorrowMut for ${owner.name} {
+                      type TargetMut<'this> = ${d.name}<'this>;
+
+                      fn borrow_mut(&mut self) -> Self::TargetMut<'_> { unimplemented!() }
+                  }
+              }}
+          }}
+    } reads {
+        ${for opt in args.entries((name = $name:ident)) { note(${opt.head}, name); }}
+        ${for f in d.fields
+          for a in f.attrs(#[borrowme($($args:tt)*)])
+          for opt in a.args.entries((owned = $ty:ty)) {
+              ty(${opt.ty});
+              note(${opt.head}, owned);
+          }}
+        ${for f in d.fields
+          for a in f.attrs(#[borrowme($($args:tt)*)])
+          for opt in a.args.entries((to_owned_with = $p:path), (borrow_with = $p:path), (borrow_mut_with = $p:path)) {
+              expr(${opt.p});
+              note(${opt.head}, callback);
+          }}
+    };
+}

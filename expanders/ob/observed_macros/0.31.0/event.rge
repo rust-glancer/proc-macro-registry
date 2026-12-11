@@ -1,0 +1,251 @@
+macro_rules! event {
+    attr($($args:tt)*) ($item:struct_or_enum) => {
+        ${let flags = match args {
+              ($event:literal $(,)?) => { (false) };
+              ($event:literal, disabled $(,)?) => { (true) };
+              _ => {};
+          }
+          let [disabled] = flags.entries((($value:literal)))
+          let event = match args {
+              ($name:literal $($rest:tt)*) => { $name };
+              _ => {};
+          }
+          let generics = match item.impl_generics {
+              () => { () };
+              (<$borrow:lifetime>) => { (<'static>) };
+              _ => {};
+          }
+          let [static_args] = generics.entries((($($tokens:tt)*)))
+          let form = match item {
+              ($(#[$attrs:meta])* $vis:vis struct $name:ident $(<$lt:lifetime>)? { $($fields:tt)* }) => { (named) };
+              ($(#[$attrs:meta])* $vis:vis struct $name:ident $(<$lt:lifetime>)?;) => { (unit) };
+              _ => {};
+          }
+          let [shape] = form.entries((($name:ident)))
+          let log_candidates = match item.name {
+              _ => {
+                  ${for attr in item.attrs(#[$key:ident])
+                    let severity = match attr.key {
+                              (trace) => { (Trace) };
+                              (debug) => { (Debug) };
+                              (info) => { (Info) };
+                              (warning) => { (Warn) };
+                              (error) => { (Error) };
+                              (fatal) => { (Fatal) };
+                              _ => {};
+                          }
+                    let [level] = severity.entries((($name:ident)))
+                    {
+                        (Some(::observed::metadata::LogDescription::new(
+                            $event, ::observed::Severity::${level.name}, None,
+                        ))),
+                    }}
+
+                  ${for attr in item.attrs(#[$key:ident($($body:tt)*)])
+                    let severity = match attr.key {
+                              (trace) => { (Trace) };
+                              (debug) => { (Debug) };
+                              (info) => { (Info) };
+                              (warning) => { (Warn) };
+                              (error) => { (Error) };
+                              (fatal) => { (Fatal) };
+                              _ => {};
+                          }
+                    let [level] = severity.entries((($name:ident)))
+                    let options = match attr.body {
+                        ($message:literal, $($opts:tt)*) => { $opts };
+                        ($message:literal) => {};
+                        _ => { ${attr.body} };
+                    }
+                    let title = match options.entry(value, (name = $value:literal)) {
+                        ($value:literal) => { $value };
+                        _ => { $event };
+                    }
+                    let message = match attr.body {
+                        ($value:literal $($tail:tt)*) => { Some($value) };
+                        _ => { None };
+                    }
+                    {
+                        (Some(::observed::metadata::LogDescription::new(
+                            $title, ::observed::Severity::${level.name}, $message,
+                        ))),
+                    }}
+              };
+          }
+          let log = match log_candidates.entry(value, (($value:expr))) {
+              ($value:expr) => { $value };
+              _ => { None };
+          }
+          let counter = match item.name {
+              _ => {
+                  ${when any { for attr in item.attrs(#[counter]) }
+                    {
+                        Some(::observed::metadata::MetricDescription::new(
+                            $event, ::observed::metadata::InstrumentKind::Counter, "", "",
+                        ))
+                    }}
+                  ${when none { for attr in item.attrs(#[counter]) } { None }}
+              };
+          }
+          let type_def = match shape.name {
+              (unit) => { ${item.vis} struct ${item.name} ${item.impl_generics} ${item.where_clause}; };
+              (named) => {
+                  ${item.vis} struct ${item.name} ${item.impl_generics} ${item.where_clause} {
+                      ${for field in item.fields {
+                          ${for attr in field.attrs(#[$meta:meta])
+                            let keep = match attr.meta {
+                                (dimension) => {};
+                                (dimension($($options:tt)*)) => {};
+                                (unredacted) => {};
+                                (unredacted($($options:tt)*)) => {};
+                                (data_class) => {};
+                                (data_class($($options:tt)*)) => {};
+                                (if_none) => {};
+                                (if_none($($options:tt)*)) => {};
+                                (flatten) => {};
+                                (flatten($($options:tt)*)) => {};
+                                _ => { #[${attr.meta}] };
+                            } { $keep }}
+                          ${field.vis} ${field.name}: ${field.ty},
+                      }}
+                  }
+              };
+              _ => {};
+          }
+          {
+              ${for attr in item.attrs(#[$meta:meta])
+                let keep = match attr.meta {
+                    (trace) => {};
+                    (trace($($options:tt)*)) => {};
+                    (debug) => {};
+                    (debug($($options:tt)*)) => {};
+                    (info) => {};
+                    (info($($options:tt)*)) => {};
+                    (warning) => {};
+                    (warning($($options:tt)*)) => {};
+                    (error) => {};
+                    (error($($options:tt)*)) => {};
+                    (fatal) => {};
+                    (fatal($($options:tt)*)) => {};
+                    (counter) => {};
+                    (counter($($options:tt)*)) => {};
+                    (updown_counter) => {};
+                    (updown_counter($($options:tt)*)) => {};
+                    (gauge) => {};
+                    (gauge($($options:tt)*)) => {};
+                    (histogram) => {};
+                    (histogram($($options:tt)*)) => {};
+                    _ => { #[${attr.meta}] };
+                } { $keep }}
+              $type_def
+
+              impl ${item.impl_generics} ::observed::VisitFields for ${item.name} ${item.type_generics} ${item.where_clause} {
+                  const CONTAINS_METRICS: bool = false
+                      ${for attr in item.attrs(#[$key:ident($($body:tt)*)])
+                        let metric = match attr.key {
+                                  (counter) => { (yes) };
+                                  (updown_counter) => { (yes) };
+                                  (gauge) => { (yes) };
+                                  (histogram) => { (yes) };
+                                  _ => {};
+                              }
+                        let [_] = metric.entries(((yes)))
+                        when any { for field in attr.body.entries(($name:ident)) }
+                        { || true }}
+                      ${for field in item.all_fields
+                        when any { for attr in field.attrs(#[flatten]) }
+                        { || <${field.ty} as ::observed::VisitFields>::CONTAINS_METRICS }};
+
+                  fn visit_fields(
+                      &self,
+                      visitor: &mut ::observed::processing::FieldVisitorFn<'_>,
+                  ) -> ::core::ops::ControlFlow<()> {
+                      ::core::unimplemented!()
+                  }
+              }
+
+              impl ${item.impl_generics} ::observed::Event for ${item.name} ${item.type_generics} ${item.where_clause} {
+                  const DESCRIPTION: ::observed::metadata::EventDescription =
+                      ::observed::metadata::EventDescription::new(
+                          $event,
+                          Some(::core::any::TypeId::of::<${item.name}${static_args.tokens}>()),
+                          $log,
+                          $counter,
+                          <Self as ::observed::VisitFields>::CONTAINS_METRICS,
+                          ${disabled.value},
+                      );
+              }
+          }}
+    } reads {
+        ${let name = match args {
+              ($name:literal, $flag:ident $(,)?) => {
+                  note($name, event_name);
+                  ${let hint = match flag {
+                        (disabled) => { note($flag, disabled); };
+                        _ => {};
+                    } { $hint }}
+              };
+              ($name:literal $(,)?) => { note($name, event_name); };
+              _ => {};
+          } { $name }}
+        ${for attr in item.attrs(#[$key:ident])
+          let hint = match attr.key {
+              (trace) => { note(${attr.key}, severity); };
+              (debug) => { note(${attr.key}, severity); };
+              (info) => { note(${attr.key}, severity); };
+              (warning) => { note(${attr.key}, severity); };
+              (error) => { note(${attr.key}, severity); };
+              (fatal) => { note(${attr.key}, severity); };
+              (counter) => { note(${attr.key}, instrument); };
+              (updown_counter) => { note(${attr.key}, instrument); };
+              (gauge) => { note(${attr.key}, instrument); };
+              (histogram) => { note(${attr.key}, instrument); };
+              _ => {};
+          } { $hint }}
+        ${for attr in item.attrs(#[$key:ident($($options:tt)*)])
+          let hint = match attr.key {
+              (trace) => { note(${attr.key}, severity); };
+              (debug) => { note(${attr.key}, severity); };
+              (info) => { note(${attr.key}, severity); };
+              (warning) => { note(${attr.key}, severity); };
+              (error) => { note(${attr.key}, severity); };
+              (fatal) => { note(${attr.key}, severity); };
+              (counter) => { note(${attr.key}, instrument); };
+              (updown_counter) => { note(${attr.key}, instrument); };
+              (gauge) => { note(${attr.key}, instrument); };
+              (histogram) => { note(${attr.key}, instrument); };
+              _ => {};
+          } { $hint }}
+        ${for field in item.all_fields {
+            ${for attr in field.attrs(#[$key:ident])
+              let hint = match attr.key {
+                  (dimension) => { note(${attr.key}, dimension); };
+                  (unredacted) => { note(${attr.key}, unredacted); };
+                  (flatten) => { note(${attr.key}, flatten); };
+                  _ => {};
+              } { $hint }}
+
+            ${for attr in field.attrs(#[$key:ident($($options:tt)*)])
+              let hint = match attr.key {
+                  (dimension) => {
+                      note(${attr.key}, dimension);
+                      ${for opt in attr.options.entries((log = $value:literal), (log = exclude), (metric), (metric = $value:literal))
+                        let route = match opt.head {
+                            (log) => { note(${opt.head}, log); };
+                            (metric) => { note(${opt.head}, metric); };
+                            _ => {};
+                        } { $route }}
+                  };
+                  (if_none) => { note(${attr.key}, if_none); };
+                  (data_class) => {
+                      note(${attr.key}, data_class);
+                      ${let value = match attr.options {
+                            ($value:expr) => { expr($value); };
+                            _ => {};
+                        } { $value }}
+                  };
+                  _ => {};
+              } { $hint }}
+        }}
+    };
+}

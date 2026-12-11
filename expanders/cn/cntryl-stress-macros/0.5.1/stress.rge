@@ -1,0 +1,145 @@
+macro_rules! stress {
+    attr($($args:tt)*) ($f:fn_item) => {
+        ${f}
+
+        ${let signature = match f {
+                ($(#[$attr:meta])* $vis:vis fn $name:ident ($ctx:ident: &mut $ty:path $(,)?) $(-> $ret:ty)? $body:block)
+                    => { (sync, $ty) };
+                ($(#[$attr:meta])* $vis:vis async fn $name:ident ($ctx:ident: &mut $ty:path $(,)?) $(-> $ret:ty)? $body:block)
+                    => { (asynchronous, $ty) };
+                _ => {};
+          }
+          let [input] = signature.entries((($mode:ident, $ty:path)))
+          let context = match input.ty {
+              (StressContext) => { recognized };
+              (cntryl_stress::StressContext) => { recognized };
+              (::cntryl_stress::StressContext) => { recognized };
+              _ => {};
+          }
+          let [_] = context.entries((recognized))
+          when none {
+              for o in args.entries(($meta:meta))
+              let known = match o.meta {
+                  (tier = $value:literal) => { yes };
+                  (name = $value:literal) => { yes };
+                  (ignore) => { yes };
+                  (runtime = "tokio") => { yes };
+                  (runtime = "tokio-multi") => { yes };
+                  (role = "diagnostic") => { yes };
+                  (role = "experimental") => { yes };
+                  (metadata($($pairs:tt)*)) => { yes };
+                  (max_ns_per_op = $value:literal) => { yes };
+                  (max_allocs_per_op = $value:literal) => { yes };
+                  (max_bytes_per_op = $value:literal) => { yes };
+                  (max_regression_pct = $value:literal) => { yes };
+                  (max_rsd_pct = $value:literal) => { yes };
+                  (max_peak_rss_mb = $value:literal) => { yes };
+                  _ => {};
+              }
+              let [] = known.entries((yes))
+          }
+          when none {
+              for o in args.entries((runtime = $value:literal))
+              let sync = match input.mode { (sync) => { yes }; _ => {}; }
+              let [_] = sync.entries((yes))
+          }
+          let setting = match f.name {
+              ($name:ident) => {
+                  ${let [] = args.entries((tier = $tier:literal)) { (2, FixedOperations) }}
+                  ${let [item] = args.entries((tier = $tier:literal))
+                    let choice = match item.tier {
+                        (1) => { (1, Micro) };
+                        (2) => { (2, FixedOperations) };
+                        (3) => { (3, FixedDuration) };
+                        (4) => { (4, FixedDuration) };
+                        (5) => { (5, FixedDuration) };
+                        (6) => { (6, FixedDuration) };
+                        _ => {};
+                    }
+                    { $choice }}
+              };
+              _ => {};
+          }
+          let [cfg] = setting.entries((($number:literal, $mode:ident)))
+          {
+              ${for a in f.attrs(#[cfg($($shape:tt)*)]) { #[cfg(${a.shape})] }}
+              #[allow(non_snake_case)]
+              fn ${concat(__stress_wrapper_, ${f.name})}(ctx: &mut ::cntryl_stress::StressContext)
+                  -> ::cntryl_stress::StressResult
+              {
+                  ::cntryl_stress::__private::IntoStressResult::into_stress_result(
+                      ${let call = match input.mode {
+                          (sync) => { ${f.name}(ctx) };
+                          _ => {
+                              ${let [] = args.entries((runtime = $runtime:literal)) {
+                                  ::cntryl_stress::__private::block_on(${f.name}(ctx))
+                              }}
+                              ${for opt in args.entries((runtime = "tokio")) {
+                                  ::cntryl_stress::__stress_tokio_block_on!(current_thread, ${f.name}(ctx))
+                              }}
+                              ${for opt in args.entries((runtime = "tokio-multi")) {
+                                  ::cntryl_stress::__stress_tokio_block_on!(multi_thread, ${f.name}(ctx))
+                              }}
+                          };
+                      } { $call }}
+                  )
+              }
+
+              ${for a in f.attrs(#[cfg($($shape:tt)*)]) { #[cfg(${a.shape})] }}
+              #[allow(non_upper_case_globals)]
+              #[::cntryl_stress::__private::linkme::distributed_slice(::cntryl_stress::__private::STRESS_BENCHMARKS)]
+              #[linkme(crate = ::cntryl_stress::__private::linkme)]
+              static ${concat(__stress_bench_, ${f.name})}: ::cntryl_stress::__private::BenchmarkEntry =
+                  ::cntryl_stress::__private::BenchmarkEntry {
+                      name: ${let [item] = args.entries((name = $label:literal)) { ${item.label} }}
+                          ${let [] = args.entries((name = $label:literal)) { stringify!(${f.name}) }},
+                      function_name: stringify!(${f.name}),
+                      func: ${concat(__stress_wrapper_, ${f.name})},
+                      ignored: ${for _ in args.entries((ignore)) { true }}
+                          ${when none { for _ in args.entries((ignore)) } { false }},
+                      module_path: ::core::module_path!(),
+                      tier: ${cfg.number},
+                      mode: ::cntryl_stress::artifact::BenchmarkModeKind::${cfg.mode},
+                      budgets: ::cntryl_stress::artifact::BenchmarkBudgets::new()
+                          ${for opt in args.entries((max_ns_per_op = $value:literal))
+                            { .with_max_ns_per_op(${opt.value} as f64) }}
+                          ${for opt in args.entries((max_allocs_per_op = $value:literal))
+                            { .with_max_allocs_per_op(${opt.value} as f64) }}
+                          ${for opt in args.entries((max_bytes_per_op = $value:literal))
+                            { .with_max_bytes_per_op(${opt.value} as f64) }}
+                          ${for opt in args.entries((max_regression_pct = $value:literal))
+                            { .with_max_regression_pct(${opt.value} as f64) }}
+                          ${for opt in args.entries((max_rsd_pct = $value:literal))
+                            { .with_max_rsd_pct(${opt.value} as f64) }}
+                          ${for opt in args.entries((max_peak_rss_mb = $value:literal))
+                            { .with_max_peak_rss_mb(${opt.value} as f64) }}
+                      ,
+                      metadata: &[
+                          ${for opt in args.entries((metadata($($pairs:tt)*)))
+                            for item in opt.pairs.entries(($key:ident = $value:literal))
+                            {
+                                (stringify!(${item.key}), ${item.value}),
+                            }}
+                          ${for opt in args.entries((role = $value:literal)) {
+                              ("trust_class", ${opt.value}),
+                          }}
+                      ],
+                      file: ::core::file!(),
+                      line: ::core::line!(),
+                  };
+          }}
+    } reads {
+        ${for opt in args.entries((tier = $value:literal)) { note(${opt.head}, tier); }}
+        ${for opt in args.entries((name = $value:literal)) { note(${opt.head}, name); }}
+        ${for opt in args.entries((ignore)) { note(${opt.head}, ignore); }}
+        ${for opt in args.entries((runtime = $value:literal)) { note(${opt.head}, runtime); }}
+        ${for opt in args.entries((role = $value:literal)) { note(${opt.head}, role); }}
+        ${for opt in args.entries((metadata($($pairs:tt)*))) { note(${opt.head}, metadata); }}
+        ${for opt in args.entries((max_ns_per_op = $value:literal)) { note(${opt.head}, max_ns_per_op); }}
+        ${for opt in args.entries((max_allocs_per_op = $value:literal)) { note(${opt.head}, max_allocs_per_op); }}
+        ${for opt in args.entries((max_bytes_per_op = $value:literal)) { note(${opt.head}, max_bytes_per_op); }}
+        ${for opt in args.entries((max_regression_pct = $value:literal)) { note(${opt.head}, max_regression_pct); }}
+        ${for opt in args.entries((max_rsd_pct = $value:literal)) { note(${opt.head}, max_rsd_pct); }}
+        ${for opt in args.entries((max_peak_rss_mb = $value:literal)) { note(${opt.head}, max_peak_rss_mb); }}
+    };
+}

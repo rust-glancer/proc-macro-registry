@@ -1,0 +1,88 @@
+macro_rules! EnumSetType {
+    derive() ($s:struct_or_enum) => {
+        ${let eligible = match s {
+              ($(#[$a:meta])* $vis:vis enum $name:ident { $($body:tt)* }) => { yes };
+              _ => {};
+          }
+          let [_] = eligible.entries((yes))
+          when none { for renamed in s.options(enumset, (crate_name = $name:literal)) }
+          when none {
+              for v in s.variants
+              let shape = match v {
+                  ($(#[$a:meta])* $name:ident $(= $value:expr)?) => { unit };
+                  _ => { payload };
+              }
+              let [_] = shape.entries((payload))
+          } {
+            unsafe impl ::enumset::EnumSetType for ${s.name} {}
+
+            ${let [explicit] = s.options(enumset, (repr = $value:literal))
+              let repr = match explicit.value {
+                  ("u8") => { u8 }; ("u16") => { u16 }; ("u32") => { u32 };
+                  ("u64") => { u64 }; ("u128") => { u128 }; _ => {};
+              }
+              let [ty] = repr.entries(($ty:ident)) {
+                unsafe impl ::enumset::EnumSetTypeWithRepr for ${s.name} {
+                    type Repr = ${ty.ty};
+                }
+            }}
+
+            ${when none { for disabled in s.options(enumset, (no_super_impls)) }
+              when none { for disabled in s.options(enumset, (no_super_impls = true)) } {
+                impl ::core::marker::Copy for ${s.name} {}
+                impl ::core::clone::Clone for ${s.name} {
+                    fn clone(&self) -> Self { *self }
+                }
+                impl ::core::cmp::Eq for ${s.name} {}
+                impl ::core::cmp::PartialEq for ${s.name} {
+                    fn eq(&self, other: &Self) -> bool {
+                        ${when any { for v in s.variants } { (*self as u32) == (*other as u32) }}
+                        ${when none { for v in s.variants } { match *self {} }}
+                    }
+                }
+            }}
+
+            ${when none { for disabled in s.options(enumset, (no_ops)) }
+              when none { for disabled in s.options(enumset, (no_ops = true)) } {
+                impl<O: Into<::enumset::EnumSet<${s.name}>>> ::core::ops::Sub<O> for ${s.name} {
+                    type Output = ::enumset::EnumSet<${s.name}>;
+                    fn sub(self, other: O) -> Self::Output { ::enumset::EnumSet::only(self) - other.into() }
+                }
+                impl<O: Into<::enumset::EnumSet<${s.name}>>> ::core::ops::BitAnd<O> for ${s.name} {
+                    type Output = ::enumset::EnumSet<${s.name}>;
+                    fn bitand(self, other: O) -> Self::Output { ::enumset::EnumSet::only(self) & other.into() }
+                }
+                impl<O: Into<::enumset::EnumSet<${s.name}>>> ::core::ops::BitOr<O> for ${s.name} {
+                    type Output = ::enumset::EnumSet<${s.name}>;
+                    fn bitor(self, other: O) -> Self::Output { ::enumset::EnumSet::only(self) | other.into() }
+                }
+                impl<O: Into<::enumset::EnumSet<${s.name}>>> ::core::ops::BitXor<O> for ${s.name} {
+                    type Output = ::enumset::EnumSet<${s.name}>;
+                    fn bitxor(self, other: O) -> Self::Output { ::enumset::EnumSet::only(self) ^ other.into() }
+                }
+                impl ::core::ops::Not for ${s.name} {
+                    type Output = ::enumset::EnumSet<${s.name}>;
+                    fn not(self) -> Self::Output { !::enumset::EnumSet::only(self) }
+                }
+                impl ::core::cmp::PartialEq<::enumset::EnumSet<${s.name}>> for ${s.name} {
+                    fn eq(&self, other: &::enumset::EnumSet<${s.name}>) -> bool {
+                        ::enumset::EnumSet::only(*self) == *other
+                    }
+                }
+            }}
+        }}
+    } reads {
+        ${for helper in s.attrs(#[enumset($($options:tt)*)]) {
+            ${for opt in helper.options.entries((repr = $value:literal)) { note(${opt.head}, repr); }}
+            ${for opt in helper.options.entries((serialize_repr = $value:literal)) { note(${opt.head}, serialize_repr); }}
+            ${for opt in helper.options.entries((no_ops), (no_ops = $value:literal)) { note(${opt.head}, no_ops); }}
+            ${for opt in helper.options.entries((no_super_impls), (no_super_impls = $value:literal)) {
+                note(${opt.head}, no_super_impls);
+            }}
+            ${for opt in helper.options.entries((crate_name = $value:literal)) {
+                note(${opt.head}, crate_name);
+                path_in_string(${opt.value}, module);
+            }}
+        }}
+    };
+}

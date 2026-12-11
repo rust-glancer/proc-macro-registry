@@ -1,0 +1,57 @@
+macro_rules! SlabItem {
+    derive() ($item:named_struct) => {
+        ${let shape = match item.impl_generics { () => { (supported) }; _ => {}; }
+          let [_] = shape.entries(((supported)))
+          let [] = item.attrs(slab) {
+            #[automatically_derived]
+            impl ::crabslab::SlabItem for ${item.name} {
+                const SLAB_SIZE: usize = 0 ${for field in item.fields {
+                    + <${field.ty} as ::crabslab::SlabItem>::SLAB_SIZE
+                }};
+
+                type Array = [u32; Self::SLAB_SIZE];
+
+                fn array_container() -> Self::Array {
+                    [0; Self::SLAB_SIZE]
+                }
+
+                fn to_array(data: Self) -> Self::Array {
+                    let mut result = Self::array_container();
+                    let mut offset = 0;
+
+                    ${for field in item.fields {
+                        let words = <${field.ty} as ::crabslab::SlabItem>::to_array(data.${field.name});
+                        let end = offset + <${field.ty} as ::crabslab::SlabItem>::SLAB_SIZE;
+                        result[offset..end].copy_from_slice(words.as_ref());
+                        offset = end;
+                    }}
+
+                    result
+                }
+
+                fn from_array(data: Self::Array) -> Self {
+                    let mut offset = 0;
+
+                    Self {
+                        ${for field in item.fields {
+                            ${field.name}: {
+                                let mut words = <${field.ty} as ::crabslab::SlabItem>::array_container();
+                                let end = offset + <${field.ty} as ::crabslab::SlabItem>::SLAB_SIZE;
+                                words.as_mut().copy_from_slice(&data[offset..end]);
+                                offset = end;
+                                <${field.ty} as ::crabslab::SlabItem>::from_array(words)
+                            },
+                        }}
+                    }
+                }
+            }
+        }}
+    } reads {
+        ${for attr in item.attrs(#[slab($($args:tt)*)])
+          for option in attr.args.entries((crate = $path:literal))
+          { note(${option.head}, crate_path); path_in_string(${option.path}, module); }}
+        ${for option in item.attrs(#[$name:ident])
+          let help = match option.name { (offsets) => { note(${option.name}, offsets); }; _ => {}; }
+          { $help }}
+    };
+}

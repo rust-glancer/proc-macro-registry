@@ -1,0 +1,61 @@
+// Adapted for the editor from ve-tos-generic 0.0.7.
+// Copyright (2024) Volcengine. SPDX-License-Identifier: Apache-2.0
+macro_rules! CallbackHeader {
+    derive() ($item:named_struct) => {
+        ${let receiver = match item.name {
+            _ => {
+                ${when none { for attr in item.attrs(use_inner) } { self }}
+                ${when any { for attr in item.attrs(use_inner) } { self.inner }}
+            };
+        }
+        let modes = match item.name {
+            _ => {
+                ${for attr in item.attrs(#[$($arguments:tt)*])
+                  for mode in attr.arguments.entries((handle_stream), (handle_async), (handle_content))
+                  { ${mode.head}, }}
+            };
+        }
+        let kind = match modes {
+            () => { plain };
+            (handle_stream,) => { handle_stream };
+            (handle_async,) => { handle_async };
+            (handle_content,) => { handle_content };
+            _ => {};
+        }
+        for selected in kind.entries((plain), (handle_stream), (handle_async), (handle_content))
+        let implementation = match selected.head {
+            (plain) => { impl };
+            _ => { impl<B> };
+        }
+        let constraints = match selected.head {
+            (handle_stream) => { <B> where B: std::io::Read + Send + 'static };
+            (handle_async) => { <B> where B: Stream<Item = Result<bytes::Bytes, crate::error::CommonError>> + Send };
+            (handle_content) => { <B> };
+            _ => {};
+        } {
+            $implementation ${item.name} $constraints {
+                pub fn callback(&self) -> &str {
+                    &$receiver.callback
+                }
+                pub fn callback_var(&self) -> &str {
+                    &$receiver.callback_var
+                }
+                pub fn set_callback(&mut self, callback: impl Into<String>) {
+                    $receiver.callback = callback.into();
+                }
+                pub fn set_callback_var(&mut self, callback_var: impl Into<String>) {
+                    $receiver.callback_var = callback_var.into();
+                }
+            }
+
+            $implementation crate::internal::CallbackHeader for ${item.name} $constraints {
+                fn callback(&self) -> &str {
+                    &$receiver.callback
+                }
+                fn callback_var(&self) -> &str {
+                    &$receiver.callback_var
+                }
+            }
+        }}
+    };
+}

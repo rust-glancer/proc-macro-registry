@@ -1,0 +1,104 @@
+macro_rules! Decodable {
+    derive() ($d:named_struct) => {
+        ${
+          let parameters = match d.impl_generics {
+              () => { plain };
+              (<'decoder>) => { borrowed };
+              _ => {};
+          }
+          let [_] = parameters.entries((plain), (borrowed))
+          let [] = d.where_clause.entries((where $($constraint:tt)*))
+          when none {
+              for f in d.fields
+              let reserved = match f.name {
+                  (__decodable_internal_data) => { yes };
+                  (__decodable_internal_offset) => { yes };
+                  _ => {};
+              }
+              let [_] = reserved.entries((yes))
+          }
+          when none {
+              for f in d.fields
+              let plain = match f.ty { ($type:ident) => { yes }; _ => {}; }
+              let [] = plain.entries((yes))
+              when none {
+                  let [_] = parameters.entries((borrowed))
+                  let supported = match f.ty {
+                      ($type:ident<'decoder>) => { yes };
+                      (Seq0255<'decoder, $element:ident>) => { yes };
+                      (Seq0255<'decoder, $element:ident<'decoder>>) => { yes };
+                      (Seq064K<'decoder, $element:ident>) => { yes };
+                      (Seq064K<'decoder, $element:ident<'decoder>>) => { yes };
+                      (Sv2Option<'decoder, $element:ident>) => { yes };
+                      (Sv2Option<'decoder, $element:ident<'decoder>>) => { yes };
+                      _ => {};
+                  }
+                  let [_] = supported.entries((yes))
+              }
+          }
+          {
+              impl<'decoder> ::binary_sv2::Decodable<'decoder> for ${d.name}${d.type_generics} {
+                  fn get_structure(data: &[u8])
+                      -> Result<Vec<::binary_sv2::decodable::FieldMarker>, ::binary_sv2::Error>
+                  {
+                      unimplemented!()
+                  }
+
+                  fn from_decoded_fields(fields: Vec<::binary_sv2::decodable::DecodableField<'decoder>>)
+                      -> Result<Self, ::binary_sv2::Error>
+                  {
+                      unimplemented!()
+                  }
+              }
+
+              ${let [_] = parameters.entries((borrowed)) {
+                  #[derive(Debug, Clone, PartialEq)]
+                  ${d.vis} struct ${concat(${d.name}, Owned)} {
+                      ${for f in d.fields {
+                          ${let element = match f.ty {
+                                  (Seq0255<'decoder, $inner:ty>) => { $inner };
+                                  (Seq064K<'decoder, $inner:ty>) => { $inner };
+                                  (Sv2Option<'decoder, $inner:ty>) => { $inner };
+                                  _ => { ${f.ty} };
+                              }
+                              let owned_element = match element {
+                                  (U256<'decoder>) => { ::binary_sv2::U256Owned };
+                                  (Mac<'decoder>) => { ::binary_sv2::MacOwned };
+                                  (PubKey<'decoder>) => { ::binary_sv2::PubKeyOwned };
+                                  (Signature<'decoder>) => { ::binary_sv2::SignatureOwned };
+                                  (B032<'decoder>) => { ::binary_sv2::B032Owned };
+                                  (B0255<'decoder>) => { ::binary_sv2::B0255Owned };
+                                  (Str0255<'decoder>) => { ::binary_sv2::Str0255Owned };
+                                  (B064K<'decoder>) => { ::binary_sv2::B064KOwned };
+                                  (B016M<'decoder>) => { ::binary_sv2::B016MOwned };
+                                  ($type:ident<'decoder>) => { ${concat($type, Owned)} };
+                                  _ => { ${element} };
+                              }
+                              let owned_type = match f.ty {
+                                  (Seq0255<'decoder, $inner:ty>) => { ::binary_sv2::Seq0255Owned<${owned_element}> };
+                                  (Seq064K<'decoder, $inner:ty>) => { ::binary_sv2::Seq064KOwned<${owned_element}> };
+                                  (Sv2Option<'decoder, $inner:ty>) => { ::binary_sv2::Sv2OptionOwned<${owned_element}> };
+                                  _ => { ${owned_element} };
+                              }
+                              { ${f.vis} ${f.name}: ${owned_type}, }}
+                      }}
+                  }
+
+                  impl<'decoder> ${d.name}<'decoder> {
+                      pub fn into_owned(self) -> ${concat(${d.name}, Owned)} { unimplemented!() }
+                      pub fn as_owned(&self) -> ${concat(${d.name}, Owned)} { unimplemented!() }
+                  }
+
+                  impl ::binary_sv2::GetSize for ${concat(${d.name}, Owned)} {
+                      fn get_size(&self) -> usize { unimplemented!() }
+                  }
+
+                  impl<'decoder> ::core::convert::From<${concat(${d.name}, Owned)}>
+                      for ::binary_sv2::EncodableField<'decoder>
+                  {
+                      fn from(value: ${concat(${d.name}, Owned)}) -> Self { unimplemented!() }
+                  }
+              }}
+          }}
+    };
+}

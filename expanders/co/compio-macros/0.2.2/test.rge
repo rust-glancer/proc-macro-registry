@@ -1,0 +1,76 @@
+macro_rules! test {
+    attr(crate = $root:literal $(,)?) (
+        $(#[$attrs:meta])* $vis:vis async fn $name:ident($($params:tt)*) $(-> $ret:ty)? $body:block
+    ) => {
+        #[test]
+        $(#[$attrs])*
+        $vis fn $name($($params)*) $(-> $ret)? {
+            ${concat($root, "")}::runtime::Runtime::builder().build()
+                .expect("cannot create runtime").block_on(async move $body)
+        }
+    } reads {
+        path_in_string($root, module);
+    };
+
+    attr($($args:tt)*) ($f:fn_item) => {
+        ${let output = match f {
+            ($(#[$attrs:meta])* $vis:vis async fn $name:ident ($($params:tt)*) $(-> $ret:ty)? $body:block) => {
+                ${let [] = args.entries((crate = $quoted:literal), (console), (console = $flag:expr)) {
+                    #[test]
+                    ${f.outer_attrs}
+                    $vis fn $name($params) ${let ret = match ret {
+                        ($ty:ty) => { -> $ty };
+                        _ => {};
+                    } { $ret }} {
+                        ${let root = match f.name {
+                              ($name:ident) => {
+                                  ${let [] = args.entries((crate = $root:path)) { ::compio }}
+                                  ${let [opt] = args.entries((crate = $root:path)) { ${opt.root} }}
+                              };
+                              _ => {};
+                          }
+                          {
+                              $root::runtime::Runtime::builder()
+                              ${for opt in args.entries(($key:ident = $value:expr))
+                                let call = match opt.head {
+                                    (crate) => {};
+                                    _ => { .${opt.key}(${opt.value}) };
+                                }
+                                { $call }}
+                              ${for opt in args.entries((with_proactor($($opts:tt)+))) {
+                                  .with_proactor({
+                                      let mut proactor = $root::driver::Proactor::builder();
+                                      ${for param in opt.opts.entries(($key:ident = $value:expr)) {
+                                          proactor.${param.key}(${param.value});
+                                      }}
+                                      proactor
+                                  })
+                              }}
+                              .build().expect("cannot create runtime").block_on(async move $body)
+                          }}
+                    }
+                }}
+                ${when any { for quoted in args.entries((crate = $root:literal)) } { $f }}
+            };
+            _ => {};
+        } { $output }}
+    } reads {
+        ${for opt in args.entries((crate = $root:path)) { note(${opt.head}, crate_root); }}
+        ${for opt in args.entries((crate = $root:literal)) {
+            note(${opt.head}, crate_root);
+            path_in_string(${opt.root}, module);
+        }}
+        ${for opt in args.entries(($key:ident = $value:expr))
+          let help = match opt.head {
+              (crate) => {};
+              _ => { note(${opt.head}, runtime_option); };
+          }
+          { $help }}
+        ${for opt in args.entries((with_proactor($($opts:tt)*))) {
+            note(${opt.head}, proactor);
+            ${for param in opt.opts.entries(($key:ident = $value:expr)) {
+                note(${param.head}, proactor_option);
+            }}
+        }}
+    };
+}

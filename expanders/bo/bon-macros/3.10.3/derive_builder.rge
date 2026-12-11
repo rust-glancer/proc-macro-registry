@@ -1,0 +1,88 @@
+macro_rules! Builder {
+    derive() ($s:named_struct) => {
+        ${let implementation = match s.type_generics {
+            () => {
+                ${let [] = s.options(builder, (const))
+                  let [] = s.options(builder, (on($($options:tt)*)))
+                  let [] = s.options(builder, builder_type, (vis = $vis:literal))
+                  let [] = s.options(builder, start_fn, (vis = $vis:literal))
+                  let [] = s.options(builder, finish_fn, (vis = $vis:literal))
+                  let builder = match s.name {
+                      _ => {
+                          ${for opt in s.options(builder, (builder_type = $name:ident)) { ${opt.name} }}
+                          ${for opt in s.options(builder, builder_type, (name = $name:ident)) { ${opt.name} }}
+                          ${let [] = s.options(builder, (builder_type = $name:ident))
+                            let [] = s.options(builder, builder_type, (name = $name:ident)) {
+                                ${concat(${s.name}, Builder)}
+                            }}
+                      };
+                  }
+                  let start = match s.name {
+                      _ => {
+                          ${for opt in s.options(builder, (start_fn = $name:ident)) { ${opt.name} }}
+                          ${for opt in s.options(builder, start_fn, (name = $name:ident)) { ${opt.name} }}
+                          ${let [] = s.options(builder, (start_fn = $name:ident))
+                            let [] = s.options(builder, start_fn, (name = $name:ident)) { builder }}
+                      };
+                  } {
+                      ${s.vis} struct ${builder} {}
+                      impl ${s.name} {
+                          ${s.vis} fn ${start}(
+                              ${for f in s.fields let [_] = f.options(builder, (start_fn))
+                                sep(,) {
+                                  ${f.name}:
+                                  ${when any { for opt in f.options(builder, (into)) } { impl Into<${f.ty}> }}
+                                  ${when none { for opt in f.options(builder, (into)) } { ${f.ty} }}
+                              }}
+                          ) -> ${builder} { unimplemented!() }
+                      }
+
+                      // The initial builder can finish only when it has no required setters.
+                      ${when none {
+                          for f in s.fields
+                          let [] = f.options(builder, (start_fn))
+                          let [] = f.options(builder, (finish_fn))
+                          let [] = f.options(builder, (field $(= $init:expr)?))
+                          let [] = f.options(builder, (skip $(= $value:expr)?))
+                          let [] = f.options(builder, (default $(= $value:expr)?))
+                          let required = match f.ty.last_segment {
+                              (Option $(::)? < $ty:ty $(,)? >) => {
+                                  ${when any { for marker in f.options(builder, (required)) } { required }}
+                              };
+                              _ => { required };
+                          }
+                          for marker in required.entries((required))
+                      }
+                        let finish = match s.name {
+                            _ => {
+                                ${for opt in s.options(builder, (finish_fn = $name:ident)) { ${opt.name} }}
+                                ${for opt in s.options(builder, finish_fn, (name = $name:ident)) { ${opt.name} }}
+                                ${let [] = s.options(builder, (finish_fn = $name:ident))
+                                  let [] = s.options(builder, finish_fn, (name = $name:ident)) { build }}
+                            };
+                        } {
+                            impl ${builder} {
+                                ${s.vis} fn ${finish}(self ${for f in s.fields let [_] = f.options(builder, (finish_fn)) {
+                                    , ${f.name}:
+                                    ${when any { for opt in f.options(builder, (into)) } { impl Into<${f.ty}> }}
+                                    ${when none { for opt in f.options(builder, (into)) } { ${f.ty} }}
+                                }}) -> ${s.name} { unimplemented!() }
+                            }
+                      }}
+                  }}
+            };
+            _ => {};
+        } { $implementation }}
+    } reads {
+        ${for f in s.fields for attr in f.attrs(#[builder($($options:tt)*)]) {
+            ${for opt in attr.options.entries((default), (default = $value:expr)) { note(${opt.head}, default); }}
+            ${for opt in attr.options.entries((default = $value:expr)) { expr(${opt.value}); }}
+            ${for opt in attr.options.entries((with = $value:expr)) { note(${opt.head}, with); expr(${opt.value}); }}
+            ${for opt in attr.options.entries((into)) { note(${opt.head}, into); }}
+            ${for opt in attr.options.entries((start_fn)) { note(${opt.head}, start_fn); }}
+            ${for opt in attr.options.entries((finish_fn)) { note(${opt.head}, finish_fn); }}
+            ${for opt in attr.options.entries((skip), (skip = $value:expr)) { note(${opt.head}, skip); }}
+            ${for opt in attr.options.entries((skip = $value:expr), (field = $value:expr)) { expr(${opt.value}); }}
+        }}
+    };
+}

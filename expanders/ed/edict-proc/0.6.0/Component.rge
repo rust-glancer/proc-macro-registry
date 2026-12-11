@@ -1,0 +1,78 @@
+macro_rules! Component {
+    derive() ($d:struct_or_enum) => {
+        ${let bounds = match d.name {
+              ($name:ident) => {
+                  ${let [] = d.attrs(#[edict(where $($pred:tt)+)]) { (${d.where_clause}) }}
+                  ${let [extra] = d.attrs(#[edict(where $($pred:tt)+)])
+                    let written = match d.where_clause { () => { empty }; _ => {}; }
+                    let [_] = written.entries((empty))
+                    { (where ${extra.pred}) }}
+              };
+              _ => {};
+          }
+          let [bounds] = bounds.entries((($($clause:tt)*)))
+          {
+              impl ${d.impl_generics} edict::component::Component for ${d.name}${d.type_generics} ${bounds.clause} {
+                  ${for attr in d.attrs(#[edict($($args:tt)*)])
+                    for opt in attr.args.entries(
+                        (name = $name:literal),
+                        (on_drop = $handler:expr),
+                        (on_replace = $handler:expr),
+                        (borrow($($target:tt)+)),
+                        (where $($extra:tt)+)
+                    )
+                    let item = match opt.head {
+                        (name) => {
+                            fn name() -> &'static str { ${opt.name} }
+                        };
+                        (on_drop) => {
+                            fn on_drop(&mut self, entity: edict::entity::EntityId, encoder: edict::action::LocalActionEncoder<'_>) {
+                                (${opt.handler})(self, entity, encoder)
+                            }
+                        };
+                        (on_replace) => {
+                            fn on_replace(&mut self, value: &Self, entity: edict::entity::EntityId, encoder: edict::action::LocalActionEncoder<'_>) -> bool {
+                                (${opt.handler})(self, value, entity, encoder)
+                            }
+                        };
+                        _ => {};
+                    }
+                    { $item }}
+                  fn borrows() -> edict::private::Vec<edict::component::ComponentBorrow> {
+                      let mut output = edict::private::Vec::new();
+                      output.push(edict::component::ComponentBorrow::auto::<Self>());
+                      edict::trait_borrow!(Self as edict::component::Value => output);
+                      edict::trait_borrow!(Self as edict::private::Any => output);
+                      ${for attr in d.attrs(#[edict($($args:tt)*)])
+                        for option in attr.args.entries(
+                            (name = $name:literal),
+                            (on_drop = $handler:expr),
+                            (on_replace = $handler:expr),
+                            (borrow($($target:tt)+)),
+                            (where $($extra:tt)+)
+                        )
+                        let picked = match option.head { (borrow) => { yes }; _ => {}; }
+                        let [_] = picked.entries((yes))
+                        for part in option.target.entries(($ty:ty))
+                        let action = match part.ty {
+                            (dyn $kind:path) => { edict::trait_borrow!(Self as $kind => output); };
+                            (dyn $($rest:tt)+) => {};
+                            ($kind:ty) => { edict::type_borrow!(Self as $kind => output); };
+                            _ => {};
+                        }
+                        { $action }}
+                      output
+                  }
+              }
+          }}
+    } reads {
+        ${for attrs in d.attrs(#[edict($($args:tt)*)])
+          for opt in attrs.args.entries((name = $name:literal)) { note(${opt.head}, name); }}
+        ${for attrs in d.attrs(#[edict($($args:tt)*)])
+          for opt in attrs.args.entries((on_drop = $handler:expr)) { note(${opt.head}, on_drop); expr(${opt.handler}); }}
+        ${for attrs in d.attrs(#[edict($($args:tt)*)])
+          for opt in attrs.args.entries((on_replace = $handler:expr)) { note(${opt.head}, on_replace); expr(${opt.handler}); }}
+        ${for attrs in d.attrs(#[edict($($args:tt)*)])
+          for opt in attrs.args.entries((borrow($($target:tt)+))) { note(${opt.head}, borrow); ${for part in opt.target.entries(($ty:ty)) { ty(${part.ty}); }} }}
+    };
+}

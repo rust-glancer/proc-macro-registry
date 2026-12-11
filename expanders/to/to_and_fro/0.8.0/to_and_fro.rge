@@ -1,0 +1,213 @@
+macro_rules! ToAndFro {
+    derive() ($e:enum_item) => {
+        ${when none { for v in e.variants for f in v.fields }
+          let input_style = match e {
+              _ => {
+                  ${for v in e.variants let [] = v.attrs(rename) let [] = v.attrs(reject) {
+                      ${for a in v.attrs(#[$key:ident($kind:literal)])
+                        let [_] = a.key.entries((input_case), (casing)) { transformed, }}
+                      ${for a in e.attrs(#[$key:ident($kind:literal)])
+                        let [_] = a.key.entries((input_case), (casing)) { transformed, }}
+                  }}
+              };
+          } {
+            impl ${e.name} {
+                pub fn list() -> [${e.name}; [${for v in e.variants { (), }}].len()] {
+                    [${for v in e.variants { Self::${v.name}, }}]
+                }
+
+                pub fn as_str(&self) -> &'static str {
+                    match self {
+                        ${for v in e.variants
+                          let text = match v {
+                              _ => {
+                                  ${for a in v.attrs(#[rename($name:literal)]) { ${a.name} }}
+                                  ${let [] = v.attrs(rename)
+                                    when none { for a in v.attrs(#[output_case($kind:literal)]) }
+                                    when none { for a in v.attrs(#[casing($kind:literal)]) }
+                                    when none { for a in e.attrs(#[output_case($kind:literal)]) }
+                                    when none { for a in e.attrs(#[casing($kind:literal)]) } {
+                                      stringify!(${v.name})
+                                  }}
+                                  ${let [] = v.attrs(rename) when any {
+                                      for a in v.attrs(#[$key:ident($kind:literal)])
+                                      let [_] = a.key.entries((output_case), (casing))
+                                  } { unimplemented!() }}
+                                  ${let [] = v.attrs(rename) let [] = v.attrs(output_case) let [] = v.attrs(casing)
+                                    when any {
+                                        for a in e.attrs(#[$key:ident($kind:literal)])
+                                        let [_] = a.key.entries((output_case), (casing))
+                                  } { unimplemented!() }}
+                              };
+                          } { Self::${v.name} => $text, }}
+                    }
+                }
+            }
+
+            ${for a in e.attrs(#[default($name:literal)]) {
+                impl ::std::default::Default for ${e.name} {
+                    fn default() -> Self {
+                        match ${a.name} {
+                            ${for v in e.variants {
+                                stringify!(${v.name}) => Self::${v.name},
+                            }}
+                            _ => unreachable!(),
+                        }
+                    }
+                }
+            }}
+
+            impl ::std::clone::Clone for ${e.name} {
+                fn clone(&self) -> Self { *self }
+            }
+
+            impl ::std::marker::Copy for ${e.name} {}
+
+            impl ::std::cmp::PartialEq for ${e.name} {
+                fn eq(&self, other: &Self) -> bool {
+                    ::std::mem::discriminant(self) == ::std::mem::discriminant(other)
+                }
+            }
+
+            impl ::std::cmp::Eq for ${e.name} {}
+
+            impl ::std::hash::Hash for ${e.name} {
+                fn hash<H: ::std::hash::Hasher>(&self, state: &mut H) {
+                    ::std::hash::Hash::hash(&::std::mem::discriminant(self), state)
+                }
+            }
+
+            impl ::std::fmt::Display for ${e.name} {
+                fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+                    f.write_str(self.as_str())
+                }
+            }
+
+            impl ::std::fmt::Debug for ${e.name} {
+                fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+                    match self {
+                        ${for v in e.variants {
+                            Self::${v.name} => f.write_str(concat!(stringify!(${e.name}), "::", stringify!(${v.name}))),
+                        }}
+                    }
+                }
+            }
+
+            impl ::std::str::FromStr for ${e.name} {
+                type Err = ::anyhow::Error;
+
+                fn from_str(s: &str) -> Result<Self, Self::Err> {
+                    match s {
+                        ${for v in e.variants let [] = v.attrs(reject) {
+                            ${for a in v.attrs(#[rename($name:literal)]) { ${a.name} => Ok(Self::${v.name}), }}
+                            ${let [] = v.attrs(rename)
+                              let [] = v.attrs(input_case) let [] = v.attrs(casing)
+                              let [] = e.attrs(input_case) let [] = e.attrs(casing) {
+                                stringify!(${v.name}) => Ok(Self::${v.name}),
+                            }}
+                            ${for a in v.attrs(#[alias($name:literal)]) { ${a.name} => Ok(Self::${v.name}), }}
+                        }}
+                        ${let [] = input_style.entries((transformed)) let [] = e.attrs(default) {
+                            _ => Err(::anyhow::anyhow!("Invalid variant {} for enum {}", s, stringify!(${e.name}))),
+                        }}
+                        ${let [] = input_style.entries((transformed)) for a in e.attrs(#[default($name:literal)]) {
+                            _ => Ok(<Self as ::std::default::Default>::default()),
+                        }}
+                        ${when any { for _ in input_style.entries((transformed)) } {
+                            _ => unimplemented!(),
+                        }}
+                    }
+                }
+            }
+
+            impl ::std::convert::TryFrom<::std::rc::Rc<str>> for ${e.name} {
+                type Error = ::anyhow::Error;
+
+                fn try_from(text: ::std::rc::Rc<str>) -> Result<Self, Self::Error> {
+                    text.parse()
+                }
+            }
+
+            impl<'a> ::std::convert::TryFrom<&'a ::std::rc::Rc<str>> for ${e.name} {
+                type Error = ::anyhow::Error;
+
+                fn try_from(text: &'a ::std::rc::Rc<str>) -> Result<Self, Self::Error> {
+                    text.parse()
+                }
+            }
+
+            impl ::std::convert::TryFrom<::std::sync::Arc<str>> for ${e.name} {
+                type Error = ::anyhow::Error;
+
+                fn try_from(text: ::std::sync::Arc<str>) -> Result<Self, Self::Error> {
+                    text.parse()
+                }
+            }
+
+            impl<'a> ::std::convert::TryFrom<&'a ::std::sync::Arc<str>> for ${e.name} {
+                type Error = ::anyhow::Error;
+
+                fn try_from(text: &'a ::std::sync::Arc<str>) -> Result<Self, Self::Error> {
+                    text.parse()
+                }
+            }
+
+            impl ::std::convert::TryFrom<::std::boxed::Box<str>> for ${e.name} {
+                type Error = ::anyhow::Error;
+
+                fn try_from(text: ::std::boxed::Box<str>) -> Result<Self, Self::Error> {
+                    text.parse()
+                }
+            }
+
+            impl<'a> ::std::convert::TryFrom<&'a ::std::boxed::Box<str>> for ${e.name} {
+                type Error = ::anyhow::Error;
+
+                fn try_from(text: &'a ::std::boxed::Box<str>) -> Result<Self, Self::Error> {
+                    text.parse()
+                }
+            }
+
+            impl ::std::convert::TryFrom<String> for ${e.name} {
+                type Error = ::anyhow::Error;
+
+                fn try_from(text: String) -> Result<Self, Self::Error> {
+                    text.parse()
+                }
+            }
+
+            impl<'a> ::std::convert::TryFrom<&'a String> for ${e.name} {
+                type Error = ::anyhow::Error;
+
+                fn try_from(text: &'a String) -> Result<Self, Self::Error> {
+                    text.parse()
+                }
+            }
+
+            impl<'a> ::std::convert::TryFrom<&'a str> for ${e.name} {
+                type Error = ::anyhow::Error;
+
+                fn try_from(text: &'a str) -> Result<Self, Self::Error> {
+                    text.parse()
+                }
+            }
+
+            ${for a in e.attrs(serde) {
+                impl ::serde::Serialize for ${e.name} {
+                    fn serialize<S: ::serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+                        serializer.serialize_str(self.as_str())
+                    }
+                }
+
+                impl<'de> ::serde::Deserialize<'de> for ${e.name} {
+                    fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+                        let text = <String as ::serde::Deserialize>::deserialize(deserializer)?;
+                        <Self as ::std::str::FromStr>::from_str(&text).map_err(::serde::de::Error::custom)
+                    }
+                }
+            }}
+        }}
+    };
+
+    derive() ($item:item) => {};
+}

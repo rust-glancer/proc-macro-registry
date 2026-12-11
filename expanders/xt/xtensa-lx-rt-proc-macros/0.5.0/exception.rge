@@ -1,0 +1,43 @@
+macro_rules! exception {
+    attr() ($f:fn_item) => {
+        ${let declaration = match f {
+              ($(#[$attr:meta])* fn $name:ident $params:tt $body:tt) => { ($name plain $params () $body) };
+              ($(#[$attr:meta])* fn $name:ident $params:tt -> () $body:tt) => { ($name plain $params (unit) $body) };
+              ($(#[$attr:meta])* fn $name:ident $params:tt -> ! $body:tt) => { ($name plain $params (never) $body) };
+              ($(#[$attr:meta])* unsafe fn $name:ident $params:tt $body:tt) => { ($name marked $params () $body) };
+              ($(#[$attr:meta])* unsafe fn $name:ident $params:tt -> () $body:tt) => { ($name marked $params (unit) $body) };
+              ($(#[$attr:meta])* unsafe fn $name:ident $params:tt -> ! $body:tt) => { ($name marked $params (never) $body) };
+              _ => {};
+          }
+          let [decl] = declaration.entries((($name:ident $flavor:ident $params:tt $ret:tt $body:tt)))
+          let has_resources = match decl.body {
+              ({ $(#[$attr:meta])* static $($rest:tt)* }) => { present };
+              _ => {};
+          }
+          let [] = has_resources.entries((present))
+          let safety = match decl.flavor {
+              (marked) => { unsafe };
+              _ => {};
+          }
+          let output = match decl.ret {
+              (()) => {};
+              ((unit)) => { -> () };
+              ((never)) => { -> ! };
+              _ => {};
+          }
+
+          let supported = match decl.params {
+              (()) => { supported };
+              (($one:ident: $ty:ty $(,)?)) => { supported };
+              (($one:ident: $ty:ty, $two:ident: $other:ty $(,)?)) => { supported };
+              _ => {};
+          }
+          let [_] = supported.entries((supported))
+          {
+              ${f.outer_attrs}
+              #[doc(hidden)]
+              #[unsafe(export_name = "__user_exception")]
+              ${safety} fn ${concat(__xtensa_lx_6_, ${decl.name})} ${decl.params} ${output} ${decl.body}
+          }}
+    };
+}

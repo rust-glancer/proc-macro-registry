@@ -1,0 +1,115 @@
+version = "0.15.2"
+
+[[case]]
+export = "BinRead"
+name = "typed imported arguments and fixed endian metadata"
+input = '''
+#[br(big, import(size: u8, fallback: &u8))]
+struct Record {
+    #[br(count = size, parse_with = parse_bytes)]
+    data: Vec<u8>,
+}
+'''
+contains = [
+    "typeArgs<'args>=(u8,&'argsu8,)",
+    "impl::binrw::meta::ReadEndianforRecord",
+    "::binrw::Endian::Big",
+]
+reads = ["expr size", "expr parse_bytes"]
+notes = ["count count", "parse_with parse_with"]
+
+[[case]]
+export = "BinRead"
+name = "named imports withhold the argument type"
+input = "#[br(import { size: u8 })] struct Record { value: u8 }"
+excludes = ["typeArgs"]
+
+[[case]]
+export = "BinWrite"
+name = "read import does not affect the write arguments"
+input = "#[br(import(read_arg: u16))] #[bw(little)] struct Record(u16);"
+contains = ["impl::binrw::BinWriteforRecord", "typeArgs<'args>=()", "fnwrite_options<", "::binrw::Endian::Little"]
+excludes = ["typeArgs<'args>=(u16"]
+
+[[case]]
+export = "BinWrite"
+name = "raw arguments are the supplied type"
+input = "#[bw(import_raw(config: Config))] struct Record(u16);"
+contains = ["typeArgs<'args>=Config"]
+
+[[case]]
+export = "binread"
+name = "temporary field is available to reading but absent from the struct"
+input = '''
+struct Record {
+    #[br(temp)]
+    length: u8,
+    #[br(count = length)]
+    data: Vec<u8>,
+}
+'''
+contains = ["structRecord{data:Vec<u8>}", "impl::binrw::BinReadforRecord"]
+excludes = ["length:u8"]
+reads = ["expr length"]
+notes = ["count count"]
+
+[[case]]
+export = "binwrite"
+name = "computed write field is removed"
+input = '''
+struct Record {
+    #[bw(calc = marker())]
+    marker: u8,
+    value: u8,
+}
+'''
+contains = ["structRecord{value:u8}", "impl::binrw::BinWriteforRecord"]
+excludes = ["marker:u8"]
+reads = ["expr marker()"]
+notes = ["calc calc"]
+
+[[case]]
+export = "binrw"
+name = "tuple layout and both binary traits"
+input = "#[brw(big)] struct Point(u16, u16);"
+contains = ["structPoint(u16,u16);", "impl::binrw::BinReadforPoint", "impl::binrw::BinWriteforPoint", "impl::binrw::meta::ReadEndianforPoint", "impl::binrw::meta::WriteEndianforPoint"]
+
+[[case]]
+export = "binrw"
+name = "ignore leaves the owner alone"
+args = "ignore"
+input = "struct Point(u16);"
+forward = true
+excludes = ["impl::binrw::BinRead"]
+
+[[case]]
+export = "NamedArgs"
+name = "a required builder argument becomes satisfied"
+input = "pub struct Options { amount: u8 }"
+contains = [
+    "pubfnbuilder()->OptionsBuilder<::binrw::__private::Needed>",
+    "pubfnamount(self,value:u8)->OptionsBuilder<::binrw::__private::Satisfied>",
+    "impl::binrw::NamedArgsforOptions",
+]
+
+[[case]]
+export = "NamedArgs"
+name = "a default argument can finalize before setting it"
+input = "pub struct Options { #[named_args(default = amount())] value: u8 }"
+contains = ["OptionsBuilder<::binrw::__private::Optional>", "pubfnfinalize(self)->Options"]
+reads = ["expr amount()"]
+notes = ["default default"]
+
+[[case]]
+export = "parser"
+name = "the stream and endian parameters precede the argument tuple"
+args = "reader: input, endian"
+input = "fn parse(count: u8) -> binrw::BinResult<u8> { run(input, endian, count) }"
+contains = ["fnparse<__BinrwGeneratedStreamT:::binrw::io::Read+::binrw::io::Seek>", "input:&mut__BinrwGeneratedStreamT,endian:::binrw::Endian,(count,):(u8,)"]
+
+[[case]]
+export = "writer"
+name = "the value parameter stays before the generated stream and tuple"
+args = "writer, endian: order"
+input = "fn put(value: &u8, bias: u8) -> binrw::BinResult<()> { run(value, writer, order, bias) }"
+contains = ["fnput<__BinrwGeneratedStreamT:::binrw::io::Write+::binrw::io::Seek>", "value:&u8,writer:&mut__BinrwGeneratedStreamT,order:::binrw::Endian,(bias,):(u8,)"]

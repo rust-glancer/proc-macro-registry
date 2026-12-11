@@ -1,0 +1,72 @@
+macro_rules! proxy {
+    attr(interface = $interface:literal $(,)?) (
+        $(#[doc = $doc:literal])* $vis:vis trait $trait_name:ident {
+            $( $(#[doc = $method_doc:literal])* fn $method:ident(&self $(, $arg:ident: $ty:ty)* $(,)?) -> $ret:ty; )+
+        }
+    ) => {
+        $(#[doc = $doc])*
+        #[derive(Clone, Debug)]
+        $vis struct ${concat($trait_name, Proxy)}<'p>(::zbus::Proxy<'p>);
+
+        impl<'p> ::zbus::proxy::Defaults for ${concat($trait_name, Proxy)}<'p> {
+            const INTERFACE: &'static Option<::zbus::names::InterfaceName<'static>> =
+                &Some(::zbus::names::InterfaceName::from_static_str_unchecked($interface));
+            const DESTINATION: &'static Option<::zbus::names::BusName<'static>> = &None;
+            const PATH: &'static Option<::zbus::ObjectPath<'static>> = &None;
+            const HAS_PROPERTIES: bool = false;
+        }
+
+        impl<'p> ${concat($trait_name, Proxy)}<'p> {
+            pub async fn new<D, P>(conn: &::zbus::Connection, destination: D, path: P) -> ::zbus::Result<Self>
+            where
+                D: ::std::convert::TryInto<::zbus::names::BusName<'p>>,
+                D::Error: ::std::convert::Into<::zbus::Error>,
+                P: ::std::convert::TryInto<::zbus::ObjectPath<'p>>,
+                P::Error: ::std::convert::Into<::zbus::Error>,
+            {
+                let path = path.try_into().map_err(::std::convert::Into::into)?;
+                let destination = destination.try_into().map_err(::std::convert::Into::into)?;
+                Self::builder(conn).path(path).destination(destination).build().await
+            }
+
+            pub fn builder(conn: &::zbus::Connection) -> ::zbus::proxy::Builder<'p, Self> {
+                ::zbus::proxy::Builder::new(conn).cache_properties(::zbus::proxy::CacheProperties::No)
+            }
+
+            pub fn into_inner(self) -> ::zbus::Proxy<'p> { self.0 }
+            pub fn inner(&self) -> &::zbus::Proxy<'p> { &self.0 }
+            pub fn inner_mut(&mut self) -> &mut ::zbus::Proxy<'p> { &mut self.0 }
+
+            $(
+                $(#[doc = $method_doc])*
+                pub async fn $method(&self $(, $arg: $ty)*) -> $ret { unimplemented!() }
+            )+
+        }
+
+        impl<'p> ::zbus::proxy::ProxyImpl<'p> for ${concat($trait_name, Proxy)}<'p> {
+            fn builder(conn: &::zbus::Connection) -> ::zbus::proxy::Builder<'p, Self> {
+                Self::builder(conn)
+            }
+
+            fn into_inner(self) -> ::zbus::Proxy<'p> { self.into_inner() }
+            fn inner(&self) -> &::zbus::Proxy<'p> { self.inner() }
+        }
+
+        impl<'p> ::core::convert::From<::zbus::Proxy<'p>> for ${concat($trait_name, Proxy)}<'p> {
+            fn from(proxy: ::zbus::Proxy<'p>) -> Self { Self(proxy) }
+        }
+
+        impl<'p> ::core::convert::AsRef<::zbus::Proxy<'p>> for ${concat($trait_name, Proxy)}<'p> {
+            fn as_ref(&self) -> &::zbus::Proxy<'p> { self.inner() }
+        }
+        impl<'p> ::core::convert::AsMut<::zbus::Proxy<'p>> for ${concat($trait_name, Proxy)}<'p> {
+            fn as_mut(&mut self) -> &mut ::zbus::Proxy<'p> { self.inner_mut() }
+        }
+
+        impl<'p> ::zbus::Type for ${concat($trait_name, Proxy)}<'p> {
+            const SIGNATURE: &'static ::zbus::Signature = &::zbus::Signature::ObjectPath;
+        }
+    } reads {
+        note($interface, proxy_interface);
+    };
+}

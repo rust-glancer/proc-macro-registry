@@ -1,0 +1,48 @@
+macro_rules! SettingsNested {
+    derive() ($item:named_struct) => {
+        ${let plain = match item.impl_generics { () => { yes }; _ => {}; }
+          let [_] = plain.entries((yes))
+          let flags = match item.name { _ => { ${concat(__SettingsNested, ${item.name})} }; }
+          {
+            #[doc(hidden)]
+            #[derive(Clone, Debug, Default, PartialEq, ::clap::Args)]
+            pub struct ${flags} {
+                ${for field in item.fields
+                  let [] = field.options(settings, (skip))
+                  let [_] = field.options(settings, (flatten))
+                  let inner = match field.ty.last_segment {
+                      (Option<$ty:ty>) => { $ty };
+                      _ => { ${field.ty} };
+                  } {
+                      #[clap(flatten)]
+                      ${field.name}: <${inner} as ::v_utils::macros::SettingsNested>::Flags,
+                  }}
+            }
+
+            impl ::v_utils::macros::SettingsNested for ${item.name} {
+                type Flags = ${flags};
+                fn collect_config(flags: &Self::Flags, map: &mut ::v_utils::__internal::config::Map<String, ::v_utils::__internal::config::Value>) {
+                    unimplemented!()
+                }
+                fn unset_required(&self, profile: &str, path: &str, out: &mut Vec<String>) {
+                    unimplemented!()
+                }
+            }
+        }}
+    } reads {
+        ${for attr in item.attrs(#[settings($($args:tt)*)])
+          for opt in attr.args.entries((prefix = $name:literal)) {
+            note(${opt.head}, settings_prefix);
+        }}
+        ${for field in item.fields
+          for attr in field.attrs(#[settings($($args:tt)*)])
+          for opt in attr.args.entries((flatten), (skip), (default = $value:expr), (required_in($($profile:tt)*)))
+          let detail = match opt.head {
+              (flatten) => { note(${opt.head}, settings_flatten, ::v_utils::macros::SettingsNested); };
+              (skip) => { note(${opt.head}, settings_skip); };
+              (default) => { note(${opt.head}, settings_default); expr(${opt.value}); };
+              (required_in) => { note(${opt.head}, settings_required); };
+              _ => {};
+          } { ${detail} }}
+    };
+}

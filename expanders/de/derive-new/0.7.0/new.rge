@@ -1,0 +1,113 @@
+macro_rules! new {
+    derive() ($s:struct_or_enum) => {
+        ${let owner = match s {
+            ($(#[$a:meta])* $vis:vis struct $name:ident $($tail:tt)*) => { yes };
+            _ => {};
+        }
+        let [_] = owner.entries((yes))
+        let visibility = match s {
+            _ => {
+                ${let [] = s.options(new, (visibility = $lit:literal)) { (pub) }}
+                ${let [opt] = s.options(new, (visibility = $lit:literal))
+                  let visibility = match opt.lit {
+                      ("pub") => { (pub) };
+                      ("pub(crate)") => { (pub(crate)) };
+                      ("pub(super)") => { (pub(super)) };
+                      ("pub(self)") => { (pub(self)) };
+                      ("") => { () };
+                      _ => {};
+                  } { $visibility }}
+            };
+        }
+        let [visibility] = visibility.entries((($vis:vis)))
+        let parameters = match s {
+            _ => {
+                ${for f in s.fields
+                  let name = match f {
+                      ($(#[$a:meta])* $vis:vis $name:ident: $ty:ty) => { $name };
+                      _ => { _ };
+                  }
+                  let kind = match f {
+                      _ => {
+                          ${let [] = f.attrs(new) { (plain) }}
+                          ${for a in f.attrs(#[new($($args:tt)*)])
+                            for opt in a.args.entries((default), (value = $value:literal), (into), (into_iter = $ty:literal), ($other:meta))
+                            let kind = match opt.head {
+                                (default) => { (omit) };
+                                (value) => { (omit) };
+                                (into) => { (coerce) };
+                                (into_iter) => {
+                                    ${let item = match opt.ty {
+                                        ("bool") => { (iterator bool) };
+                                        ("char") => { (iterator char) };
+                                        ("u8") => { (iterator u8) };
+                                        ("u16") => { (iterator u16) };
+                                        ("u32") => { (iterator u32) };
+                                        ("u64") => { (iterator u64) };
+                                        ("u128") => { (iterator u128) };
+                                        ("usize") => { (iterator usize) };
+                                        ("i8") => { (iterator i8) };
+                                        ("i16") => { (iterator i16) };
+                                        ("i32") => { (iterator i32) };
+                                        ("i64") => { (iterator i64) };
+                                        ("i128") => { (iterator i128) };
+                                        ("isize") => { (iterator isize) };
+                                        ("f32") => { (iterator f32) };
+                                        ("f64") => { (iterator f64) };
+                                        ("String") => { (iterator String) };
+                                        ("std::string::String") => { (iterator std::string::String) };
+                                        ("::std::string::String") => { (iterator ::std::string::String) };
+                                        ("&'static str") => { (iterator &'static str) };
+                                        ("T") => { (iterator T) };
+                                        _ => { (unknown) };
+                                    } { $item }}
+                                };
+                                _ => { (unknown) };
+                            } { $kind }}
+                      };
+                  }
+                  let parameter = match f.ty.last_segment {
+                      (PhantomData) => { (omit) };
+                      (PhantomData<$ty:ty>) => { (omit) };
+                      _ => {
+                          ${let parameter = match kind {
+                              ((plain)) => { (parameter $name: ${f.ty}) };
+                              ((coerce)) => { (parameter $name: impl ::core::convert::Into<${f.ty}>) };
+                              ((iterator $ty:ty)) => { (parameter $name: impl ::core::iter::IntoIterator<Item = $ty>) };
+                              ((omit)) => { (omit) };
+                              _ => { (unknown) };
+                          } { $parameter }}
+                      };
+                  } { $parameter, }}
+            };
+        }
+        when none {
+            for row in parameters.entries((($kind:ident $($args:tt)*)))
+            let unknown = match row.kind { (unknown) => { yes }; _ => {}; }
+            let [_] = unknown.entries((yes))
+        } {
+            impl ${s.impl_generics} ${s.name}${s.type_generics} ${s.where_clause} {
+                ${visibility.vis} fn new(
+                    ${for row in parameters.entries((($kind:ident $($args:tt)*)))
+                      let parameter = match row.kind {
+                          (parameter) => { ${row.args} };
+                          _ => {};
+                      } sep(,) { $parameter }}
+                ) -> Self { unimplemented!() }
+            }
+        }}
+    } reads {
+        ${for a in s.attrs(#[new($($args:tt)*)])
+          for opt in a.args.entries((visibility = $p:literal)) { note(${opt.head}, visibility); }}
+        ${for f in s.all_fields for a in f.attrs(#[new($($args:tt)*)]) {
+            ${for opt in a.args.entries((default), (value = $p:literal), (into), (into_iter = $p:literal))
+              let help = match opt.head {
+                  (default) => { note(${opt.head}, default); };
+                  (value) => { note(${opt.head}, value); };
+                  (into) => { note(${opt.head}, into); };
+                  _ => { note(${opt.head}, into_iter); };
+              } { $help }}
+            ${for opt in a.args.entries((into_iter = $p:literal)) { path_in_string(${opt.p}, type); }}
+        }}
+    };
+}

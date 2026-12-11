@@ -1,0 +1,89 @@
+macro_rules! Config {
+    derive() ($owner:struct_or_enum) => {
+        ${let shape = match owner {
+            ($(#[$attr:meta])* $vis:vis struct $name:ident { $($fields:tt)* }) => { record };
+            ($(#[$attr:meta])* $vis:vis struct $name:ident ;) => { record };
+            ($(#[$attr:meta])* $vis:vis enum $name:ident $($rest:tt)*) => { enumeration };
+            _ => {};
+        }
+        let supported = match owner.impl_generics {
+            () => { $shape };
+            _ => {};
+        }
+        let generated = match supported {
+            ($kind:ident) => {
+                impl ::ruda_model::config::Config for ${owner.name} {}
+
+                impl ::core::clone::Clone for ${owner.name} {
+                    fn clone(&self) -> Self { unimplemented!() }
+                }
+
+                impl ::core::fmt::Display for ${owner.name} {
+                    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+                        f.write_str(&::ruda_model::config::config_to_json(self))
+                    }
+                }
+
+                impl ::ruda_model::serde::Serialize for ${owner.name} {
+                    fn serialize<S: ::ruda_model::serde::Serializer>(&self, serializer: S)
+                        -> Result<S::Ok, S::Error>
+                    {
+                        unimplemented!()
+                    }
+                }
+
+                impl<'de> ::ruda_model::serde::Deserialize<'de> for ${owner.name} {
+                    fn deserialize<D: ::ruda_model::serde::Deserializer<'de>>(deserializer: D)
+                        -> Result<Self, D::Error>
+                    {
+                        unimplemented!()
+                    }
+                }
+
+                ${let constructors = match shape {
+                    (record) => {
+                        impl ${owner.name} {
+                            pub fn new(
+                                ${for field in owner.fields
+                                  let [] = field.attrs(config)
+                                  let arg = match field.ty.last_segment {
+                                      (Option<$value:ty>) => {};
+                                      _ => { ${field.name}: ${field.ty}, };
+                                  } { $arg }}
+                            ) -> Self {
+                                unimplemented!()
+                            }
+
+                            ${for field in owner.fields
+                              let setter = match field.ty.last_segment {
+                                  (Option<$value:ty>) => { enabled };
+                                  _ => {
+                                      ${when any { for opt in field.options(config, (default = $value:literal)) } {
+                                          enabled
+                                      }}
+                                  };
+                              }
+                              let method = match setter {
+                                  (enabled) => {
+                                      pub fn ${concat(with_, ${field.name})}(mut self, ${field.name}: ${field.ty}) -> Self {
+                                          self.${field.name} = ${field.name};
+                                          self
+                                      }
+                                  };
+                                  _ => {};
+                              } { $method }}
+                        }
+                    };
+                    _ => {};
+                } { $constructors }}
+            };
+            _ => {};
+        } { $generated }}
+    } reads {
+        ${for field in owner.all_fields
+          for attr in field.attrs(#[config($($args:tt)*)])
+          for opt in attr.args.entries((default = $value:literal)) {
+              note(${opt.head}, default);
+          }}
+    };
+}

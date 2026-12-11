@@ -1,0 +1,52 @@
+macro_rules! SerializeSmbStruct {
+    derive() ($d:named_struct) => {
+        ${let [] = d.impl_generics.entries(($($params:tt)+))
+        {
+            impl ::serde::Serialize for ${d.name} {
+                fn serialize<S>(&self, serializer: S) -> ::std::result::Result<S::Ok, S::Error>
+                where S: ::serde::Serializer,
+                {
+                    ${when none { for opt in d.attrs(smb) }
+                      when none { for field in d.fields for opt in field.attrs(smb) }
+                      {
+                          let count = 0usize ${for field in d.fields { + 1usize }};
+                          let mut state = serializer.serialize_struct(stringify!(${d.name}), count)?;
+                          ${for field in d.fields {
+                              ::serde::ser::SerializeStruct::serialize_field(
+                                  &mut state, stringify!(${field.name}), &self.${field.name}
+                              )?;
+                          }}
+                          ::serde::ser::SerializeStruct::end(state)
+                      }}
+                    ${when any { for opt in d.attrs(smb) } { unimplemented!(); }}
+                    ${when none { for opt in d.attrs(smb) }
+                      when any { for field in d.fields for opt in field.attrs(smb) }
+                      { unimplemented!() }}
+                }
+            }
+        }}
+    } reads {
+        ${for attr in d.attrs(#[smb($($args:tt)*)]) {
+            ${for opt in attr.args.entries((size = $value:expr), (next_entry_offset = $value:expr), (pad = $value:literal))
+              let effect = match opt.head {
+                  (size) => { note(${opt.head}, size); };
+                  (next_entry_offset) => { note(${opt.head}, offset); expr(${opt.value}); };
+                  (pad) => { note(${opt.head}, pad); };
+                  _ => {};
+              }
+              { ${effect} }}
+        }}
+        ${for field in d.fields for attr in field.attrs(#[smb($($args:tt)*)]) {
+            ${for opt in attr.args.entries((pad = $value:literal), (collection($($options:tt)*)),
+                (insert_reserved($($reserved:tt)*)))
+              let effect = match opt.head {
+                  (pad) => { note(${opt.head}, pad); };
+                  (collection) => { note(${opt.head}, collection); };
+                  (insert_reserved) => { note(${opt.head}, reserved); };
+                  _ => {};
+              }
+              { ${effect} }}
+        }}
+    };
+    derive() ($d:struct_or_enum) => {};
+}

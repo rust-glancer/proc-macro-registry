@@ -1,0 +1,51 @@
+macro_rules! ConfigDefaults {
+    derive() ($item:named_struct) => {
+        ${let nongeneric = match item.impl_generics { () => { (ok) }; _ => {}; }
+          let [_] = nongeneric.entries(((ok)))
+          {
+              impl ${item.name} {
+                  ${for field in item.fields
+                    let defaults = match field.name {
+                        _ => {
+                            ${for attr in field.attrs(#[config(default = $value:expr)])
+                              sep(,) { (${attr.value}) }}
+                        };
+                    }
+                    when any { for choice in defaults.entries((($value:expr))) }
+                    let chosen = match defaults.entry(value, (($value:expr))) {
+                        ($value:expr) => { $value };
+                        _ => {};
+                    }
+                    {
+                        pub fn ${concat(default_, ${field.name})}() -> ${field.ty} {
+                            $chosen
+                        }
+                    }}
+              }
+
+              impl Default for ${item.name} {
+                  fn default() -> Self {
+                      Self {
+                          ${for field in item.fields
+                            let fallback = match field.ty.last_segment {
+                                (Option<$t:ty>) => { None };
+                                _ => { Default::default() };
+                            }
+                            {
+                                ${field.name}:
+                                    ${when any { for attr in field.attrs(#[config(default = $value:expr)]) }
+                                      { Self::${concat(default_, ${field.name})}() }}
+                                    ${when none { for attr in field.attrs(#[config(default = $value:expr)]) }
+                                      { $fallback }},
+                            }}
+                      }
+                  }
+              }
+          }}
+    } reads {
+        ${for field in item.fields
+          for attr in field.attrs(#[config($($args:tt)*)])
+          for opt in attr.args.entries((default = $value:expr))
+          { note(${opt.head}, default); expr(${opt.value}); }}
+    };
+}

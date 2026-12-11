@@ -1,0 +1,58 @@
+macro_rules! context {
+    attr($($input:tt)*) ($f:fn_item) => {
+        ${let function = match f {
+              ($(#[$attrs:meta])* $vis:vis fn $name:ident($($params:tt)*) -> $ret:ty $body:block) => {
+                  ([] [$params] [$ret] [$body])
+              };
+              ($(#[$attrs:meta])* $vis:vis async fn $name:ident($($params:tt)*) -> $ret:ty $body:block) => {
+                  ([async] [$params] [$ret] [$body])
+              };
+              _ => {};
+          }
+          let [sig] = function.entries((( [$($asyncness:tt)*] [$($params:tt)*] [$ret:ty] [$body:block] )))
+          let parameters = match sig.params {
+              (&self $(, $($values:tt)*)?) => { ([&self,] [$values]) };
+              (&mut self $(, $($values:tt)*)?) => { ([&mut self,] [$values]) };
+              (self $(, $($values:tt)*)?) => { ([self,] [$values]) };
+              (mut self $(, $($values:tt)*)?) => { ([mut self,] [$values]) };
+              _ => { ([] [${sig.params}]) };
+          }
+          let [args] = parameters.entries((( [$($receiver:tt)*] [$($values:tt)*] )))
+          let inner = match f.name { _ => { ${concat(__, ${f.name}, _internal)} }; }
+          let raw = match args.receiver {
+              () => { $inner(${for param in args.values.entries(($(#[fmt($format:literal)])? $name:ident: $ty:ty)) { ${param.name}, }}) };
+              _ => { self.$inner(${for param in args.values.entries(($(#[fmt($format:literal)])? $name:ident: $ty:ty)) { ${param.name}, }}) };
+          }
+          let call = match sig.asyncness { (async) => { $raw.await }; _ => { $raw }; }
+          let formatted = match input {
+              ($format:literal $(, $($format_args:tt)*)?) => {
+                  ::eros::__private::format!($format, $format_args)
+              };
+              _ => {
+                      let mut context = ::eros::__private::format!("");
+                      ${for param in args.values.entries(($(#[fmt($format:literal)])? $name:ident: $ty:ty))
+                        let formatted = match param.format {
+                            ($specifier:literal) => {
+                                context.push_str(&::eros::__private::format!(
+                                    concat!(stringify!(${param.name}), ": ", $specifier, "\n"),
+                                    ${param.name},
+                                ));
+                            };
+                            _ => {};
+                        } { $formatted }}
+                      context
+                  };
+          }
+          {
+              #[doc(hidden)]
+              #[track_caller]
+              ${sig.asyncness} fn $inner(${args.receiver} ${for param in args.values.entries(($(#[fmt($format:literal)])? $name:ident: $ty:ty)) { ${param.name}: ${param.ty}, }}) -> ${sig.ret} ${sig.body}
+
+              ${f.outer_attrs}
+              ${f.vis} ${sig.asyncness} fn ${f.name}(${args.receiver} ${for param in args.values.entries(($(#[fmt($format:literal)])? $name:ident: $ty:ty)) { ${param.name}: ${param.ty}, }}) -> ${sig.ret} {
+                  use ::eros::Context as _;
+                  $call.with_context(|| $formatted)
+              }
+          }}
+    };
+}

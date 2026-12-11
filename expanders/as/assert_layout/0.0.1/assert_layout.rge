@@ -1,0 +1,45 @@
+macro_rules! assert_layout {
+    attr($($args:tt)*) ($s:named_struct) => {
+        ${let nongeneric = match s.type_generics { () => { yes }; _ => {}; }
+          let [_] = nongeneric.entries((yes))
+          {
+              ${s.outer_attrs}
+              ${s.vis} struct ${s.name} {
+                  ${for field in s.fields {
+                      ${for attr in field.attrs(#[$meta:meta])
+                        let keep = match attr.meta {
+                            (assert_layout($($opts:tt)*)) => {};
+                            _ => { #[${attr.meta}] };
+                        }
+                        { $keep }}
+                      ${field.vis} ${field.name}: ${field.ty},
+                  }}
+              }
+
+              const _: () = {
+                  ${for check in args.entries((size = $value:expr)) {
+                      assert!(::core::mem::size_of::<${s.name}>() == ${check.value});
+                  }}
+                  ${for field in s.fields {
+                      ${for check in field.options(assert_layout, (size = $value:expr)) {
+                          assert!(::core::mem::size_of::<${field.ty}>() == ${check.value});
+                      }}
+                      ${for check in field.options(assert_layout, (offset = $value:expr)) {
+                          assert!(::core::mem::offset_of!(${s.name}, ${field.name}) == ${check.value});
+                      }}
+                  }}
+              };
+          }}
+    } reads {
+        ${for size in args.entries((size = $value:expr)) {
+            note(${size.head}, size);
+        }}
+        ${for field in s.fields
+          for check in field.options(assert_layout, ($key:ident = $value:expr))
+          let help = match check.key {
+              (size) => { note(${check.key}, size); };
+              (offset) => { note(${check.key}, offset); };
+              _ => {};
+          } { $help }}
+    };
+}

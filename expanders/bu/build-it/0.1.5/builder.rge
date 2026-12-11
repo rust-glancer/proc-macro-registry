@@ -1,0 +1,43 @@
+macro_rules! Builder {
+    derive() ($d:named_struct) => {
+        impl ${d.impl_generics} ${d.name}${d.type_generics} ${d.where_clause} {
+            ${for f in d.fields
+              when none { for skipped in f.attrs(#[skip]) }
+              when none { for skipped in f.options(build_it, (skip)) }
+              when none { for rename in f.options(build_it, (rename = $name:literal)) }
+              let inner = match f.ty.last_segment {
+                  (Option<$inner:ty>) => { $inner };
+                  _ => {};
+              }
+              let [inner] = inner.entries(($type:ty)) {
+                ${let conversion = match d {
+                    ($($owner:tt)*) => {
+                        ${when any { for marker in d.options(build_it, (into)) } { into }}
+                        ${when none { for marker in d.options(build_it, (into)) } {
+                            ${when any { for marker in f.options(build_it, (into)) } { into }}
+                        }}
+                    };
+                    _ => {};
+                } {
+                ${let [_] = conversion.entries((into)) {
+                    pub fn ${f.name}(mut self, ${f.name}: impl core::convert::Into<${inner.type}>) -> Self {
+                        self.${f.name} = Some(${f.name}.into());
+                        self
+                    }
+                }}
+                ${let [] = conversion.entries((into)) {
+                    pub fn ${f.name}(mut self, ${f.name}: ${inner.type}) -> Self {
+                        self.${f.name} = Some(${f.name});
+                        self
+                    }
+                }}
+                }}
+              }}
+        }
+    } reads {
+        ${for f in d.fields for attr in f.attrs(#[build_it($($opts:tt)*)])
+          for option in attr.opts.entries((skip), (into), (rename = $name:literal)) {
+            note(${option.head}, setter_option);
+        }}
+    };
+}

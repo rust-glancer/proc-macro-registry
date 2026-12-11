@@ -1,0 +1,222 @@
+macro_rules! Enumoid {
+    derive() ($e:enum_item) => {
+        ${when any { for v in e.variants }
+          let plain = match e.type_generics { () => { yes }; _ => {}; }
+          let [_] = plain.entries((yes))
+          when none {
+              for v in e.variants
+              let invalid = match v {
+                  ($(#[$attr:meta])* $name:ident $(= $value:expr)?) => {};
+                  ($(#[$attr:meta])* $name:ident ($(#[$field:meta])* $ty:ty $(,)? ) $(= $value:expr)?) => {};
+                  _ => { unsupported };
+              }
+              let [_] = invalid.entries((unsupported))
+          }
+          let selected = match e.name {
+              _ => {
+                  ${let [] = e.attrs(index_type) { u8 }}
+                  ${let [attr] = e.attrs(#[index_type($ty:ty)]) { ${attr.ty} }}
+              };
+          }
+          let [word] = selected.entries(($ty:ty)) {
+            impl enumoid::Enumoid for ${e.name} {
+                type Word = ${word.ty};
+                type WordRange = std::ops::Range<Self::Word>;
+                const SIZE_WORD: Self::Word = if Self::SIZE <= <${word.ty}>::MAX as usize {
+                    Self::SIZE as Self::Word
+                } else {
+                    panic!("index type is too narrow")
+                };
+
+                fn word_range(base: Self::Word, limit: Self::Word) -> Self::WordRange { base..limit }
+
+                const SIZE: usize = 0 ${for v in e.variants {
+                    ${let [] = v.fields { + 1 }}
+                    ${let [inner] = v.fields { + <${inner.ty} as enumoid::Enumoid>::SIZE }}
+                }};
+
+                const FIRST: Self = match [${for v in e.variants {
+                    ${let [] = v.fields { Self::${v.name}, }}
+                    ${let [inner] = v.fields { Self::${v.name}(<${inner.ty} as enumoid::Enumoid>::FIRST), }}
+                }}] {
+                    [first, ..] => first,
+                };
+
+                const LAST: Self = match [${for v in e.variants {
+                    ${let [] = v.fields { Self::${v.name}, }}
+                    ${let [inner] = v.fields { Self::${v.name}(<${inner.ty} as enumoid::Enumoid>::LAST), }}
+                }}] {
+                    [.., last] => last,
+                };
+
+                fn into_word(self) -> Self::Word {
+                    let mut offset = 0;
+                    ${for v in e.variants {
+                        ${let [] = v.fields {
+                            if let Self::${v.name} = self {
+                                return offset as Self::Word;
+                            }
+                            offset += 1;
+                        }}
+                        ${let [inner] = v.fields {
+                            if let Self::${v.name}(value) = self {
+                                return (offset + enumoid::Enumoid::into_word(value) as usize) as Self::Word;
+                            }
+                            offset += <${inner.ty} as enumoid::Enumoid>::SIZE;
+                        }}
+                    }}
+                    unreachable!()
+                }
+
+                unsafe fn from_word_unchecked(value: Self::Word) -> Self {
+                    let mut index = value as usize;
+                    ${for v in e.variants {
+                        ${let [] = v.fields {
+                            if index == 0 {
+                                return Self::${v.name};
+                            }
+                            index -= 1;
+                        }}
+                        ${let [inner] = v.fields {
+                            if index < <${inner.ty} as enumoid::Enumoid>::SIZE {
+                                return Self::${v.name}(unsafe {
+                                    <${inner.ty} as enumoid::Enumoid>::from_word_unchecked(
+                                        index as <${inner.ty} as enumoid::Enumoid>::Word
+                                    )
+                                });
+                            }
+                            index -= <${inner.ty} as enumoid::Enumoid>::SIZE;
+                        }}
+                    }}
+                    unreachable!()
+                }
+            }
+            ${let words = match e.name {
+                  _ => {
+                      ${let [] = e.attrs(bitset_word_types) { u8, usize }}
+                      ${let [attr] = e.attrs(#[bitset_word_types($($words:tt)*)]) { ${attr.words} }}
+                  };
+              } {
+                impl<V> enumoid::EnumArrayHelper<V> for ${e.name} {
+                    type PartialArray = [std::mem::MaybeUninit<V>; <Self as enumoid::Enumoid>::SIZE];
+                    type TotalArray = [V; <Self as enumoid::Enumoid>::SIZE];
+
+                    fn partial_slice(array: &Self::PartialArray) -> &[std::mem::MaybeUninit<V>] { array }
+                    fn partial_slice_mut(array: &mut Self::PartialArray) -> &mut [std::mem::MaybeUninit<V>] { array }
+                    fn total_slice(array: &Self::TotalArray) -> &[V] { array }
+                    fn total_slice_mut(array: &mut Self::TotalArray) -> &mut [V] { array }
+
+                    unsafe fn partial_to_total(array: Self::PartialArray) -> Self::TotalArray {
+                        unsafe { std::ptr::read(&array as *const _ as *const Self::TotalArray) }
+                    }
+
+                    fn total_to_partial(array: Self::TotalArray) -> Self::PartialArray {
+                        array.map(std::mem::MaybeUninit::new)
+                    }
+                }
+
+                ${for word in words.entries(($ty:ty)) {
+                    impl enumoid::EnumSetHelper<${word.ty}> for ${e.name} {
+                        type BitsetWord = ${word.ty};
+                        type BitsetArray = [${word.ty}; <Self as enumoid::EnumSetHelper<${word.ty}>>::BITSET_WORDS];
+                        const BITSET_WORD_BITS: usize = <${word.ty}>::BITS as usize;
+                        const DEFAULT_BITSET: Self::BitsetArray = [0; <Self as enumoid::EnumSetHelper<${word.ty}>>::BITSET_WORDS];
+
+                        fn slice_bitset(array: &Self::BitsetArray) -> &[${word.ty}] { array }
+                        fn slice_bitset_mut(array: &mut Self::BitsetArray) -> &mut [${word.ty}] { array }
+                    }
+                }}
+
+                impl core::convert::From<enumoid::EnumIndex<${e.name}>> for ${e.name} {
+                    fn from(index: enumoid::EnumIndex<${e.name}>) -> Self {
+                        index.into_value()
+                    }
+                }
+            }}
+        }}
+    };
+
+    derive() ($s:tuple_struct) => {
+        ${let [inner] = s.fields
+          let plain = match s.type_generics { () => { yes }; _ => {}; }
+          let [_] = plain.entries((yes))
+          let selected = match s.name {
+              _ => {
+                  ${let [] = s.attrs(index_type) { u8 }}
+                  ${let [attr] = s.attrs(#[index_type($ty:ty)]) { ${attr.ty} }}
+              };
+          }
+          let [word] = selected.entries(($ty:ty)) {
+            impl enumoid::Enumoid for ${s.name} {
+                type Word = ${word.ty};
+                type WordRange = std::ops::Range<Self::Word>;
+                const SIZE_WORD: Self::Word = if Self::SIZE <= <${word.ty}>::MAX as usize {
+                    Self::SIZE as Self::Word
+                } else {
+                    panic!("index type is too narrow")
+                };
+
+                fn word_range(base: Self::Word, limit: Self::Word) -> Self::WordRange { base..limit }
+                const SIZE: usize = <${inner.ty} as enumoid::Enumoid>::SIZE;
+                const FIRST: Self = Self(<${inner.ty} as enumoid::Enumoid>::FIRST);
+                const LAST: Self = Self(<${inner.ty} as enumoid::Enumoid>::LAST);
+
+                fn into_word(self) -> Self::Word {
+                    enumoid::Enumoid::into_word(self.0) as Self::Word
+                }
+
+                unsafe fn from_word_unchecked(value: Self::Word) -> Self {
+                    Self(unsafe {
+                        <${inner.ty} as enumoid::Enumoid>::from_word_unchecked(
+                            value as <${inner.ty} as enumoid::Enumoid>::Word
+                        )
+                    })
+                }
+            }
+            ${let words = match s.name {
+                  _ => {
+                      ${let [] = s.attrs(bitset_word_types) { u8, usize }}
+                      ${let [attr] = s.attrs(#[bitset_word_types($($words:tt)*)]) { ${attr.words} }}
+                  };
+              } {
+                impl<V> enumoid::EnumArrayHelper<V> for ${s.name} {
+                    type PartialArray = [std::mem::MaybeUninit<V>; <Self as enumoid::Enumoid>::SIZE];
+                    type TotalArray = [V; <Self as enumoid::Enumoid>::SIZE];
+
+                    fn partial_slice(array: &Self::PartialArray) -> &[std::mem::MaybeUninit<V>] { array }
+                    fn partial_slice_mut(array: &mut Self::PartialArray) -> &mut [std::mem::MaybeUninit<V>] { array }
+                    fn total_slice(array: &Self::TotalArray) -> &[V] { array }
+                    fn total_slice_mut(array: &mut Self::TotalArray) -> &mut [V] { array }
+
+                    unsafe fn partial_to_total(array: Self::PartialArray) -> Self::TotalArray {
+                        unsafe { std::ptr::read(&array as *const _ as *const Self::TotalArray) }
+                    }
+
+                    fn total_to_partial(array: Self::TotalArray) -> Self::PartialArray {
+                        array.map(std::mem::MaybeUninit::new)
+                    }
+                }
+
+                ${for word in words.entries(($ty:ty)) {
+                    impl enumoid::EnumSetHelper<${word.ty}> for ${s.name} {
+                        type BitsetWord = ${word.ty};
+                        type BitsetArray = [${word.ty}; <Self as enumoid::EnumSetHelper<${word.ty}>>::BITSET_WORDS];
+                        const BITSET_WORD_BITS: usize = <${word.ty}>::BITS as usize;
+                        const DEFAULT_BITSET: Self::BitsetArray = [0; <Self as enumoid::EnumSetHelper<${word.ty}>>::BITSET_WORDS];
+
+                        fn slice_bitset(array: &Self::BitsetArray) -> &[${word.ty}] { array }
+                        fn slice_bitset_mut(array: &mut Self::BitsetArray) -> &mut [${word.ty}] { array }
+                    }
+                }}
+
+                impl core::convert::From<enumoid::EnumIndex<${s.name}>> for ${s.name} {
+                    fn from(index: enumoid::EnumIndex<${s.name}>) -> Self {
+                        index.into_value()
+                    }
+                }
+            }}
+        }}
+    };
+
+    derive() ($item:item) => {};
+}

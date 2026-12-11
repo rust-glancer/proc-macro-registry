@@ -1,0 +1,65 @@
+macro_rules! state {
+    attr($($args:tt)*) ($d:struct_or_enum) => {
+        ${let scope = match d {
+              ($(#[$attribute:meta])* $vis:vis struct $name:ident $($body:tt)*) => { yes };
+              _ => {};
+          }
+          let mode = match args {
+              () => { yes };
+              ($size:expr) => { yes };
+              _ => {};
+          }
+          let accepted = match scope {
+              (yes) => {
+                  ${let [] = d.impl_generics.entries(($($generic:tt)+))
+                    let [_] = mode.entries((yes))
+                    { yes }}
+              };
+              _ => {};
+          }
+          let account = match args {
+              (zero_copy) => {
+                  #[cfg_attr(feature = "anchor-deprecated-state", account(zero_copy))]
+                  #[cfg_attr(not(feature = "anchor-deprecated-state"), account("state", zero_copy))]
+              };
+              _ => {
+                  #[cfg_attr(feature = "anchor-deprecated-state", account)]
+                  #[cfg_attr(not(feature = "anchor-deprecated-state"), account("state"))]
+              };
+          }
+          let size = match args {
+              () => {
+                  Ok(8 + self.try_to_vec()
+                      .map_err(|_| anchor_lang::error::ErrorCode::AccountDidNotSerialize)?
+                      .len() as u64)
+              };
+              (zero_copy) => {
+                  let len = anchor_lang::__private::bytemuck::bytes_of(self).len() as u64;
+                  Ok(8 + len)
+              };
+              ($size:expr) => { Ok($size) };
+              _ => {};
+          }
+          {
+              ${let [] = accepted.entries((yes)) { ${d} }}
+              ${let [_] = accepted.entries((yes)) {
+                  ${account}
+                  ${d}
+
+                  impl anchor_lang::__private::AccountSize for ${d.name} {
+                      fn size(&self) -> anchor_lang::Result<u64> {
+                          ${size}
+                      }
+                  }
+              }}
+          }}
+    } reads {
+        ${let size = match args {
+              (zero_copy) => {};
+              ($size:expr) => { $size };
+              _ => {};
+          }
+          for size in size.entries(($value:expr))
+          { expr(${size.value}); }}
+    };
+}

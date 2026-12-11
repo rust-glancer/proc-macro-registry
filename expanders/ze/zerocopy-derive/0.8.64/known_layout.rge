@@ -1,0 +1,90 @@
+macro_rules! KnownLayout {
+    derive() ($d:enum_item) => {
+        ${let [] = d.options(zerocopy, (crate = $path:literal))
+          let predicates = match d.where_clause {
+              (where $($rest:tt)*) => { $rest };
+              _ => {};
+          }
+          {
+              unsafe impl ${d.impl_generics} ::zerocopy::KnownLayout for ${d.name}${d.type_generics}
+              where
+                  Self: ::core::marker::Sized,
+                  $predicates
+              {
+                  type PointerMetadata = ();
+                  type MaybeUninit = ::core::mem::MaybeUninit<Self>;
+              }
+          }}
+    } reads {
+        ${for option in d.options(zerocopy, ($key:ident = $path:literal))
+          for key in option.key.entries((crate)) {
+            note(${key.head}, runtime);
+            path_in_string(${option.path}, module);
+        }}
+        ${for option in d.options(zerocopy, ($key:ident = $value:literal))
+          for key in option.key.entries((on_error)) { note(${key.head}, on_error); }}
+    };
+    derive() ($d:struct_or_enum) => {
+        ${let [] = d.options(zerocopy, (crate = $path:literal))
+          let [_] = d.options(repr, (C))
+          // A C layout uses the metadata of its last field.
+          let fields = match d.name {
+              _ => { ${for field in d.fields sep(,) { (${field.ty}) }} };
+          }
+          let trailing = match fields {
+              (($last:ty)) => { ($last) };
+              ($first:tt, ($last:ty)) => { ($last) };
+              ($first:tt, $second:tt, ($last:ty)) => { ($last) };
+              ($first:tt, $second:tt, $third:tt, ($last:ty)) => { ($last) };
+              _ => {
+                  // A valid slice field in a larger record must be trailing.
+                  ${for field in d.fields
+                    let slice = match field.ty {
+                        ([$elem:ty]) => { (${field.ty}), };
+                        _ => {};
+                    } { $slice }}
+              };
+          }
+          let [tail] = trailing.entries((($ty:ty)))
+          let predicates = match d.where_clause {
+              (where $($rest:tt)*) => { $rest };
+              _ => {};
+          }
+          {
+              unsafe impl ${d.impl_generics} ::zerocopy::KnownLayout for ${d.name}${d.type_generics}
+              where
+                  ${tail.ty}: ::zerocopy::KnownLayout,
+                  $predicates
+              {
+                  type PointerMetadata = <${tail.ty} as ::zerocopy::KnownLayout>::PointerMetadata;
+              }
+          }}
+        ${let [] = d.options(zerocopy, (crate = $path:literal))
+          when none {
+              let [_] = d.options(repr, (C))
+              for field in d.fields
+          }
+          let predicates = match d.where_clause {
+              (where $($rest:tt)*) => { $rest };
+              _ => {};
+          }
+          {
+              unsafe impl ${d.impl_generics} ::zerocopy::KnownLayout for ${d.name}${d.type_generics}
+              where
+                  Self: ::core::marker::Sized,
+                  $predicates
+              {
+                  type PointerMetadata = ();
+                  type MaybeUninit = ::core::mem::MaybeUninit<Self>;
+              }
+          }}
+    } reads {
+        ${for option in d.options(zerocopy, ($key:ident = $path:literal))
+          for key in option.key.entries((crate)) {
+            note(${key.head}, runtime);
+            path_in_string(${option.path}, module);
+        }}
+        ${for option in d.options(zerocopy, ($key:ident = $value:literal))
+          for key in option.key.entries((on_error)) { note(${key.head}, on_error); }}
+    };
+}

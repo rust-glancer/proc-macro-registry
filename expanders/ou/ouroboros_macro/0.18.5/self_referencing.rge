@@ -1,0 +1,90 @@
+macro_rules! self_referencing {
+    attr($($args:tt)*) ($s:named_struct) => {
+        ${let shape = match s.name {
+              _ => {
+                  ${let [head, tail] = s.fields
+                    let [] = head.attrs(borrows)
+                    let [_] = tail.attrs(#[borrows($prior:ident)])
+                    let nongeneric = match s.impl_generics { () => { nongeneric }; _ => {}; }
+                    let [_] = nongeneric.entries((nongeneric))
+                    let referent = match tail.ty {
+                        (&'this $ty:ty) => { ($ty) };
+                        _ => {};
+                    }
+                    let [referent] = referent.entries((($ty:ty)))
+                    {
+                        ((${head.name}) (${head.ty}) (${head.vis})
+                         (${tail.name}) (${referent.ty}) (${tail.vis})
+                         ${when none { for attr in tail.attrs(#[not_covariant]) } { covariant }})
+                    }}
+              };
+          }
+          {
+              ${let [] = shape.entries((($($parts:tt)*))) { $s }}
+              ${let [info] = shape.entries(((($owner:ident) ($owned:ty) ($head_vis:vis)
+                                            ($tail:ident) ($referent:ty) ($tail_vis:vis) $($covariant:ident)?)))
+                let builder = match s.name { _ => { ${concat(${s.name}, Builder)} }; }
+                let construction = match info.tail { _ => { ${concat(${info.tail}, _builder)} }; }
+                let hrtb = match info.tail {
+                    _ => { for<'this> ::core::ops::FnOnce(&'this ${info.owned}) -> &'this ${info.referent} };
+                }
+                let extra_vis = match s.name {
+                    _ => { ${when any { for opt in args.entries((pub_extras)) } { ${s.vis} }} };
+                }
+                {
+                    ${s.outer_attrs}
+                    ${s.vis} struct ${s.name} {
+                        actual_data: ::core::mem::MaybeUninit<()>,
+                    }
+
+                    $extra_vis struct $builder<Build: $hrtb> {
+                        pub ${info.owner}: ${info.owned},
+                        pub $construction: Build,
+                    }
+                    impl<Build: $hrtb> $builder<Build> {
+                        $extra_vis fn build(self) -> ${s.name} { unimplemented!() }
+                    }
+
+                    impl ${s.name} {
+                        $extra_vis fn new(${info.owner}: ${info.owned}, $construction: impl $hrtb) -> Self {
+                            unimplemented!()
+                        }
+
+                        ${info.head_vis} fn ${concat(borrow_, ${info.owner})}(&self) -> &${info.owned} {
+                            unimplemented!()
+                        }
+                        ${info.head_vis} fn ${concat(with_, ${info.owner})}<'outer_borrow, ReturnType>(
+                            &'outer_borrow self,
+                            user: impl for<'this> ::core::ops::FnOnce(&'outer_borrow ${info.owned}) -> ReturnType,
+                        ) -> ReturnType { unimplemented!() }
+
+                        ${let [_] = info.covariant.entries((covariant)) {
+                            ${info.tail_vis} fn ${concat(borrow_, ${info.tail})}<'this>(&'this self)
+                                -> &'this &'this ${info.referent}
+                            { unimplemented!() }
+                        }}
+                        ${info.tail_vis} fn ${concat(with_, ${info.tail})}<'outer_borrow, ReturnType>(
+                            &'outer_borrow self,
+                            user: impl for<'this> ::core::ops::FnOnce(&'outer_borrow &'this ${info.referent}) -> ReturnType,
+                        ) -> ReturnType { unimplemented!() }
+                        ${info.tail_vis} fn ${concat(with_, ${info.tail}, _mut)}<'outer_borrow, ReturnType>(
+                            &'outer_borrow mut self,
+                            user: impl for<'this> ::core::ops::FnOnce(&'outer_borrow mut &'this ${info.referent}) -> ReturnType,
+                        ) -> ReturnType { unimplemented!() }
+                    }
+                }}
+          }}
+    } reads {
+        ${for opt in args.entries((pub_extras)) { note(${opt.head}, pub_extras); }}
+        ${for opt in args.entries((no_doc)) { note(${opt.head}, no_doc); }}
+        ${for f in s.fields {
+            ${for opt in f.attrs(#[borrows($borrow:ident)]) { note(${opt.borrow}, borrows); }}
+            ${for helper in f.attrs(#[$attribute:ident])
+              let help = match helper.attribute {
+                  (covariant) => { note(${helper.attribute}, covariant); };
+                  (not_covariant) => { note(${helper.attribute}, not_covariant); };
+                  _ => {};
+              } { $help }}
+        }}
+    };
+}

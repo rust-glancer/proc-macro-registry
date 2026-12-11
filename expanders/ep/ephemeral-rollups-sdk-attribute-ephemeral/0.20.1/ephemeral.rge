@@ -1,0 +1,58 @@
+macro_rules! ephemeral {
+    attr($($args:tt)*) ($(#[$attrs:meta])* $vis:vis mod $name:ident { $($items:item)* }) => {
+        #[allow(unused_imports)]
+        use ephemeral_rollups_sdk::anchor::MagicProgram;
+
+        $(#[$attrs])*
+        $vis mod $name {
+            $($items)*
+
+            #[allow(unused_imports)]
+            use ephemeral_rollups_sdk::ephem::{
+                FoldableIntentBuilder,
+                FoldableCommitIntentBuilder,
+                FoldableCauIntentBuilder,
+            };
+
+            use ephemeral_rollups_sdk::cpi::undelegate_account;
+
+            #[automatically_derived]
+            pub fn process_undelegation(
+                ctx: Context<InitializeAfterUndelegation>,
+                account_seeds: Vec<Vec<u8>>,
+            ) -> Result<()> {
+                let [delegated_account, buffer, payer, system_program] = [
+                    &ctx.accounts.base_account,
+                    &ctx.accounts.buffer,
+                    &ctx.accounts.payer,
+                    &ctx.accounts.system_program,
+                ];
+                undelegate_account(
+                    delegated_account, &id(), buffer, payer, system_program, account_seeds,
+                )?;
+                Ok(())
+            }
+
+            #[automatically_derived]
+            #[derive(Accounts)]
+            pub struct InitializeAfterUndelegation<'info> {
+                /// CHECK: The delegated account is passed to the SDK.
+                #[account(mut)]
+                pub base_account: UncheckedAccount<'info>,
+                /// CHECK: The buffer is checked by its seeds and program.
+                #[account(
+                    seeds = [b"undelegate-buffer", base_account.key().as_ref()],
+                    bump,
+                    seeds::program = ephemeral_rollups_sdk::id(),
+                )]
+                pub buffer: UncheckedAccount<'info>,
+                /// CHECK: The payer is passed to the SDK.
+                #[account(mut)]
+                pub payer: UncheckedAccount<'info>,
+                /// CHECK: The address constraint checks the system program.
+                #[account(address = anchor_lang::system_program::ID)]
+                pub system_program: UncheckedAccount<'info>,
+            }
+        }
+    };
+}

@@ -1,0 +1,68 @@
+macro_rules! cmd {
+    attr($($args:tt)*) ($f:fn_item) => {
+        ${let source = match f {
+              ($(#[$attrs:meta])* $vis:vis fn $name:ident($($params:tt)*) $(-> $ret:ty)? $body:block) => {
+                  ([] [$params] [$ret] [$body])
+              };
+              ($(#[$attrs:meta])* $vis:vis async fn $name:ident($($params:tt)*) $(-> $ret:ty)? $body:block) => {
+                  ([async] [$params] [$ret] [$body])
+              };
+              _ => {};
+          }
+          let [sig] = source.entries((( [$($asyncness:tt)*] [$($params:tt)*] [$($ret:tt)*] [$body:block] )))
+          let output = match sig.ret {
+              ($ret:ty) => { -> $ret };
+              _ => {};
+          }
+          let module = match f.name { _ => { ${concat(__, ${f.name}, __impl)} }; }
+          let options = match f.name { _ => { ${concat(Options_, ${f.name})} }; }
+          let parsed = match f.name { _ => { ${concat(options_, ${f.name})} }; }
+          {
+              #[doc(hidden)]
+              pub mod $module {
+                  use ::argopt::clap;
+                  use super::*;
+
+                  #[derive(clap::Parser)]
+                  ${for attr in f.attrs(#[doc = $doc:literal]) { #[doc = ${attr.doc}] }}
+                  ${for attr in f.attrs(#[opt($($args:tt)*)]) { #[clap(${attr.args})] }}
+                  pub struct $options {
+                      ${for param in sig.params.entries(
+                          ($(#[doc = $doc:literal])? $(#[opt($($args:tt)*)])? $name:ident: $ty:ty),
+                          ($(#[doc = $doc:literal])? $(#[opt($($args:tt)*)])? mut $name:ident: $ty:ty)
+                      )
+                      let docs = match param.doc { ($doc:literal) => { #[doc = $doc] }; _ => {}; }
+                      let attrs = match param.args { () => {}; _ => { #[clap(${param.args})] }; }
+                      {
+                          $docs
+                          $attrs
+                          pub ${param.name}: ${param.ty},
+                      }}
+                      ${when any { for verbose in args.entries((verbose), (verbose = true)) } {
+                          #[clap(short, long, parse(from_occurrences), global = true)]
+                          pub verbose: usize,
+                      }}
+                  }
+              }
+
+              ${for attr in f.attrs(#[$key:ident $($args:tt)*])
+                let keep = match attr.key {
+                    (doc) => {};
+                    (opt) => {};
+                    _ => { #[${attr.key} ${attr.args}] };
+                } { $keep }}
+              ${f.vis} ${sig.asyncness} fn ${f.name}() $output {
+                  let $parsed = <$module::$options as ::argopt::clap::Parser>::parse();
+                  ${for param in sig.params.entries(
+                      ($(#[doc = $doc:literal])? $(#[opt($($args:tt)*)])? $name:ident: $ty:ty),
+                          ($(#[doc = $doc:literal])? $(#[opt($($args:tt)*)])? mut $name:ident: $ty:ty)
+                  ) { let mut ${param.name} = $parsed.${param.name}; }}
+                  ${sig.body}
+              }
+          }}
+    } reads {
+        ${for option in args.entries((verbose), (verbose = $value:literal)) {
+            note(${option.head}, verbose);
+        }}
+    };
+}

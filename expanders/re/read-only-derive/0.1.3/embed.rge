@@ -1,0 +1,37 @@
+macro_rules! embed {
+    attr() ($s:named_struct) => {
+        ${when any { for f in s.fields for attr in f.attrs(#[readonly]) } {
+            #[doc(hidden)]
+            ${s.vis} struct ${concat(ReadOnly, ${s.name})}${s.impl_generics} ${s.where_clause} {
+                ${for f in s.fields for attr in f.attrs(#[readonly])
+                  let vis = match f.vis {
+                      () => { ${s.vis} };
+                      _ => { ${f.vis} };
+                  } {
+                    ${for cfg in f.attrs(#[cfg($($cfg:tt)*)]) { #[cfg(${cfg.cfg})] }}
+                    ${for cfg in f.attrs(#[cfg_attr($($cfg:tt)*)]) { #[cfg_attr(${cfg.cfg})] }}
+                    $vis ${f.name}: ${f.ty},
+                }}
+            }
+
+            ${s.outer_attrs}
+            ${s.vis} struct ${s.name}${s.impl_generics} ${s.where_clause} {
+                read_only: ${concat(ReadOnly, ${s.name})}${s.type_generics},
+                ${for f in s.fields
+                  let [] = f.attrs(#[readonly]) {
+                    $f,
+                }}
+            }
+
+            const _: () = {
+                impl ${s.impl_generics} ::core::ops::Deref for ${s.name}${s.type_generics} ${s.where_clause} {
+                    type Target = ${concat(ReadOnly, ${s.name})}${s.type_generics};
+
+                    fn deref(&self) -> &Self::Target {
+                        &self.read_only
+                    }
+                }
+            };
+        }}
+    };
+}

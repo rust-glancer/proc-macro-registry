@@ -1,0 +1,111 @@
+macro_rules! StaticMap {
+    derive() ($record:named_struct) => {
+        ${let fields = match record.name {
+              _ => { ${for field in record.fields { (${field.ty}) }} };
+          }
+          let first = match fields {
+              (($ty:ty) $($rest:tt)*) => { $ty };
+              _ => {};
+          }
+          let [item] = first.entries(($ty:ty))
+          let length = match record.name {
+              _ => { ({ [${for field in record.fields { ::core::stringify!(${field.name}), }}].len() }) };
+          }
+          let [capacity] = length.entries((($size:expr)))
+          let no_where = match record.where_clause { () => { (yes) }; _ => {}; }
+          let [_] = no_where.entries(((yes)))
+          let generics = match record.impl_generics {
+              () => {
+                  ((<'a>) (<'a>) (<'_>) (<'a, K: ?Sized + ::std::borrow::Borrow<str>>) () () (${item.ty}))
+              };
+              (<T>) => {
+                  ((<'a, T>) (<'a, T>) (<'_, T>) (<'a, T, K: ?Sized + ::std::borrow::Borrow<str>>) (<N>) (<N>) (N))
+              };
+              (<T: $bound:path>) => {
+                  ((<'a, T: $bound>) (<'a, T>) (<'_, T>) (<'a, T: $bound, K: ?Sized + ::std::borrow::Borrow<str>>) (<N: $bound>) (<N>) (N))
+              };
+              _ => {};
+          }
+          let [config] = generics.entries(((($($iter_decl:tt)*) ($($iter_args:tt)*) ($($iter_return:tt)*) ($($index_decl:tt)*) ($($map_decl:tt)*) ($($map_args:tt)*) ($mapped:ty)))) {
+              impl ${record.impl_generics} ::core::iter::IntoIterator for ${record.name}${record.type_generics} {
+                  type Item = (&'static str, ${item.ty});
+                  type IntoIter = st_map::arrayvec::IntoIter<Self::Item, ${capacity.size}>;
+
+                  fn into_iter(self) -> Self::IntoIter {
+                      let mut entries = st_map::arrayvec::ArrayVec::new();
+                      ${for field in record.fields { entries.push((::core::stringify!(${field.name}), self.${field.name})); }}
+                      entries.into_iter()
+                  }
+              }
+
+              pub struct ${concat(${record.name}, RefIter)} ${config.iter_decl} {
+                  entries: ::core::array::IntoIter<(&'static str, &'a ${item.ty}), ${capacity.size}>,
+              }
+              impl ${config.iter_decl} ::core::iter::Iterator for ${concat(${record.name}, RefIter)} ${config.iter_args} {
+                  type Item = (&'static str, &'a ${item.ty});
+                  fn next(&mut self) -> ::core::option::Option<Self::Item> {
+                      self.entries.next()
+                  }
+
+                  fn size_hint(&self) -> (usize, ::core::option::Option<usize>) {
+                      self.entries.size_hint()
+                  }
+              }
+
+              pub struct ${concat(${record.name}, MutIter)} ${config.iter_decl} {
+                  entries: ::core::array::IntoIter<(&'static str, &'a mut ${item.ty}), ${capacity.size}>,
+              }
+              impl ${config.iter_decl} ::core::iter::Iterator for ${concat(${record.name}, MutIter)} ${config.iter_args} {
+                  type Item = (&'static str, &'a mut ${item.ty});
+                  fn next(&mut self) -> ::core::option::Option<Self::Item> {
+                      self.entries.next()
+                  }
+
+                  fn size_hint(&self) -> (usize, ::core::option::Option<usize>) {
+                      self.entries.size_hint()
+                  }
+              }
+
+              impl ${config.index_decl} ::std::ops::Index<&'a K> for ${record.name}${record.type_generics} {
+                  type Output = ${item.ty};
+                  fn index(&self, key: &K) -> &Self::Output {
+                      let key: &str = ::std::borrow::Borrow::borrow(key);
+                      match key {
+                          ${for field in record.fields { ::core::stringify!(${field.name}) => &self.${field.name}, }}
+                          _ => ::core::panic!("Unknown key: {}", key),
+                      }
+                  }
+              }
+
+              impl ${record.impl_generics} ${record.name}${record.type_generics} {
+                  pub fn iter(&self) -> ${concat(${record.name}, RefIter)} ${config.iter_return} {
+                      ${concat(${record.name}, RefIter)} {
+                          entries: ::core::iter::IntoIterator::into_iter([
+                              ${for field in record.fields { (::core::stringify!(${field.name}), &self.${field.name}), }}
+                          ]),
+                      }
+                  }
+
+                  pub fn iter_mut(&mut self) -> ${concat(${record.name}, MutIter)} ${config.iter_return} {
+                      ${concat(${record.name}, MutIter)} {
+                          entries: ::core::iter::IntoIterator::into_iter([
+                              ${for field in record.fields { (::core::stringify!(${field.name}), &mut self.${field.name}), }}
+                          ]),
+                      }
+                  }
+
+                  pub fn map ${config.map_decl}(self, mut op: impl FnMut(&'static str, ${item.ty}) -> ${config.mapped}) -> ${record.name}${config.map_args} {
+                      ${record.name} {
+                          ${for field in record.fields {
+                              ${field.name}: op(::core::stringify!(${field.name}), self.${field.name}),
+                          }}
+                      }
+                  }
+
+                  pub fn map_value ${config.map_decl}(self, mut op: impl FnMut(${item.ty}) -> ${config.mapped}) -> ${record.name}${config.map_args} {
+                      self.map(|_, value| op(value))
+                  }
+              }
+          }}
+    };
+}

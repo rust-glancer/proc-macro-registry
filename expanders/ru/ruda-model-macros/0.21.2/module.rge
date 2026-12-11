@@ -1,0 +1,161 @@
+macro_rules! Module {
+    derive() ($owner:named_struct) => {
+        ${let backend = match owner.impl_generics {
+            () => { constant };
+            (<B: $bound:path>) => { parameterized };
+            _ => {};
+        }
+        let record = match owner.name {
+            ($name:ident) => { ${concat($name, Record)} };
+            _ => {};
+        }
+        let shape = match backend {
+            (constant) => {
+                type Record = ::ruda_model::module::EmptyRecord;
+
+                fn into_record(self) -> Self::Record {
+                    ::ruda_model::module::EmptyRecord::new()
+                }
+
+                fn load_record(self, _: Self::Record) -> Self { self }
+            };
+            (parameterized) => {
+                type Record = $record<B>;
+
+                fn into_record(self) -> Self::Record { unimplemented!() }
+
+                fn load_record(self, record: Self::Record) -> Self { unimplemented!() }
+            };
+            _ => {};
+        }
+        let generated = match backend {
+            () => {};
+            _ => {
+                ${let definitions = match backend {
+                    (parameterized) => {
+                        #[derive(::ruda_model::record::Record)]
+                        ${owner.vis} struct $record<B: ::ruda_model::tensor::backend::Backend> {
+                            ${for field in owner.fields
+                              let field_kind = match field.ty.last_segment {
+                                  (Param<Flag>) => { flag };
+                                  (Param<$value:ty>) => { module };
+                                  (Tensor<B, $($rest:tt)*>) => { module };
+                                  _ => {};
+                              }
+                              let record_field = match field_kind {
+                                  (flag) => {};
+                                  (module) => {
+                                      ${when none { for opt in field.options(module, (skip)) } {
+                                          ${owner.vis} ${field.name}: <${field.ty} as ::ruda_model::module::Module<B>>::Record,
+                                      }}
+                                      ${when any { for opt in field.options(module, (skip)) } {
+                                          ${owner.vis} ${field.name}: ::ruda_model::module::EmptyRecord,
+                                      }}
+                                  };
+                                  _ => {
+                                      ${owner.vis} ${field.name}: ::ruda_model::module::EmptyRecord,
+                                  };
+                              } { $record_field }}
+                        }
+
+                        impl ${owner.impl_generics} Clone for ${owner.name}${owner.type_generics} {
+                            fn clone(&self) -> Self {
+                                Self {
+                                    ${for field in owner.fields { ${field.name}: self.${field.name}.clone(), }}
+                                }
+                            }
+                        }
+                    };
+                    _ => {};
+                } { $definitions }}
+
+                impl<B: ::ruda_model::tensor::backend::Backend>
+                    ::ruda_model::module::Module<B> for ${owner.name}${owner.type_generics} ${owner.where_clause}
+                {
+                    $shape
+
+                    fn visit<V: ::ruda_model::module::ModuleVisitor<B>>(&self, visitor: &mut V) {
+                        unimplemented!()
+                    }
+
+                    fn map<M: ::ruda_model::module::ModuleMapper<B>>(self, mapper: &mut M) -> Self {
+                        unimplemented!()
+                    }
+
+                    fn to_device(self, device: &B::Device) -> Self { unimplemented!() }
+
+                    fn fork(self, device: &B::Device) -> Self { unimplemented!() }
+
+                    fn collect_devices(&self, devices: ::ruda_model::module::Devices<B>) -> ::ruda_model::module::Devices<B> {
+                        unimplemented!()
+                    }
+                }
+
+                ${let autodiff = match backend {
+                    (constant) => {
+                        impl<B: ::ruda_model::tensor::backend::AutodiffBackend>
+                            ::ruda_model::module::AutodiffModule<B> for ${owner.name}
+                        {
+                            type InnerModule = Self;
+
+                            fn valid(&self) -> Self::InnerModule { unimplemented!() }
+
+                            fn from_inner(module: Self::InnerModule) -> Self { unimplemented!() }
+                        }
+
+                        impl<B: ::ruda_model::tensor::backend::AutodiffBackend>
+                            ::ruda_model::module::HasAutodiffModule<B> for ${owner.name}
+                        {
+                            type TrainModule = Self;
+                        }
+                    };
+                    (parameterized) => {
+                        impl<B: ::ruda_model::tensor::backend::AutodiffBackend>
+                            ::ruda_model::module::AutodiffModule<B> for ${owner.name}<B>
+                        {
+                            type InnerModule = ${owner.name}<B::InnerBackend>;
+
+                            fn valid(&self) -> Self::InnerModule { unimplemented!() }
+
+                            fn from_inner(module: Self::InnerModule) -> Self { unimplemented!() }
+                        }
+
+                        impl<B: ::ruda_model::tensor::backend::AutodiffBackend>
+                            ::ruda_model::module::HasAutodiffModule<B> for ${owner.name}<B::InnerBackend>
+                        {
+                            type TrainModule = ${owner.name}<B>;
+                        }
+                    };
+                    _ => {};
+                } { $autodiff }}
+
+                impl ${owner.impl_generics} ::core::fmt::Display for ${owner.name}${owner.type_generics} ${owner.where_clause} {
+                    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+                        let formatted = ::ruda_model::module::ModuleDisplay::format(self, Default::default());
+                        write!(f, "{}", formatted)
+                    }
+                }
+
+                impl ${owner.impl_generics} ::ruda_model::module::ModuleDisplayDefault for ${owner.name}${owner.type_generics} ${owner.where_clause} {
+                    fn content(&self, content: ::ruda_model::module::Content) -> Option<::ruda_model::module::Content> {
+                        unimplemented!()
+                    }
+                }
+
+                ${let [] = owner.options(module, (custom_display)) {
+                    impl ${owner.impl_generics} ::ruda_model::module::ModuleDisplay for ${owner.name}${owner.type_generics} ${owner.where_clause} {}
+                }}
+            };
+        } { $generated }}
+    } reads {
+        ${for attr in owner.attrs(#[module($($args:tt)*)])
+          for opt in attr.args.entries((custom_display)) {
+              note(${opt.head}, custom_display);
+          }}
+        ${for field in owner.fields
+          for attr in field.attrs(#[module($($args:tt)*)])
+          for opt in attr.args.entries((skip)) {
+              note(${opt.head}, skip);
+          }}
+    };
+}

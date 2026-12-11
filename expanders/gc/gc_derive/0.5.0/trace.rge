@@ -1,0 +1,55 @@
+macro_rules! Trace {
+    derive() ($d:struct_or_enum) => {
+        ${let plain = match d.impl_generics { () => { supported }; _ => {}; }
+          let [_] = plain.entries((supported))
+          let shape = match d {
+              ($(#[$attr:meta])* $vis:vis struct $name:ident { $($fields:tt)* }) => { supported };
+              ($(#[$attr:meta])* $vis:vis struct $name:ident ;) => { supported };
+              _ => {};
+          }
+          let supported = match d {
+              ($(#[$attr:meta])* $vis:vis enum $name:ident $($rest:tt)*) => { enum_layout };
+              _ => { $shape };
+          }
+          let [_] = supported.entries((supported), (enum_layout))
+          let methods = match d.name { _ => { trace, root, unroot }; }
+          {
+              unsafe impl ::gc::Trace for ${d.name} {
+                  ${for method in methods.entries((trace), (root), (unroot)) {
+                      #[inline]
+                      unsafe fn ${method.head}(&self) {
+                          ${when any { for structure in supported.entries((supported)) } {
+                              ${for field in d.fields let [] = field.attrs(unsafe_ignore_trace) {
+                                  unsafe { ::gc::Trace::${method.head}(&self.${field.name}); }
+                              }}
+                          }}
+                          ${when any { for enumeration in supported.entries((enum_layout)) } {
+                              ::core::unimplemented!()
+                          }}
+                      }
+                  }}
+                  #[inline]
+                  fn finalize_glue(&self) {
+                      ::gc::Finalize::finalize(self);
+                      ${when any { for structure in supported.entries((supported)) } {
+                          ${for field in d.fields let [] = field.attrs(unsafe_ignore_trace) {
+                              ::gc::Trace::finalize_glue(&self.${field.name});
+                          }}
+                      }}
+                  }
+              }
+              impl ::std::ops::Drop for ${d.name} {
+                  fn drop(&mut self) {
+                      if ::gc::finalizer_safe() {
+                          ::gc::Finalize::finalize(self);
+                      }
+                  }
+              }
+          }}
+    } reads {
+        ${for field in d.all_fields for attr in field.attrs(#[ $key:ident ])
+          let selected = match attr.key { (unsafe_ignore_trace) => { yes }; _ => {}; }
+          let [_] = selected.entries((yes))
+          { note(${attr.key}, unsafe_ignore_trace); }}
+    };
+}

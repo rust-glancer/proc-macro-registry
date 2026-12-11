@@ -1,0 +1,129 @@
+macro_rules! binrw {
+    attr(ignore) ($owner:item) => { $owner };
+
+    attr() ($owner:struct_or_enum) => {
+        ${let replacement = match owner {
+            _ => {
+                ${let shape = match owner {
+                    ($(#[$outer:meta])* $vis:vis struct $name:ident { $($fields:tt)* }) => { named };
+                    ($(#[$outer:meta])* $vis:vis struct $name:ident ($($fields:tt)*) ;) => { tuple };
+                    _ => {};
+                }
+                  for shape in shape.entries(($name:ident))
+                  let [] = owner.options(br, (import($($args:tt)*)))
+                  let [] = owner.options(br, (import{$($args:tt)*}))
+                  let [] = owner.options(br, (import_raw($($args:tt)*)))
+                  let [] = owner.options(bw, (import($($args:tt)*)))
+                  let [] = owner.options(bw, (import{$($args:tt)*}))
+                  let [] = owner.options(bw, (import_raw($($args:tt)*)))
+                  let [] = owner.options(brw, (import($($args:tt)*)))
+                  let [] = owner.options(brw, (import{$($args:tt)*}))
+                  let [] = owner.options(brw, (import_raw($($args:tt)*)))
+                  let members = match owner.name {
+                      _ => {
+                          ${for field in owner.fields
+                      let [] = field.options(br, (temp))
+                      let [] = field.options(brw, (temp))
+                      let [] = field.options(bw, (calc($value:expr)))
+                      let [] = field.options(bw, (calc = $value:expr))
+                      let [] = field.options(bw, (try_calc($value:expr)))
+                      let [] = field.options(bw, (try_calc = $value:expr))
+                      let [] = field.options(brw, (calc($value:expr)))
+                      let [] = field.options(brw, (calc = $value:expr))
+                      let [] = field.options(brw, (try_calc($value:expr)))
+                      let [] = field.options(brw, (try_calc = $value:expr))
+                            let name = match shape.name {
+                                (named) => { ${field.name}: };
+                                _ => {};
+                            } sep(,) {
+                                ${for attr in field.attrs(#[$($tokens:tt)*])
+                let retained = match attr.tokens {
+                    (br $($options:tt)*) => {};
+                    (bw $($options:tt)*) => {};
+                    (brw $($options:tt)*) => {};
+                    _ => { #[${attr.tokens}] };
+                } { $retained }}
+                                ${field.vis} ${name} ${field.ty}
+                            }}
+                      };
+                  }
+                  let struct_tail = match shape.name {
+                      (named) => { { ${members} } };
+                      _ => { (${members}); };
+                  } {
+                    ${for attr in owner.attrs(#[$($tokens:tt)*])
+                let retained = match attr.tokens {
+                    (br $($options:tt)*) => {};
+                    (bw $($options:tt)*) => {};
+                    (brw $($options:tt)*) => {};
+                    _ => { #[${attr.tokens}] };
+                } { $retained }}
+                    ${owner.vis} struct ${owner.name} ${struct_tail}
+                    impl ::binrw::BinRead for ${owner.name} {
+                        type Args<'args> = ();
+                        fn read_options<Stream: ::binrw::io::Read + ::binrw::io::Seek>(
+                            stream: &mut Stream, endian: ::binrw::Endian, args: Self::Args<'_>,
+                        ) -> ::binrw::BinResult<Self> { unimplemented!() }
+                    }
+                    ${let endian = match owner.name {
+                        _ => {
+                            ${when any { for opt in owner.options(br, (big)) } { Big }}
+                            ${when any { for opt in owner.options(brw, (big)) } { Big }}
+                            ${when any { for opt in owner.options(br, (little)) } { Little }}
+                            ${when any { for opt in owner.options(brw, (little)) } { Little }}
+                        };
+                    }
+                    for setting in endian.entries(($name:ident)) {
+                        impl ::binrw::meta::ReadEndian for ${owner.name} {
+                            const ENDIAN: ::binrw::meta::EndianKind =
+                                ::binrw::meta::EndianKind::Endian(::binrw::Endian::${setting.name});
+                        }
+                    }}
+                    impl ::binrw::BinWrite for ${owner.name} {
+                        type Args<'args> = ();
+                        fn write_options<Stream: ::binrw::io::Write + ::binrw::io::Seek>(
+                            &self, stream: &mut Stream, endian: ::binrw::Endian, args: Self::Args<'_>,
+                        ) -> ::binrw::BinResult<()> { unimplemented!() }
+                    }
+                    ${let endian = match owner.name {
+                        _ => {
+                            ${when any { for opt in owner.options(bw, (big)) } { Big }}
+                            ${when any { for opt in owner.options(brw, (big)) } { Big }}
+                            ${when any { for opt in owner.options(bw, (little)) } { Little }}
+                            ${when any { for opt in owner.options(brw, (little)) } { Little }}
+                        };
+                    }
+                    for setting in endian.entries(($name:ident)) {
+                        impl ::binrw::meta::WriteEndian for ${owner.name} {
+                            const ENDIAN: ::binrw::meta::EndianKind =
+                                ::binrw::meta::EndianKind::Endian(::binrw::Endian::${setting.name});
+                        }
+                    }}
+                  }}
+            };
+        }
+        let output = match replacement {
+            () => { $owner };
+            _ => { ${replacement} };
+        } { $output }}
+    } reads {
+        ${for field in owner.all_fields
+          for attr in field.attrs(#[$helper:ident($($options:tt)*)])
+          let options = match attr.helper {
+              (br) => { ${attr.options} };
+              (bw) => { ${attr.options} };
+              (brw) => { ${attr.options} };
+              _ => {};
+          }
+          for opt in options.entries(($name:ident = $value:expr), ($name:ident($value:expr $(,)?)))
+          let read = match opt.name {
+              (count) => { note(${opt.name}, count); expr(${opt.value}); };
+              (parse_with) => { note(${opt.name}, parse_with); expr(${opt.value}); };
+              (write_with) => { note(${opt.name}, write_with); expr(${opt.value}); };
+              (calc) => { note(${opt.name}, calc); expr(${opt.value}); };
+              (try_calc) => { note(${opt.name}, calc); expr(${opt.value}); };
+              (map) => { note(${opt.name}, map); expr(${opt.value}); };
+              _ => {};
+          } { $read }}
+    };
+}

@@ -1,0 +1,58 @@
+macro_rules! SplitAt {
+    derive() ($d:enum_item) => {};
+    derive() ($d:struct_or_enum) => {
+        ${let [] = d.options(zerocopy, (crate = $path:literal))
+          let [_] = d.attrs(repr)
+          let [repr] = d.attrs(#[repr($($options:tt)*)])
+          let layout = match repr.options {
+              (C $(,)?) => { normal };
+              (transparent $(,)?) => { normal };
+              (C, packed $(,)?) => { packed };
+              (C, packed(1) $(,)?) => { packed };
+              (packed, C $(,)?) => { packed };
+              (packed(1), C $(,)?) => { packed };
+              _ => {};
+          }
+          let [_] = layout.entries((normal), (packed))
+          // A standalone type or the single slice in a valid multi-field struct
+          // identifies the trailing field without interpreting type aliases.
+          let trailing = match d.name {
+              _ => {
+                  ${let [field] = d.fields { (${field.ty}), }}
+                  ${when none { let [_] = d.fields }
+                    for field in d.fields
+                    let slice = match field.ty {
+                        ([$elem:ty]) => { (${field.ty}), };
+                        _ => {};
+                    } { $slice }}
+              };
+          }
+          let [tail] = trailing.entries((($ty:ty)))
+          let predicates = match d.where_clause {
+              (where $($rest:tt)*) => { $rest };
+              _ => {};
+          }
+          {
+              ${let element = match layout {
+                    (packed) => { ::zerocopy::Unalign< <${tail.ty} as ::zerocopy::SplitAt>::Elem > };
+                    _ => { <${tail.ty} as ::zerocopy::SplitAt>::Elem };
+                } {
+                    unsafe impl ${d.impl_generics} ::zerocopy::SplitAt for ${d.name}${d.type_generics}
+                    where
+                        ${tail.ty}: ::zerocopy::SplitAt,
+                        $predicates
+                    {
+                        type Elem = $element;
+                    }
+                }}
+          }}
+    } reads {
+        ${for option in d.options(zerocopy, ($key:ident = $path:literal))
+          for key in option.key.entries((crate)) {
+            note(${key.head}, runtime);
+            path_in_string(${option.path}, module);
+        }}
+        ${for option in d.options(zerocopy, ($key:ident = $value:literal))
+          for key in option.key.entries((on_error)) { note(${key.head}, on_error); }}
+    };
+}

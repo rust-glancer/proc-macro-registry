@@ -1,0 +1,112 @@
+// Adapted from soavec_derive 0.2.0.
+// This Source Code Form is subject to the Mozilla Public License, v. 2.0.
+macro_rules! SoAble {
+    derive() ($item:named_struct) => {
+        ${let plain = match item.impl_generics { () => { yes }; _ => {}; }
+          for shape in plain.entries((yes))
+          when any { for field in item.fields }
+          when none { let [one] = item.fields }
+        {
+            #[allow(dead_code)]
+            ${item.vis} struct ${concat(${item.name}, Ref)}<'soa> {
+                ${for field in item.fields { ${field.vis} ${field.name}: &'soa ${field.ty}, }}
+            }
+
+            impl<'soa> Copy for ${concat(${item.name}, Ref)}<'soa> {}
+
+            impl<'soa> Clone for ${concat(${item.name}, Ref)}<'soa> {
+                fn clone(&self) -> Self { *self }
+            }
+
+            #[allow(dead_code)]
+            ${item.vis} struct ${concat(${item.name}, Mut)}<'soa> {
+                ${for field in item.fields { ${field.vis} ${field.name}: &'soa mut ${field.ty}, }}
+            }
+
+            #[allow(dead_code)]
+            ${item.vis} struct ${concat(${item.name}, Slice)}<'soa> {
+                ${for field in item.fields { ${field.vis} ${field.name}: &'soa [${field.ty}], }}
+            }
+
+            impl<'soa> Copy for ${concat(${item.name}, Slice)}<'soa> {}
+
+            impl<'soa> Clone for ${concat(${item.name}, Slice)}<'soa> {
+                fn clone(&self) -> Self { *self }
+            }
+
+            #[allow(dead_code)]
+            ${item.vis} struct ${concat(${item.name}, SliceMut)}<'soa> {
+                ${for field in item.fields { ${field.vis} ${field.name}: &'soa mut [${field.ty}], }}
+            }
+
+            unsafe impl soavec::SoAble for ${item.name} {
+                type TupleRepr = (${for field in item.fields sep(,) { ${field.ty} }});
+                type Ref<'soa> = ${concat(${item.name}, Ref)}<'soa> where Self: 'soa;
+                type Mut<'soa> = ${concat(${item.name}, Mut)}<'soa> where Self: 'soa;
+                type Slice<'soa> = ${concat(${item.name}, Slice)}<'soa> where Self: 'soa;
+                type SliceMut<'soa> = ${concat(${item.name}, SliceMut)}<'soa> where Self: 'soa;
+
+                fn into_tuple(value: Self) -> Self::TupleRepr {
+                    let Self { ${for field in item.fields { ${field.name}, }} } = value;
+                    (${for field in item.fields sep(,) { ${field.name} }})
+                }
+
+                fn from_tuple(value: Self::TupleRepr) -> Self {
+                    let (${for field in item.fields sep(,) { ${field.name} }}) = value;
+                    Self { ${for field in item.fields { ${field.name}, }} }
+                }
+
+                fn as_ref<'soa>(
+                    _: std::marker::PhantomData<&'soa Self>,
+                    value: <Self::TupleRepr as soavec::SoATuple>::Pointers,
+                ) -> Self::Ref<'soa> {
+                    let (${for field in item.fields sep(,) { ${field.name} }}) = value;
+                    unsafe {
+                        ${concat(${item.name}, Ref)} {
+                            ${for field in item.fields { ${field.name}: ${field.name}.as_ref(), }}
+                        }
+                    }
+                }
+
+                fn as_mut<'soa>(
+                    _: std::marker::PhantomData<&'soa mut Self>,
+                    value: <Self::TupleRepr as soavec::SoATuple>::Pointers,
+                ) -> Self::Mut<'soa> {
+                    let (${for field in item.fields sep(,) { mut ${field.name} }}) = value;
+                    unsafe {
+                        ${concat(${item.name}, Mut)} {
+                            ${for field in item.fields { ${field.name}: ${field.name}.as_mut(), }}
+                        }
+                    }
+                }
+
+                fn as_slice<'soa>(
+                    _: std::marker::PhantomData<&'soa Self>,
+                    value: <Self::TupleRepr as soavec::SoATuple>::Pointers,
+                    len: u32,
+                ) -> Self::Slice<'soa> {
+                    let (${for field in item.fields sep(,) { ${field.name} }}) = value;
+                    unsafe {
+                        ${concat(${item.name}, Slice)} {
+                            ${for field in item.fields { ${field.name}: core::slice::from_raw_parts(${field.name}.as_ptr(), len as usize), }}
+                        }
+                    }
+                }
+
+                fn as_mut_slice<'soa>(
+                    _: std::marker::PhantomData<&'soa mut Self>,
+                    value: <Self::TupleRepr as soavec::SoATuple>::Pointers,
+                    len: u32,
+                ) -> Self::SliceMut<'soa> {
+                    let (${for field in item.fields sep(,) { ${field.name} }}) = value;
+                    unsafe {
+                        ${concat(${item.name}, SliceMut)} {
+                            ${for field in item.fields { ${field.name}: core::slice::from_raw_parts_mut(${field.name}.as_ptr(), len as usize), }}
+                        }
+                    }
+                }
+
+            }
+        }}
+    };
+}

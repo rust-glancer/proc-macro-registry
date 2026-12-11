@@ -1,0 +1,162 @@
+macro_rules! roplat_msg {
+    attr($($args:tt)*) ($s:named_struct) => {
+        ${let [_] = s.attrs(#[repr(C)])
+          let [_] = s.attrs(repr)
+          let where_predicates = match s.where_clause {
+              (where $($predicates:tt)*) => { $predicates };
+              _ => {};
+          }
+          let version = match args {
+              () => { (1) };
+              (version = $value:literal) => { ($value) };
+              (version = $value:literal ,) => { ($value) };
+              _ => {};
+          }
+          let [selected] = version.entries((($number:literal)))
+          {
+              $s
+
+              impl ${s.impl_generics} ${s.name}${s.type_generics} ${s.where_clause} {
+                  pub const C_HEADER: &'static str = ::core::unimplemented!();
+                  pub const PYTHON_STUB: &'static str = ::core::unimplemented!();
+                  pub const SCHEMA_ID: &'static str = ::core::unimplemented!();
+                  pub const SCHEMA_FULL: &'static str = ::core::unimplemented!();
+                  pub const MSG_VERSION: u16 = ${selected.number};
+              }
+
+              unsafe impl ${s.impl_generics} roplat::native_message::NativeMessage
+                  for ${s.name}${s.type_generics}
+                  ${when any { for f in s.fields }
+                    {
+                        where ${for f in s.fields { ${f.ty}: roplat::native_message::NativeMessage, }}
+                        $where_predicates
+                    }}
+                  ${when none { for f in s.fields } { ${s.where_clause} }}
+              {
+                  const LAYOUT: roplat::native_message::NativeLayout = {
+                      assert!(!::core::mem::needs_drop::<Self>());
+                      roplat::native_message::NativeLayout {
+                          size: ::core::mem::size_of::<Self>(),
+                          alignment: ::core::mem::align_of::<Self>(),
+                          kind: roplat::native_message::NativeKind::Struct {
+                              fields: &[${for f in s.fields {
+                                  roplat::native_message::NativeField {
+                                      name: stringify!(${f.name}),
+                                      offset: ::core::mem::offset_of!(Self, ${f.name}),
+                                      layout: &<${f.ty} as roplat::native_message::NativeMessage>::LAYOUT,
+                                  },
+                              }}],
+                          },
+                      }
+                  };
+
+                  const HAS_PADDING: bool = {
+                      assert!(!::core::mem::needs_drop::<Self>());
+                      ::core::mem::size_of::<Self>() != (0 ${for f in s.fields { + ::core::mem::size_of::<${f.ty}>() }})
+                          ${for f in s.fields { || <${f.ty} as roplat::native_message::NativeMessage>::HAS_PADDING }}
+                  };
+
+                  fn encode_native(&self, dst: &mut [::core::mem::MaybeUninit<u8>]) {
+                      assert_eq!(dst.len(), ::core::mem::size_of::<Self>());
+                      let mut position = 0;
+                      ${for f in s.fields {
+                          {
+                              let offset = ::core::mem::offset_of!(Self, ${f.name});
+                              for byte in &mut dst[position..offset] {
+                                  byte.write(0);
+                              }
+                              let end = offset + ::core::mem::size_of::<${f.ty}>();
+                              <${f.ty} as roplat::native_message::NativeMessage>::encode_native(
+                                  &self.${f.name}, &mut dst[offset..end],
+                              );
+                              position = end;
+                          }
+                      }}
+                      for byte in &mut dst[position..] {
+                          byte.write(0);
+                      }
+                  }
+              }
+
+              unsafe impl ${s.impl_generics} roplat::type_binding::TransparentMessage
+                  for ${s.name}${s.type_generics}
+                  where ${s.name}${s.type_generics}: roplat::native_message::NativeMessage, $where_predicates
+              {}
+
+              impl ${s.impl_generics} roplat::type_binding::TypeBinding<roplat::type_binding::CppLang>
+                  for ${s.name}${s.type_generics}
+                  where ${s.name}${s.type_generics}: roplat::native_message::NativeMessage, $where_predicates
+              {
+                  fn target_type_name() -> &'static str {
+                      stringify!(${s.name})
+                  }
+
+                  fn native_layout() -> Option<&'static roplat::native_message::NativeLayout> {
+                      Some(&<Self as roplat::native_message::NativeMessage>::LAYOUT)
+                  }
+
+                  fn native_bytes(&self) -> Option<&[u8]> {
+                      <Self as roplat::native_message::NativeMessage>::native_bytes(self)
+                  }
+              }
+
+              impl ${s.impl_generics} roplat::type_binding::TypeBinding<roplat::type_binding::PyLang>
+                  for ${s.name}${s.type_generics}
+                  where ${s.name}${s.type_generics}: roplat::native_message::NativeMessage, $where_predicates
+              {
+                  fn target_type_name() -> &'static str {
+                      stringify!(${s.name})
+                  }
+
+                  fn native_layout() -> Option<&'static roplat::native_message::NativeLayout> {
+                      Some(&<Self as roplat::native_message::NativeMessage>::LAYOUT)
+                  }
+
+                  fn native_bytes(&self) -> Option<&[u8]> {
+                      <Self as roplat::native_message::NativeMessage>::native_bytes(self)
+                  }
+              }
+          }}
+    } reads {
+        ${for opt in args.entries(($key:ident = $value:literal))
+          let help = match opt.key {
+              (version) => { note(${opt.key}, version); };
+              _ => {};
+          }
+          { $help }}
+    };
+
+    attr($lang_key:ident = $lang:literal $(,)?) ($s:unit_struct) => {
+        ${let target = match lang {
+              ("cpp") => { CppLang };
+              ("py") => { PyLang };
+              _ => {};
+          }
+          let [_] = target.entries(($language:ident))
+          let option = match lang_key { (lang) => { yes }; _ => {}; }
+          let [_] = option.entries((yes))
+          {
+              ${s.outer_attrs}
+              ${s.vis} struct ${s.name}${s.impl_generics} ${s.where_clause} {
+                  #[doc(hidden)]
+                  __roplat_private: (),
+              }
+
+              impl ${s.impl_generics} roplat::type_binding::TypeBinding<roplat::type_binding::$target>
+                  for ${s.name}${s.type_generics} ${s.where_clause}
+              {
+                  fn target_type_name() -> &'static str {
+                      stringify!(${s.name})
+                  }
+
+                  fn is_opaque() -> bool {
+                      true
+                  }
+
+                  fn opaque_marker() -> Self {
+                      Self { __roplat_private: () }
+                  }
+              }
+          }}
+    } reads { note($lang_key, lang); };
+}

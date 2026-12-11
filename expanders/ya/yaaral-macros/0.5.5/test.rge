@@ -1,0 +1,74 @@
+macro_rules! test {
+    attr($($args:tt)*) ($f:fn_item) => {
+        ${let signature = match f {
+              ($(#[$attrs:meta])* $vis:vis async fn $name:ident ($($params:tt)*) -> $ret:ty $body:block) => {
+                  ($params) (-> $ret) ($body)
+              };
+              ($(#[$attrs:meta])* $vis:vis async fn $name:ident ($($params:tt)*) $body:block) => {
+                  ($params) () ($body)
+              };
+              _ => {};
+          }
+          let [signature] = signature.entries((($($params:tt)*) ($($ret:tt)*) ($body:block)))
+          let call = match signature.params {
+              () => { body() };
+              ($binding:pat : $ty:ty $(,)?) => { body(&rt) };
+              _ => {};
+          }
+          let [_] = call.entries(($expr:expr))
+          let runtimes = match args {
+              () => { futures, tokio };
+              (runtimes($($selected:tt)*)) => { $selected };
+              _ => {};
+          }
+          when any { for runtime in runtimes.entries((futures), (tokio)) }
+          {
+              ${for attr in f.attrs(#[$meta:meta])
+                let module_attr = match attr.meta {
+                    (cfg($($opts:tt)*)) => { #[${attr.meta}] };
+                    (cfg_attr($($opts:tt)*)) => { #[${attr.meta}] };
+                    (doc = $value:expr) => { #[${attr.meta}] };
+                    _ => {};
+                } { $module_attr }}
+              ${f.vis} mod ${f.name} {
+                  use super::*;
+
+                  ${for attr in f.attrs(#[$meta:meta])
+                    let body_attr = match attr.meta {
+                        (cfg($($opts:tt)*)) => {};
+                        (cfg_attr($($opts:tt)*)) => {};
+                        (doc = $value:expr) => {};
+                        (ignore) => {};
+                        (ignore = $value:expr) => {};
+                        (should_panic) => {};
+                        (should_panic($($opts:tt)*)) => {};
+                        _ => { #[${attr.meta}] };
+                    } { $body_attr }}
+                  async fn body(${signature.params}) ${signature.ret} ${signature.body}
+
+                  ${for runtime in runtimes.entries((futures), (tokio))
+                    {
+                        ${for attr in f.attrs(#[$meta:meta])
+                          let test_attr = match attr.meta {
+                              (ignore) => { #[${attr.meta}] };
+                              (ignore = $value:expr) => { #[${attr.meta}] };
+                              (should_panic) => { #[${attr.meta}] };
+                              (should_panic($($opts:tt)*)) => { #[${attr.meta}] };
+                              _ => {};
+                          } { $test_attr }}
+                        #[test]
+                        fn ${runtime.head}() ${signature.ret} {
+                            let rt = <::yaaral::${runtime.head}::Runtime as ::yaaral::CreationInterface>::new(
+                                ::yaaral::Config::new().prefix("yaaral-test-"),
+                            ).expect("the runtime starts");
+                            let result = ::yaaral::TaskInterface::block_on(&rt, $call);
+                            drop(rt);
+                            result
+                        }
+                    }}
+              }
+          }}
+    } reads {
+        ${for option in args.entries((runtimes($($choice:tt)*))) { note(${option.head}, runtimes); }}
+    };
+}

@@ -1,0 +1,48 @@
+macro_rules! ConvRaw {
+    derive() ($d:enum_item) => {
+        ${let concrete = match d.type_generics { () => { yes }; _ => {}; }
+          let [_] = concrete.entries((yes))
+          when any { for v in d.variants }
+          when none {
+              for v in d.variants
+              let valid = match v {
+                  ($(#[$attr:meta])* $name:ident $(= $value:literal)?) => { yes };
+                  _ => {};
+              }
+              let [] = valid.entries((yes))
+          }
+          let types = match d.name { _ => { i8, u8, i16, u16, i32, u32, i64, u64, i128, u128 }; }
+          let outgoing = match d.name {
+              _ => {
+                  i64, i128,
+                  ${when none {
+                        for v in d.variants
+                        let negative = match v.discriminant { (= - $value:literal) => { yes }; _ => {}; }
+                        let [_] = negative.entries((yes))
+                    } { u64, u128, }}
+                  ${when any { for opt in d.options(repr, (u8)) } { u8, i16, u16, i32, u32, }}
+              };
+          }
+          {
+              ${for raw in types.entries(($ty:ty))
+                {
+                    impl ::core::convert::TryFrom<${raw.ty}> for ${d.name} {
+                        type Error = ();
+                        fn try_from(_: ${raw.ty}) -> ::core::result::Result<Self, Self::Error> {
+                            ::core::unimplemented!()
+                        }
+                    }
+
+                    impl ::proc_bitfield::UnsafeFrom<${raw.ty}> for ${d.name} {
+                        unsafe fn unsafe_from(_: ${raw.ty}) -> Self { ::core::unimplemented!() }
+                    }
+                }}
+              ${for raw in outgoing.entries(($ty:ty))
+                {
+                    impl ::core::convert::From<${d.name}> for ${raw.ty} {
+                        fn from(value: ${d.name}) -> Self { value as Self }
+                    }
+                }}
+          }}
+    };
+}

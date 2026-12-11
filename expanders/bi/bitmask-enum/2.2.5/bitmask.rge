@@ -1,0 +1,186 @@
+macro_rules! bitmask {
+    attr($($args:tt)*) ($e:enum_item) => {
+        ${let carrier = match args {
+              () => { usize };
+              (u8) => { u8 }; (u16) => { u16 }; (u32) => { u32 }; (u64) => { u64 }; (u128) => { u128 }; (usize) => { usize };
+              (i8) => { i8 }; (i16) => { i16 }; (i32) => { i32 }; (i64) => { i64 }; (i128) => { i128 }; (isize) => { isize };
+              _ => {};
+          }
+          let [carrier] = carrier.entries(($ty:ident))
+          let generic = match e.impl_generics { () => { yes }; _ => {}; }
+          let [_] = generic.entries((yes))
+          when none {
+              for v in e.variants
+              let unit = match v {
+                  ($(#[$a:meta])* $name:ident $(= $value:expr)?) => { yes };
+                  _ => {};
+              }
+              let [] = unit.entries((yes))
+          }
+          let flags = match e {
+              _ => {
+                  ${for v in e.variants {
+                      flag(${v.name}),
+                      ${when any { for _ in e.options(bitmask_config, (inverted_flags)) } {
+                          flag(${concat(Inverted, ${v.name})}),
+                      }}
+                  }}
+              };
+          } {
+            ${for a in e.attrs(#[$key:ident $($tail:tt)*])
+              let attr = match a.key {
+                  (bitmask_config) => {};
+                  _ => { #[${a.key} ${a.tail}] };
+              } { $attr }}
+            #[repr(transparent)]
+            #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+            ${e.vis} struct ${e.name} { bits: ${carrier.ty} }
+
+            #[allow(non_upper_case_globals)]
+            impl ${e.name} {
+                ${for v in e.variants
+                  let value = match v {
+                      ($(#[$a:meta])* $name:ident = $value:expr) => { $value };
+                      _ => {
+                          {
+                              enum Implicit {
+                                  ${for flag in e.variants
+                                    let implicit = match flag.discriminant { () => { yes }; _ => {}; }
+                                    let [_] = implicit.entries((yes)) { ${flag.name}, }}
+                              }
+                              1 << Implicit::${v.name} as usize
+                          }
+                      };
+                  } {
+                    ${v.outer_attrs}
+                    ${e.vis} const ${v.name}: Self = Self { bits: $value };
+
+                    ${when any { for _ in e.options(bitmask_config, (inverted_flags)) } {
+                        ${v.outer_attrs}
+                        ${e.vis} const ${concat(Inverted, ${v.name})}: Self = Self::${v.name}.not();
+                    }}
+                }}
+
+                ${when any { for _ in e.options(bitmask_config, (flags_iter)) } {
+                    ${e.vis} fn flags() -> impl ::core::iter::Iterator<Item = &'static (&'static str, Self)> {
+                        static FLAGS: &[(&str, ${e.name})] = &[
+                            ${for flag in flags.entries((flag($name:ident))) {
+                                (stringify!(${flag.name}), ${e.name}::${flag.name}),
+                            }}
+                        ];
+                        FLAGS.iter()
+                    }
+                }}
+
+                ${e.vis} const fn bits(&self) -> ${carrier.ty} { self.bits }
+
+                ${e.vis} const fn all_bits() -> Self { Self { bits: !0 } }
+
+                ${e.vis} const fn all_flags() -> Self {
+                    Self { bits: 0 ${for flag in flags.entries((flag($name:ident))) { | Self::${flag.name}.bits }} }
+                }
+
+                ${e.vis} const fn is_all_bits(&self) -> bool { self.bits == !0 }
+                ${e.vis} const fn is_all_flags(&self) -> bool { self.bits == Self::all_flags().bits }
+
+                #[deprecated(note = "Please use the all_bits constructor")]
+                ${e.vis} const fn all() -> Self { Self::all_bits() }
+
+                #[deprecated(note = "Please use the is_all_bits method")]
+                ${e.vis} const fn is_all(&self) -> bool { self.is_all_bits() }
+
+                #[deprecated(note = "Please use the all_flags constructor")]
+                ${e.vis} const fn full() -> Self { Self::all_flags() }
+
+                #[deprecated(note = "Please use the is_all_flags method")]
+                ${e.vis} const fn is_full(&self) -> bool { self.is_all_flags() }
+
+                ${e.vis} const fn none() -> Self { Self { bits: 0 } }
+                ${e.vis} const fn is_none(&self) -> bool { self.bits == 0 }
+                ${e.vis} const fn truncate(&self) -> Self { Self { bits: self.bits & Self::all_flags().bits } }
+
+                ${e.vis} const fn intersects(&self, other: Self) -> bool {
+                    (self.bits & other.bits) != 0 || other.bits == 0
+                }
+
+                ${e.vis} const fn contains(&self, other: Self) -> bool { (self.bits & other.bits) == other.bits }
+                ${e.vis} const fn not(self) -> Self { Self { bits: !self.bits } }
+                ${e.vis} const fn and(self, other: Self) -> Self { Self { bits: self.bits & other.bits } }
+                ${e.vis} const fn or(self, other: Self) -> Self { Self { bits: self.bits | other.bits } }
+                ${e.vis} const fn xor(self, other: Self) -> Self { Self { bits: self.bits ^ other.bits } }
+            }
+
+            impl ::core::ops::Not for ${e.name} {
+                type Output = Self;
+                fn not(self) -> Self::Output { Self::not(self) }
+            }
+
+            ${let ops = match args {
+                _ => {
+                    op(BitAnd, bitand, BitAndAssign, bitand_assign, and),
+                    op(BitOr, bitor, BitOrAssign, bitor_assign, or),
+                    op(BitXor, bitxor, BitXorAssign, bitxor_assign, xor),
+                };
+              }
+              for op in ops.entries((op($trait:ident, $fn:ident, $assign_trait:ident, $assign_fn:ident, $body:ident))) {
+                impl ::core::ops::${op.trait} for ${e.name} {
+                    type Output = Self;
+                    fn ${op.fn}(self, rhs: Self) -> Self::Output { Self::${op.body}(self, rhs) }
+                }
+
+                impl ::core::ops::${op.assign_trait} for ${e.name} {
+                    fn ${op.assign_fn}(&mut self, rhs: Self) { *self = Self::${op.body}(*self, rhs); }
+                }
+            }}
+
+            impl ::core::convert::From<${carrier.ty}> for ${e.name} {
+                fn from(bits: ${carrier.ty}) -> Self { Self { bits } }
+            }
+
+            impl ::core::convert::From<${e.name}> for ${carrier.ty} {
+                fn from(mask: ${e.name}) -> Self { mask.bits }
+            }
+
+            impl ::core::cmp::PartialEq<${carrier.ty}> for ${e.name} {
+                fn eq(&self, value: &${carrier.ty}) -> bool { self.bits == *value }
+            }
+
+            ${let traits = match args { _ => { Binary, LowerHex, UpperHex, Octal }; }
+              for format in traits.entries(($trait:ident)) {
+                impl ::core::fmt::${format.trait} for ${e.name} {
+                    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+                        ::core::fmt::${format.trait}::fmt(&self.bits, f)
+                    }
+                }
+            }}
+
+            impl ::core::fmt::Debug for ${e.name} {
+                fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+                    ${when any { for _ in e.options(bitmask_config, (vec_debug)) } {
+                        write!(f, "{}[", stringify!(${e.name}))?;
+                        let mut separator = "";
+                        ${for flag in flags.entries((flag($name:ident))) {
+                            if self.contains(Self::${flag.name}) {
+                                write!(f, "{}{}", separator, stringify!(${flag.name}))?;
+                                separator = ", ";
+                            }
+                        }}
+                        write!(f, "]")
+                    }}
+                    ${when none { for _ in e.options(bitmask_config, (vec_debug)) } {
+                        f.debug_struct(stringify!(${e.name})).field("bits", &self.bits).finish()
+                    }}
+                }
+            }
+        }}
+    } reads {
+        ${for a in e.attrs(#[bitmask_config($($args:tt)*)])
+          for opt in a.args.entries(($key:ident))
+          let note = match opt.key {
+              (inverted_flags) => { note(${opt.key}, inverted_flags); };
+              (flags_iter) => { note(${opt.key}, flags_iter); };
+              (vec_debug) => { note(${opt.key}, vec_debug); };
+              _ => {};
+          } { $note }}
+    };
+}

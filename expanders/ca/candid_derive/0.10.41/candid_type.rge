@@ -1,0 +1,49 @@
+macro_rules! CandidType {
+    derive() ($d:struct_or_enum) => {
+        ${let [] = d.attrs(candid_path)
+          let parameters = match d.impl_generics {
+              () => { () };
+              (<$t:ident $(,)?>) => { (<$t: ::candid::types::CandidType>) };
+              (<$t:ident : $bound:path $(,)?>) => { (<$t: $bound + ::candid::types::CandidType>) };
+              (<$lifetime:lifetime $(,)?>) => { (<$lifetime>) };
+              (<$lifetime:lifetime, $t:ident $(,)?>) => { (<$lifetime, $t: ::candid::types::CandidType>) };
+              _ => {};
+          }
+          let [implementation] = parameters.entries((($($generics:tt)*)))
+          {
+              impl ${implementation.generics} ::candid::types::CandidType
+                  for ${d.name}${d.type_generics} ${d.where_clause} {
+                  fn _ty() -> ::candid::types::Type { unimplemented!() }
+                  fn _ty_doc() -> ::candid::types::TypeDoc { unimplemented!() }
+                  fn id() -> ::candid::types::TypeId { ::candid::types::TypeId::of::<Self>() }
+                  fn idl_serialize<S: ::candid::types::Serializer>(&self, serializer: S)
+                      -> ::core::result::Result<(), S::Error> { unimplemented!() }
+              }
+          }}
+    } reads {
+        ${for opt in d.attrs(#[$key:ident($path:literal)])
+          let help = match opt.key {
+              (candid_path) => { note(${opt.key}, candid_path); path_in_string(${opt.path}, module); };
+              _ => {};
+          }
+          { $help }}
+        ${for field in d.all_fields
+          for attr in field.attrs(#[serde($($args:tt)*)])
+          for opt in attr.args.entries((rename = $value:literal), (rename(serialize = $value:literal)), (with = "serde_bytes"))
+          let help = match opt.head {
+              (rename) => { note(${opt.head}, rename); };
+              (with) => { note(${opt.head}, serde_bytes); };
+              _ => {};
+          }
+          { $help }}
+        ${let help = match d {
+            ($(#[$attr:meta])* $vis:vis enum $name:ident $($rest:tt)*) => {
+                ${for variant in d.variants
+                  for attr in variant.attrs(#[serde($($args:tt)*)])
+                  for opt in attr.args.entries((rename = $value:literal), (rename(serialize = $value:literal)))
+                  { note(${opt.head}, rename); }}
+            };
+            _ => {};
+        } { $help }}
+    };
+}

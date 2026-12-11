@@ -1,0 +1,72 @@
+macro_rules! Decode {
+    derive() ($item:named_struct) => {
+        ${let simple = match item.impl_generics { () => { ready }; _ => {}; }
+          let [_] = simple.entries((ready)) {
+            impl tokio_codec::EncodedSize for ${item.name} {
+                fn size(mut data: &[u8]) -> Result<Option<usize>, tokio_codec::InvalidData> {
+                    let mut sum_size = 0;
+                    ${for field in item.fields {
+                        let Some(size) = <${field.ty} as tokio_codec::EncodedSize>::size(data)? else {
+                            return Ok(None);
+                        };
+                        sum_size += size;
+                        if data.len() < size {
+                            data = &[];
+                        } else {
+                            data = &data[size..];
+                        }
+                    }}
+                    Ok(Some(sum_size))
+                }
+            }
+            impl tokio_codec::Decode for ${item.name} {
+                fn decode(src: &mut BytesMut, state: &mut Option<tokio_codec::CommonDecoderState>) -> Result<Option<Self>, std::io::Error> {
+                    use tokio_util::bytes::BufMut;
+                    if state.is_none() {
+                        *state = Some(tokio_codec::CommonDecoderState::default());
+                    }
+                    let tokio_codec::CommonDecoderState { byte_count, .. } = state.as_mut().unwrap() else {
+                        return Err(std::io::Error::other(format!("decode target error. should is struct.")));
+                    };
+                    let byte_count = if let Some(byte_count) = byte_count.clone() {
+                        byte_count
+                    } else if let Some(size) = <${item.name} as tokio_codec::EncodedSize>::size(src.chunk())? {
+                        *byte_count = Some(size);
+                        size
+                    } else {
+                        return Ok(None);
+                    };
+                    if src.len() < byte_count {
+                        return Ok(None);
+                    }
+                    let r = {
+                        ${for field in item.fields {
+                            let Some(${field.name}) = <${field.ty} as tokio_codec::Decode>::decode(src, state)? else {
+                                return Ok(None);
+                            };
+                        }}
+                        ${item.name} { ${for field in item.fields { ${field.name}, }} }
+                    };
+                    *state = None;
+                    Ok(Some(r))
+                }
+            }
+        }}
+    };
+    derive() ($item:unit_struct) => {
+        ${let simple = match item.impl_generics { () => { ready }; _ => {}; }
+          let [_] = simple.entries((ready)) {
+            impl tokio_codec::EncodedSize for ${item.name} {
+                fn size(mut data: &[u8]) -> Result<Option<usize>, tokio_codec::InvalidData> {
+                    let mut sum_size = 0;
+                    Ok(Some(sum_size))
+                }
+            }
+            impl tokio_codec::Decode for ${item.name} {
+                fn decode(_src: &mut BytesMut, _state: &mut Option<tokio_codec::CommonDecoderState>) -> Result<Option<Self>, std::io::Error> {
+                    return Ok(Some(${item.name}));
+                }
+            }
+        }}
+    };
+}

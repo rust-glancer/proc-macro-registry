@@ -1,0 +1,62 @@
+macro_rules! Getset {
+    derive() ($s:named_struct) => {
+        impl ${s.impl_generics} ${s.name}${s.type_generics} ${s.where_clause} {
+            ${for f in s.fields for a in f.attrs(#[getset($($opts:tt)*)])
+              let [kind] = a.opts.entries((get), (get_mut), (get_copy), (get_deref), (get_deref_mut), (get_deref_copy), (set), (set_borrow), (set_own))
+              let [] = a.opts.entries((name = $name:literal), (ty = $ty:literal))
+              let requested = match f {
+                  _ => { ${let [opt] = a.opts.entries((vis = $vis:literal)) { ${opt.vis} }} };
+              }
+              let visibility = match requested {
+                  ("pub") => { pub };
+                  ("pub(crate)") => { pub(crate) };
+                  ("pub(super)") => { pub(super) };
+                  ("pub(self)") => { pub(self) };
+                  _ => {};
+              }
+              let method = match kind.head {
+                  (get) => {
+                      $visibility fn ${f.name}(&self) -> &${f.ty} { &self.${f.name} }
+                  };
+                  (get_mut) => {
+                      $visibility fn ${concat(${f.name}, _mut)}(&mut self) -> &mut ${f.ty} { &mut self.${f.name} }
+                  };
+                  (get_copy) => {
+                      $visibility fn ${f.name}(&self) -> ${f.ty} { self.${f.name} }
+                  };
+                  (get_deref) => {
+                      $visibility fn ${f.name}(&self) -> &<${f.ty} as ::std::ops::Deref>::Target { &self.${f.name} }
+                  };
+                  (get_deref_mut) => {
+                      $visibility fn ${concat(${f.name}, _mut)}(&mut self) -> &mut <${f.ty} as ::std::ops::Deref>::Target { &mut self.${f.name} }
+                  };
+                  (get_deref_copy) => {
+                      $visibility fn ${f.name}(&self) -> <${f.ty} as ::std::ops::Deref>::Target { *self.${f.name} }
+                  };
+                  (set) => {
+                      $visibility fn ${concat(set_, ${f.name})}(&mut self, value: ${f.ty}) -> () { self.${f.name} = value; }
+                  };
+                  (set_borrow) => {
+                      $visibility fn ${concat(set_, ${f.name})}(&mut self, value: ${f.ty}) -> &mut Self { self.${f.name} = value; self }
+                  };
+                  (set_own) => {
+                      $visibility fn ${concat(set_, ${f.name})}(mut self, value: ${f.ty}) -> Self { self.${f.name} = value; self }
+                  };
+                  _ => {};
+              } {
+                ${for doc in f.attrs(#[doc = $text:literal]) { #[doc = ${doc.text}] }}
+                #[inline(always)]
+                $method
+            }}
+        }
+    } reads {
+        ${for f in s.fields for a in f.attrs(#[getset($($opts:tt)*)])
+          for opt in a.opts.entries((name = $name:literal), (ty = $ty:literal), (vis = $vis:literal))
+          let help = match opt.head {
+              (name) => { note(${opt.head}, name); };
+              (vis) => { note(${opt.head}, vis); };
+              (ty) => { note(${opt.head}, ty); };
+              _ => {};
+          } { $help }}
+    };
+}

@@ -1,0 +1,203 @@
+macro_rules! BigEnumSetType {
+    derive() ($e:enum_item) => {
+        ${let generics = match e.impl_generics { () => { simple }; _ => {}; }
+          let [_] = generics.entries((simple))
+          when none {
+              for v in e.variants
+              let shape = match v {
+                  ($(#[$attrs:meta])* $name:ident $(= $value:literal)?) => { unit };
+                  _ => {};
+              }
+              let [] = shape.entries((unit))
+          } {
+            unsafe impl ::big_enum_set::__internal::BigEnumSetTypePrivate for ${e.name} {
+                type Repr = [usize; <Self as ::big_enum_set::__internal::BigEnumSetTypePrivate>::REPR_LEN];
+
+                const REPR_LEN: usize = {
+                    let mut words = 0;
+                    ${for v in e.variants {
+                        let needed = (Self::${v.name} as usize) / (usize::BITS as usize) + 1;
+                        if needed > words { words = needed; }
+                    }}
+                    words
+                };
+
+                const REPR_NONE: Self::Repr =
+                    [0; <Self as ::big_enum_set::__internal::BigEnumSetTypePrivate>::REPR_LEN];
+
+                const REPR_ALL: Self::Repr = {
+                    let mut bits = <Self as ::big_enum_set::__internal::BigEnumSetTypePrivate>::REPR_NONE;
+                    ${for v in e.variants {
+                        let index = Self::${v.name} as usize;
+                        let width = usize::BITS as usize;
+                        bits[index / width] |= 1 << (index % width);
+                    }}
+                    bits
+                };
+
+                fn enum_into_u16(self) -> u16 {
+                    ${when any { for _ in e.variants } { self as u16 }}
+                    ${when none { for _ in e.variants } { match self {} }}
+                }
+
+                unsafe fn enum_from_u16(value: u16) -> Self {
+                    match value {
+                        ${for v in e.variants { value if value == Self::${v.name} as u16 => Self::${v.name}, }}
+                        _ => panic!("invalid enum discriminant"),
+                    }
+                }
+            }
+
+            unsafe impl ::big_enum_set::BigEnumSetType for ${e.name} {}
+
+            impl ::core::marker::Copy for ${e.name} {}
+            impl ::core::clone::Clone for ${e.name} {
+                fn clone(&self) -> Self { *self }
+            }
+
+            impl ::core::cmp::Eq for ${e.name} {}
+            impl ::core::cmp::PartialEq for ${e.name} {
+                fn eq(&self, other: &Self) -> bool {
+                    ${when any { for _ in e.variants } { (*self as u16) == (*other as u16) }}
+                    ${when none { for _ in e.variants } { match *self {} }}
+                }
+            }
+
+            ${when none { for _ in e.options(big_enum_set, (no_ops)) }
+              when none { for _ in e.options(big_enum_set, (no_ops = true)) } {
+                impl ::core::ops::BitOr<::big_enum_set::BigEnumSet<${e.name}>> for ${e.name} {
+                    type Output = ::big_enum_set::BigEnumSet<${e.name}>;
+
+                    fn bitor(self, mut other: Self::Output) -> Self::Output {
+                        ::big_enum_set::__internal::union_enum(&mut other, self);
+                        other
+                    }
+                }
+
+                impl ::core::ops::BitOr<&::big_enum_set::BigEnumSet<${e.name}>> for ${e.name} {
+                    type Output = ::big_enum_set::BigEnumSet<${e.name}>;
+
+                    fn bitor(self, other: &Self::Output) -> Self::Output {
+                        let mut result = ::core::clone::Clone::clone(other);
+                        ::big_enum_set::__internal::union_enum(&mut result, self);
+                        result
+                    }
+                }
+
+                impl ::core::ops::BitOr for ${e.name} {
+                    type Output = ::big_enum_set::BigEnumSet<${e.name}>;
+
+                    fn bitor(self, other: Self) -> Self::Output {
+                        let mut result = ::big_enum_set::BigEnumSet::only(other);
+                        ::big_enum_set::__internal::union_enum(&mut result, self);
+                        result
+                    }
+                }
+
+                impl ::core::ops::BitAnd<::big_enum_set::BigEnumSet<${e.name}>> for ${e.name} {
+                    type Output = ::big_enum_set::BigEnumSet<${e.name}>;
+
+                    fn bitand(self, mut other: Self::Output) -> Self::Output {
+                        ::big_enum_set::__internal::intersection_enum(&mut other, self);
+                        other
+                    }
+                }
+
+                impl ::core::ops::BitAnd<&::big_enum_set::BigEnumSet<${e.name}>> for ${e.name} {
+                    type Output = ::big_enum_set::BigEnumSet<${e.name}>;
+
+                    fn bitand(self, other: &Self::Output) -> Self::Output {
+                        let mut result = ::core::clone::Clone::clone(other);
+                        ::big_enum_set::__internal::intersection_enum(&mut result, self);
+                        result
+                    }
+                }
+
+                impl ::core::ops::BitAnd for ${e.name} {
+                    type Output = ::big_enum_set::BigEnumSet<${e.name}>;
+
+                    fn bitand(self, other: Self) -> Self::Output {
+                        let mut result = ::big_enum_set::BigEnumSet::only(other);
+                        ::big_enum_set::__internal::intersection_enum(&mut result, self);
+                        result
+                    }
+                }
+
+                impl ::core::ops::Sub<::big_enum_set::BigEnumSet<${e.name}>> for ${e.name} {
+                    type Output = ::big_enum_set::BigEnumSet<${e.name}>;
+
+                    fn sub(self, mut other: Self::Output) -> Self::Output {
+                        ::big_enum_set::__internal::difference_enum_reverse(&mut other, self);
+                        other
+                    }
+                }
+
+                impl ::core::ops::Sub<&::big_enum_set::BigEnumSet<${e.name}>> for ${e.name} {
+                    type Output = ::big_enum_set::BigEnumSet<${e.name}>;
+
+                    fn sub(self, other: &Self::Output) -> Self::Output {
+                        let mut result = ::core::clone::Clone::clone(other);
+                        ::big_enum_set::__internal::difference_enum_reverse(&mut result, self);
+                        result
+                    }
+                }
+
+                impl ::core::ops::Sub for ${e.name} {
+                    type Output = ::big_enum_set::BigEnumSet<${e.name}>;
+
+                    fn sub(self, other: Self) -> Self::Output {
+                        let mut result = ::big_enum_set::BigEnumSet::only(other);
+                        ::big_enum_set::__internal::difference_enum_reverse(&mut result, self);
+                        result
+                    }
+                }
+
+                impl ::core::ops::BitXor<::big_enum_set::BigEnumSet<${e.name}>> for ${e.name} {
+                    type Output = ::big_enum_set::BigEnumSet<${e.name}>;
+
+                    fn bitxor(self, mut other: Self::Output) -> Self::Output {
+                        ::big_enum_set::__internal::symmetrical_difference_enum(&mut other, self);
+                        other
+                    }
+                }
+
+                impl ::core::ops::BitXor<&::big_enum_set::BigEnumSet<${e.name}>> for ${e.name} {
+                    type Output = ::big_enum_set::BigEnumSet<${e.name}>;
+
+                    fn bitxor(self, other: &Self::Output) -> Self::Output {
+                        let mut result = ::core::clone::Clone::clone(other);
+                        ::big_enum_set::__internal::symmetrical_difference_enum(&mut result, self);
+                        result
+                    }
+                }
+
+                impl ::core::ops::BitXor for ${e.name} {
+                    type Output = ::big_enum_set::BigEnumSet<${e.name}>;
+
+                    fn bitxor(self, other: Self) -> Self::Output {
+                        let mut result = ::big_enum_set::BigEnumSet::only(other);
+                        ::big_enum_set::__internal::symmetrical_difference_enum(&mut result, self);
+                        result
+                    }
+                }
+
+                impl ::core::ops::Not for ${e.name} {
+                    type Output = ::big_enum_set::BigEnumSet<${e.name}>;
+
+                    fn not(self) -> Self::Output {
+                        !::big_enum_set::BigEnumSet::only(self)
+                    }
+                }
+
+                impl ::core::cmp::PartialEq<::big_enum_set::BigEnumSet<${e.name}>> for ${e.name} {
+                    fn eq(&self, other: &::big_enum_set::BigEnumSet<${e.name}>) -> bool {
+                        ::big_enum_set::BigEnumSet::only(*self) == *other
+                    }
+                }
+            }}
+        }}
+    } reads {
+        ${for a in e.attrs(#[big_enum_set($($opts:tt)*)])
+          for opt in a.opts.entries((no_ops), (no_ops = $set:literal)) { note(${opt.head}, no_ops); }}
+    };
+}

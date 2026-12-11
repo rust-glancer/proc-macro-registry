@@ -1,0 +1,84 @@
+macro_rules! EnumRepr {
+    attr($($args:tt)*) ($d:enum_item) => {
+        ${let options = match args {
+              (type = $ty:literal $(,)?) => { ($ty) () };
+              (type = $ty:literal, implicit = $enabled:literal $(,)?) => { ($ty) ($enabled) };
+              (implicit = $enabled:literal, type = $ty:literal $(,)?) => { ($ty) ($enabled) };
+              _ => {};
+          }
+          let [option] = options.entries((($spelling:literal) ($($mode:tt)*)))
+          let repr = match option.spelling {
+              ("i8") => { i8 };
+              ("i16") => { i16 };
+              ("i32") => { i32 };
+              ("i64") => { i64 };
+              ("i128") => { i128 };
+              ("isize") => { isize };
+              ("u8") => { u8 };
+              ("u16") => { u16 };
+              ("u32") => { u32 };
+              ("u64") => { u64 };
+              ("u128") => { u128 };
+              ("usize") => { usize };
+              _ => {};
+          }
+          {
+              ${let [_] = repr.entries(($ty:ty)) { #[repr($repr)] }}
+              $d
+              ${let [_] = repr.entries(($ty:ty))
+                let concrete = match d.type_generics { () => { yes }; _ => {}; }
+                let [_] = concrete.entries((yes))
+                when none {
+                    for v in d.variants
+                    when any { for f in v.fields }
+                }
+                when none {
+                    let [] = option.mode.entries((true))
+                    for v in d.variants
+                    let assigned = match v.discriminant { (= $value:expr) => { yes }; _ => {}; }
+                    let [] = assigned.entries((yes))
+                }
+                {
+                    impl ${d.name} {
+                        ${d.vis} fn repr(&self) -> $repr {
+                            match self {
+                                ${for v in d.variants { Self::${v.name} => Self::${v.name} as $repr, }}
+                            }
+                        }
+
+                        ${d.vis} fn from_repr(value: $repr) -> ::core::option::Option<Self> {
+                            ${for v in d.variants
+                              {
+                                  if value == Self::${v.name} as $repr {
+                                      return ::core::option::Option::Some(Self::${v.name});
+                                  }
+                              }}
+                            ::core::option::Option::None
+                        }
+                    }
+
+                    impl ::core::convert::From<${d.name}> for $repr {
+                        fn from(value: ${d.name}) -> Self { value.repr() }
+                    }
+
+                    impl ::core::convert::TryFrom<$repr> for ${d.name} {
+                        type Error = ();
+
+                        fn try_from(value: $repr) -> ::core::result::Result<Self, Self::Error> {
+                            Self::from_repr(value).ok_or(())
+                        }
+                    }
+              }}
+          }}
+    } reads {
+        ${for option in args.entries(($key:ident = $value:literal))
+          let help = match option.key {
+              (type) => {
+                  note(${option.key}, repr_type);
+                  path_in_string(${option.value}, type);
+              };
+              (implicit) => { note(${option.key}, implicit); };
+              _ => {};
+          } { $help }}
+    };
+}

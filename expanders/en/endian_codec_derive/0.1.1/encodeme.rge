@@ -1,0 +1,56 @@
+macro_rules! EncodeME {
+    derive() ($d:named_struct) => {
+        ${
+          let declaration = match d.impl_generics {
+              () => { () };
+              (<$t:ident $(,)?>) => { (<$t: EncodeME>) };
+              _ => {};
+          }
+          let [generic] = declaration.entries((($($params:tt)*)))
+          when none {
+              for field in d.fields
+              for attr in field.attrs(#[endian = $mode:literal])
+              let invalid = match attr.mode {
+                  ("little") => {};
+                  ("le") => {};
+                  ("big") => {};
+                  ("be") => {};
+                  _ => { invalid };
+              }
+              let [_] = invalid.entries((invalid))
+          }
+          {
+              impl ${generic.params} EncodeME for ${d.name}${d.type_generics} ${d.where_clause} {
+                  fn encode_as_me_bytes(&self, bytes: &mut [u8]) {
+                      let mut offset = 0;
+                      ${for f in d.fields
+                      let selected = match f.name {
+                          _ => {
+                              ${for a in f.attrs(#[endian = $mode:literal]) { ${a.mode}, }}
+                          };
+                      }
+                      let codec = match selected {
+                          ("little",) => { EncodeLE::encode_as_le_bytes };
+                          ("le",) => { EncodeLE::encode_as_le_bytes };
+                          ("big",) => { EncodeBE::encode_as_be_bytes };
+                          ("be",) => { EncodeBE::encode_as_be_bytes };
+                          _ => { EncodeME::encode_as_me_bytes };
+                      }
+                      {
+                          let end = offset + <${f.ty} as PackedSize>::PACKED_LEN;
+                          ${codec}(&self.${f.name}, &mut bytes[offset..end]);
+                          offset = end;
+                      }}
+                  }
+              }
+          }}
+    } reads {
+        ${for f in d.fields
+          for a in f.attrs(#[$key:ident = $value:literal])
+          let help = match a.key {
+              (endian) => { note(${a.key}, endian); };
+              _ => {};
+          }
+          { ${help} }}
+    };
+}

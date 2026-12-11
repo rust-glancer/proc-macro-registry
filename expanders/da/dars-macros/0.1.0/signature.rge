@@ -1,0 +1,69 @@
+macro_rules! Signature {
+    attr($($args:tt)*) ($item:named_struct) => {
+        ${when none {
+            for field in item.fields
+            let [] = field.attrs(input)
+            let [] = field.attrs(output)
+        } {
+            #[Model]
+            ${item.vis} struct ${concat(${item.name}, Input)} {
+                ${for field in item.fields
+                  when any { for marker in field.attrs(input) } {
+                    ${for opt in field.options(input, (desc = $value:literal)) { #[field(desc = ${opt.value})] }}
+                    ${field.name}: ${field.ty},
+                }}
+            }
+
+            #[Model]
+            ${item.vis} struct ${concat(${item.name}, Output)} {
+                ${for field in item.fields
+                  when any { for marker in field.attrs(output) } {
+                    ${for opt in field.options(output, (desc = $value:literal)) { #[field(desc = ${opt.value})] }}
+                    ${field.name}: ${field.ty},
+                }}
+            }
+
+            #[derive(Debug)]
+            ${item.vis} struct ${item.name} {
+                instruction: String,
+                fields: std::collections::HashMap<String, da_rs::schemars::Schema>,
+            }
+
+            impl ${item.name} {
+                ${item.vis} fn new() -> Self {
+                    Self {
+                        instruction:
+                            ${let [opt] = args.entries(($value:literal)) { ${opt.value}.into() }}
+                            ${let [] = args.entries(($value:literal)) { String::new() }},
+                        fields: std::collections::HashMap::from([
+                            ${for field in item.fields {
+                                (stringify!(${field.name}).to_owned(), da_rs::schemars::schema_for!(${field.ty})),
+                            }}
+                        ]),
+                    }
+                }
+            }
+
+            impl da_rs::Signature for ${item.name} {
+                type Input = ${concat(${item.name}, Input)};
+                type Output = ${concat(${item.name}, Output)};
+
+                fn instruction(&self) -> &str {
+                    &self.instruction
+                }
+
+                fn input_fields(&self) -> &[da_rs::Field] {
+                    <Self::Input as da_rs::Model>::fields()
+                }
+
+                fn output_fields(&self) -> &[da_rs::Field] {
+                    <Self::Output as da_rs::Model>::fields()
+                }
+
+                fn field(&self, name: &str) -> Option<&da_rs::schemars::Schema> {
+                    self.fields.get(name)
+                }
+            }
+        }}
+    };
+}

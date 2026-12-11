@@ -1,0 +1,54 @@
+macro_rules! Scalar {
+    derive() ($s:tuple_struct) => {
+        ${let [inner] = s.fields
+          let [] = s.options(cynic, (graphql_type $($rest:tt)*))
+          let [] = s.options(cynic, (schema_module = $value:literal))
+          let root = match s.name {
+              _ => {
+                  ${let [] = s.options(cynic, (schema_module = $path:path)) { (schema) }}
+                  ${let [option] = s.options(cynic, (schema_module = $path:path)) { (${option.path}) }}
+              };
+          }
+          let runtime = match s.type_generics { () => { $root }; _ => {}; }
+          let generated = match runtime {
+              (($m:path)) => {
+                  impl ::cynic::serde::Serialize for ${s.name} {
+                      fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+                      where S: ::cynic::serde::Serializer {
+                          <${inner.ty} as ::cynic::serde::Serialize>::serialize(&self.0, serializer)
+                      }
+                  }
+                  impl<'de> ::cynic::serde::Deserialize<'de> for ${s.name} {
+                      fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+                      where D: ::cynic::serde::Deserializer<'de> {
+                          <${inner.ty} as ::cynic::serde::Deserialize<'de>>::deserialize(deserializer).map(Self)
+                      }
+                  }
+                  impl ::cynic::schema::IsScalar<$m::${s.name}> for ${s.name} {
+                      type SchemaType = $m::${s.name};
+                  }
+                  impl $m::variable::Variable for ${s.name} {
+                      const TYPE: ::cynic::variables::VariableType =
+                          ::cynic::variables::VariableType::Named(stringify!(${s.name}));
+                  }
+              };
+              _ => {};
+          }
+          { $generated }}
+    } reads {
+        ${for attr in s.attrs(#[cynic($($args:tt)*)])
+          for opt in attr.args.entries((graphql_type = $value:literal), (schema_module = $value:literal), (schema_module = $value:path))
+          let help = match opt.head {
+              (graphql_type) => { note(${opt.head}, graphql_type); };
+              (schema_module) => {
+                  note(${opt.head}, schema_module);
+                  ${let read = match opt.value {
+                      ($path:literal) => { path_in_string($path, module); };
+                      _ => {};
+                  } { $read }}
+              };
+              _ => {};
+          }
+          { $help }}
+    };
+}

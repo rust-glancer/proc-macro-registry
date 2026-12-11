@@ -1,0 +1,49 @@
+macro_rules! LocalCborize {
+    derive() ($d:named_struct) => {
+        ${let concrete = match d.impl_generics { () => { yes }; _ => {}; }
+          let [_] = concrete.entries(($present:ident))
+          {
+              impl crate::cbor::IntoCbor for ${d.name} {
+                  fn into_cbor(self) -> crate::Result<crate::cbor::Cbor> {
+                      use crate::cbor::{Cbor, IntoCbor, Tag};
+
+                      let mut items: Vec<Cbor> =
+                          vec![Tag::from_identifier(Self::ID.into_cbor()?).into()];
+                      ${for field in d.fields
+                        let conversion = match field.ty.last_segment {
+                            (Vec<u8>) => { Cbor::bytes_into_cbor(self.${field.name})? };
+                            _ => { self.${field.name}.into_cbor()? };
+                        }
+                        { items.push($conversion); }}
+                      items.into_cbor()
+                  }
+              }
+
+              impl crate::cbor::FromCbor for ${d.name} {
+                  fn from_cbor(value: crate::cbor::Cbor) -> crate::Result<Self> {
+                      use crate::{cbor::{Cbor, FromCbor, IntoCbor, Tag}, Error};
+
+                      let mut items = <Vec<Cbor> as FromCbor>::from_cbor(value)?;
+                      let id: Cbor = Tag::from_identifier(Self::ID.into_cbor()?).into();
+                      if items.first() != Some(&id) {
+                          return crate::err_at!(FailConvert, msg: "bad id for {}", ::core::stringify!(${d.name}));
+                      }
+                      let fields: &[&str] = &[ ${for field in d.fields { ::core::stringify!(${field.name}), }} ];
+                      if items.len() != fields.len() + 1 {
+                          return crate::err_at!(FailConvert, msg: "bad arity for {}", ::core::stringify!(${d.name}));
+                      }
+                      items.remove(0);
+
+                      Ok(Self {
+                          ${for field in d.fields
+                            let conversion = match field.ty.last_segment {
+                                (Vec<u8>) => { items.remove(0).into_bytes()? };
+                                _ => { <${field.ty} as FromCbor>::from_cbor(items.remove(0))? };
+                            }
+                            { ${field.name}: $conversion, }}
+                      })
+                  }
+              }
+          }}
+    };
+}

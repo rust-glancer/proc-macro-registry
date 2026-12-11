@@ -1,0 +1,37 @@
+macro_rules! pretty_panic {
+    attr($($opts:tt)*) ($f:fn_item) => {
+        ${let shape = match f {
+              (fn main() -> $output:ty $body:block) => { signature($output, $body) };
+              _ => {};
+          }
+          let [sig] = shape.entries((signature($output:ty, $body:block)))
+          let supported = match sig.output {
+              (Result< $($arg:ty),+ $(,)? >) => { yes };
+              ($(::)? std::result::Result< $($arg:ty),+ $(,)? >) => { yes };
+              ($(::)? core::result::Result< $($arg:ty),+ $(,)? >) => { yes };
+              _ => {};
+          }
+          let [_] = supported.entries((yes))
+          let [format] = opts.entries((formatter = $path:path))
+          let [panic] = opts.entries((panic_formatter = $path:path))
+        {
+            fn main_wrapped() -> ${sig.output} ${sig.body}
+
+            fn main() {
+                ::std::panic::set_hook(Box::new(|info| {
+                    let payload = info.payload();
+                    if let Some(message) = payload.downcast_ref::<String>() {
+                        eprintln!("{}", ${panic.path}(info, message.to_string()));
+                    } else if let Some(message) = payload.downcast_ref::<&str>() {
+                        eprintln!("{}", ${panic.path}(info, message.to_string()));
+                    }
+                }));
+
+                if let Err(error) = main_wrapped() {
+                    eprintln!("{}", ${format.path}(&error));
+                    ::std::process::exit(1);
+                }
+            }
+        }}
+    };
+}

@@ -1,0 +1,120 @@
+macro_rules! Tabled {
+    derive() ($s:struct_or_enum) => {
+        ${let [] = s.options(tabled, (crate = $path:literal))
+          let enumeration = match s {
+              ($(#[$($attrs:tt)*])* $vis:vis enum $name:ident $($rest:tt)*) => { enumeration };
+              _ => {};
+          }
+          let single_column = match enumeration {
+              () => {};
+              _ => {
+                  ${when any { for opt in s.options(tabled, (inline $(= true)? $(($prefix:literal))?)) } { single }}
+              };
+          }
+          // A normal variant counts as one column. An inline variant contributes
+          // the sum of its fields, just like the fields in a struct.
+          let fields = match s.name {
+              _ => {
+                  ${for f in s.all_fields
+                    let [] = f.options(tabled, (skip $(= true)?))
+                    when none {
+                        let [_] = enumeration.entries((enumeration))
+                        when none {
+                            let [] = f.parent.options(tabled, (skip $(= true)?))
+                            for opt in f.parent.options(tabled, (inline $(= true)? $(($prefix:literal))?))
+                        }
+                    }
+                    {
+                        ${when none { for inline in f.options(tabled, (inline $(= true)? $(($prefix:literal))?)) } { column(1), }}
+                        ${when any { for inline in f.options(tabled, (inline $(= true)? $(($prefix:literal))?)) } {
+                            ${let [map] = f.options(tabled, (map($ty:ty, $function:literal))) {
+                                column(<${map.ty} as ::tabled::Tabled>::LENGTH),
+                            }}
+                            ${let [] = f.options(tabled, (map($ty:ty, $function:literal))) {
+                                ${let [] = f.options(tabled, (map = $function:literal)) { column(<${f.ty} as ::tabled::Tabled>::LENGTH), }}
+                                ${when any { for map in f.options(tabled, (map = $function:literal)) } { unknown, }}
+                            }}
+                        }}
+                    }}
+              };
+          }
+          when none {
+              let [] = single_column.entries((single))
+              for unknown in fields.entries((unknown))
+          } {
+              impl ${s.impl_generics} ::tabled::Tabled for ${s.name}${s.type_generics} ${s.where_clause} {
+                  const LENGTH: usize =
+                    ${let [_] = single_column.entries((single)) { 1 }}
+                    ${let [] = single_column.entries((single)) {
+                        0 ${let [_] = enumeration.entries((enumeration))
+                            for v in s.variants
+                            let [] = v.options(tabled, (skip $(= true)?))
+                            let [] = v.options(tabled, (inline $(= true)? $(($prefix:literal))?))
+                            { + 1 }}
+                          ${for column in fields.entries((column($len:expr))) { + ${column.len} }}
+                    }};
+
+                  fn fields(&self) -> ::std::vec::Vec<::std::borrow::Cow<'_, str>> { unimplemented!() }
+                  fn headers() -> ::std::vec::Vec<::std::borrow::Cow<'static, str>> { unimplemented!() }
+              }
+          }}
+    } reads {
+        ${for helper in s.attrs(#[tabled($($args:tt)*)]) {
+            ${for opt in helper.args.entries((crate = $path:literal)) {
+                note(${opt.head}, crate);
+                path_in_string(${opt.path}, module);
+            }}
+            ${for opt in helper.args.entries((inline), (inline = $value:literal), (inline($prefix:literal)))
+              let note = match s {
+                  ($(#[$($attrs:tt)*])* $vis:vis enum $name:ident $($rest:tt)*) => {
+                      note(${opt.head}, inline_enum);
+                  };
+                  _ => {};
+              } { $note }}
+            ${for opt in helper.args.entries((display($ty:ty, $path:literal $(, $($args:tt)*)?))) {
+                note(${opt.head}, display_type);
+                ty(${opt.ty});
+                path_in_string(${opt.path}, value);
+            }}
+            ${for opt in helper.args.entries((rename_all = $value:literal)) { note(${opt.head}, rename_all); }}
+        }}
+
+        ${let helpers = match s {
+              ($(#[$($attrs:tt)*])* $vis:vis enum $name:ident $($rest:tt)*) => {
+                  ${for v in s.variants for h in v.attrs(#[tabled($($args:tt)*)]) { (${h.args}), }}
+              };
+              _ => {};
+          }
+          let helpers = match s.name {
+              _ => {
+                  ${for f in s.all_fields for h in f.attrs(#[tabled($($args:tt)*)]) { (${h.args}), }}
+                  $helpers
+              };
+          }
+          for helper in helpers.entries((($($args:tt)*))) {
+            ${for opt in helper.args.entries((skip $(= $value:literal)?)) { note(${opt.head}, skip); }}
+            ${for opt in helper.args.entries((inline), (inline = $value:literal), (inline($prefix:literal))) {
+                note(${opt.head}, inline);
+            }}
+            ${for opt in helper.args.entries((rename = $value:literal)) { note(${opt.head}, rename); }}
+            ${for opt in helper.args.entries((rename_all = $value:literal)) { note(${opt.head}, rename_all); }}
+            ${for opt in helper.args.entries((order = $pos:literal)) { note(${opt.head}, order); }}
+            ${for opt in helper.args.entries((display = $path:literal), (display($path:literal $(, $($args:tt)*)?))) {
+                note(${opt.head}, display);
+                path_in_string(${opt.path}, value);
+            }}
+            ${for opt in helper.args.entries((format = $value:literal), (format($value:literal $(, $($args:tt)*)?))) {
+                note(${opt.head}, format);
+            }}
+            ${for opt in helper.args.entries((map = $path:literal)) {
+                note(${opt.head}, map);
+                path_in_string(${opt.path}, value);
+            }}
+            ${for opt in helper.args.entries((map($ty:ty, $path:literal))) {
+                note(${opt.head}, map);
+                path_in_string(${opt.path}, value);
+                ty(${opt.ty});
+            }}
+        }}
+    };
+}

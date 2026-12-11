@@ -1,0 +1,79 @@
+macro_rules! Errors {
+    derive() ($e:enum_item) => {
+        ${for v in e.variants
+          let [field] = v.fields
+          let from = match v {
+              _ => {
+                  ${for a in v.attrs(#[error(from $(, $message:literal)? $(,)? )]) { yes }}
+                  ${for a in v.attrs(#[error($message:literal, from $(,)? )]) { yes }}
+              };
+          }
+          let [_] = from.entries((yes))
+          let tuple = match v {
+              ($(#[$attr:meta])* $name:ident($value:ty $(,)?)) => { yes };
+              _ => {};
+          }
+          let [_] = tuple.entries((yes)) {
+            impl ${e.impl_generics} ::std::convert::From<${field.ty}> for ${e.name}${e.type_generics} ${e.where_clause} {
+                fn from(e: ${field.ty}) -> Self { Self::${v.name}(e) }
+            }
+        }}
+
+        impl ${e.impl_generics} ::std::fmt::Display for ${e.name}${e.type_generics} ${e.where_clause} {
+            fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+                match self {
+                    ${for v in e.variants
+                      let message = match v {
+                          _ => {
+                              ${for a in v.attrs(#[error($message:literal $(, from)? $(,)? )]) { ${a.message} }}
+                              ${for a in v.attrs(#[error(from, $message:literal $(,)? )]) { ${a.message} }}
+                          };
+                      }
+                      let pattern = match v {
+                          ($(#[$attr:meta])* $name:ident $(= $disc:expr)?) => { unit };
+                          ($(#[$attr:meta])* $name:ident($a:ty $(,)?)) => { e0 };
+                          ($(#[$attr:meta])* $name:ident($a:ty, $b:ty $(,)?)) => { e0, e1 };
+                          ($(#[$attr:meta])* $name:ident($a:ty, $b:ty, $c:ty $(,)?)) => { e0, e1, e2 };
+                          ($(#[$attr:meta])* $name:ident($a:ty, $b:ty, $c:ty, $d:ty $(,)?)) => { e0, e1, e2, e3 };
+                          _ => {};
+                      }
+                      let arm = match message {
+                          ($message:literal) => {
+                              ${let formatted = match pattern {
+                                  (unit) => { Self::${v.name} => f.write_str($message), };
+                                  ($($args:ident),+) => {
+                                      Self::${v.name}($pattern) => f.write_fmt(format_args!(
+                                          $message ${for a in pattern.entries(($arg:ident)) { , ${a.arg} }}
+                                      )),
+                                  };
+                                  _ => {};
+                              } { $formatted }}
+                          };
+                          () => {
+                              ${let default = match pattern {
+                                  (e0) => { Self::${v.name}(e) => f.write_fmt(format_args!("{}", e)), };
+                                  _ => {};
+                              } { $default }}
+                          };
+                          _ => {};
+                      } { $arm }}
+                }
+            }
+        }
+
+        impl ${e.impl_generics} ::std::error::Error for ${e.name}${e.type_generics} ${e.where_clause} {}
+    } reads {
+        ${for variant in e.variants {
+            ${for option in variant.attrs(#[error($key:ident $(, $message:literal)? $(,)?)])
+              let help = match option.key {
+                  (from) => { note(${option.key}, from); };
+                  _ => {};
+              } { $help }}
+            ${for option in variant.attrs(#[error($message:literal, $key:ident $(,)? )])
+              let help = match option.key {
+                  (from) => { note(${option.key}, from); };
+                  _ => {};
+              } { $help }}
+        }}
+    };
+}

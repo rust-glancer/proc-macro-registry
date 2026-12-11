@@ -1,0 +1,102 @@
+macro_rules! AtatEnum {
+    derive() ($owner:enum_item) => {
+        ${let repr = match owner.impl_generics {
+            _ => {
+                ${let [] = owner.attrs(at_enum) { u8 }}
+                ${for attr in owner.attrs(#[at_enum($kind:ident)]) { ${attr.kind} }}
+            };
+        }
+        let generics = match owner.impl_generics {
+            () => { [<'de>] };
+            (<$life:lifetime>) => { [<'de: $life, $life>] };
+            _ => {};
+        }
+        let [parameters] = generics.entries(([$($parts:tt)*])) {
+            impl ${owner.impl_generics} atat::serde_at::serde::Serialize
+                for ${owner.name}${owner.type_generics} ${owner.where_clause}
+            {
+                fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+                where
+                    S: atat::serde_at::serde::Serializer,
+                {
+                    unimplemented!()
+                }
+            }
+
+            impl ${parameters.parts} atat::serde_at::serde::Deserialize<'de>
+                for ${owner.name}${owner.type_generics} ${owner.where_clause}
+            {
+                fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+                where
+                    D: atat::serde_at::serde::Deserializer<'de>,
+                {
+                    unimplemented!()
+                }
+            }
+
+            ${when none {
+                for variant in owner.variants
+                let shape = match variant {
+                    ($(#[$attrs:meta])* $name:ident $(= $discriminant:expr)?) => {};
+                    _ => { data };
+                }
+                let [_] = shape.entries((data))
+            } {
+                impl ::core::convert::TryFrom<$repr> for ${owner.name} {
+                    type Error = ();
+
+                    fn try_from(value: $repr) -> Result<Self, Self::Error> {
+                        Ok(match value {
+                            ${for variant in owner.variants
+                              let value = match variant.name {
+                                  _ => {
+                                      ${when none {
+                                          for attr in variant.attrs(#[at_arg($($args:tt)*)])
+                                          for opt in attr.args.entries((value = $tag:literal))
+                                      } { Self::${variant.name} }}
+                                      ${for attr in variant.attrs(#[at_arg($($args:tt)*)])
+                                        for opt in attr.args.entries((value = $tag:literal)) {
+                                          ${opt.tag}
+                                      }}
+                                  };
+                              } {
+                                tag if tag == $value as $repr => Self::${variant.name},
+                            }}
+                            _ => return Err(()),
+                        })
+                    }
+                }
+            }}
+
+            ${for variant in owner.variants
+              for attr in variant.attrs(#[at_arg($($args:tt)*)])
+              let [_] = attr.args.entries((default))
+              let initializer = match variant {
+                  ($(#[$attrs:meta])* $name:ident $(= $discriminant:expr)?) => { Self::${variant.name} };
+                  ($(#[$attrs:meta])* $name:ident ($($rest:tt)*)) => {
+                      Self::${variant.name}(
+                          ${for field in variant.fields { ::core::default::Default::default(), }}
+                      )
+                  };
+                  _ => {};
+              }
+              let [body] = initializer.entries(($expr:expr)) {
+                impl ${owner.impl_generics} ::core::default::Default
+                    for ${owner.name}${owner.type_generics} ${owner.where_clause}
+                {
+                    fn default() -> Self { ${body.expr} }
+                }
+            }}
+        }}
+    } reads {
+        ${for attr in owner.attrs(#[at_enum($($args:tt)*)])
+          for opt in attr.args.entries(($repr:ident)) {
+            note(${opt.head}, repr);
+        }}
+        ${for variant in owner.variants
+          for attr in variant.attrs(#[at_arg($($args:tt)*)]) {
+            ${for opt in attr.args.entries((value = $value:literal)) { note(${opt.head}, value); }}
+            ${for opt in attr.args.entries((default)) { note(${opt.head}, default); }}
+        }}
+    };
+}

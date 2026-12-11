@@ -1,0 +1,59 @@
+[[case]]
+export = "Settings"
+version = "2.0.0"
+name = "resolves defaults, skips fields and scopes nested settings"
+input = "#[settings(prefix = \"APP\")] struct Config { #[setting(envs = \"PORT\", default = 80)] port: u16, #[setting(skip)] spare: String, #[setting(nested, prefix = \"DB\")] db: Db }"
+contains = ["Some(\"APP\")","\"PORT\".to_owned()","resolve_or(keys,80)","spare:::core::default::Default::default()","::conflaguration::join_key(prefix,\"DB\")","Settings>::from_env_with_prefix(&child)"]
+
+[[case]]
+export = "Settings"
+version = "2.0.0"
+name = "keeps a parser path available for navigation"
+input = "struct Config { #[setting(resolve_with = \"parsers::port\")] port: u16 }"
+reads = ["value \"parsers::port\""]
+
+[[case]]
+export = "Validate"
+version = "2.0.0"
+name = "validates child settings and prefixes their errors"
+input = "struct Config { #[setting(flatten)] db: Db, unvalidated: u16 }"
+contains = ["Validate::validate(&self.db)","message.prepend_path(stringify!(db))","Error::Validation{errors}"]
+excludes = ["Validate::validate(&self.unvalidated)"]
+
+[[case]]
+export = "ConfigDisplay"
+version = "2.0.0"
+name = "redacts a sensitive setting while displaying its environment key"
+input = "#[settings(prefix = \"APP\")] struct Config { #[setting(sensitive, envs = \"TOKEN\")] token: String }"
+contains = ["impl::std::fmt::DisplayforConfig","fmt_config_with_prefix(self,f,depth,\"APP\")","\"TOKEN\".to_owned()","{}{}=***({})"]
+excludes = ["self.token"]
+
+[[case]]
+export = "ConfigCodegen"
+version = "2.0.0"
+name = "emits prefixed keys, constants, and boolean cfg flags"
+input = "#[settings(prefix = \"APP\")] struct Config { enabled: bool, rows: u16, #[setting(skip)] ignored: u8 }"
+contains = ["fnenv_keys()->Vec<String>","\"APP\";","ifself.enabled","grouped_integer_text","stringify!(rows).to_uppercase()"]
+excludes = ["self.ignored"]
+
+[[case]]
+export = "BorrowedSettings"
+version = "2.0.0"
+name = "models a borrowed string and typed scalar from a source"
+input = "struct Input<'a> { name: &'a str, port: u16 }"
+contains = ["::conflaguration::ResolveFromSource<'a>forInput<'a>","SettingsSource::get(source,KEY)","SettingsSource::parse_scalar::<u16>(source,KEY)","ResolveError::Missing{field:KEY}"]
+
+[[case]]
+export = "BorrowedSettings"
+version = "2.0.0"
+name = "allows an alternate settings API path"
+input = """#[borrowed_settings(crate = helpers)] struct Input<'a> { host: &'a str }"""
+contains = ["helpers::ResolveFromSource<'a>forInput<'a>", "Source:helpers::SettingsSource+?Sized"]
+
+[[case]]
+export = "Settings"
+version = "2.0.0"
+name = "an explicit override bypasses the settings prefix"
+input = '''#[settings(prefix = "APP")] struct Config { #[setting(envs = "GLOBAL", r#override)] value: u32 }'''
+contains = ['letsegment="GLOBAL".to_owned()', "letkey=segment;"]
+excludes = ["join_key(prefix,&segment)"]

@@ -1,0 +1,120 @@
+macro_rules! TopicFixedSize {
+    derive() ($s:named_struct) => {
+        ${let topic = match s.impl_generics { () => { yes }; _ => {}; }
+          let [_] = topic.entries((yes))
+          let holder = match s.name { _ => { ${concat(${s.name}, KeyHolder_)} }; }
+          let keys = match s {
+              _ => {
+                  ${for f in s.fields
+                    let selected = match f {
+                        _ => {
+                            ${when any { for _ in f.attrs(topic_key) } { yes, }}
+                            ${when any { for _ in f.attrs(topic_key_enum) } { yes, }}
+                        };
+                    }
+                    when any { for _ in selected.entries((yes)) }
+                    let data = match f {
+                        _ => {
+                            ${when any { for _ in f.attrs(topic_key_enum) } { key((${f.ty}), (clone), (false)) }}
+                            ${when none { for _ in f.attrs(topic_key_enum) }
+                              let form = match f.ty {
+                                  (String) => { key((String), (clone), (true)) };
+                                  (bool) => { key((bool), (clone), (false)) };
+                                  (i8) => { key((i8), (clone), (false)) };
+                                  (i16) => { key((i16), (clone), (false)) };
+                                  (i32) => { key((i32), (clone), (false)) };
+                                  (i64) => { key((i64), (clone), (false)) };
+                                  (i128) => { key((i128), (clone), (false)) };
+                                  (isize) => { key((isize), (clone), (false)) };
+                                  (u8) => { key((u8), (clone), (false)) };
+                                  (u16) => { key((u16), (clone), (false)) };
+                                  (u32) => { key((u32), (clone), (false)) };
+                                  (u64) => { key((u64), (clone), (false)) };
+                                  (u128) => { key((u128), (clone), (false)) };
+                                  (usize) => { key((usize), (clone), (false)) };
+                                  (f32) => { key((f32), (clone), (false)) };
+                                  (f64) => { key((f64), (clone), (false)) };
+                                  ([$ty:ty; $size:expr]) => { key(([$ty; $size]), (clone), (false)) };
+                                  ($name:ident) => {
+                                      key((${concat($name, KeyHolder_)}), (nested), (${concat($name, KeyHolder_)}::is_variable_length()))
+                                  };
+                                  _ => {};
+                              } { $form }}
+                        };
+                    }
+                    let [key] = data.entries((key(($ty:ty), ($read:ident), ($length:expr))))
+                    { field(${f.name}, (${key.ty}), ${key.read}, (${key.length})), }}
+              };
+          } {
+            #[derive(Default, Deserialize, Serialize, PartialEq, Clone)]
+            struct $holder {
+                ${for f in keys.entries((field($name:ident, ($ty:ty), $read:ident, ($length:expr)))) {
+                    ${f.name}: ${f.ty},
+                }}
+            }
+
+            impl From<&${s.name}> for $holder {
+                fn from(source: &${s.name}) -> Self {
+                    Self {
+                        ${for f in keys.entries((field($name:ident, ($ty:ty), $read:ident, ($length:expr))))
+                          let value = match f.read {
+                              (nested) => { (&source.${f.name}).into() };
+                              _ => { source.${f.name}.clone() };
+                          } { ${f.name}: $value, }}
+                    }
+                }
+            }
+
+            impl $holder {
+                const fn is_variable_length() -> bool {
+                    false ${for f in keys.entries((field($name:ident, ($ty:ty), $read:ident, ($length:expr)))) { || ${f.length} }}
+                }
+            }
+
+            impl TopicType for ${s.name} {
+                fn key_cdr(&self) -> Vec<u8> {
+                    let holder: $holder = self.into();
+                    cdr::serialize::<_, _, cdr::CdrBe>(&holder, cdr::Infinite).expect("Unable to serialize key")
+                }
+
+                fn is_fixed_size() -> bool { true }
+
+                fn has_key() -> bool { ::std::mem::size_of::<$holder>() > 0 }
+
+                fn force_md5_keyhash() -> bool { $holder::is_variable_length() }
+            }
+
+            impl ${s.name} {
+                pub fn create_topic_with_name(
+                    participant: &DdsParticipant,
+                    name: &str,
+                    qos: Option<DdsQos>,
+                    listener: Option<DdsListener>,
+                ) -> Result<DdsTopic<Self>, DDSError> {
+                    DdsTopic::<Self>::create(participant, name, qos, listener)
+                }
+
+                pub fn create_topic(
+                    participant: &DdsParticipant,
+                    prefix: Option<&str>,
+                    qos: Option<DdsQos>,
+                    listener: Option<DdsListener>,
+                ) -> Result<DdsTopic<Self>, DDSError> {
+                    let name = Self::topic_name(prefix);
+                    DdsTopic::<Self>::create(participant, &name, qos, listener)
+                }
+
+                pub fn create_sample_buffer(len: usize) -> SampleBuffer<${s.name}> {
+                    SampleBuffer::new(len)
+                }
+            }
+        }}
+    } reads {
+        ${for f in s.fields for a in f.attrs(#[$name:ident $($args:tt)*])
+          let help = match a.name {
+              (topic_key) => { note(${a.name}, key); };
+              (topic_key_enum) => { note(${a.name}, key_enum); };
+              _ => {};
+          } { $help }}
+    };
+}

@@ -1,0 +1,51 @@
+macro_rules! typed_instruction {
+    attr($($args:tt)*) ($s:named_struct) => {
+        ${let [tag] = args.entries((discriminator = [$($bytes:tt)*]))
+          let nongeneric = match s.type_generics { () => { yes }; _ => {}; }
+          let [_] = nongeneric.entries((yes))
+          let check = match s.name {
+              _ => {
+                  ${let [option] = args.entries((owner = $value:expr)) {
+                      if !pubkey.eq(&${option.value}) {
+                          return Err(anchor_lang::error::ErrorCode::IdlInstructionInvalidProgram.into());
+                      }
+                  }}
+              };
+          }
+          {
+              ${s.outer_attrs}
+              #[derive(BorshDeserialize, Debug, Clone)]
+              ${s.vis} struct ${s.name} {
+                  ${for field in s.fields {
+                      ${for attr in field.attrs(#[$meta:meta]) { #[${attr.meta}] }}
+                      ${field.vis} ${field.name}: ${field.ty},
+                  }}
+              }
+
+              impl VariableDiscriminator for ${s.name} {
+                  const DISCRIMINATOR: &'static [u8] = &[${tag.bytes}];
+              }
+
+              impl InstructionOwner for ${s.name} {
+                  fn check_owner(pubkey: &Pubkey) -> Result<()> {
+                      $check
+                      Ok(())
+                  }
+              }
+
+              impl DeserializeWithDiscriminator for ${s.name} {
+                  fn try_deserialize(bytes: &[u8]) -> Result<Self> {
+                      let len = Self::DISCRIMINATOR.len();
+                      if bytes.len() < len || &bytes[..len] != Self::DISCRIMINATOR {
+                          return Err(anchor_lang::error::ErrorCode::InstructionDidNotDeserialize.into());
+                      }
+                      Self::try_from_slice(&bytes[len..])
+                          .map_err(|_| anchor_lang::error::ErrorCode::InstructionDidNotDeserialize.into())
+                  }
+              }
+          }}
+    } reads {
+        ${for option in args.entries((owner = $owner:expr)) { note(${option.head}, owner); expr(${option.owner}); }}
+        ${for option in args.entries((discriminator = [$($bytes:tt)*])) { note(${option.head}, discriminator); }}
+    };
+}

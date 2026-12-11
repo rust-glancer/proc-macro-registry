@@ -1,0 +1,108 @@
+macro_rules! Versioned {
+    derive() ($d:enum_item) => {};
+    derive() ($d:struct_or_enum) => {
+        ${let [chain] = d.options(versioned, (chain($($versions:tt)*)))
+        let [] = d.options(versioned, (rep = $name:literal))
+        let [] = d.impl_generics.entries(($($params:tt)+))
+        let layout = match chain.versions {
+            ($a:path $(,)?) => { (1 V1) [(V1 1 "1" $a)] };
+            ($a:path, $b:path $(,)?) => { (2 V2) [(V1 1 "1" $a), (V2 2 "2" $b)] };
+            ($a:path, $b:path, $c:path $(,)?) => {
+                (3 V3) [(V1 1 "1" $a), (V2 2 "2" $b), (V3 3 "3" $c)]
+            };
+            ($a:path, $b:path, $c:path, $last:path $(,)?) => {
+                (4 V4) [(V1 1 "1" $a), (V2 2 "2" $b), (V3 3 "3" $c), (V4 4 "4" $last)]
+            };
+            _ => {};
+        }
+        let [schema] = layout.entries((($count:literal $latest:ident) [$($rows:tt)*]))
+        let representation = match d.name { _ => { ${concat(${d.name}, Versions)} }; }
+        let enabled = match d.name {
+            _ => {
+                ${when any { for opt in d.options(versioned, (mode = "infallible")) } { allowed }}
+                ${let [] = d.options(versioned, (mode = $mode:literal))
+                  when any { for opt in d.options(versioned, (error = $path:literal)) }
+                  { allowed }}
+                ${when any { for mode in d.options(versioned, (mode = "fallible"))
+                             for error in d.options(versioned, (error = $path:literal)) }
+                  { allowed }}
+            };
+        }
+        let [_] = enabled.entries((allowed))
+        {
+            #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+            #[serde(tag = "_version")]
+            pub enum ${representation} {
+                ${for version in schema.rows.entries((($name:ident $number:literal $tag:literal $ty:path))) {
+                    #[serde(rename = ${version.tag})]
+                    ${version.name}(${version.ty}),
+                }}
+            }
+
+            impl ${representation} {
+                pub const CURRENT: u32 = ${schema.count};
+
+                pub const fn version(&self) -> u32 {
+                    match self {
+                        ${for version in schema.rows.entries((($name:ident $number:literal $tag:literal $ty:path))) {
+                            Self::${version.name}(_) => ${version.number},
+                        }}
+                    }
+                }
+
+                pub const fn is_current(&self) -> bool {
+                    matches!(self, Self::${schema.latest}(_))
+                }
+            }
+
+            ${for version in schema.rows.entries((($name:ident $number:literal $tag:literal $ty:path))) {
+                impl From<${version.ty}> for ${representation} {
+                    fn from(value: ${version.ty}) -> Self { Self::${version.name}(value) }
+                }
+            }}
+
+            impl From<&${d.name}> for ${representation} {
+                fn from(value: &${d.name}) -> Self {
+                    Self::${schema.latest}(From::from(value))
+                }
+            }
+
+            ${when any { for opt in d.options(versioned, (mode = "infallible")) } {
+                impl From<${representation}> for ${d.name} {
+                    fn from(value: ${representation}) -> Self { unimplemented!() }
+                }
+            }}
+
+            ${when any { for attribute in d.attrs(#[versioned($($options:tt)*)])
+                         for flag in attribute.options.entries((transparent = true), (transparent)) } {
+                impl serde::Serialize for ${d.name} {
+                    fn serialize<S>(&self, serializer: S) -> core::result::Result<S::Ok, S::Error>
+                    where S: serde::Serializer
+                    { ${representation}::from(self).serialize(serializer) }
+                }
+
+                impl<'de> serde::Deserialize<'de> for ${d.name} {
+                    fn deserialize<D>(deserializer: D) -> core::result::Result<Self, D::Error>
+                    where D: serde::Deserializer<'de>
+                    { unimplemented!() }
+                }
+            }}
+        }}
+    } reads {
+        ${for attr in d.attrs(#[versioned($($options:tt)*)]) {
+            ${for opt in attr.options.entries((chain($($versions:tt)*))) {
+                note(${opt.head}, chain);
+                ${for version in opt.versions.entries(($ty:path)) { ty(${version.ty}); }}
+            }}
+            ${for opt in attr.options.entries((mode = $value:literal)) { note(${opt.head}, mode); }}
+            ${for opt in attr.options.entries((rep = $value:literal)) { note(${opt.head}, rep); }}
+            ${for opt in attr.options.entries((error = $path:literal)) {
+                note(${opt.head}, error);
+                path_in_string(${opt.path}, type);
+            }}
+            ${for opt in attr.options.entries((transparent), (transparent = $value:literal)) {
+                note(${opt.head}, transparent);
+            }}
+        }}
+    };
+}

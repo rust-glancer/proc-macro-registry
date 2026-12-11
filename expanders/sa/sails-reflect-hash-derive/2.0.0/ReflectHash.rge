@@ -1,0 +1,40 @@
+macro_rules! ReflectHash {
+    derive() ($d:struct_or_enum) => {
+        ${let [] = d.attrs(event)
+          let engine = match d.name {
+              _ => {
+                  ${let [a] = d.options(reflect_hash, (crate = $path:path)) { ${a.path} }}
+                  ${let [] = d.options(reflect_hash, (crate = $path:path)) { ::sails_reflect_hash }}
+              };
+          }
+          let generated = match engine {
+              ($path:path) => {
+                  impl ${d.impl_generics} ReflectHash for ${d.name} ${d.type_generics} ${d.where_clause} {
+                      const HASH: [u8; 32] = {
+                          ${let out = match d {
+                              ($(#[$attrs:meta])* $vis:vis enum $name:ident $($body:tt)*) => {
+                                  let mut hasher = $path::keccak_const::Keccak256::new();
+                                  ${for v in d.variants {
+                                      let variant_hash = $path::keccak_const::Keccak256::new()
+                                          .update(stringify!(${v.name}).as_bytes())
+                                          ${for f in v.fields { .update(&<${f.ty} as ReflectHash>::HASH) }}
+                                          .finalize();
+                                      hasher = hasher.update(&variant_hash);
+                                  }}
+                                  hasher.finalize()
+                              };
+                              _ => {
+                                  $path::keccak_const::Keccak256::new()
+                                      .update(stringify!(${d.name}).as_bytes())
+                                      ${for f in d.fields { .update(&<${f.ty} as ReflectHash>::HASH) }}
+                                      .finalize()
+                              };
+                          } { ${out} }}
+                      };
+                  }
+              };
+              _ => {};
+          }
+          { ${generated} }}
+    };
+}

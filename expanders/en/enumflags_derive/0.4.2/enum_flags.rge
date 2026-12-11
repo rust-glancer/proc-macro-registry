@@ -1,0 +1,83 @@
+macro_rules! EnumFlags {
+    derive() ($e:enum_item) => {
+        ${when any { for _ in e.variants }
+          when none {
+              for v in e.variants
+              let [] = v.fields
+              let shape = match v.discriminant { (= $value:expr) => {}; _ => { missing }; }
+              let [_] = shape.entries((missing))
+          }
+          when none { for v in e.variants for f in v.fields }
+          let kind = match e.impl_generics { () => { plain }; _ => {}; }
+          let [_] = kind.entries((plain))
+          let repr = match e {
+              _ => {
+                  ${for a in e.attrs(#[repr($ty:ident $(, $other:ident)* $(,)?)]) { ${a.ty} }}
+                  ${let [] = e.attrs(repr) { usize }}
+              };
+          }
+          let [r] = repr.entries(($ty:ident))
+          let [_] = r.ty.entries((u8), (u16), (u32), (u64), (usize)) {
+            impl ::enumflags::RawBitFlags for ${e.name} {
+                type Type = ${r.ty};
+
+                fn all() -> Self::Type {
+                    0 ${for v in e.variants { | Self::${v.name} as Self::Type }}
+                }
+
+                fn bits(self) -> Self::Type {
+                    self as Self::Type
+                }
+            }
+
+            impl ::core::ops::Not for ${e.name} {
+                type Output = ::enumflags::BitFlags<Self>;
+
+                fn not(self) -> Self::Output {
+                    !::enumflags::BitFlags::from(self)
+                }
+            }
+
+            impl ::core::ops::BitOr for ${e.name} {
+                type Output = ::enumflags::BitFlags<Self>;
+
+                fn bitor(self, other: Self) -> Self::Output {
+                    ::enumflags::BitFlags::from(self) | other
+                }
+            }
+
+            impl ::core::ops::BitAnd for ${e.name} {
+                type Output = ::enumflags::BitFlags<Self>;
+
+                fn bitand(self, other: Self) -> Self::Output {
+                    ::enumflags::BitFlags::from(self) & other
+                }
+            }
+
+            impl ::core::ops::BitXor for ${e.name} {
+                type Output = ::enumflags::BitFlags<Self>;
+
+                fn bitxor(self, other: Self) -> Self::Output {
+                    ::enumflags::BitFlags::from(self) ^ other
+                }
+            }
+
+            impl ::enumflags::BitFlagsFmt for ${e.name} {
+                fn fmt(flags: ::enumflags::BitFlags<Self>, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+                    ::core::write!(f, "BitFlags<{}>(0b{:b}, [", stringify!(${e.name}), flags.bits())?;
+                    let mut separator = "";
+                    ${for v in e.variants {
+                        if flags.contains(Self::${v.name}) {
+                            f.write_str(separator)?;
+                            f.write_str(stringify!(${v.name}))?;
+                            separator = ", ";
+                        }
+                    }}
+                    f.write_str("]) ")
+                }
+            }
+        }}
+    };
+
+    derive() ($item:item) => {};
+}

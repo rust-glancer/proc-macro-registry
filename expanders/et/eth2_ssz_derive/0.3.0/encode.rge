@@ -1,0 +1,148 @@
+macro_rules! Encode {
+    derive() ($d:enum_item) => {
+        ${
+          let behaviour = match d.name {
+              _ => {
+                  ${for opt in d.options(ssz, (enum_behaviour = $mode:literal)) { ${opt.mode} }}
+              };
+          }
+          let kind = match behaviour {
+              ("union") => { union };
+              ("transparent") => { transparent };
+              _ => {};
+          }
+          let [_] = kind.entries((union), (transparent))
+          when none {
+              for v in d.variants
+              let tuple_payload = match v {
+                  ($(#[$attr:meta])* $name:ident ($ty:ty $(,)?) $(= $discriminant:expr)?) => { valid };
+                  _ => {};
+              }
+              let [] = tuple_payload.entries((valid))
+          }
+          {
+              impl ${d.impl_generics} ssz::Encode for ${d.name}${d.type_generics} ${d.where_clause} {
+                  fn is_ssz_fixed_len() -> bool {
+                      ${let [_] = kind.entries((transparent)) {
+                          assert!(
+                              ${for v in d.variants for f in v.fields { !<${f.ty} as ssz::Encode>::is_ssz_fixed_len() && }}
+                              true,
+                              "not all enum variants are variably-sized",
+                          );
+                      }}
+                      false
+                  }
+
+                  fn ssz_bytes_len(&self) -> usize {
+                      match self {
+                          ${for v in d.variants {
+                              Self::${v.name}(inner) => inner.ssz_bytes_len()
+                                  ${let [_] = kind.entries((union)) {
+                                      .checked_add(1).expect("SSZ union length overflow")
+                                  }},
+                          }}
+                      }
+                  }
+
+                  fn ssz_append(&self, buf: &mut Vec<u8>) {
+                      ${let [_] = kind.entries((union)) { unimplemented!() }}
+                      ${let [_] = kind.entries((transparent)) {
+                          match self {
+                              ${for v in d.variants { Self::${v.name}(inner) => inner.ssz_append(buf), }}
+                          }
+                      }}
+                  }
+              }
+          }}
+    } reads {
+        ${for attr in d.attrs(#[ssz($($args:tt)*)]) {
+            ${for opt in attr.args.entries((enum_behaviour = "transparent")) { note(${opt.head}, transparent); }}
+            ${for opt in attr.args.entries((enum_behaviour = "union")) { note(${opt.head}, union); }}
+        }}
+    };
+
+    derive() ($d:struct_or_enum) => {
+        ${
+          let [] = d.options(ssz, (enum_behaviour = $mode:literal))
+          when none {
+              for f in d.fields
+              let named = match f {
+                  ($(#[$attr:meta])* $vis:vis $name:ident : $ty:ty) => { allowed };
+                  _ => {};
+              }
+              let [] = named.entries((allowed))
+          }
+          let with = match d.name {
+              _ => { ${for f in d.fields let [] = f.options(ssz, (skip_serializing)) let [] = f.options(ssz, (skip_serializing = true)) for opt in f.options(ssz, (with = $codec:literal)) { custom }} };
+          }
+          {
+              impl ${d.impl_generics} ssz::Encode for ${d.name}${d.type_generics} ${d.where_clause} {
+                  fn is_ssz_fixed_len() -> bool {
+                      ${when any { for choice in with.entries((custom)) } { unimplemented!() }}
+                      ${when none { for choice in with.entries((custom)) } {
+                          ${for f in d.fields let [] = f.options(ssz, (skip_serializing)) let [] = f.options(ssz, (skip_serializing = true)) { <${f.ty} as ssz::Encode>::is_ssz_fixed_len() && }}
+                          true
+                      }}
+                  }
+
+                  fn ssz_fixed_len() -> usize {
+                      ${when any { for choice in with.entries((custom)) } { unimplemented!() }}
+                      ${when none { for choice in with.entries((custom)) } {
+                          if <Self as ssz::Encode>::is_ssz_fixed_len() {
+                              let mut size: usize = 0;
+                              ${for f in d.fields let [] = f.options(ssz, (skip_serializing)) let [] = f.options(ssz, (skip_serializing = true)) {
+                                  size = size.checked_add(<${f.ty} as ssz::Encode>::ssz_fixed_len())
+                                      .expect("SSZ fixed length overflow");
+                              }}
+                              size
+                          } else {
+                              ssz::BYTES_PER_LENGTH_OFFSET
+                          }
+                      }}
+                  }
+
+                  fn ssz_bytes_len(&self) -> usize {
+                      ${when any { for choice in with.entries((custom)) } { unimplemented!() }}
+                      ${when none { for choice in with.entries((custom)) } {
+                          let mut size: usize = 0;
+                          ${for f in d.fields let [] = f.options(ssz, (skip_serializing)) let [] = f.options(ssz, (skip_serializing = true)) {
+                              let field = if <${f.ty} as ssz::Encode>::is_ssz_fixed_len() {
+                                  <${f.ty} as ssz::Encode>::ssz_fixed_len()
+                              } else {
+                                  ssz::BYTES_PER_LENGTH_OFFSET
+                                      .checked_add(<${f.ty} as ssz::Encode>::ssz_bytes_len(&self.${f.name}))
+                                      .expect("SSZ offset length overflow")
+                              };
+                              size = size.checked_add(field).expect("SSZ encoded length overflow");
+                          }}
+                          size
+                      }}
+                  }
+
+                  fn ssz_append(&self, buf: &mut Vec<u8>) {
+                      ${when any { for choice in with.entries((custom)) } { unimplemented!() }}
+                      ${when none { for choice in with.entries((custom)) } {
+                          let mut offset: usize = 0;
+                          ${for f in d.fields let [] = f.options(ssz, (skip_serializing)) let [] = f.options(ssz, (skip_serializing = true)) {
+                              offset = offset.checked_add(<${f.ty} as ssz::Encode>::ssz_fixed_len())
+                                  .expect("SSZ container length overflow");
+                          }}
+                          let mut encoder = ssz::SszEncoder::container(buf, offset);
+                          ${for f in d.fields let [] = f.options(ssz, (skip_serializing)) let [] = f.options(ssz, (skip_serializing = true)) { encoder.append(&self.${f.name}); }}
+                          encoder.finalize();
+                      }}
+                  }
+              }
+          }}
+    } reads {
+        ${for f in d.fields for attr in f.attrs(#[ssz($($args:tt)*)]) {
+            ${for opt in attr.args.entries((with = $module:literal)) {
+                path_in_string(${opt.module}, module);
+                note(${opt.head}, with);
+            }}
+            ${for opt in attr.args.entries((skip_serializing), (skip_serializing = true)) {
+                note(${opt.head}, skip_serializing);
+            }}
+        }}
+    };
+}

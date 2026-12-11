@@ -1,0 +1,98 @@
+macro_rules! Configurable {
+    derive() ($s:named_struct) => {
+        ${let [] = s.impl_generics.entries(($($generic:tt)+))
+          when none {
+              for f in s.fields
+              for attr in f.options(configurable, (nested))
+              let shape = match f.ty {
+                  ($name:ident) => {};
+                  _ => { qualified };
+              }
+              let [_] = shape.entries((qualified))
+          }
+          let partial = match s.name { _ => { ${concat(${s.name}, Partial)} }; }
+          let prov = match s.name { _ => { ${concat(${s.name}, Prov)} }; } {
+            #[derive(::serde::Deserialize, ::serde::Serialize, Default)]
+            #[serde(default)]
+            pub struct $partial {
+                ${for f in s.fields let [] = f.options(configurable, (skip))
+                  let ty = match f.ty {
+                      ($name:ident) => {
+                          ${let [_] = f.options(configurable, (nested)) { ${concat($name, Partial)} }}
+                          ${let [] = f.options(configurable, (nested)) { ${f.ty} }}
+                      };
+                      _ => { ${f.ty} };
+                  } {
+                    ${for opt in f.options(configurable, (rename = $name:literal)) { #[serde(rename = ${opt.name})] }}
+                    ${for opt in f.options(configurable, (env_list)) { #[serde(deserialize_with = "provcfg::deserialize_env_list")] }}
+                    pub ${f.name}: Option<$ty>,
+                }}
+            }
+
+            pub struct $prov {
+                ${for f in s.fields let [] = f.options(configurable, (skip))
+                  let ty = match f.ty {
+                      ($name:ident) => {
+                          ${let [_] = f.options(configurable, (nested)) { ${concat($name, Prov)} }}
+                          ${let [] = f.options(configurable, (nested)) { ::provcfg::ValueHistory<${f.ty}> }}
+                      };
+                      _ => { ::provcfg::ValueHistory<${f.ty}> };
+                  } { pub ${f.name}: $ty, }}
+            }
+
+            impl From<&${s.name}> for $partial {
+                fn from(value: &${s.name}) -> Self {
+                    Self {
+                        ${for f in s.fields let [] = f.options(configurable, (skip)) {
+                            ${f.name}: Some(
+                                ${let [_] = f.options(configurable, (nested)) { (&value.${f.name}).into() }}
+                                ${let [] = f.options(configurable, (nested)) { value.${f.name}.clone() }}
+                            ),
+                        }}
+                    }
+                }
+            }
+
+            impl From<&$prov> for ${s.name} {
+                fn from(prov: &$prov) -> Self {
+                    Self {
+                        ${for f in s.fields let [] = f.options(configurable, (skip)) {
+                            ${f.name}:
+                                ${let [_] = f.options(configurable, (nested)) { (&prov.${f.name}).into() }}
+                                ${let [] = f.options(configurable, (nested)) { prov.${f.name}.value().clone() }},
+                        }}
+                        ${when any { for f in s.fields for opt in f.options(configurable, (skip)) } {
+                            ..::core::default::Default::default()
+                        }}
+                    }
+                }
+            }
+
+            impl ::serde::Serialize for $prov {
+                fn serialize<S: ::serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+                    ::core::unimplemented!()
+                }
+            }
+
+            impl ::provcfg::Provenance for $prov {
+                type Partial = $partial;
+
+                fn defaults_partial() -> Self::Partial { (&${s.name}::default()).into() }
+
+                fn merge(sources: &[::provcfg::SourceArc], partials: Vec<Option<Self::Partial>>) -> Self {
+                    ::core::unimplemented!()
+                }
+
+                fn collect_sources(&self, prefix: &str, out: &mut ::std::collections::HashMap<String, ::provcfg::Category>) {
+                    ::core::unimplemented!()
+                }
+
+                fn walk_leaves(&self, prefix: &str, visitor: &mut dyn FnMut(
+                    &str, &dyn ::provcfg::erased_serde::Serialize, ::provcfg::Category, bool,
+                )) {
+                    ::core::unimplemented!()
+                }
+            }
+        }}
+    };
+}

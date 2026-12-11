@@ -1,0 +1,105 @@
+macro_rules! proc {
+    attr($($args:tt)*) ($d:named_struct) => {
+        ${let [] = d.fields
+          let generics = match d.impl_generics {
+              () => { supported };
+              (<M>) => { supported };
+              _ => {};
+          }
+          let [_] = generics.entries((supported))
+          let predicates = match d.where_clause { () => { supported }; _ => {}; }
+          let [_] = predicates.entries((supported))
+          when none {
+              for opt in args.entries(($written:meta))
+              let [] = opt.written.entries((settings = $ty:path), (queue_size = $size:literal))
+          }
+          let bounds = match d.name {
+              _ => { 'static + std::marker::Send + std::marker::Sync + std::marker::Sized + std::clone::Clone + std::fmt::Debug + prosa::core::msg::Tvf + std::default::Default };
+          }
+          let settings_type = match d.name {
+              _ => {
+                  ${let [] = args.entries((settings = $ty:path)) { std::string::String }}
+                  ${let [settings] = args.entries((settings = $ty:path)) { ${settings.ty} }}
+              };
+          }
+          let queue_size = match d.name {
+              _ => {
+                  ${let [] = args.entries((queue_size = $size:literal)) { 2048 }}
+                  ${let [queue] = args.entries((queue_size = $size:literal)) { ${queue.size} }}
+              };
+          }
+          {
+              ${d.outer_attrs}
+              ${d.vis} struct ${d.name}<M>
+              where M: ${bounds},
+              {
+                  proc: std::sync::Arc<prosa::core::proc::ProcParam<M>>,
+                  service: std::sync::Arc<prosa::core::service::ServiceTable<M>>,
+                  internal_rx_queue: tokio::sync::mpsc::Receiver<prosa::core::msg::InternalMsg<M>>,
+                  ${let [settings] = args.entries((settings = $ty:path)) {
+                      #[doc = "Settings of the processor"]
+                      pub settings: ${settings.ty},
+                  }}
+              }
+
+              impl<M> prosa::core::proc::ProcBusParam for ${d.name}<M>
+              where M: ${bounds},
+              {
+                  fn get_proc_id(&self) -> u32 { self.proc.get_proc_id() }
+                  fn name(&self) -> &std::primitive::str { self.proc.name() }
+              }
+
+              impl<M> prosa::core::proc::ProcConfig<M> for ${d.name}<M>
+              where M: ${bounds},
+              {
+                  type Settings = ${settings_type};
+
+                  fn create(
+                      proc_id: u32,
+                      proc_name: String,
+                      main: prosa::core::main::Main<M>,
+                      settings: Self::Settings,
+                  ) -> Self {
+                      let (internal_tx_queue, internal_rx_queue) = tokio::sync::mpsc::channel(${queue_size});
+                      let proc = std::sync::Arc::new(prosa::core::proc::ProcParam::new(
+                          proc_id, proc_name, internal_tx_queue, main,
+                      ));
+                      Self {
+                          proc,
+                          service: std::default::Default::default(),
+                          internal_rx_queue,
+                          ${let [_] = args.entries((settings = $ty:path)) { settings, }}
+                      }
+                  }
+
+                  fn get_proc_param(&self) -> &prosa::core::proc::ProcParam<M> { &self.proc }
+              }
+
+              impl<M> prosa::core::proc::ProcEpilogue for ${d.name}<M>
+              where M: ${bounds},
+              {
+                  fn get_proc_restart_delay(&self) -> (std::time::Duration, u32) {
+                      ${let [] = args.entries((settings = $ty:path)) {
+                          (std::time::Duration::from_millis(50), 300)
+                      }}
+                      ${let [_] = args.entries((settings = $ty:path)) {
+                          prosa::core::proc::ProcSettings::get_proc_restart_delay(&self.settings)
+                      }}
+                  }
+
+                  async fn remove_proc(
+                      &self,
+                      err: std::option::Option<Box<dyn prosa::core::error::ProcError + std::marker::Send + std::marker::Sync>>,
+                  ) -> std::result::Result<(), prosa::core::error::BusError> {
+                      self.proc.remove_proc(err).await
+                  }
+
+                  fn is_stopping(&self) -> bool {
+                      self.proc.is_stopping()
+                  }
+              }
+          }}
+    } reads {
+        ${for opt in args.entries((settings = $ty:path)) { ty(${opt.ty}); }}
+    };
+}

@@ -1,0 +1,110 @@
+macro_rules! FieldData {
+    derive() ($d:named_struct) => {
+        impl ::field_core::FieldData for ${d.name} {
+            fn as_any(&self) -> &dyn ::std::any::Any { self }
+            fn as_any_mut(&mut self) -> &mut dyn ::std::any::Any { self }
+
+            fn len(&self) -> usize {
+                let lengths = [${for field in d.fields sep(,) { self.${field.name}.len() }}];
+                lengths.first().copied().unwrap_or(0)
+            }
+
+            fn resize(&mut self, n: usize) {
+                ${for field in d.fields
+                  let inner = match field.ty.last_segment {
+                      (Vec<$value:ty>) => { $value };
+                      _ => {};
+                  }
+                  {
+                      self.${field.name}.resize(n, <$inner as ::field_core::Component>::zero());
+                  }}
+            }
+
+            ${when any { for field in d.fields let [_] = field.attrs(forward) } {
+                fn forward_size(&self) -> usize {
+                    0 ${for field in d.fields let [_] = field.attrs(forward)
+                          let inner = match field.ty.last_segment {
+                              (Vec<$value:ty>) => { $value };
+                              _ => {};
+                          }
+                          { + <$inner as ::field_core::Component>::WIDTH }
+                    }
+                }
+
+                fn pack_forward(&self, c: usize, buf: &mut Vec<f64>) {
+                    ${for field in d.fields let [_] = field.attrs(forward)
+                      let inner = match field.ty.last_segment {
+                              (Vec<$value:ty>) => { $value };
+                              _ => {};
+                          }
+                      { <$inner as ::field_core::Component>::write(&self.${field.name}[c], buf); }
+                    }
+                }
+
+                fn unpack_forward(&mut self, c: usize, buf: &[f64]) -> usize {
+                    let mut off = 0usize;
+                    ${for field in d.fields let [_] = field.attrs(forward)
+                      let inner = match field.ty.last_segment {
+                              (Vec<$value:ty>) => { $value };
+                              _ => {};
+                          }
+                      {
+                          self.${field.name}[c] = <$inner as ::field_core::Component>::read(&buf[off..]);
+                          off += <$inner as ::field_core::Component>::WIDTH;
+                      }
+                    }
+                    off
+                }
+            }}
+
+            ${when any { for field in d.fields let [_] = field.attrs(reverse) } {
+                fn reverse_size(&self) -> usize {
+                    0 ${for field in d.fields let [_] = field.attrs(reverse)
+                          let inner = match field.ty.last_segment {
+                              (Vec<$value:ty>) => { $value };
+                              _ => {};
+                          }
+                          { + <$inner as ::field_core::Component>::WIDTH }
+                    }
+                }
+
+                fn pack_reverse(&self, c: usize, buf: &mut Vec<f64>) {
+                    ${for field in d.fields let [_] = field.attrs(reverse)
+                      let inner = match field.ty.last_segment {
+                              (Vec<$value:ty>) => { $value };
+                              _ => {};
+                          }
+                      { <$inner as ::field_core::Component>::write(&self.${field.name}[c], buf); }
+                    }
+                }
+
+                fn unpack_reverse_add(&mut self, c: usize, buf: &[f64]) -> usize {
+                    let mut off = 0usize;
+                    ${for field in d.fields let [_] = field.attrs(reverse)
+                      let inner = match field.ty.last_segment {
+                              (Vec<$value:ty>) => { $value };
+                              _ => {};
+                          }
+                      {
+                          <$inner as ::field_core::Component>::add_from(&mut self.${field.name}[c], &buf[off..]);
+                          off += <$inner as ::field_core::Component>::WIDTH;
+                      }
+                    }
+                    off
+                }
+            }}
+
+            ${when any { for field in d.fields let [_] = field.attrs(zero) } {
+                fn zero_cell(&mut self, c: usize) {
+                    ${for field in d.fields let [_] = field.attrs(zero)
+                      let inner = match field.ty.last_segment {
+                          (Vec<$value:ty>) => { $value };
+                          _ => {};
+                      }
+                      { self.${field.name}[c] = <$inner as ::field_core::Component>::zero(); }
+                    }
+                }
+            }}
+        }
+    };
+}

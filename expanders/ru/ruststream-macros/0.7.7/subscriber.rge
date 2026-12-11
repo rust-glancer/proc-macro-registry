@@ -1,0 +1,36 @@
+macro_rules! subscriber {
+    attr($topic:literal) ($(#[$attr:meta])* $vis:vis async fn $name:ident($message:ident: &$input:path $(,)?) -> $output:ty $body:block) => {
+        #[derive(Clone, Copy)]
+        #[allow(non_camel_case_types)]
+        $vis struct $name;
+
+        impl<S: ::core::marker::Send + ::core::marker::Sync>
+            ::ruststream::runtime::Handle<$input, (), (), (), S> for $name
+        {
+            async fn handle(
+                &self,
+                $message: &$input,
+                _outputs: &(),
+                _context: &mut ::ruststream::runtime::Context<'_, (), S>,
+            ) -> ::core::result::Result<(), ::ruststream::runtime::HandlerOutcome> {
+                let outcome: $output = (async move $body).await;
+                ::core::result::Result::Err(::ruststream::runtime::IntoOutcome::into_outcome(outcome))
+            }
+        }
+
+        impl ::ruststream::runtime::Declared for $name {
+            type Form = <<$input as ::ruststream::runtime::Input>::Axis as ::ruststream::runtime::Axis>::EagerForm;
+            type Settings = ::ruststream::runtime::SubscriberBuilder<
+                ::ruststream::runtime::Sealed<
+                    ::ruststream::runtime::HandleValue<
+                        <$input as ::ruststream::runtime::Input>::Axis, (), (), (), Self, ::ruststream::runtime::Probed,
+                    >,
+                >,
+                ::ruststream::Name,
+                (::ruststream::runtime::Open, ::ruststream::runtime::Open, ::ruststream::runtime::Open, ::ruststream::runtime::Open),
+            >;
+
+            fn declare(self) -> Self::Settings { unimplemented!() }
+        }
+    } reads { note($topic, subscriber_topic); };
+}

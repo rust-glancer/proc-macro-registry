@@ -1,0 +1,48 @@
+version = "0.1.1"
+
+[[case]]
+export = "SerializeSmbStruct"
+name = "ordinary fields are written in source order"
+input = "pub struct Header { code: u16, flags: u8 }"
+contains = ["impl::serde::SerializeforHeader", "serializer.serialize_struct(stringify!(Header),count)", "serialize_field(&mutstate,stringify!(code),&self.code)?;::serde::ser::SerializeStruct::serialize_field(&mutstate,stringify!(flags),&self.flags)?"]
+
+[[case]]
+export = "SerializeSmbStruct"
+name = "an offset expression is read while explicit padding stays opaque"
+input = "#[smb(next_entry_offset = NEXT)] struct Header { #[smb(pad = 4)] code: u16 }"
+contains = ["impl::serde::SerializeforHeader"]
+excludes = ["serialize_field"]
+reads = ["expr NEXT"]
+notes = ["offset next_entry_offset", "pad pad"]
+
+[[case]]
+export = "DeserializeSmbStruct"
+name = "the visitor reads the declared field types and constructs the original struct"
+input = "struct Header { code: u16, flags: u8 }"
+contains = ["impl<'de>::serde::Deserialize<'de>forHeader", "fnvisit_seq<V>", "letcode:u16=seq.next_element()?", "letflags:u8=seq.next_element()?", "Ok(Header{code,flags,})"]
+
+[[case]]
+export = "SerializeSmbEnum"
+name = "tagged enum options expose the offset and reserved type"
+input = '#[smb(offset = 4)] enum Item { #[smb(tag = "Current", size = 2)] Current(u16), #[smb(tag = "Reserved", size = 8, reserved_value = "wire::Slot", offset = BASE)] Reserved }'
+contains = ["impl::serde::SerializeforItem", "serialize_struct(stringify!(Item),7)"]
+reads = ['type_path "wire::Slot"', "expr BASE"]
+notes = ["tag tag", "size size", "tag tag", "size size", "reserved reserved_value", "offset offset"]
+
+[[case]]
+export = "DeserializeSmbEnum"
+name = "enum deserialization uses the seven fixed SMB fields"
+input = 'enum Item { #[smb(tag = "Empty", size = "0")] Empty }'
+contains = ["impl<'de>::serde::Deserialize<'de>forItem", '"name$offset","name$count","reserved","data_offset","data_count","name","data"']
+
+[[case]]
+export = "DeserializeSmbEnum"
+name = "missing size prevents the enum derive"
+input = 'enum Item { #[smb(tag = "Empty")] Empty }'
+excludes = ["impl"]
+
+[[case]]
+export = "SerializeSmbStruct"
+name = "tuple fields have no supported struct serializer"
+input = "struct Pair(u32, u32);"
+excludes = ["impl"]

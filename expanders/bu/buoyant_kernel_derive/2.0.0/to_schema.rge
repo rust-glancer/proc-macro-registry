@@ -1,0 +1,52 @@
+macro_rules! ToSchema {
+    derive() ($d:named_struct) => {
+        ${let plain = match d.impl_generics { () => { supported }; _ => {}; }
+          let [_] = plain.entries((supported))
+          when none {
+              for field in d.fields
+              let [] = field.attrs(skip_schema)
+              for attr in field.attrs(nested_field_id)
+          }
+          {
+              #[automatically_derived]
+              impl delta_kernel::schema::ToSchema for ${d.name} {
+                  fn to_schema() -> delta_kernel::schema::StructType {
+                      use delta_kernel::schema::derive_macro_utils::{
+                          GetStructField as _, GetNullableContainerStructField as _,
+                      };
+                      let field_name = |name: &str| {
+                          let mut uppercase = false;
+                          name.chars().filter_map(|c| {
+                              if c == '_' {
+                                  uppercase = true;
+                                  None
+                              } else if ::core::mem::take(&mut uppercase) {
+                                  Some(c.to_ascii_uppercase())
+                              } else {
+                                  Some(c)
+                              }
+                          }).collect::<::std::string::String>()
+                      };
+                      delta_kernel::schema::StructType::new_unchecked([
+                          ${for field in d.fields let [] = field.attrs(skip_schema) {
+                              ${let [] = field.attrs(allow_null_container_values) {
+                                  <${field.ty}>::get_struct_field(field_name(stringify!(${field.name})))
+                              }}
+                              ${let [_] = field.attrs(allow_null_container_values) {
+                                  <${field.ty}>::get_nullable_container_struct_field(field_name(stringify!(${field.name})))
+                              }}
+                              ${let [attr] = field.attrs(#[field_id = $id:literal]) {
+                                  .add_metadata([(delta_kernel::schema::ColumnMetadataKey::ParquetFieldId.as_ref(), ${attr.id} as i64)])
+                              }},
+                          }}
+                      ])
+                  }
+              }
+          }}
+    } reads {
+        ${for field in d.fields for attr in field.attrs(#[ $key:ident ])
+          let selected = match attr.key { (skip_schema) => { yes }; _ => {}; }
+          let [_] = selected.entries((yes))
+          { note(${attr.key}, skip_schema); }}
+    };
+}

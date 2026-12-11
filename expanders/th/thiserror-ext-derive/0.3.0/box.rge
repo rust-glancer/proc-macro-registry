@@ -1,0 +1,48 @@
+macro_rules! Box {
+    derive() ($d:struct_or_enum) => {
+        ${let params = match d.impl_generics { () => { plain }; _ => {}; }
+          let [_] = params.entries((plain))
+          let [wrapper] = d.options(thiserror_ext, newtype, (name = $name:ident))
+          let storage = match d {
+              _ => {
+                  ${let [] = d.options(thiserror_ext, newtype, (backtrace)) { NoExtraBacktrace }}
+                  ${when any { for _ in d.options(thiserror_ext, newtype, (backtrace)) } { MaybeBacktrace }}
+              };
+          } {
+            #[derive(::thiserror_ext::__private::thiserror::Error)]
+            #[error(transparent)]
+            ${d.vis} struct ${wrapper.name}(
+                #[from]
+                ::thiserror_ext::__private::ErrorBox<${d.name}, ::thiserror_ext::__private::$storage>,
+            );
+
+            impl<E> ::std::convert::From<E> for ${wrapper.name}
+            where
+                E: ::std::convert::Into<${d.name}>,
+            {
+                fn from(error: E) -> Self {
+                    Self(::thiserror_ext::__private::ErrorBox::new(error.into()))
+                }
+            }
+
+            impl ::std::fmt::Debug for ${wrapper.name} {
+                fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+                    ::std::fmt::Debug::fmt(&self.0, f)
+                }
+            }
+
+            impl ${wrapper.name} {
+                ${d.vis} fn inner(&self) -> &${d.name} { self.0.inner() }
+                ${d.vis} fn into_inner(self) -> ${d.name} { self.0.into_inner() }
+            }
+        }}
+    } reads {
+        ${for a in d.attrs(#[thiserror_ext($($items:tt)*)])
+          for group in a.items.entries((newtype($($options:tt)*)))
+          for opt in group.options.entries((name = $name:ident), (backtrace))
+          let help = match opt.head {
+              (name) => { note(${opt.head}, name); };
+              _ => { note(${opt.head}, backtrace); };
+          } { $help }}
+    };
+}

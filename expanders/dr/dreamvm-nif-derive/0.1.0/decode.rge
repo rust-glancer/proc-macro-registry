@@ -1,0 +1,40 @@
+macro_rules! Decode {
+    derive() ($s:unit_struct) => {
+        ${let [tag] = s.options(term, (tag = $tag:literal))
+          let shape = match s.impl_generics { () => { yes }; _ => {}; }
+          let [_] = shape.entries((yes)) {
+            impl<'dec> ::dreamvm_nif::__private::BeamDecode<'dec> for ${s.name} {
+                fn decode_beam<'turn>(
+                    decoder: &::dreamvm_nif::__private::TurnDecoder<'dec, 'turn>,
+                    word: ::dreamvm_nif::__private::BrandWord<'turn>,
+                ) -> Result<Self, ::dreamvm_nif::__private::CoreDecodeError> {
+                    if decoder.read().tuple_arity(word) != Some(1) {
+                        return Err(::dreamvm_nif::__private::CoreDecodeError::WrongType {
+                            expected: "tagged tuple",
+                            actual: "mismatched arity or non-tuple",
+                        });
+                    }
+                    static TAG: ::dreamvm_nif::__private::CachedAtomKey = ::dreamvm_nif::__private::CachedAtomKey::new(${tag.tag});
+                    let tag_word = decoder.read().tuple_element_1based(word, 1)
+                        .ok_or(::dreamvm_nif::__private::CoreDecodeError::WrongType {
+                            expected: "tuple element",
+                            actual: "truncated tuple",
+                        })?;
+                    let Some(atom) = tag_word.as_atom() else {
+                        return Err(::dreamvm_nif::__private::CoreDecodeError::WrongType {
+                            expected: "atom tuple tag",
+                            actual: "non-atom tuple tag",
+                        });
+                    };
+                    if TAG.lookup_existing(decoder.atoms(), decoder.vm_atom_domain()) != Some(atom) {
+                        return Err(::dreamvm_nif::__private::CoreDecodeError::WrongType {
+                            expected: concat!("tuple tagged ", ${tag.tag}),
+                            actual: "different tuple tag",
+                        });
+                    }
+                    Ok(Self)
+                }
+            }
+        }}
+    };
+}

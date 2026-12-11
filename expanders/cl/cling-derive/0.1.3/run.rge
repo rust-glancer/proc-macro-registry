@@ -1,0 +1,173 @@
+macro_rules! Run {
+    derive() ($d:named_struct) => {
+        ${let recognized = match d.type_generics { () => { plain }; _ => {}; }
+          let [allowed] = recognized.entries((plain))
+          let inputs = match d.name {
+              _ => {
+                  ${for attr in d.attrs(#[cling($($args:tt)*)])
+                    for option in attr.args.entries((run = $handler:path), (run = $handler:literal)) { handled, }}
+                  ${for field in d.fields
+                    for opt in field.options(command, (subcommand)) { handled, }}
+                  ${for field in d.fields
+                    for opt in field.options(clap, (subcommand)) { handled, }}
+              };
+          }
+          when any { for item in inputs.entries((handled)) }
+          {
+            impl ::cling::prelude::Run for ${d.name} {
+                fn call<'a>(
+                    &'a self,
+                    args: &'a mut cling::_private::CollectedArgs,
+                ) -> ::std::pin::Pin<Box<dyn ::std::future::Future<Output = Result<(), cling::prelude::CliError>> + Send + 'a>> {
+                    use cling::_private::*;
+
+                    Box::pin(async move {
+                        if self.as_collectable().can_collect() {
+                            args.insert(self.clone(), false);
+                        }
+                        ${for field in d.fields
+                          when none { for opt in field.options(command, (subcommand)) }
+                          when none { for opt in field.options(clap, (subcommand)) }
+                          when none { for opt in field.options(cling, (skip $(= true)?)) } {
+                              ${when any { for opt in field.options(cling, (collect $(= true)?)) } {
+                                  args.insert(::cling::prelude::Collected(self.${field.name}.clone()), false);
+                              }}
+                              ${when none { for opt in field.options(cling, (collect $(= true)?)) } {
+                                  if (&self.${field.name}).as_collectable().can_collect() {
+                                      args.insert(self.${field.name}.clone(), false);
+                                  }
+                              }}
+                          }}
+                        ${for attr in d.attrs(#[cling($($args:tt)*)])
+                          for option in attr.args.entries((run = $handler:path)) {
+                              let effect = cling::_private::Handler::call(${option.handler}, args)?.into_effect().await?;
+                              effect.apply_effect(args);
+                          }}
+                        ${for field in d.fields {
+                            ${when any { for opt in field.options(command, (subcommand)) } {
+                                <dyn ::cling::prelude::Run>::call(&self.${field.name}, args).await?;
+                            }}
+                            ${when any { for opt in field.options(clap, (subcommand)) } {
+                                <dyn ::cling::prelude::Run>::call(&self.${field.name}, args).await?;
+                            }}
+                        }}
+                        Ok(())
+                    })
+                }
+            }
+            ::cling::_private::static_assertions::assert_impl_all!(${d.name}: Clone);
+        }}
+    } reads {
+        ${for attr in d.attrs(#[cling($($args:tt)*)]) {
+            ${for option in attr.args.entries((run = $handler:path)) { note(${option.head}, run); }}
+            ${for option in attr.args.entries((run = $handler:literal)) {
+                note(${option.head}, run);
+                path_in_string(${option.handler}, value);
+            }}
+        }}
+        ${for field in d.fields
+          for attr in field.attrs(#[cling($($args:tt)*)])
+          for option in attr.args.entries((skip), (skip = $flag:literal), (collect), (collect = $flag:literal))
+          let marker = match option.head {
+              (skip) => { note(${option.head}, skip); };
+              (collect) => { note(${option.head}, collect); };
+              _ => {};
+          } { $marker }}
+        ${for field in d.fields
+          for attr in field.attrs(#[$name:ident($($args:tt)*)])
+          let clap = match attr.name {
+              (clap) => { clap };
+              (command) => { clap };
+              _ => {};
+          }
+          let [accepted] = clap.entries((clap))
+          for option in attr.args.entries((subcommand)) { note(${option.head}, subcommand); }}
+    };
+
+    derive() ($d:unit_struct) => {
+        ${let recognized = match d.type_generics { () => { plain }; _ => {}; }
+          let [allowed] = recognized.entries((plain))
+          when any {
+              for attr in d.attrs(#[cling($($args:tt)*)])
+              for option in attr.args.entries((run = $handler:path), (run = $handler:literal))
+          }
+          {
+            impl ::cling::prelude::Run for ${d.name} {
+                fn call<'a>(
+                    &'a self,
+                    args: &'a mut cling::_private::CollectedArgs,
+                ) -> ::std::pin::Pin<Box<dyn ::std::future::Future<Output = Result<(), cling::prelude::CliError>> + Send + 'a>> {
+                    use cling::_private::*;
+
+                    Box::pin(async move {
+                        if self.as_collectable().can_collect() {
+                            args.insert(self.clone(), false);
+                        }
+                        ${for attr in d.attrs(#[cling($($args:tt)*)])
+                          for option in attr.args.entries((run = $handler:path)) {
+                              let effect = cling::_private::Handler::call(${option.handler}, args)?.into_effect().await?;
+                              effect.apply_effect(args);
+                          }}
+                        Ok(())
+                    })
+                }
+            }
+            ::cling::_private::static_assertions::assert_impl_all!(${d.name}: Clone);
+        }}
+    } reads {
+        ${for attr in d.attrs(#[cling($($args:tt)*)]) {
+            ${for option in attr.args.entries((run = $handler:path)) { note(${option.head}, run); }}
+            ${for option in attr.args.entries((run = $handler:literal)) {
+                note(${option.head}, run);
+                path_in_string(${option.handler}, value);
+            }}
+        }}
+    };
+
+    derive() ($d:enum_item) => {
+        ${let recognized = match d.type_generics { () => { plain }; _ => {}; }
+          let [allowed] = recognized.entries((plain))
+          {
+            impl ::cling::prelude::Run for ${d.name} {
+                fn call<'a>(
+                    &'a self,
+                    args: &'a mut cling::_private::CollectedArgs,
+                ) -> ::std::pin::Pin<Box<dyn ::std::future::Future<Output = Result<(), cling::prelude::CliError>> + Send + 'a>> {
+                    use cling::_private::*;
+
+                    Box::pin(async move {
+                        match self {
+                            ${for variant in d.variants {
+                                ${let [_] = variant.fields {
+                                    Self::${variant.name}(sub) => {
+                                        <dyn ::cling::prelude::Run>::call(sub, args).await?;
+                                    },
+                                }}
+                                ${let [] = variant.fields {
+                                    Self::${variant.name} => {
+                                        ${for attr in variant.attrs(#[cling($($args:tt)*)])
+                                          for option in attr.args.entries((run = $handler:path)) {
+                                              let effect = cling::_private::Handler::call(${option.handler}, args)?.into_effect().await?;
+                                              effect.apply_effect(args);
+                                          }}
+                                    },
+                                }}
+                            }}
+                        }
+                        Ok(())
+                    })
+                }
+            }
+            ::cling::_private::static_assertions::assert_impl_all!(${d.name}: Clone);
+        }}
+    } reads {
+        ${for variant in d.variants
+          for attr in variant.attrs(#[cling($($args:tt)*)]) {
+              ${for option in attr.args.entries((run = $handler:path)) { note(${option.head}, run); }}
+              ${for option in attr.args.entries((run = $handler:literal)) {
+                  note(${option.head}, run);
+                  path_in_string(${option.handler}, value);
+              }}
+          }}
+    };
+}

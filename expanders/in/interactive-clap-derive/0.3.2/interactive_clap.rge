@@ -1,0 +1,202 @@
+macro_rules! InteractiveClap {
+    derive() ($d:named_struct) => {
+        ${let supported = match d.impl_generics { () => { yes }; _ => {}; }
+          let [_] = supported.entries((yes))
+          let cli = match d.name { _ => { ${concat(Cli, ${d.name})} }; }
+          let scope = match d.name { _ => { ${concat(InteractiveClapContextScopeFor, ${d.name})} }; }
+          {
+              #[derive(Debug, Default, Clone, ::clap::Parser, ::interactive_clap::ToCliArgs)]
+              pub struct $cli {
+                  ${for field in d.fields
+                    let [] = field.options(interactive_clap, (skip))
+                    let [] = field.options(interactive_clap, (named_arg))
+                    let ty = match field.ty {
+                        (bool) => { bool };
+                        (Option<$inner:ty>) => { Option<<$inner as ::interactive_clap::ToCli>::CliVariant> };
+                        _ => { Option<<${field.ty} as ::interactive_clap::ToCli>::CliVariant> };
+                    }
+                    {
+                        ${for option in field.options(interactive_clap, (long = $name:literal))
+                          { #[clap(long = ${option.name})] }}
+                        ${for option in field.options(interactive_clap, (long)) { #[clap(long)] }}
+                        ${for option in field.options(interactive_clap, (subcommand)) { #[clap(subcommand)] }}
+                        ${for option in field.options(interactive_clap, (value_enum)) { #[clap(value_enum)] }}
+                        ${for option in field.options(interactive_clap, (flatten)) { #[clap(flatten)] }}
+                        ${for option in field.options(interactive_clap, (subargs)) { #[clap(flatten)] }}
+                        ${let [_] = field.options(interactive_clap, (long_vec_multiple_opt)) { #[clap(long)] }}
+                        pub ${field.name}: ${let [_] = field.options(interactive_clap, (long_vec_multiple_opt)) { ${field.ty} }}
+                            ${let [] = field.options(interactive_clap, (long_vec_multiple_opt)) { $ty }},
+                    }}
+              }
+
+              pub struct $scope {
+                  ${for field in d.fields
+                    let [] = field.options(interactive_clap, (subcommand))
+                    let [] = field.options(interactive_clap, (subargs))
+                    { pub ${field.name}: ${field.ty}, }}
+              }
+
+              impl ::interactive_clap::ToCli for ${d.name} {
+                  type CliVariant = $cli;
+              }
+
+              impl ::interactive_clap::ToInteractiveClapContextScope for ${d.name} {
+                  type InteractiveClapContextScope = $scope;
+              }
+
+              impl ::core::convert::From<${d.name}> for $cli {
+                  fn from(_: ${d.name}) -> Self { unimplemented!() }
+              }
+
+              impl ${d.name} {
+                  pub fn try_parse() -> ::core::result::Result<$cli, ::clap::Error> { unimplemented!() }
+
+                  pub fn parse() -> $cli { unimplemented!() }
+
+                  pub fn try_parse_from<I, T>(_: I) -> ::core::result::Result<$cli, ::clap::Error>
+                  where
+                      I: ::std::iter::IntoIterator<Item = T>,
+                      T: ::std::convert::Into<::std::ffi::OsString> + Clone,
+                  {
+                      unimplemented!()
+                  }
+              }
+
+              ${let [] = d.options(interactive_clap, (skip_default_from_cli))
+                let context = match d.name {
+                    _ => {
+                        ${let [option] = d.options(interactive_clap, (context = $ty:ty)) { ${option.ty} }}
+                        ${let [] = d.options(interactive_clap, (context = $ty:ty))
+                          let [option] = d.options(interactive_clap, (input_context = $ty:ty))
+                          { ${option.ty} }}
+                        ${let [] = d.options(interactive_clap, (context = $ty:ty))
+                          let [] = d.options(interactive_clap, (input_context = $ty:ty))
+                          { () }}
+                    };
+                }
+                let [_] = context.entries(($ctx:ty))
+                {
+                    impl ::interactive_clap::FromCli for ${d.name} {
+                        type FromCliContext = $context;
+                        type FromCliError = ::color_eyre::eyre::Error;
+
+                        fn from_cli(_: Option<$cli>, _: Self::FromCliContext)
+                            -> ::interactive_clap::ResultFromCli<$cli, Self::FromCliError>
+                        {
+                            unimplemented!()
+                        }
+                    }
+                }}
+          }}
+    } reads {
+        ${for attr in d.attrs(#[interactive_clap($($args:tt)*)])
+          for option in attr.args.entries((context = $ctx:ty), (input_context = $ctx:ty),
+                                          (output_context = $ctx:ty), (skip_default_from_cli))
+          let read = match option.head {
+              (context) => { note(${option.head}, context); ty(${option.ctx}); };
+              (input_context) => { note(${option.head}, context); ty(${option.ctx}); };
+              (output_context) => { note(${option.head}, output_context); ty(${option.ctx}); };
+              (skip_default_from_cli) => { note(${option.head}, skip_default_from_cli); };
+              _ => {};
+          } { $read }}
+        ${for field in d.fields
+          for attr in field.attrs(#[interactive_clap($($args:tt)*)])
+          for option in attr.args.entries((long $(= $name:literal)?), (subcommand), (named_arg),
+                                          (long_vec_multiple_opt), (skip), (skip_interactive_input))
+          let read = match option.head {
+              (long) => { note(${option.head}, long); };
+              (subcommand) => { note(${option.head}, subcommand); };
+              (named_arg) => { note(${option.head}, named_arg); };
+              (long_vec_multiple_opt) => { note(${option.head}, long_vec); };
+              (skip) => { note(${option.head}, skip); };
+              (skip_interactive_input) => { note(${option.head}, skip_interactive_input); };
+              _ => {};
+          } { $read }}
+    };
+
+    derive() ($d:enum_item) => {
+        ${let supported = match d.impl_generics { () => { yes }; _ => {}; }
+          let [_] = supported.entries((yes))
+          let cli = match d.name { _ => { ${concat(Cli, ${d.name})} }; }
+          let scope = match d.name { _ => { ${concat(InteractiveClapContextScopeFor, ${d.name})} }; }
+          {
+              #[derive(Debug, Clone, ::clap::Parser, ::interactive_clap::ToCliArgs)]
+              pub enum $cli {
+                  ${for variant in d.variants
+                    let payload = match variant {
+                        ($(#[$attr:meta])* $name:ident ($ty:ty $(,)?)) => { (<$ty as ::interactive_clap::ToCli>::CliVariant) };
+                        ($(#[$attr:meta])* $name:ident $(= $disc:expr)?) => {};
+                        _ => { unsupported };
+                    }
+                    let valid = match payload { (unsupported) => {}; _ => { yes }; }
+                    let [_] = valid.entries((yes))
+                    { ${variant.name}$payload, }}
+              }
+
+              pub type $scope = ${concat(${d.name}, Discriminants)};
+
+              impl ::interactive_clap::ToCli for ${d.name} {
+                  type CliVariant = $cli;
+              }
+
+              impl ::interactive_clap::ToInteractiveClapContextScope for ${d.name} {
+                  type InteractiveClapContextScope = $scope;
+              }
+
+              impl ::core::convert::From<${d.name}> for $cli {
+                  fn from(_: ${d.name}) -> Self { unimplemented!() }
+              }
+
+              impl ${d.name} {
+                  pub fn try_parse() -> ::core::result::Result<$cli, ::clap::Error> { unimplemented!() }
+
+                  pub fn parse() -> $cli { unimplemented!() }
+
+                  pub fn try_parse_from<I, T>(_: I) -> ::core::result::Result<$cli, ::clap::Error>
+                  where
+                      I: ::std::iter::IntoIterator<Item = T>,
+                      T: ::std::convert::Into<::std::ffi::OsString> + Clone,
+                  {
+                      unimplemented!()
+                  }
+              }
+
+              ${let [] = d.options(interactive_clap, (skip_default_from_cli))
+                let context = match d.name {
+                    _ => {
+                        ${let [option] = d.options(interactive_clap, (context = $ty:ty)) { ${option.ty} }}
+                        ${let [] = d.options(interactive_clap, (context = $ty:ty))
+                          let [option] = d.options(interactive_clap, (input_context = $ty:ty))
+                          { ${option.ty} }}
+                        ${let [] = d.options(interactive_clap, (context = $ty:ty))
+                          let [] = d.options(interactive_clap, (input_context = $ty:ty))
+                          { () }}
+                    };
+                }
+                let [_] = context.entries(($ctx:ty))
+                {
+                    impl ::interactive_clap::FromCli for ${d.name} {
+                        type FromCliContext = $context;
+                        type FromCliError = ::color_eyre::eyre::Error;
+
+                        fn from_cli(_: Option<$cli>, _: Self::FromCliContext)
+                            -> ::interactive_clap::ResultFromCli<$cli, Self::FromCliError>
+                        {
+                            unimplemented!()
+                        }
+                    }
+                }}
+          }}
+    } reads {
+        ${for attr in d.attrs(#[interactive_clap($($args:tt)*)])
+          for option in attr.args.entries((context = $ctx:ty), (input_context = $ctx:ty),
+                                          (output_context = $ctx:ty), (skip_default_from_cli))
+          let read = match option.head {
+              (context) => { note(${option.head}, context); ty(${option.ctx}); };
+              (input_context) => { note(${option.head}, context); ty(${option.ctx}); };
+              (output_context) => { note(${option.head}, output_context); ty(${option.ctx}); };
+              (skip_default_from_cli) => { note(${option.head}, skip_default_from_cli); };
+              _ => {};
+          } { $read }}
+    };
+}

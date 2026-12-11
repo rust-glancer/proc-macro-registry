@@ -1,0 +1,66 @@
+macro_rules! WrapperApi {
+    derive() ($s:named_struct) => {
+        impl ${s.impl_generics} WrapperApi for ${s.name}${s.type_generics}
+            ${s.where_clause}
+        {
+            unsafe fn load(lib: &::dlopen::raw::Library) -> ::std::result::Result<Self, ::dlopen::Error> {
+                loop {}
+            }
+        }
+
+        impl ${s.impl_generics} ${s.name}${s.type_generics} ${s.where_clause} {
+            ${for field in s.fields {
+                ${let method = match field.ty {
+                    (& $($lifetime:lifetime)? mut $ty:ty) => {
+                        pub fn ${field.name}(&self) -> &$ty { self.${field.name} }
+
+                        pub fn ${concat(${field.name}, _mut)}(&mut self) -> &mut $ty {
+                            self.${field.name}
+                        }
+                    };
+                    (& $($lifetime:lifetime)? $ty:ty) => {
+                        pub fn ${field.name}(&self) -> &$ty { self.${field.name} }
+                    };
+                    _ => {
+                        ${let safety = match field.ty {
+                            (unsafe $($signature:tt)*) => { unsafe };
+                            _ => {};
+                        }
+                        let bare_fn = match field.ty {
+                            (unsafe extern $abi:literal $($signature:tt)*) => { $signature };
+                            (extern $abi:literal $($signature:tt)*) => { $signature };
+                            (unsafe $($signature:tt)*) => { $signature };
+                            _ => { ${field.ty} };
+                        }
+                        let forwarding = match bare_fn {
+                            (fn ($($arguments:tt)*) $($output:tt)*) => {
+                                ${let method = match arguments {
+                                    ($($arg:ident : $ty:ty),* $(,)?) => {
+                                        pub $safety fn ${field.name}(&self, $arguments) $output {
+                                            loop {}
+                                        }
+                                    };
+                                    _ => {};
+                                } { $method }}
+                            };
+                            _ => {};
+                        } { $forwarding }}
+                    };
+                } { $method }}
+            }}
+        }
+    } reads {
+        ${for field in s.fields
+          for attr in field.attrs(#[$key:ident = $value:literal])
+          let help = match attr.key {
+              (dlopen_name) => { note(${attr.key}, dlopen_name); };
+              _ => {};
+          } { $help }}
+        ${for field in s.fields
+          for attr in field.attrs(#[$key:ident])
+          let help = match attr.key {
+              (dlopen_allow_null) => { note(${attr.key}, dlopen_allow_null); };
+              _ => {};
+          } { $help }}
+    };
+}

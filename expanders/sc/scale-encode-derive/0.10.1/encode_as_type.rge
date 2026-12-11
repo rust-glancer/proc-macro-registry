@@ -1,0 +1,66 @@
+macro_rules! EncodeAsType {
+    derive() ($s:struct_or_enum) => {
+        ${let [] = s.options(encode_as_type, (crate_path = $path:literal))
+          when none {
+              for opt in s.options(encode_as_type, (trait_bounds = $bounds:literal))
+              let nonempty = match opt.bounds { ("") => {}; _ => { invalid }; }
+              let [_] = nonempty.entries((invalid))
+          }
+          let defaults = match s.impl_generics {
+              () => { (()) };
+              (<$life:lifetime>) => { (()) };
+              (<const $size:ident : $ty:ty>) => { (()) };
+              (<$ty:ident>) => { (($ty: ::scale_encode::EncodeAsType,)) };
+              (<$ty:ident : $bound:path>) => { (($ty: ::scale_encode::EncodeAsType,)) };
+              (<$life:lifetime, $ty:ident>) => { (($ty: ::scale_encode::EncodeAsType,)) };
+              (<$first:ident, $second:ident>) => { (($first: ::scale_encode::EncodeAsType, $second: ::scale_encode::EncodeAsType,)) };
+              _ => {};
+          }
+          let bounds = match s.name {
+              _ => {
+                  ${for source in defaults.entries(((($($bounds:tt)*))))
+                    let [] = s.options(encode_as_type, (trait_bounds = "")) { (${source.bounds}) }}
+                  ${let [_] = s.options(encode_as_type, (trait_bounds = "")) { () }}
+              };
+          }
+          let [source] = bounds.entries((($($bounds:tt)*)))
+          let existing = match s.where_clause { (where $($predicates:tt)+) => { $predicates }; _ => {}; }
+          let constraints = match source.bounds {
+              () => { ${s.where_clause} };
+              _ => { where ${source.bounds} $existing };
+          }
+          let structure = match s {
+              ($(#[$($attrs:tt)*])* $vis:vis struct $name:ident $($rest:tt)*) => { yes };
+              _ => {};
+          }
+          {
+              impl ${s.impl_generics} ::scale_encode::EncodeAsType for ${s.name}${s.type_generics} $constraints {
+                  fn encode_as_type_to<ScaleEncodeResolver: ::scale_encode::TypeResolver>(
+                      &self, type_id: ScaleEncodeResolver::TypeId, types: &ScaleEncodeResolver, out: &mut ::scale_encode::Vec<u8>,
+                  ) -> ::core::result::Result<(), ::scale_encode::Error> {
+                      unimplemented!()
+                  }
+              }
+              ${let [_] = structure.entries((yes)) {
+                  impl ${s.impl_generics} ::scale_encode::EncodeAsFields for ${s.name}${s.type_generics} $constraints {
+                      fn encode_as_fields_to<ScaleEncodeResolver: ::scale_encode::TypeResolver>(
+                          &self, fields: &mut dyn ::scale_encode::FieldIter<'_, ScaleEncodeResolver::TypeId>,
+                          types: &ScaleEncodeResolver, out: &mut ::scale_encode::Vec<u8>,
+                      ) -> ::core::result::Result<(), ::scale_encode::Error> {
+                          unimplemented!()
+                      }
+                  }
+              }}
+          }}
+    } reads {
+        ${for opt in s.options(encode_as_type, (crate_path = $path:literal)) {
+            path_in_string(${opt.path}, module);
+        }}
+        ${for attr in s.attrs(#[encode_as_type($($options:tt)*)])
+          for opt in attr.options.entries((trait_bounds = $bounds:literal)) { note(${opt.head}, bounds); }}
+        ${for f in s.all_fields for attr in f.attrs(#[codec($($options:tt)*)])
+          for opt in attr.options.entries((skip)) { note(${opt.head}, skip); }}
+        ${for f in s.all_fields for attr in f.attrs(#[encode_as_type($($options:tt)*)])
+          for opt in attr.options.entries((skip)) { note(${opt.head}, skip); }}
+    };
+}

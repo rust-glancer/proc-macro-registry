@@ -1,0 +1,112 @@
+macro_rules! Table {
+    derive() ($d:named_struct) => {
+        ${let runtime = match d.name {
+              _ => {
+                  ${let [opt] = d.options(db, (crate = $path:literal))
+                    let parsed = match opt.path {
+                        ("crate") => { crate };
+                        ("::neotales_dbapi") => { ::neotales_dbapi };
+                        ("neotales_dbapi") => { neotales_dbapi };
+                        _ => {};
+                    } { $parsed }}
+                  ${let [] = d.options(db, (crate = $path:literal)) { ::neotales_dbapi }}
+              };
+          }
+          let [_] = runtime.entries(($path:path))
+          {
+              impl ${d.impl_generics} ${d.name}${d.type_generics} ${d.where_clause} {
+                  ${d.vis} const TABLE: &'static str =
+                      ${let [opt] = d.options(db, (table = $name:literal)) { ${opt.name} }}
+                      ${let [] = d.options(db, (table = $name:literal)) { ::core::unimplemented!() }};
+
+                  ${d.vis} const SCHEMA: Option<&'static str> =
+                      ${let [opt] = d.options(db, (schema = $name:literal)) { Some(${opt.name}) }}
+                      ${let [] = d.options(db, (schema = $name:literal)) { None }};
+
+                  ${d.vis} const fn table() -> $runtime::query::TableRef {
+                      ${let [opt] = d.options(db, (schema = $name:literal)) {
+                          $runtime::query::TableRef::with_schema_ident(
+                              const { $runtime::query::Ident::from_static(${opt.name}) },
+                              const { $runtime::query::Ident::from_static(Self::TABLE) },
+                          )
+                      }}
+                      ${let [] = d.options(db, (schema = $name:literal)) {
+                          $runtime::query::TableRef::from_ident(
+                              const { $runtime::query::Ident::from_static(Self::TABLE) },
+                          )
+                      }}
+                  }
+
+                  ${d.vis} const fn columns() -> &'static [&'static str] {
+                      &[${for field in d.fields
+                          let [] = field.options(db, (skip))
+                          let column = match field.name {
+                                  _ => {
+                                      ${let [opt] = field.options(db, (rename = $name:literal)) { ${opt.name} }}
+                                      ${let [] = field.options(db, (rename = $name:literal)) { ::core::stringify!(${field.name}) }}
+                                  };
+                              }
+                          { $column, }}]
+                  }
+
+                  ${d.vis} const fn primary_key() -> Option<&'static str> {
+                      let keys: &[&str] = &[
+                          ${for field in d.fields
+                            let [] = field.options(db, (skip))
+                            let [_] = field.options(db, (primary_key))
+                            let column = match field.name {
+                                  _ => {
+                                      ${let [opt] = field.options(db, (rename = $name:literal)) { ${opt.name} }}
+                                      ${let [] = field.options(db, (rename = $name:literal)) { ::core::stringify!(${field.name}) }}
+                                  };
+                              }
+                            { $column, }}
+                      ];
+                      match keys.first() {
+                          Some(key) => Some(*key),
+                          None => None,
+                      }
+                  }
+
+                  ${for field in d.fields
+                    let [] = field.options(db, (skip))
+                    let column = match field.name {
+                                  _ => {
+                                      ${let [opt] = field.options(db, (rename = $name:literal)) { ${opt.name} }}
+                                      ${let [] = field.options(db, (rename = $name:literal)) { ::core::stringify!(${field.name}) }}
+                                  };
+                              }
+                    {
+                        #[allow(non_upper_case_globals)]
+                        ${d.vis} const ${field.name}: $runtime::query::TypedCol<${field.ty}> =
+                            $runtime::query::TypedCol::new(Self::TABLE, $column);
+                    }}
+              }
+          }}
+    } reads {
+        ${for opt in d.options(db, ($key:ident = $value:literal))
+          let help = match opt.key {
+              (table) => { note(${opt.key}, table); };
+              (schema) => { note(${opt.key}, schema); };
+              (crate) => { note(${opt.key}, crate_path); path_in_string(${opt.value}, module); };
+              _ => {};
+          } { $help }}
+        ${for field in d.fields
+          for opt in field.options(db, ($key:ident = $value:literal))
+          let help = match opt.key {
+              (rename) => { note(${opt.key}, rename); };
+              (try_from) => { note(${opt.key}, try_from); path_in_string(${opt.value}, type); };
+              _ => {};
+          } { $help }}
+        ${for field in d.fields
+          for opt in field.options(db, ($key:ident))
+          let help = match opt.key {
+              (primary_key) => { note(${opt.key}, primary_key); };
+              (skip) => { note(${opt.key}, skip); };
+              (skip_if_none) => { note(${opt.key}, skip_if_none); };
+              (default) => { note(${opt.key}, default); };
+              (flatten) => { note(${opt.key}, flatten); };
+              _ => {};
+          } { $help }}
+    };
+}

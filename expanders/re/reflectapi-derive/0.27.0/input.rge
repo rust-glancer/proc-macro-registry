@@ -1,0 +1,63 @@
+macro_rules! Input {
+    derive() ($item:struct_or_enum) => {
+        ${let generics = match item.impl_generics {
+            () => { () };
+            (<$t:ident>) => { (<$t: reflectapi::Input>) };
+            (<$t:ident, $u:ident>) => { (<$t: reflectapi::Input, $u: reflectapi::Input>) };
+            _ => {};
+        }
+        let [params] = generics.entries((($($bounds:tt)*))) {
+            #[allow(unused_doc_comments)]
+            impl ${params.bounds} reflectapi::Input for ${item.name}${item.type_generics} ${item.where_clause} {
+                fn reflectapi_input_type(schema: &mut reflectapi::Typespace) -> reflectapi::TypeReference {
+                    let resolved_type_name = format!("{}::{}", std::module_path!(), stringify!(${item.name}));
+                    if schema.reserve_type(resolved_type_name.as_ref()) {
+                        ${for field in item.all_fields
+                          when none { for opt in field.options(reflectapi, (skip)) }
+                          when none { for opt in field.options(reflectapi, (input_skip)) }
+                          when none { for opt in field.options(serde, (skip)) }
+                          when none { for opt in field.options(serde, (skip_deserializing)) }
+                          when none { for opt in field.options(reflectapi, (type = $_r:literal)) }
+                          when none { for opt in field.options(reflectapi, (input_type = $_r:literal)) } {
+                            let _ = <${field.ty} as reflectapi::Input>::reflectapi_input_type(schema);
+                        }}
+                    }
+                    reflectapi::TypeReference::new(resolved_type_name, Vec::new())
+                }
+            }
+
+            #[allow(unused_doc_comments)]
+            impl ${params.bounds} ${item.name}${item.type_generics} ${item.where_clause} {
+                fn reflectapi_input() -> (reflectapi::TypeReference, reflectapi::Typespace) {
+                    let mut schema = reflectapi::Typespace::new();
+                    let reference = <Self as reflectapi::Input>::reflectapi_input_type(&mut schema);
+                    schema.sort_types();
+                    (reference, schema)
+                }
+            }
+        }}
+    } reads {
+        ${for field in item.all_fields
+          for attr in field.attrs(#[reflectapi($($args:tt)*)])
+          for opt in attr.args.entries((input_type = $type:literal), (type = $type:literal), (input_transform = $transform:literal), (transform = $transform:literal), (input_skip), (skip))
+          let help = match opt.head {
+              (input_type) => {
+                  path_in_string(${opt.type}, type);
+                  note(${opt.head}, substitute);
+              };
+              (type) => {
+                  path_in_string(${opt.type}, type);
+                  note(${opt.head}, substitute);
+              };
+              (input_transform) => {
+                  path_in_string(${opt.transform}, value);
+                  note(${opt.head}, transform);
+              };
+              (transform) => {
+                  path_in_string(${opt.transform}, value);
+                  note(${opt.head}, transform);
+              };
+              _ => { note(${opt.head}, skip); };
+          } { $help }}
+    };
+}

@@ -1,0 +1,52 @@
+macro_rules! RlpMaxEncodedLen {
+    derive() ($d:enum_item) => {};
+
+    derive() ($d:struct_or_enum) => {
+        ${
+          let params = match d.impl_generics {
+              () => { () };
+              (<$a:ident $(: $ra:path)? $(,)?>) => { ($a,) };
+              (<$a:ident $(: $ra:path)?, $b:ident $(: $rb:path)? $(,)?>) => { ($a, $b,) };
+              (<$($l:lifetime),+ $(,)?>) => { () };
+              (<$(const $n:ident : $t:ty),+ $(,)?>) => { () };
+              _ => {};
+          }
+          let [shape] = params.entries((($($tokens:tt)*)))
+          let written = match d.where_clause {
+              (where $($preds:tt)*) => { $preds };
+              _ => {};
+          }
+          let where_clause = match shape.tokens {
+              () => { ${d.where_clause} };
+              _ => { where ${for t in shape.tokens.entries(($name:ident)) { ${t.name}: ::alloy_rlp::MaxEncodedLenAssoc, }} ${written} };
+          }
+          let len = match d.name {
+              _ => {
+                  {
+                      let size = 0usize ${for f in d.fields
+                          when none { for a in f.attrs(#[rlp($($args:tt)*)]) for opt in a.args.entries((skip), (skip $($tail:tt)*)) }
+                          { + <${f.ty} as ::alloy_rlp::MaxEncodedLenAssoc>::LEN }};
+                      size + ::alloy_rlp::length_of_length(size)
+                  }
+              };
+          }
+          {
+            unsafe impl ${d.impl_generics} ::alloy_rlp::MaxEncodedLenAssoc for ${d.name}${d.type_generics} ${where_clause} {
+                const LEN: usize = ${len};
+            }
+            ${let lifetime_only = match d.impl_generics {
+                  () => { yes };
+                  (<$($l:lifetime),+ $(,)?>) => { yes };
+                  _ => {};
+              }
+              let [_] = lifetime_only.entries((yes)) {
+                unsafe impl ${d.impl_generics} ::alloy_rlp::MaxEncodedLen<{ ${len} }>
+                    for ${d.name}${d.type_generics} ${where_clause} {}
+            }}
+          }}
+    } reads {
+        ${for f in d.fields for a in f.attrs(#[rlp($($args:tt)*)]) for opt in a.args.entries((skip)) {
+            note(${opt.head}, skip);
+        }}
+    };
+}

@@ -1,0 +1,124 @@
+macro_rules! TreeHash {
+    derive() ($s:named_struct) => {
+        ${when none { for opt in s.options(tree_hash, (enum_behaviour = $value:literal)) } {
+            impl ${s.impl_generics} tree_hash::TreeHash for ${s.name}${s.type_generics}
+                ${s.where_clause}
+            {
+                fn tree_hash_type() -> tree_hash::TreeHashType {
+                    tree_hash::TreeHashType::Container
+                }
+
+                fn tree_hash_packed_encoding(&self) -> tree_hash::PackedEncoding { unreachable!() }
+
+                fn tree_hash_packing_factor() -> usize { unreachable!() }
+
+                fn tree_hash_root(&self) -> tree_hash::Hash256 {
+                    let leaves: &[tree_hash::Hash256] = &[
+                        ${for field in s.fields
+                          when none { for opt in field.options(tree_hash, (skip_hashing)) }
+                        {
+                            self.${field.name}.tree_hash_root(),
+                        }}
+                    ];
+                    let mut hasher = tree_hash::MerkleHasher::with_leaves(leaves.len());
+                    for leaf in leaves {
+                        hasher.write(leaf.as_slice()).expect("each field contributes one leaf");
+                    }
+                    hasher.finish().expect("all Merkle leaves have been written")
+                }
+            }
+        }}
+    } reads {
+        ${for field in s.fields
+          for attr in field.attrs(#[tree_hash($($args:tt)*)])
+          for opt in attr.args.entries((skip_hashing)) { note(${opt.head}, skip_hashing); }}
+    };
+
+    derive() ($s:unit_struct) => {
+        impl tree_hash::TreeHash for ${s.name} {
+            fn tree_hash_type() -> tree_hash::TreeHashType { tree_hash::TreeHashType::Container }
+
+            fn tree_hash_packed_encoding(&self) -> tree_hash::PackedEncoding { unreachable!() }
+
+            fn tree_hash_packing_factor() -> usize { unreachable!() }
+
+            fn tree_hash_root(&self) -> tree_hash::Hash256 {
+                tree_hash::MerkleHasher::with_leaves(0).finish().expect("no leaves are needed")
+            }
+        }
+    };
+
+    derive() ($e:enum_item) => {
+        ${let [behaviour] = e.options(tree_hash, (enum_behaviour = $mode:literal))
+        let mode = match behaviour.mode {
+            ("transparent") => { (transparent) };
+            ("union") => { (union) };
+            _ => {};
+        }
+        let [mode] = mode.entries((($kind:ident)))
+        when none {
+            for variant in e.variants
+            let invalid = match variant {
+                ($(#[$attr:meta])* $name:ident ($ty:ty $(,)?)) => {};
+                _ => { invalid };
+            }
+            let [_] = invalid.entries((invalid))
+        }
+        {
+            impl ${e.impl_generics} tree_hash::TreeHash for ${e.name}${e.type_generics}
+                ${e.where_clause}
+            {
+                fn tree_hash_type() -> tree_hash::TreeHashType {
+                    ${let assertions = match mode.kind {
+                        (transparent) => {
+                            ${for variant in e.variants let [field] = variant.fields {
+                                assert_eq!(
+                                    <${field.ty} as tree_hash::TreeHash>::tree_hash_type(),
+                                    tree_hash::TreeHashType::Container,
+                                );
+                            }}
+                        };
+                        _ => {};
+                    } { $assertions }}
+                    tree_hash::TreeHashType::Container
+                }
+
+                fn tree_hash_packed_encoding(&self) -> tree_hash::PackedEncoding { unreachable!() }
+
+                fn tree_hash_packing_factor() -> usize { unreachable!() }
+
+                fn tree_hash_root(&self) -> tree_hash::Hash256 {
+                    ${let selector = match mode.kind {
+                        (union) => {
+                            #[repr(u8)]
+                            enum __Selector {
+                                ${for variant in e.variants { ${variant.name}, }}
+                            }
+                        };
+                        _ => {};
+                    } { $selector }}
+
+                    match self {
+                        ${for variant in e.variants {
+                            Self::${variant.name}(inner) => {
+                                let root = inner.tree_hash_root();
+                                ${let result = match mode.kind {
+                                    (union) => {
+                                        tree_hash::mix_in_selector(&root, __Selector::${variant.name} as u8)
+                                            .expect("the enum variant has a valid union selector")
+                                    };
+                                    _ => { root };
+                                } { $result }}
+                            }
+                        }}
+                    }
+                }
+            }
+        }}
+    } reads {
+        ${for attr in e.attrs(#[tree_hash($($args:tt)*)])
+          for opt in attr.args.entries((enum_behaviour = $mode:literal)) {
+            note(${opt.head}, enum_behaviour);
+        }}
+    };
+}

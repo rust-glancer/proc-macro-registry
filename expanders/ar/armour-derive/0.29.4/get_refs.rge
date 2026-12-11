@@ -1,0 +1,93 @@
+macro_rules! GetRefs {
+    derive() ($d:named_struct) => {
+        ${let [] = d.impl_generics.entries(($($params:tt)+)) {
+            impl ::armour_typ::GetRefs for ${d.name} {
+                fn refs() -> ::std::vec::Vec<::armour_typ::FieldRef> {
+                    let mut out = Vec::new();
+                    ${for field in d.fields
+                      let [] = field.options(rapira, (skip))
+                      let [] = field.options(get_type, (no_refs))
+                      let [] = field.options(get_type, (unimplemented))
+                      let [] = field.options(get_type, (custom($name:literal, $args:expr))) {
+                        out.extend(<${field.ty} as ::armour_typ::GetRefs>::refs().into_iter()
+                            .map(|r| r.prefixed(::armour_typ::PathSeg::Field(stringify!(${field.name})))));
+                    }}
+                    out
+                }
+
+                fn composites() -> ::std::vec::Vec<::armour_typ::CompositeRef> {
+                    let mut out = Vec::new();
+                    ${for attr in d.attrs(#[get_type($($args:tt)*)])
+                      for group in attr.args.entries((ref($($fields:tt)*))) {
+                        out.push(::armour_typ::CompositeRef {
+                            parts: vec![${for field in group.fields.entries(($name:ident)) {
+                                vec![::armour_typ::PathSeg::Field(stringify!(${field.name}))],
+                            }}],
+                            with_key: false,
+                        });
+                    }}
+                    ${for field in d.fields
+                      when any { for flag in field.options(get_type, (ref_with_key)) } {
+                        out.push(::armour_typ::CompositeRef {
+                            parts: vec![vec![::armour_typ::PathSeg::Field(stringify!(${field.name}))]],
+                            with_key: true,
+                        });
+                    }}
+                    ${for field in d.fields
+                      let [] = field.options(rapira, (skip))
+                      let [] = field.options(get_type, (no_refs))
+                      let [] = field.options(get_type, (unimplemented))
+                      let [] = field.options(get_type, (custom($name:literal, $args:expr))) {
+                        out.extend(<${field.ty} as ::armour_typ::GetRefs>::composites().into_iter().map(|c| {
+                            ::armour_typ::CompositeRef {
+                                parts: c.parts.into_iter().map(|mut path| {
+                                    path.insert(0, ::armour_typ::PathSeg::Field(stringify!(${field.name})));
+                                    path
+                                }).collect(),
+                                with_key: c.with_key,
+                            }
+                        }));
+                    }}
+                    out
+                }
+
+                fn visit_refs(&self, __gr_v: &mut dyn ::armour_typ::RefVisitor) {
+                    ${for field in d.fields
+                      let [] = field.options(rapira, (skip))
+                      let [] = field.options(get_type, (no_refs))
+                      let [] = field.options(get_type, (unimplemented))
+                      let [] = field.options(get_type, (custom($name:literal, $args:expr))) {
+                        {
+                            let __gr_field: &${field.ty} = &self.${field.name};
+                            use ::armour_typ::visit_spec::{ViaGetRefs as _, ViaIdLeaf as _};
+                            __gr_field.visit_field(::armour_typ::PathSeg::Field(stringify!(${field.name})), __gr_v);
+                        }
+                    }}
+                }
+            }
+        }}
+    } reads {
+        ${for attr in d.attrs(#[get_type($($args:tt)*)])
+          for option in attr.args.entries((ref($($names:tt)*))) { note(${option.head}, reference_group); }}
+        ${for field in d.fields for attr in field.attrs(#[get_type($($args:tt)*)]) {
+            ${for option in attr.args.entries((no_refs)) { note(${option.head}, no_refs); }}
+            ${for option in attr.args.entries((ref_with_key)) { note(${option.head}, ref_with_key); }}
+        }}
+    };
+    derive() ($d:struct_or_enum) => {
+        ${let [] = d.impl_generics.entries(($($params:tt)+))
+        when none {
+            for attr in d.attrs(#[get_type($($args:tt)*)])
+            for group in attr.args.entries((ref($($fields:tt)*)))
+        }
+        {
+            impl ::armour_typ::GetRefs for ${d.name} {
+                fn refs() -> ::std::vec::Vec<::armour_typ::FieldRef> { unimplemented!() }
+
+                fn composites() -> ::std::vec::Vec<::armour_typ::CompositeRef> { unimplemented!() }
+
+                fn visit_refs(&self, __gr_v: &mut dyn ::armour_typ::RefVisitor) { unimplemented!() }
+            }
+        }}
+    };
+}

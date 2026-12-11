@@ -1,0 +1,35 @@
+macro_rules! Forwarder {
+    derive() ($item:enum_item) => {
+        ${for variant in item.variants
+          let [_] = variant.attrs(forward)
+          let tuple = match variant {
+              ($(#[$attr:meta])* $name:ident($($fields:tt)*) $(= $disc:expr)?) => { yes };
+              _ => {};
+          }
+          let [_] = tuple.entries((yes))
+          let [field] = variant.fields {
+              impl ${item.impl_generics} From<${field.ty}> for ${item.name}${item.type_generics} ${item.where_clause} {
+                  fn from(value: ${field.ty}) -> Self { Self::${variant.name}(value) }
+              }
+              ${for opt in variant.attrs(#[forward($($list:tt)*)])
+                for source in opt.list.entries(($ty:path)) {
+                    impl ${item.impl_generics} From<${source.ty}> for ${item.name}${item.type_generics} ${item.where_clause} {
+                        fn from(value: ${source.ty}) -> Self { Self::${variant.name}(value.into()) }
+                    }
+                }}
+          }}
+    } reads {
+        ${for variant in item.variants
+          for opt in variant.attrs(#[ $attribute:ident ])
+          let detail = match opt.attribute {
+              (forward) => { note(${opt.attribute}, forward); };
+              _ => {};
+          } { $detail }}
+        ${for variant in item.variants
+          for opt in variant.attrs(#[ $attribute:ident ($($list:tt)*) ])
+          let detail = match opt.attribute {
+              (forward) => { note(${opt.attribute}, forward); };
+              _ => {};
+          } { $detail }}
+    };
+}

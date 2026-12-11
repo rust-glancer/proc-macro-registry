@@ -1,0 +1,59 @@
+macro_rules! Message {
+    derive() ($d:struct_or_enum) => {
+        ${
+          let shape = match d {
+              ($(#[$attr:meta])* $vis:vis struct $name:ident { $($fields:tt)* }) => { named };
+              ($(#[$attr:meta])* $vis:vis struct $name:ident ;) => { unit };
+              _ => {};
+          }
+          let [_] = shape.entries((named), (unit))
+          {
+              impl Default for ${d.name} {
+                  fn default() -> Self {
+                      Self { ${for f in d.fields { ${f.name}: Default::default(), }} }
+                  }
+              }
+
+              impl ::harmos::encoding::Message for ${d.name} {
+                  fn encode_raw(&self, buf: &mut impl ::harmos::encoding::BufMut) { unimplemented!() }
+
+                  fn merge_field(
+                      &mut self, tag: u32, wire_type: ::harmos::encoding::WireType,
+                      buf: &mut impl ::harmos::encoding::Buf, ctx: ::harmos::encoding::DecodeContext,
+                  ) -> Result<(), ::harmos::encoding::DecodeError> { unimplemented!() }
+
+                  fn encoded_len(&self) -> usize { unimplemented!() }
+                  fn clear(&mut self) { *self = Default::default(); }
+              }
+
+              impl ::harmos::Message for ${d.name} {
+                  fn name() -> String {
+                      concat!(
+                          ${let [] = d.options(harmos, (package = $package:literal)) { "harmos.plugin.v1" }}
+                          ${let [opt] = d.options(harmos, (package = $package:literal)) { ${opt.package} }},
+                          ".",
+                          ${let [] = d.options(harmos, (name = $name:literal)) { stringify!(${d.name}) }}
+                          ${let [opt] = d.options(harmos, (name = $name:literal)) { ${opt.name} }},
+                      ).into()
+                  }
+
+                  fn types() -> ::harmos::encoding::FileDescriptorSet { unimplemented!() }
+                  fn register(types: &mut ::harmos::encoding::FileDescriptorSet) { unimplemented!() }
+              }
+          }}
+    } reads {
+        ${for attr in d.attrs(#[harmos($($args:tt)*)])
+          for opt in attr.args.entries((package = $package:literal), (name = $name:literal), (file = $file:literal)) {
+              ${let help = match opt.head {
+                    (package) => { note(${opt.head}, package); };
+                    (name) => { note(${opt.head}, name); };
+                    (file) => { note(${opt.head}, file); };
+                    _ => {};
+                }
+                { ${help} }}
+          }}
+        ${for f in d.all_fields
+          for attr in f.attrs(#[harmos($($args:tt)*)])
+          for opt in attr.args.entries((tag = $tag:literal)) { note(${opt.head}, tag); }}
+    };
+}

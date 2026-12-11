@@ -1,0 +1,149 @@
+macro_rules! bitfield {
+    attr($($args:tt)*) ($d:named_struct) => {
+        ${let generated = match d.name {
+              _ => {
+                  ${let concrete = match d.type_generics { () => { yes }; _ => {}; }
+                    let [_] = concrete.entries((yes))
+                    let repr_attrs = match d.name {
+                        _ => {
+                            ${for attr in d.attrs(#[repr($($opts:tt)*)]) { (${attr.opts}), }}
+                        };
+                    }
+                    let repr = match repr_attrs {
+                        () => { (plain) };
+                        ((u8),) => { (integer u8 IsU8Compatible) };
+                        ((u16),) => { (integer u16 IsU16Compatible) };
+                        ((u32),) => { (integer u32 IsU32Compatible) };
+                        ((u64),) => { (integer u64 IsU64Compatible) };
+                        ((u128),) => { (integer u128 IsU128Compatible) };
+                        _ => {};
+                    }
+                    let supported = match repr { () => {}; _ => { yes }; }
+                    let [_] = supported.entries((yes))
+                    let compatible = match args.entry(flag, (filled = $flag:literal)) {
+                        (false) => {
+                            ${let plain = match repr { ((plain)) => { yes }; _ => {}; } { $plain }}
+                        };
+                        _ => { yes };
+                    }
+                    let [_] = compatible.entries((yes))
+                    let size = match args.entry(size, (bits = $size:literal)) {
+                        ($size:literal) => { $size };
+                        _ => { 0 ${for f in d.fields { + <${f.ty} as ::modular_bitfield_msb::Specifier>::BITS }} };
+                    }
+                    let bytes = match d.name { _ => { [u8; (($size) + 7) / 8] }; }
+                    let constructor = match args.entry(flag, (filled = $flag:literal)) {
+                        (false) => {
+                            pub fn from_bytes(bytes: $bytes) -> ::core::result::Result<Self, ::modular_bitfield_msb::error::OutOfBounds> {
+                                unimplemented!()
+                            }
+                        };
+                        _ => {
+                            pub const fn from_bytes(bytes: $bytes) -> Self { unimplemented!() }
+                        };
+                    }
+                    {
+                        ${for attr in d.attrs(#[$key:ident $($rest:tt)*])
+                          let retained = match attr.key {
+                              (derive) => {
+                                  ${let declaration = match attr.rest { (($($paths:tt)*)) => { $paths }; _ => {}; }
+                                    let keep = match d.name {
+                                        _ => {
+                                            ${for method in declaration.entries(($path:path))
+                                              let remove = match method.path {
+                                                  (BitfieldSpecifier) => { yes };
+                                                  _ => {};
+                                              }
+                                              let [] = remove.entries((yes))
+                                              { ${method.path}, }}
+                                        };
+                                    }
+                                    when any { for method in keep.entries(($path:path)) }
+                                    { #[derive($keep)] }}
+                              };
+                              (repr) => {};
+                              _ => { #[${attr.key}${attr.rest}] };
+                          } { $retained }}
+                        ${d.vis} struct ${d.name} { bytes: $bytes }
+
+                        impl ${d.name} {
+                            pub const fn new() -> Self { unimplemented!() }
+                            pub const fn into_bytes(self) -> $bytes { unimplemented!() }
+                            $constructor
+
+                            ${for f in d.fields
+                              let [] = f.attrs(#[skip])
+                              let ty = match f.ty { _ => { <${f.ty} as ::modular_bitfield_msb::Specifier>::InOut }; }
+                              {
+                                  ${let [] = f.options(skip, (getters)) {
+                                      ${f.vis} fn ${f.name}(&self) -> $ty { unimplemented!() }
+                                      ${f.vis} fn ${concat(${f.name}, _or_err)}(&self)
+                                          -> ::core::result::Result<$ty, ::modular_bitfield_msb::error::InvalidBitPattern<<${f.ty} as ::modular_bitfield_msb::Specifier>::Bytes>>
+                                      {
+                                          unimplemented!()
+                                      }
+                                  }}
+                                  ${let [] = f.options(skip, (setters)) {
+                                      ${f.vis} fn ${concat(set_, ${f.name})}(&mut self, new_val: $ty) { unimplemented!() }
+                                      ${f.vis} fn ${concat(set_, ${f.name}, _checked)}(&mut self, new_val: $ty)
+                                          -> ::core::result::Result<(), ::modular_bitfield_msb::error::OutOfBounds> { unimplemented!() }
+                                      ${f.vis} fn ${concat(with_, ${f.name})}(self, new_val: $ty) -> Self { unimplemented!() }
+                                      ${f.vis} fn ${concat(with_, ${f.name}, _checked)}(self, new_val: $ty)
+                                          -> ::core::result::Result<Self, ::modular_bitfield_msb::error::OutOfBounds> { unimplemented!() }
+                                  }}
+                              }}
+                        }
+
+                        ${let conversions = match repr {
+                            ((integer $prim:ident $check:ident)) => {
+                                impl ::core::convert::From<::core::primitive::$prim> for ${d.name}
+                                where
+                                    [(); $size]: ::modular_bitfield_msb::private::$check,
+                                {
+                                    fn from(value: ::core::primitive::$prim) -> Self {
+                                        Self { bytes: value.to_be_bytes() }
+                                    }
+                                }
+
+                                impl ::core::convert::From<${d.name}> for ::core::primitive::$prim
+                                where
+                                    [(); $size]: ::modular_bitfield_msb::private::$check,
+                                {
+                                    fn from(value: ${d.name}) -> Self {
+                                        Self::from_be_bytes(value.bytes)
+                                    }
+                                }
+                            };
+                            _ => {};
+                        } { $conversions }}
+
+                        ${when any { for opt in d.options(derive, (BitfieldSpecifier)) } {
+                            impl ::modular_bitfield_msb::Specifier for ${d.name} {
+                                const BITS: usize = $size;
+                                const STRUCT: bool = true;
+                                type Bytes = <[(); $size] as ::modular_bitfield_msb::private::SpecifierBytes>::Bytes;
+                                type InOut = Self;
+
+                                fn into_bytes(input: Self::InOut) -> ::core::result::Result<Self::Bytes, ::modular_bitfield_msb::error::OutOfBounds> {
+                                    unimplemented!()
+                                }
+                                fn from_bytes(bytes: Self::Bytes) -> ::core::result::Result<Self::InOut, ::modular_bitfield_msb::error::InvalidBitPattern<Self::Bytes>> {
+                                    unimplemented!()
+                                }
+                            }
+                        }}
+                    }}
+              };
+          }
+          let output = match generated { () => { $d }; _ => { $generated }; }
+          { $output }}
+    } reads {
+        ${for opt in args.entries((filled = $value:literal)) { note(${opt.head}, filled); }}
+        ${for f in d.fields
+          for opt in f.attrs(#[$key:ident = $value:literal])
+          for key in opt.key.entries((bits)) { note(${key.head}, bits); }}
+        ${for f in d.fields
+          for attr in f.attrs(#[$key:ident $($opts:tt)*])
+          for key in attr.key.entries((skip)) { note(${key.head}, skip); }}
+    };
+}

@@ -1,0 +1,101 @@
+macro_rules! delegate {
+    attr($($args:tt)*) ($s:named_struct) => {
+        ${let existing = match s {
+              _ => { ${for f in s.fields { field(${f.name}), }} };
+          } {
+            ${s.outer_attrs}
+            pub struct ${s.name}<'info> {
+                ${for f in s.fields
+                  let marker = match f {
+                      _ => {
+                          ${for a in f.attrs(#[account($($args:tt)*)]) for opt in a.args.entries(($key:path = $value:tt $(@ $error:path)?), ($key:path = $value:expr $(@ $error:path)?), ($key:ident $(= $value:tt)? $(@ $error:path)?), ($key:path $(= $value:expr)? $(@ $error:path)?))
+                            let flag = match opt.key {
+                                (del) => {
+                                    ${let kind = match opt.value { () => { del, }; _ => {}; } { $kind }}
+                                };
+                                _ => {};
+                            } { $flag }}
+                      };
+                  }
+                  {
+                    ${let [_] = marker.entries((del)) {
+                        #[account(mut, seeds = [ephemeral_rollups_sdk::pda::DELEGATE_BUFFER_TAG, ${f.name}.key().as_ref()], bump, seeds::program = crate::id())]
+                        pub ${concat(buffer_, ${f.name})}: UncheckedAccount<'info>,
+
+                        #[account(mut, seeds = [ephemeral_rollups_sdk::pda::DELEGATION_RECORD_TAG, ${f.name}.key().as_ref()], bump, seeds::program = delegation_program.key())]
+                        pub ${concat(delegation_record_, ${f.name})}: UncheckedAccount<'info>,
+
+                        #[account(mut, seeds = [ephemeral_rollups_sdk::pda::DELEGATION_METADATA_TAG, ${f.name}.key().as_ref()], bump, seeds::program = delegation_program.key())]
+                        pub ${concat(delegation_metadata_, ${f.name})}: UncheckedAccount<'info>,
+                        ${for a in f.attrs(#[$name:ident $($args:tt)*])
+                          let attr = match a.name {
+                              (account) => {
+                                  ${let contents = match a.args {
+                                      (($($options:tt)*)) => { $options };
+                                      _ => {};
+                                  } {
+                                      #[account(${for opt in contents.entries(($key:path = $value:tt $(@ $error:path)?), ($key:path = $value:expr $(@ $error:path)?), ($key:ident $(= $value:tt)? $(@ $error:path)?), ($key:path $(= $value:expr)? $(@ $error:path)?)) sep(,) {
+                                          ${let value = match opt.value {
+                                                () => {
+                                                    ${let bare = match opt.key { (del) => {}; _ => { ${opt.key} }; } { $bare }}
+                                                };
+                                                _ => {
+                                                    ${opt.key} = ${opt.value}
+                                                    ${let suffix = match opt.error { () => {}; _ => { @ ${opt.error} }; } { $suffix }}
+                                                };
+                                            } { $value }}
+                                      }})]
+                                  }}
+                              };
+                              _ => { #[${a.name} ${a.args}] };
+                          } { $attr }}
+                    }}
+                    ${let [] = marker.entries((del)) { ${f.outer_attrs} }}
+                    pub ${f.name}: ${f.ty},
+                }}
+
+                ${let [] = existing.entries((field(owner_program))) {
+                    #[account(address = crate::id())]
+                    pub owner_program: UncheckedAccount<'info>,
+                }}
+                ${let [] = existing.entries((field(delegation_program))) {
+                    #[account(address = ephemeral_rollups_sdk::id())]
+                    pub delegation_program: UncheckedAccount<'info>,
+                }}
+                ${let [] = existing.entries((field(system_program))) {
+                    pub system_program: Program<'info, System>,
+                }}
+            }
+
+            impl<'info> ${s.name}<'info> {
+                ${for f in s.fields
+                  let marker = match f {
+                      _ => {
+                          ${for a in f.attrs(#[account($($args:tt)*)]) for opt in a.args.entries(($key:path = $value:tt $(@ $error:path)?), ($key:path = $value:expr $(@ $error:path)?), ($key:ident $(= $value:tt)? $(@ $error:path)?), ($key:path $(= $value:expr)? $(@ $error:path)?))
+                            let flag = match opt.key {
+                                (del) => {
+                                    ${let kind = match opt.value { () => { del, }; _ => {}; } { $kind }}
+                                };
+                                _ => {};
+                            } { $flag }}
+                      };
+                  }
+                  let [_] = marker.entries((del)) {
+                    pub fn ${concat(delegate_, ${f.name})}<'a>(
+                        &'a self, payer: &'a Signer<'info>, seeds: &[&[u8]],
+                        config: ephemeral_rollups_sdk::cpi::DelegateConfig,
+                    ) -> anchor_lang::solana_program::entrypoint::ProgramResult {
+                        unimplemented!()
+                    }
+                }}
+            }
+        }}
+    } reads {
+        ${for f in s.fields for a in f.attrs(#[account($($args:tt)*)])
+          for opt in a.args.entries(($key:path = $value:tt $(@ $error:path)?), ($key:path = $value:expr $(@ $error:path)?), ($key:ident $(= $value:tt)? $(@ $error:path)?), ($key:path $(= $value:expr)? $(@ $error:path)?))
+          let help = match opt.key {
+              (del) => { ${let bare = match opt.value { () => { note(${opt.head}, delegate); }; _ => {}; } { $bare }} };
+              _ => {};
+          } { $help }}
+    };
+}

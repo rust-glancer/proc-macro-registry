@@ -1,0 +1,74 @@
+macro_rules! inject {
+    attr($($args:tt)*) ($s:struct_or_enum) => {
+        ${let [] = s.type_generics.entries(($($params:tt)+))
+          let shape = match s {
+              ($(#[$attrs:meta])* $vis:vis struct $name:ident { $($body:tt)* }) => { named };
+              ($(#[$attrs:meta])* $vis:vis struct $name:ident ;) => { unit };
+              _ => {};
+          }
+          let [_] = shape.entries(($form:ident))
+          let try_name = match s.name { _ => { ${concat(__rdi_try_construct_, ${s.name})} }; }
+          let name = match s.name { _ => { ${concat(__rdi_construct_, ${s.name})} }; }
+          let lifetime = match args {
+              () => { Singleton };
+              (singleton) => { Singleton };
+              (scoped) => { Scoped };
+              (transient) => { Transient };
+              _ => {};
+          }
+          let [_] = lifetime.entries(($kind:ident))
+          let factory = match s.name { _ => { ${concat(__rdi_factory_, ${s.name})} }; }
+          {
+              ${let [_] = shape.entries((unit)) { $s }}
+              ${let [_] = shape.entries((named)) {
+                  ${s.outer_attrs}
+                  ${s.vis} struct ${s.name} {
+                      ${for f in s.fields {
+                          ${for a in f.attrs(#[$($body:tt)*])
+                            let output = match a.body {
+                                (inject) => {};
+                                (inject($($opts:tt)*)) => {};
+                                _ => { #[${a.body}] };
+                            }
+                            { $output }}
+                          ${f.vis} ${f.name}: ${f.ty},
+                      }}
+                  }
+              }}
+
+              #[doc(hidden)]
+              pub fn $try_name(resolver: &dyn ::rust_dix::IServiceResolver)
+                  -> ::std::result::Result<::std::sync::Arc<${s.name}>, ::rust_dix::RdiError>
+              {
+                  ::core::unimplemented!()
+              }
+
+              #[doc(hidden)]
+              pub fn $name(resolver: &dyn ::rust_dix::IServiceResolver) -> ::std::sync::Arc<${s.name}> {
+                  ::rust_dix::inject_arc($try_name(resolver))
+              }
+
+              #[doc(hidden)]
+              fn $factory(resolver: &dyn ::rust_dix::IServiceResolver)
+                  -> ::std::sync::Arc<dyn ::std::any::Any + ::std::marker::Send + ::std::marker::Sync>
+              {
+                  ::std::sync::Arc::new($name(resolver))
+              }
+          }}
+    } reads {
+        ${for a in args.entries(($name:ident)) { note(${a.name}, lifetime); }}
+        ${for f in s.all_fields for a in f.options(inject, ($key:ident = $value:expr))
+          let help = match a.key {
+              (key) => { note(${a.key}, key); expr(${a.value}); };
+              _ => {};
+          }
+          { $help }}
+        ${for f in s.all_fields for a in f.options(inject, ($key:ident))
+          let help = match a.key {
+              (provider) => { note(${a.key}, provider); };
+              (owned) => { note(${a.key}, owned); };
+              _ => {};
+          }
+          { $help }}
+    };
+}

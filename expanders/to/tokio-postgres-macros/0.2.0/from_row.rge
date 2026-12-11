@@ -1,0 +1,52 @@
+macro_rules! FromRow {
+    derive() ($item:named_struct) => {
+        impl ${item.impl_generics} ::std::convert::From<&tokio_postgres::Row>
+            for ${item.name}${item.type_generics} ${item.where_clause}
+        {
+            #[inline]
+            fn from(r: &tokio_postgres::Row) -> Self {
+                Self {
+                    ${for field in item.fields sep(,) {
+                        ${field.name}:
+                        ${let attribute = match field {
+                            _ => {
+                                ${for directive in field.attrs(#[column($($tokens:tt)*)]) sep(,) {
+                                    (${directive.tokens})
+                                }}
+                            };
+                        }
+                        let conversion = match attribute {
+                            ((skip) $($remaining:tt)*) => { ::std::default::Default::default() };
+                            ((flatten) $($remaining:tt)*) => { ::std::convert::TryFrom::try_from(r).unwrap() };
+                            ((rename = $column:literal) $($remaining:tt)*) => { r.get($column) };
+                            _ => { r.get(stringify!(${field.name})) };
+                        } { $conversion }}
+                    }}
+                }
+            }
+        }
+    };
+
+    derive() ($item:tuple_struct) => {
+        impl ${item.impl_generics} ::std::convert::From<&tokio_postgres::Row>
+            for ${item.name}${item.type_generics} ${item.where_clause}
+        {
+            #[inline]
+            fn from(r: &tokio_postgres::Row) -> Self {
+                let mut columns = 0usize..;
+                Self(${for _ in item.fields { r.get(columns.next().unwrap()), }})
+            }
+        }
+    };
+
+    derive() ($item:unit_struct) => {
+        impl ${item.impl_generics} ::std::convert::From<&tokio_postgres::Row>
+            for ${item.name}${item.type_generics} ${item.where_clause}
+        {
+            #[inline]
+            fn from(r: &tokio_postgres::Row) -> Self {
+                Self
+            }
+        }
+    };
+}

@@ -1,0 +1,63 @@
+macro_rules! NomReader {
+    derive() ($s:named_struct) => {
+        ${let [] = s.attrs(encoding)
+          when none {
+              for field in s.fields
+              for helper in field.attrs(encoding)
+              let [] = field.attrs(#[encoding(skip)])
+          }
+          when none {
+              for field in s.fields
+              let [] = field.attrs(#[encoding(skip)])
+              let container = match field.ty.last_segment {
+                  (Vec<$item:ty>) => { yes };
+                  (Option<$item:ty>) => { yes };
+                  _ => {};
+              }
+              let [_] = container.entries((yes))
+          }
+          let nongeneric = match s.type_generics { () => { yes }; _ => {}; }
+          let [_] = nongeneric.entries((yes))
+          when any { for field in s.fields }
+          {
+              impl<'_a> ::mavryk_data_encoding::nom::NomReader<'_a> for ${s.name} {
+                  fn nom_read(bytes: &'_a [u8]) -> ::mavryk_data_encoding::nom::NomResult<'_a, Self> {
+                      ${for field in s.fields
+                        let [] = field.attrs(#[encoding(skip)])
+                        let read = match field.ty.last_segment {
+                            (i8) => { ::nom::number::complete::i8 };
+                            (u8) => { ::nom::number::complete::u8 };
+                            (i16) => { ::nom::number::complete::i16(::nom::number::Endianness::Big) };
+                            (u16) => { ::nom::number::complete::u16(::nom::number::Endianness::Big) };
+                            (i32) => { ::nom::number::complete::i32(::nom::number::Endianness::Big) };
+                            (u32) => { ::nom::number::complete::u32(::nom::number::Endianness::Big) };
+                            (i64) => { ::nom::number::complete::i64(::nom::number::Endianness::Big) };
+                            (f64) => { ::nom::number::complete::f64(::nom::number::Endianness::Big) };
+                            (bool) => { ::mavryk_data_encoding::nom::boolean };
+                            (String) => { ::mavryk_data_encoding::nom::string };
+                            _ => { <${field.ty} as ::mavryk_data_encoding::nom::NomReader<'_a>>::nom_read };
+                        }
+                        {
+                            let (bytes, ${concat(__field_, ${field.name})}) = ::mavryk_data_encoding::nom::field(
+                                ::core::concat!(::core::stringify!(${s.name}), "::", ::core::stringify!(${field.name})),
+                                $read,
+                            )(bytes)?;
+                        }}
+                      Ok((bytes, Self {
+                          ${for field in s.fields
+                            let [] = field.attrs(#[encoding(skip)])
+                            { ${field.name}: ${concat(__field_, ${field.name})}, }}
+                          ${for field in s.fields
+                            let [_] = field.attrs(#[encoding(skip)])
+                            { ${field.name}: ::core::default::Default::default(), }}
+                      }))
+                  }
+              }
+          }}
+    } reads {
+        ${for field in s.fields
+          for option in field.options(encoding, ($key:ident))
+          for name in option.key.entries((skip))
+          { note(${name.head}, skip); }}
+    };
+}

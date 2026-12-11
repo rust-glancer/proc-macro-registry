@@ -1,0 +1,103 @@
+macro_rules! rpc_requests {
+    attr($($args:tt)*) ($s:enum_item) => {
+        ${let unsupported = match s.name {
+              _ => {
+                  ${let generic = match s.impl_generics { () => {}; _ => { (unsupported), }; } { $generic }}
+                  ${for v in s.variants
+                    let shape = match v {
+                        ($(#[$($attrs:tt)*])* $name:ident ($request:ty $(,)?)) => {};
+                        _ => { (unsupported), };
+                    } { $shape }}
+                  ${for v in s.variants for attr in v.attrs(wrap) { (unsupported), }}
+              };
+          }
+          {
+              ${when any { for bad in unsupported.entries(((unsupported))) } { $s }}
+              ${let [] = unsupported.entries(((unsupported))) {
+                  ${s.outer_attrs} ${s.vis} enum ${s.name} {
+                      ${for v in s.variants
+                        let [field] = v.fields
+                        {
+                            ${for attr in v.attrs(#[$($tokens:tt)*])
+                              let kept = match attr.tokens {
+                                  (rpc($($args:tt)*)) => {};
+                                  _ => { #[${attr.tokens}] };
+                              } { $kept }}
+                            ${v.name}(${field.ty}),
+                        }}
+                  }
+                  ${for v in s.variants
+                    let [field] = v.fields
+                    let [helper] = v.attrs(#[rpc($($options:tt)*)])
+                    let tx = match helper.options.entry(ty, (tx = $ty:ty)) {
+                        ($ty:ty) => { $ty };
+                        _ => { ::irpc::channel::none::NoSender };
+                    }
+                    let rx = match helper.options.entry(ty, (rx = $ty:ty)) {
+                        ($ty:ty) => { $ty };
+                        _ => { ::irpc::channel::none::NoReceiver };
+                    }
+                    {
+                        impl ::irpc::Channels<${s.name}> for ${field.ty} {
+                            type Tx = $tx;
+                            type Rx = $rx;
+                        }
+                        impl ::core::convert::From<${field.ty}> for ${s.name} {
+                            fn from(request: ${field.ty}) -> Self { Self::${v.name}(request) }
+                        }
+                    }}
+                  ${let [message] = args.entries((message = $name:ident))
+                    let span = match args.entry(head, (span_propagation)) {
+                        (span_propagation) => { true };
+                        _ => { false };
+                    }
+                    {
+                        ${for attr in s.attrs(#[non_exhaustive]) { #[non_exhaustive] }}
+                        #[derive(::core::fmt::Debug)]
+                        ${s.vis} enum ${message.name} {
+                            ${for v in s.variants let [field] = v.fields {
+                                ${v.name}(::irpc::WithChannels<${field.ty}, ${s.name}>),
+                            }}
+                        }
+                        impl ::irpc::Service for ${s.name} {
+                            type Message = ${message.name};
+                            const SPAN_PROPAGATION: bool = $span;
+                            fn new_request_span(&self, req_id: u64) -> ::irpc::__macro_exports::tracing::Span {
+                                unimplemented!()
+                            }
+                        }
+                        impl ${message.name} {
+                            pub fn span(&self) -> &::irpc::__macro_exports::tracing::Span {
+                                match self {
+                                    ${for v in s.variants { Self::${v.name}(request) => &request.span, }}
+                                }
+                            }
+                        }
+                        ${for v in s.variants let [field] = v.fields let [_] = v.attrs(rpc) {
+                            impl ::core::convert::From<::irpc::WithChannels<${field.ty}, ${s.name}>> for ${message.name} {
+                                fn from(request: ::irpc::WithChannels<${field.ty}, ${s.name}>) -> Self {
+                                    Self::${v.name}(request)
+                                }
+                            }
+                        }}
+                        ${let [] = args.entries((no_rpc)) {
+                            ${for opt in args.entries((rpc_feature = $feature:literal)) { #[cfg(feature = ${opt.feature})] }}
+                            impl ::irpc::rpc::RemoteService for ${s.name} {
+                                fn with_remote_channels(self, rx: ::irpc::__macro_exports::RecvStream, tx: ::irpc::__macro_exports::SendStream) -> Self::Message {
+                                    unimplemented!()
+                                }
+                            }
+                        }}
+                    }}
+              }}
+          }}
+    } reads {
+        ${for opt in args.entries((message = $name:ident)) { note(${opt.head}, message); }}
+        ${for opt in args.entries((no_rpc)) { note(${opt.head}, no_rpc); }}
+        ${for opt in args.entries((span_propagation)) { note(${opt.head}, span_propagation); }}
+        ${for v in s.variants for helper in v.attrs(#[rpc($($options:tt)*)]) {
+            ${for opt in helper.options.entries((tx = $ty:ty)) { note(${opt.head}, channel_send); }}
+            ${for opt in helper.options.entries((rx = $ty:ty)) { note(${opt.head}, channel_receive); }}
+        }}
+    };
+}

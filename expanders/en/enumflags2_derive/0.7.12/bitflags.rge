@@ -1,0 +1,124 @@
+macro_rules! bitflags_internal {
+    attr($($args:tt)*) ($e:enum_item) => {
+        ${let expanded = match e {
+            _ => {
+                ${let valid = match e.impl_generics { () => { yes }; _ => {}; }
+                  let [_] = valid.entries((yes))
+                  let valid = match e.where_clause { () => { yes }; _ => {}; }
+                  let [_] = valid.entries((yes))
+                  let [repr] = e.attrs(#[repr($name:ident)])
+                  let carrier = match repr.name {
+                      (u8) => { ${repr.name} };
+                      (u16) => { ${repr.name} };
+                      (u32) => { ${repr.name} };
+                      (u64) => { ${repr.name} };
+                      (u128) => { ${repr.name} };
+                      _ => {};
+                  }
+                  let [representation] = carrier.entries(($ty:ident))
+                  when none {
+                      for v in e.variants
+                      let shape = match v {
+                          ($(#[$a:meta])* $name:ident $(= $value:expr)?) => { yes };
+                          _ => {};
+                      }
+                      when none { let [_] = shape.entries((yes)) }
+                  }
+                  let inferred = match e {
+                      _ => {
+                          ${for v in e.variants
+                            let missing = match v.discriminant { () => { yes }; _ => {}; }
+                            let [_] = missing.entries((yes)) { inferred, }}
+                      };
+                  }
+                  let assigned = match inferred {
+                      (inferred, inferred, ) => {
+                          ${let [a, b] = e.variants { ${a.outer_attrs} ${a.name} = 1, ${b.outer_attrs} ${b.name} = 2, }}
+                      };
+                      (inferred, inferred, inferred, ) => {
+                          ${let [a, b, c] = e.variants { ${a.outer_attrs} ${a.name} = 1, ${b.outer_attrs} ${b.name} = 2, ${c.outer_attrs} ${c.name} = 4, }}
+                      };
+                      (inferred, inferred, inferred, inferred, ) => {
+                          ${let [a, b, c, d] = e.variants { ${a.outer_attrs} ${a.name} = 1, ${b.outer_attrs} ${b.name} = 2, ${c.outer_attrs} ${c.name} = 4, ${d.outer_attrs} ${d.name} = 8, }}
+                      };
+                      _ => {};
+                  }
+                  let supported = match inferred {
+                      () => { yes };
+                      (inferred,) => { yes };
+                      (inferred, inferred,) => { ${let [_, _] = e.variants { yes }} };
+                      (inferred, inferred, inferred,) => { ${let [_, _, _] = e.variants { yes }} };
+                      (inferred, inferred, inferred, inferred,) => { ${let [_, _, _, _] = e.variants { yes }} };
+                      _ => {};
+                  }
+                  let [_] = supported.entries((yes))
+                  let defaults = match args {
+                      () => { (0) };
+                      (default = $a:ident) => { (0 | (Self::$a as ${representation.ty})) };
+                      (default = $a:ident | $b:ident) => { (0 | (Self::$a as ${representation.ty}) | (Self::$b as ${representation.ty})) };
+                      (default = $a:ident | $b:ident | $c:ident) => { (0 | (Self::$a as ${representation.ty}) | (Self::$b as ${representation.ty}) | (Self::$c as ${representation.ty})) };
+                      (default = $a:ident | $b:ident | $c:ident | $d:ident) => { (0 | (Self::$a as ${representation.ty}) | (Self::$b as ${representation.ty}) | (Self::$c as ${representation.ty}) | (Self::$d as ${representation.ty})) };
+                      _ => {};
+                  }
+                  let [defaults] = defaults.entries((($($bits:tt)*))) {
+                    ${e.outer_attrs} ${e.vis} enum ${e.name} {
+                        ${let members = match assigned {
+                            () => {
+                                ${for v in e.variants sep(,) {
+                                    ${v.outer_attrs} ${v.name}
+                                    ${let value = match v.discriminant {
+                                        () => {
+                                            = ::enumflags2::_internal::next_bit(
+                                                0 ${for prev in e.variants
+                                                  let written = match prev.discriminant { () => {}; _ => { yes }; }
+                                                  let [_] = written.entries((yes)) {
+                                                    | (${e.name}::${prev.name} as u128)
+                                                }}
+                                            ) as ${representation.ty}
+                                        };
+                                        _ => { ${v.discriminant} };
+                                    } { $value }}
+                                }}
+                            };
+                            _ => { $assigned };
+                        } { $members }}
+                    }
+
+                    impl ::core::ops::Not for ${e.name} {
+                        type Output = ::enumflags2::BitFlags<Self>;
+                        fn not(self) -> Self::Output { unimplemented!() }
+                    }
+
+                    impl ::core::ops::BitOr for ${e.name} {
+                        type Output = ::enumflags2::BitFlags<Self>;
+                        fn bitor(self, other: Self) -> Self::Output { unimplemented!() }
+                    }
+
+                    impl ::core::ops::BitAnd for ${e.name} {
+                        type Output = ::enumflags2::BitFlags<Self>;
+                        fn bitand(self, other: Self) -> Self::Output { unimplemented!() }
+                    }
+
+                    impl ::core::ops::BitXor for ${e.name} {
+                        type Output = ::enumflags2::BitFlags<Self>;
+                        fn bitxor(self, other: Self) -> Self::Output { unimplemented!() }
+                    }
+
+                    unsafe impl ::enumflags2::_internal::RawBitFlags for ${e.name} {
+                        type Numeric = ${representation.ty};
+                        const EMPTY: Self::Numeric = 0;
+                        const DEFAULT: Self::Numeric = ${defaults.bits};
+                        const ALL_BITS: Self::Numeric = 0 ${for v in e.variants { | (Self::${v.name} as ${representation.ty}) }};
+                        const BITFLAGS_TYPE_NAME: &'static str = concat!("BitFlags<", stringify!(${e.name}), ">");
+                        fn bits(self) -> Self::Numeric { self as ${representation.ty} }
+                    }
+
+                    impl ::enumflags2::BitFlag for ${e.name} {}
+                }}
+            };
+        }
+        let output = match expanded { () => { $e }; _ => { $expanded }; } { $output }}
+    } reads {
+        ${for opt in args.entries((default = $flags:expr)) { note(${opt.head}, default_flags); }}
+    };
+}

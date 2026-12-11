@@ -6,20 +6,31 @@ Use the [expander language guide](language.md) for the rules themselves.
 
 ## Add a bundle
 
-Each directory under [expanders/](../expanders/) contains a `bundle.toml`, one or more `.rge` rule
-files, and a `test_cases.toml`. List the directory under the defining package in [index.toml](../index.toml).
+Put each bundle under `expanders/<prefix>/<package>/<version>/`. The prefix is the first two
+characters of the Cargo package name in lowercase. Use one character for a one-character package
+name. Keep the exact package name in the next directory. The version directory is the first
+upstream release covered by the bundle. For example, SQLx 0.9 starts at
+[`expanders/sq/sqlx-macros/0.9.0/`](../expanders/sq/sqlx-macros/0.9.0/).
 
-`[applies]` in the manifest identifies the package, its source, and the Cargo versions the bundle
-covers. The source can be `crates-io`, an exact Cargo source ID, or `path:` followed by a path from
-the workspace root. Each `[[macros]]` entry names the kind, export, and rule file for one macro.
-An export can narrow the version range and require Cargo features or target cfg values.
-The [thiserror bundle manifest](../expanders/thiserror-impl/bundle.toml) shows these tables.
+A bundle contains `bundle.toml`, the `.rge` rules for that range, and `test_cases.toml`. List all
+of the package's bundle paths in [index.toml](../index.toml), oldest first. Keep each bundle
+self-contained so all the rules for a release can be read and tested in one place.
 
-When later stable versions can use the same rule, a lower bound such as `>=1.2.0` covers them.
-If different versions need different rules for the same export, give their bundles disjoint
-applicability ranges. Each registry can supply one applicable rule for a given export, and
-Rust Glancer selects rules separately for each resolved package version. To drop support for
-a version, narrow the applicable range or remove the export.
+### Add support for a new release
+
+The version range in `[applies]` tells Rust Glancer which releases use a bundle. Use a lower
+bound such as `>=0.9.0` for the newest bundle. Leaving the upper bound open gives newer stable
+releases an expander until they are reviewed.
+
+When a release needs different rules, create a bundle starting at that release and close the
+previous bundle at the same version. For SQLx, the older bundle uses `>=0.8.6, <0.9.0` and
+the newest uses `>=0.9.0`. If a release uses the existing rules, add a test case for it when
+needed and keep it in the same bundle.
+
+The `[applies]` table also identifies the package and its source. The source can be `crates-io`,
+an exact Cargo source ID, or `path:` followed by a path from the workspace root. Each
+`[[macros]]` entry names the kind, export, and rule file for one macro. An export can narrow
+the bundle's version range and require Cargo features or target cfg values.
 
 The rule language defaults to `1.0`. To set it explicitly, put `expander-language = "1.0"` at
 the top level in `bundle.toml`, before any table header. The optional `id` and `release` fields
@@ -42,19 +53,20 @@ bundle provides only editor-specific behavior, give its `test_cases.toml` an `ed
 
 ## Run the tests
 
-From the registry root, check the expander rules and compile the upstream caller for the bundle.
+From the registry root, use Python 3.11 or later to check the bundle and its caller.
 
 ```sh
-rust-glancer registry check . expanders/thiserror-impl
-python3 tools/verify.py --bundles thiserror-impl
+python3 tools/check.py expanders/th/thiserror-impl/1.0.69
+python3 tools/verify.py --bundles th/thiserror-impl/1.0.69
 ```
 
-A targeted `registry check` runs the selected bundles' test cases and checks other bundles for
-those packages for overlapping rules. `rust-glancer registry check` with no arguments checks
-the whole registry and runs every expander test.
+`tools/check.py` validates the directory layout and version sequence for the whole registry.
+With bundle paths, it runs only the selected bundles' expander tests. Omit the paths to run
+every case. See the [write-expander skill](../.agents/skills/write-expander/SKILL.md) for how to
+review and isolate the native caller before running it.
 
 `python3 tools/verify.py --all` checks all the recorded Cargo callers.
-`python3 tools/verify.py --latest --bundles thiserror-impl` tries newer dependencies in a temporary
+`python3 tools/verify.py --latest --bundles th/thiserror-impl/1.0.69` tries newer dependencies in a temporary
 copy. To query real callers through LSP with the rules from this checkout, run the smoke check
 with a Rust Glancer checkout and its built binary.
 

@@ -1,0 +1,76 @@
+macro_rules! SmartDebug {
+    derive() ($item:named_struct) => {
+        ${let [text] = item.attrs(#[debug($value:literal)]) {
+            impl ${item.impl_generics} ::std::fmt::Debug for ${item.name}${item.type_generics} ${item.where_clause} {
+                fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+                    formatter.write_str(${text.value})
+                }
+            }
+        }}
+
+        ${let [] = item.attrs(debug) {
+            impl ${item.impl_generics} ::std::fmt::Debug for ${item.name}${item.type_generics} ${item.where_clause} {
+                fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+                    let mut debug = formatter.debug_struct(stringify!(${item.name}));
+                    let mut field_was_skipped = false;
+
+                    ${for field in item.fields {
+                        ${when any { for opt in field.options(debug, (skip)) } {
+                            field_was_skipped = true;
+                        }}
+                        ${when any { for opt in field.options(debug, (skip_default)) } {
+                            if self.${field.name} == <${field.ty}>::default() {
+                                field_was_skipped = true;
+                            } else {
+                                debug.field(stringify!(${field.name}), &self.${field.name});
+                            }
+                        }}
+                        ${let [] = field.attrs(debug) {
+                            debug.field(stringify!(${field.name}), &self.${field.name});
+                        }}
+                    }}
+
+                    if field_was_skipped {
+                        debug.finish_non_exhaustive()
+                    } else {
+                        debug.finish()
+                    }
+                }
+            }
+        }}
+    };
+
+    derive() ($item:tuple_struct) => {
+        ${let [] = item.attrs(debug)
+          let [field] = item.fields
+        {
+            impl ${item.impl_generics} ::std::fmt::Debug for ${item.name}${item.type_generics} ${item.where_clause} {
+                fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+                    let mut debug = formatter.debug_tuple(stringify!(${item.name}));
+                    ${let [] = field.attrs(debug) { debug.field(&self.0); }}
+                    ${let [_] = field.attrs(#[debug(skip)]) {
+                        debug.field(&::smart_debug::internal::__SkippedTupleField);
+                    }}
+                    ${let [_] = field.attrs(#[debug(skip_default)]) {
+                        if self.0 == <${field.ty}>::default() {
+                            debug.field(&::smart_debug::internal::__SkippedTupleField);
+                        } else {
+                            debug.field(&self.0);
+                        }
+                    }}
+                    debug.finish()
+                }
+            }
+        }}
+    };
+
+    derive() ($item:unit_struct) => {
+        ${let [] = item.attrs(debug) {
+            impl ${item.impl_generics} ::std::fmt::Debug for ${item.name}${item.type_generics} ${item.where_clause} {
+                fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+                    formatter.debug_struct(stringify!(${item.name})).finish()
+                }
+            }
+        }}
+    };
+}

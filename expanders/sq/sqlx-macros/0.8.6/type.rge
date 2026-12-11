@@ -1,0 +1,104 @@
+macro_rules! Type {
+    // The single field supplies the codec bounds. Container transparency also adds Type.
+    derive() ($s:tuple_struct) => {
+        ${let [f] = s.fields
+          let [] = s.options(sqlx, (rename_all = $rename:literal))
+          let [] = f.options(sqlx, (rename = $rename:literal))
+          let params = match s.impl_generics {
+              () => { () };
+              (<DB>) => {};
+              (<r#DB>) => {};
+              (<$t:ident>) => { (, $t) };
+              _ => {};
+          }
+          let [generic] = params.entries((($($args:tt)*)))
+          let written = match s.where_clause {
+              (where $($predicates:tt)+) => { $predicates };
+              _ => {};
+          } {
+              impl<'q, DB: ::sqlx::Database${generic.args}> ::sqlx::Encode<'q, DB> for ${s.name}${s.type_generics}
+              where ${f.ty}: ::sqlx::Encode<'q, DB>, $written
+              {
+                  fn encode_by_ref(&self, buf: &mut DB::ArgumentBuffer<'q>)
+                      -> ::core::result::Result<::sqlx::encode::IsNull, ::sqlx::error::BoxDynError>
+                  { unimplemented!() }
+                  fn produces(&self) -> ::core::option::Option<DB::TypeInfo> { unimplemented!() }
+                  fn size_hint(&self) -> usize { unimplemented!() }
+              }
+
+              impl<'r, DB: ::sqlx::Database${generic.args}> ::sqlx::Decode<'r, DB> for ${s.name}${s.type_generics}
+              where ${f.ty}: ::sqlx::Decode<'r, DB>, $written
+              {
+                  fn decode(value: DB::ValueRef<'r>)
+                      -> ::core::result::Result<Self, ::sqlx::error::BoxDynError>
+                  { unimplemented!() }
+              }
+
+              ${when any { for transparent in s.options(sqlx, (transparent)) } {
+                  impl<DB: ::sqlx::Database${generic.args}> ::sqlx::Type<DB> for ${s.name}${s.type_generics}
+                  where ${f.ty}: ::sqlx::Type<DB>, $written
+                  {
+                      fn type_info() -> DB::TypeInfo { unimplemented!() }
+                      fn compatible(ty: &DB::TypeInfo) -> bool { unimplemented!() }
+                  }
+              }}
+          }}
+
+    } reads {
+        ${for helper in s.attrs(#[sqlx($($args:tt)*)]) {
+            ${for opt in helper.args.entries((transparent)) { note(${opt.head}, transparent); }}
+            ${for opt in helper.args.entries((no_pg_array)) { note(${opt.head}, no_pg_array); }}
+        }}
+};
+
+    derive() ($s:enum_item) => {
+        ${let [repr] = s.attrs(#[repr($ty:ident)])
+          let allowed = match repr.ty {
+              (i8) => { i8 }; (i16) => { i16 }; (i32) => { i32 }; (i64) => { i64 };
+              (i128) => { i128 }; (isize) => { isize };
+              (u8) => { u8 }; (u16) => { u16 }; (u32) => { u32 }; (u64) => { u64 };
+              (u128) => { u128 }; (usize) => { usize };
+              _ => {};
+          }
+          let [_] = allowed.entries(($integer:ident))
+          let [] = s.options(sqlx, (transparent))
+          let [] = s.options(sqlx, (rename_all = $rename:literal))
+          when none {
+              for v in s.variants
+              for rename in v.options(sqlx, (rename = $name:literal))
+          }
+          when none {
+              for v in s.variants
+              let form = match v {
+                  ($(#[$($attrs:tt)*])* $name:ident $(= $value:expr)?) => {};
+                  _ => { data };
+              }
+              let [_] = form.entries((data))
+          }
+          {
+              impl<'q, DB: ::sqlx::Database> ::sqlx::Encode<'q, DB> for ${s.name}
+              where ${repr.ty}: ::sqlx::Encode<'q, DB>
+              {
+                  fn encode_by_ref(&self, buf: &mut DB::ArgumentBuffer<'q>)
+                      -> ::core::result::Result<::sqlx::encode::IsNull, ::sqlx::error::BoxDynError>
+                  { unimplemented!() }
+                  fn size_hint(&self) -> usize { unimplemented!() }
+              }
+
+              impl<'r, DB: ::sqlx::Database> ::sqlx::Decode<'r, DB> for ${s.name}
+              where ${repr.ty}: ::sqlx::Decode<'r, DB>
+              {
+                  fn decode(value: DB::ValueRef<'r>)
+                      -> ::core::result::Result<Self, ::sqlx::error::BoxDynError>
+                  { unimplemented!() }
+              }
+
+              impl<DB: ::sqlx::Database> ::sqlx::Type<DB> for ${s.name}
+              where ${repr.ty}: ::sqlx::Type<DB>
+              {
+                  fn type_info() -> DB::TypeInfo { unimplemented!() }
+                  fn compatible(ty: &DB::TypeInfo) -> bool { unimplemented!() }
+              }
+          }}
+    };
+}

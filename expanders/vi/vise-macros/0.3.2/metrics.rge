@@ -1,0 +1,72 @@
+macro_rules! Metrics {
+    derive() ($record:named_struct) => {
+        ${let simple = match record.impl_generics {
+            () => { (plain) };
+            _ => {};
+        }
+        let [_] = simple.entries(((plain))) {
+            impl ::core::default::Default for ${record.name} {
+                fn default() -> Self {
+                    Self {
+                        ${for field in record.fields {
+                            ${field.name}: vise::BuildMetric::build(
+                                vise::MetricBuilder::new()
+                                ${for opt in field.options(metrics, (buckets = $buckets:expr)) {
+                                    .with_buckets(${opt.buckets})
+                                }}
+                                ${for opt in field.options(metrics, (labels = $labels:expr)) {
+                                    .with_labels(${opt.labels})
+                                }}
+                            ),
+                        }}
+                    }
+                }
+            }
+
+            impl vise::Metrics for ${record.name} {
+                const DESCRIPTOR: vise::descriptors::MetricGroupDescriptor =
+                    vise::descriptors::MetricGroupDescriptor {
+                        crate_name: ::core::env!("CARGO_CRATE_NAME"),
+                        crate_version: ::core::env!("CARGO_PKG_VERSION"),
+                        module_path: ::core::module_path!(),
+                        name: ::core::stringify!(${record.name}),
+                        line: ::core::line!(),
+                        metrics: &[
+                            ${for field in record.fields {
+                                vise::descriptors::MetricDescriptor {
+                                    name: ${when none { for opt in record.options(metrics, (prefix = $prefix:literal)) } { stringify!(${field.name}) }}
+                                ${for opt in record.options(metrics, (prefix = $prefix:literal)) {
+                                    concat!(${opt.prefix}, "_", stringify!(${field.name}))
+                                }},
+                                    field_name: stringify!(${field.name}),
+                                    metric_type: <${field.ty} as vise::_reexports::TypedMetric>::TYPE,
+                                    help: "",
+                                    unit: ${when none { for opt in field.options(metrics, (unit = $unit:expr)) } { ::core::option::Option::None }}
+                                ${for opt in field.options(metrics, (unit = $unit:expr)) {
+                                    ::core::option::Option::Some(${opt.unit})
+                                }},
+                                },
+                            }}
+                        ],
+                    };
+
+                fn visit_metrics(&self, visitor: &mut dyn vise::MetricsVisitor) {
+                    ${for field in record.fields {
+                        visitor.visit_metric(
+                            ${when none { for opt in record.options(metrics, (prefix = $prefix:literal)) } { stringify!(${field.name}) }}
+                                ${for opt in record.options(metrics, (prefix = $prefix:literal)) {
+                                    concat!(${opt.prefix}, "_", stringify!(${field.name}))
+                                }},
+                            "",
+                            ${when none { for opt in field.options(metrics, (unit = $unit:expr)) } { ::core::option::Option::None }}
+                                ${for opt in field.options(metrics, (unit = $unit:expr)) {
+                                    ::core::option::Option::Some(${opt.unit})
+                                }},
+                            ::std::boxed::Box::new(::core::clone::Clone::clone(&self.${field.name})),
+                        );
+                    }}
+                }
+            }
+        }}
+    };
+}

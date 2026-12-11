@@ -1,0 +1,54 @@
+macro_rules! Recap {
+    derive() ($d:named_struct) => {
+        ${
+            let [pattern] = d.options(recap, (regex = $regex:literal))
+            let header = match d.type_generics {
+                () => { (owned) };
+                (<$type:ident>) => { (owned) };
+                (<$type:ident, $other:ident>) => { (owned) };
+                (<$lt:lifetime>) => { ($lt) };
+                (<$lt:lifetime, $type:ident>) => { ($lt) };
+                _ => {};
+            }
+            let [shape] = header.entries((($($kind:tt)*)))
+            let borrowed = match shape.kind {
+                ($lt:lifetime) => { &$lt str };
+                _ => { &str };
+            }
+            let owned = match shape.kind {
+                (owned) => { yes };
+                _ => {};
+            }
+            {
+                impl ${d.impl_generics} ::std::convert::TryFrom<${borrowed}> for ${d.name}${d.type_generics} ${d.where_clause} {
+                    type Error = ::recap::Error;
+
+                    fn try_from(input: ${borrowed}) -> ::core::result::Result<Self, Self::Error> {
+                        let regex = ::recap::Regex::new(${pattern.regex}).expect("valid Recap regex");
+                        ::recap::from_captures(&regex, input)
+                    }
+                }
+
+                ${let [_] = owned.entries((yes)) {
+                    impl ${d.impl_generics} ::std::str::FromStr for ${d.name}${d.type_generics} ${d.where_clause} {
+                        type Err = ::recap::Error;
+
+                        fn from_str(input: &str) -> ::core::result::Result<Self, Self::Err> {
+                            <Self as ::std::convert::TryFrom<&str>>::try_from(input)
+                        }
+                    }
+                }}
+
+                impl ${d.impl_generics} ${d.name}${d.type_generics} ${d.where_clause} {
+                    pub fn is_match(input: &str) -> bool {
+                        let regex = ::recap::Regex::new(${pattern.regex}).expect("valid Recap regex");
+                        regex.is_match(input)
+                    }
+                }
+            }
+        }
+    } reads {
+        ${for attr in d.attrs(#[recap($($args:tt)*)])
+          for opt in attr.args.entries((regex = $text:literal)) { note(${opt.head}, regex); }}
+    };
+}

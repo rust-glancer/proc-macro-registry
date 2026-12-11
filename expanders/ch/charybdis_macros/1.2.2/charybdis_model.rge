@@ -1,0 +1,126 @@
+macro_rules! charybdis_model {
+    attr($($args:tt)*) ($d:named_struct) => {
+        ${let supported = match d.type_generics { () => { plain }; _ => {}; }
+          let [allowed] = supported.entries((plain)) {
+            ${d.outer_attrs}
+            #[derive(charybdis::macros::scylla::SerializeRow, charybdis::macros::scylla::DeserializeRow)]
+            ${d.vis} struct ${d.name} {
+                ${for field in d.fields {
+                    ${for attr in field.attrs(#[$key:ident $($tail:tt)*])
+                      let retained = match attr.key {
+                          (charybdis) => {};
+                          _ => { #[${attr.key} ${attr.tail}] };
+                      } { $retained }}
+                    ${when any { for option in field.options(charybdis, (ignore $(= true)?)) } {
+                        #[scylla(skip)]
+                    }}
+                    ${field.vis} ${field.name}: ${field.ty},
+                }}
+            }
+
+            ${let [table] = args.entries((table_name = $name:ident))
+              let [cluster] = args.entries((clustering_keys = []))
+              let keys = match d.name {
+                  _ => {
+                      ${let [field] = d.fields
+                        for key in args.entries((partition_keys = [$name:ident $(,)?])) {
+                            (${key.name} [${field.ty}]),
+                        }}
+                      ${when none { let [field] = d.fields }
+                        when any { for key in args.entries((partition_keys = [id $(,)?])) }
+                        for field in d.fields
+                        let selected = match field.name {
+                            (id) => { (id [${field.ty}]), };
+                            _ => {};
+                        } { $selected }}
+                  };
+              }
+              let [key] = keys.entries((($name:ident [$ty:ty])))
+              let columns = match d.name {
+                  _ => {
+                      ${for field in d.fields
+                        when none { for option in field.options(charybdis, (ignore $(= true)?)) }
+                        sep(, ", ",) { stringify!(${field.name}) }}
+                  };
+              }
+              let binders = match d.name {
+                  _ => {
+                      ${for field in d.fields
+                        when none { for option in field.options(charybdis, (ignore $(= true)?)) }
+                        sep(, ", ",) { ":", stringify!(${field.name}) }}
+                  };
+              }
+              let updates = match d.name {
+                  _ => {
+                      ${when none { let [field] = d.fields }
+                        for field in d.fields
+                        when none { for option in field.options(charybdis, (ignore $(= true)?)) }
+                        let element = match field.name {
+                            (id) => {};
+                            _ => { stringify!(${field.name}), " = :", stringify!(${field.name}), ", ", };
+                        } { $element }}
+                  };
+              }
+              let setters = match updates {
+                  () => { "" };
+                  _ => {
+                      ${for field in d.fields
+                        when none { for option in field.options(charybdis, (ignore $(= true)?)) }
+                        let setter = match field.name {
+                            (id) => {};
+                            _ => { stringify!(${field.name}), " = :", stringify!(${field.name}) };
+                        }
+                        sep(, ", ",) { $setter }}
+                  };
+              }
+              {
+                impl charybdis::model::BaseModel for ${d.name} {
+                    type PrimaryKey = (${key.ty},);
+                    type PartitionKey = (${key.ty},);
+
+                    const DB_MODEL_NAME: &'static str = stringify!(${table.name});
+                    const FIND_ALL_QUERY: &'static str = concat!("SELECT ", ${columns}, " FROM ", stringify!(${table.name}));
+                    const FIND_BY_PRIMARY_KEY_QUERY: &'static str = concat!(
+                        "SELECT ", ${columns}, " FROM ", stringify!(${table.name}), " WHERE ", stringify!(${key.name}), " = ?",
+                    );
+                    const FIND_BY_PARTITION_KEY_QUERY: &'static str = Self::FIND_BY_PRIMARY_KEY_QUERY;
+                    const FIND_FIRST_BY_PARTITION_KEY_QUERY: &'static str = concat!(
+                        "SELECT ", ${columns}, " FROM ", stringify!(${table.name}), " WHERE ", stringify!(${key.name}), " = ? LIMIT 1",
+                    );
+
+                    fn primary_key_values(&self) -> Self::PrimaryKey { (self.${key.name}.clone(),) }
+                    fn partition_key_values(&self) -> Self::PartitionKey { (self.${key.name}.clone(),) }
+                }
+            impl charybdis::model::Model for ${d.name} {
+                const INSERT_QUERY: &'static str = concat!(
+                    "INSERT INTO ", stringify!(${table.name}), " (", ${columns}, ") VALUES (", ${binders}, ")",
+                );
+                const INSERT_IF_NOT_EXIST_QUERY: &'static str = concat!(
+                    "INSERT INTO ", stringify!(${table.name}), " (", ${columns}, ") VALUES (", ${binders}, ") IF NOT EXISTS",
+                );
+                const UPDATE_QUERY: &'static str = concat!(
+                    "UPDATE ", stringify!(${table.name}), " SET ", ${setters}, " WHERE ", stringify!(${key.name}), " = :", stringify!(${key.name}),
+                );
+                const DELETE_QUERY: &'static str = concat!("DELETE FROM ", stringify!(${table.name}), " WHERE ", stringify!(${key.name}), " = ?");
+                const DELETE_BY_PARTITION_KEY_QUERY: &'static str = Self::DELETE_QUERY;
+            }
+              }
+            }
+        }}
+    } reads {
+        ${for opt in args.entries((table_name = $name:ident)) { note(${opt.name}, table_name); }}
+        ${for opt in args.entries((base_table = $name:ident)) { note(${opt.name}, base_table); }}
+        ${for opt in args.entries((partition_keys = [$($keys:tt)*]))
+          for key in opt.keys.entries(($key:ident)) { note(${key.key}, partition_keys); }}
+        ${for opt in args.entries((clustering_keys = [$($keys:tt)*]))
+          for key in opt.keys.entries(($key:ident)) { note(${key.key}, clustering_keys); }}
+        ${for opt in args.entries((global_secondary_indexes = [$($keys:tt)*]), (local_secondary_indexes = [$($keys:tt)*]))
+          for key in opt.keys.entries(($key:ident)) { note(${key.key}, indexes); }}
+
+        ${for field in d.fields
+          for attr in field.attrs(#[charybdis($($args:tt)*)])
+          for option in attr.args.entries((ignore), (ignore = $flag:literal)) {
+            note(${option.head}, ignore);
+        }}
+    };
+}

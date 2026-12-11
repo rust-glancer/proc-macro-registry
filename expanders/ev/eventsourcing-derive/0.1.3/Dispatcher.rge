@@ -1,0 +1,29 @@
+macro_rules! Dispatcher {
+    derive() ($item:struct_or_enum) => {
+        ${let supported = match item.impl_generics {
+            () => {
+                impl ::eventsourcing::Dispatcher for ${item.name} {
+                    type Aggregate =
+                        ${let [attr] = item.attrs(#[aggregate($value:path)]) { ${attr.value} }}
+                        ${let [] = item.attrs(aggregate) { NoAggregate }};
+                    type Event = <Self::Aggregate as ::eventsourcing::Aggregate>::Event;
+                    type Command = <Self::Aggregate as ::eventsourcing::Aggregate>::Command;
+                    type State = <Self::Aggregate as ::eventsourcing::Aggregate>::State;
+
+                    fn dispatch(
+                        state: &Self::State,
+                        command: &Self::Command,
+                        store: &impl ::eventsourcing::eventstore::EventStore,
+                        stream: &str,
+                    ) -> Vec<::eventsourcing::Result<::eventsourcing::cloudevents::CloudEvent>> {
+                        match <Self::Aggregate as ::eventsourcing::Aggregate>::handle_command(state, command) {
+                            Ok(events) => events.into_iter().map(|event| store.append(event, stream)).collect(),
+                            Err(error) => ::std::vec![Err(error)],
+                        }
+                    }
+                }
+            };
+            _ => {};
+        } { $supported }}
+    };
+}

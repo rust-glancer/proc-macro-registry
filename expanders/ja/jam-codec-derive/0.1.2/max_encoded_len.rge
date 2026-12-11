@@ -1,0 +1,97 @@
+macro_rules! MaxEncodedLen {
+    derive() ($d:struct_or_enum) => {
+        ${
+          let override_path = match d.name {
+              _ => {
+                  ${for opt in d.attrs(#[codec(crate = $path:path)]) { (${opt.path}), }}
+              };
+          }
+          let runtime = match override_path {
+              () => { (::jam_codec) };
+              (($path:path),) => { ($path) };
+              _ => {};
+          }
+          let [c] = runtime.entries((($path:path)))
+          let infer = match d.impl_generics {
+              () => { no_types };
+              (<$($l:lifetime),+ $(,)?>) => { no_types };
+              (<$(const $n:ident : $ty:ty),+ $(,)?>) => { no_types };
+              _ => {};
+          }
+          let custom = match d.name {
+              _ => {
+                  ${for opt in d.attrs(#[codec(mel_bound($($parts:tt)*))]) {
+                      (${opt.parts}),
+                  }}
+              };
+          }
+          let written = match d.where_clause {
+              () => { none };
+              _ => { present };
+          }
+          // A custom predicate list replaces inferred bounds. Skip lists still
+          // need inference, and two where clauses would need a safe merge.
+          let eligible = match custom {
+              () => { ${let [_] = infer.entries((no_types)) { yes }} };
+              ((skip_type_params($($params:tt)*)),) => {};
+              (($($predicates:tt)*),) => { ${let [_] = written.entries((none)) { yes }} };
+              _ => {};
+          }
+          let [_] = eligible.entries((yes))
+          let bounds = match custom {
+              () => { ${d.where_clause} };
+              (($($predicates:tt)*),) => { where $predicates };
+              _ => {};
+          }
+          let terms = match d.name {
+              _ => {
+                  ${
+                    when none {
+                        for field in d.fields
+                        for attr in field.attrs(#[codec($($args:tt)*)])
+                        for opt in attr.args.entries((encoded_as = $path:literal))
+                    }
+                    for field in d.fields
+                    let [] = field.options(codec, (skip))
+                    {
+                        ${let [] = field.options(codec, (compact)) {
+                            .saturating_add(<${field.ty} as ${c.path}::MaxEncodedLen>::max_encoded_len())
+                        }}
+                        ${when any { for opt in field.options(codec, (compact)) } {
+                            .saturating_add(<<${field.ty} as ${c.path}::HasCompact>::Type as ${c.path}::MaxEncodedLen>::max_encoded_len())
+                        }}
+                    }
+                  }
+              };
+          }
+          let body = match terms {
+              () => { unimplemented!() };
+              _ => { 0_usize ${terms} };
+          }
+          {
+              impl ${d.impl_generics} ${c.path}::MaxEncodedLen
+                  for ${d.name}${d.type_generics} ${bounds} {
+                  fn max_encoded_len() -> usize { ${body} }
+              }
+          }}
+    } reads {
+        ${for opt in d.attrs(#[codec($keyword:ident = $path:path)])
+          for name in opt.keyword.entries((crate)) {
+              ty(${opt.path});
+              note(${name.head}, crate_path);
+          }}
+        ${for f in d.all_fields
+          for attr in f.attrs(#[codec($($args:tt)*)]) {
+              ${for opt in attr.args.entries((skip)) { note(${opt.head}, skip); }}
+              ${for opt in attr.args.entries((compact)) { note(${opt.head}, compact); }}
+              ${for opt in attr.args.entries((encoded_as = $path:literal)) {
+                  path_in_string(${opt.path}, type);
+                  note(${opt.head}, encoded_as);
+              }}
+          }}
+        ${for attr in d.attrs(#[codec($($args:tt)*)])
+          for opt in attr.args.entries((mel_bound($($bounds:tt)*))) {
+              note(${opt.head}, bounds);
+          }}
+    };
+}

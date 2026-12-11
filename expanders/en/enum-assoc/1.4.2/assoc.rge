@@ -1,0 +1,115 @@
+macro_rules! Assoc {
+    derive() ($e:enum_item) => {
+        ${for a in e.attrs(#[func($($args:tt)*)])
+          let form = match a.args {
+              (impl $trait:path for $target:ty { $($methods:tt)* }) => { trait_impl };
+              _ => {};
+          }
+          let [] = form.entries((trait_impl))
+          for f in a.args.entries(
+              ($vis:vis const fn $name:ident($($params:tt)*) -> $result:ty $(as $alias:ident)? $($default:block)?),
+              ($vis:vis fn $name:ident($($params:tt)*) -> $result:ty $(as $alias:ident)? $($default:block)?)
+          )
+          let signature = match a.args {
+              ($vis:vis const fn $name:ident($($params:tt)*) -> $result:ty $(as $alias:ident)? $($default:block)? $(,)?) => { const };
+              _ => {};
+          }
+          let kind = match f.params {
+              (&self $(, $($tail:tt)*)?) => { forward };
+              (&mut self $(, $($tail:tt)*)?) => { forward };
+              (self $(, $($tail:tt)*)?) => { forward };
+              ($value:ident : $input:ty $(,)?) => { reverse $value };
+              _ => {};
+          }
+          let forward = match kind { (forward) => { yes }; _ => {}; }
+          let optional = match f.result { (Option<$inner:ty $(,)?>) => { optional }; _ => {}; }
+          let single = match a.args {
+              ($vis:vis const fn $name:ident($($params:tt)*) -> $result:ty $(as $alias:ident)? $($default:block)? $(,)?) => { single };
+              ($vis:vis fn $name:ident($($params:tt)*) -> $result:ty $(as $alias:ident)? $($default:block)? $(,)?) => { single };
+              _ => {};
+          } {
+            impl ${e.impl_generics} ${e.name}${e.type_generics} ${e.where_clause} {
+                ${f.vis} $signature fn ${f.name}(${f.params}) -> ${f.result} {
+                    ${when none { let [_] = e.attrs(func) let [_] = single.entries((single)) } {
+                        unimplemented!()
+                    }}
+                    ${let [_] = e.attrs(func) let [_] = single.entries((single)) {
+                        ${let [_] = forward.entries((yes)) {
+                            match self {
+                                ${for v in e.variants
+                                  let fields = match v {
+                                      ($(#[$a:meta])* $name:ident { $($fields:tt)* } $(= $value:expr)?) => {
+                                          { ${for field in v.fields sep(,) { ${field.name}: ${concat(_, ${field.name})} }} }
+                                      };
+                                      ($(#[$a:meta])* $name:ident($($fields:tt)*) $(= $value:expr)?) => {
+                                          ${let [] = v.fields { () }}
+                                          ${let [_] = v.fields { (_0) }}
+                                          ${when none { let [] = v.fields } when none { let [_] = v.fields } { (_0, _1, ..) }}
+                                      };
+                                      _ => {};
+                                  }
+                                  let choices = match v {
+                                      _ => {
+                                          ${for a in v.attrs(#[assoc($($opts:tt)*)])
+                                            for opt in a.opts.entries(($name:ident = $value:expr)) {
+                                              ${opt.value},
+                                          }}
+                                      };
+                                  } {
+                                      Self::${v.name}$fields => {
+                                          ${let [value] = choices.entries(($expr:expr)) {
+                                              ${let [] = optional.entries((optional)) { ${value.expr} }}
+                                              ${let [_] = optional.entries((optional))
+                                                let body = match value.expr {
+                                                    (None) => { None };
+                                                    _ => { Some(${value.expr}) };
+                                                } { $body }}
+                                          }}
+                                          ${let [] = choices.entries(($expr:expr))
+                                            let fallback = match f.default {
+                                                () => {
+                                                    ${let [] = optional.entries((optional)) { unimplemented!() }}
+                                                    ${let [_] = optional.entries((optional)) { None }}
+                                                };
+                                                _ => { ${f.default} };
+                                            } { $fallback }}
+                                          ${when none { let [_] = choices.entries(($expr:expr)) }
+                                            when any { for _ in choices.entries(($expr:expr)) } {
+                                                unimplemented!()
+                                          }}
+                                      },
+                                }}
+                            }
+                        }}
+                        ${let [input] = kind.entries((reverse $value:ident)) {
+                            match ${input.value} {
+                                ${for v in e.variants let [] = v.fields
+                                  for a in v.attrs(#[assoc($($opts:tt)*)])
+                                  for opt in a.opts.entries(($name:ident = $pattern:pat)) {
+                                      ${opt.pattern} => {
+                                          ${let [] = optional.entries((optional)) { Self::${v.name} }}
+                                          ${let [_] = optional.entries((optional)) { Some(Self::${v.name}) }}
+                                      },
+                                }}
+                                ${let [_] = optional.entries((optional)) { _ => None, }}
+                                ${let [] = optional.entries((optional)) { _ => unimplemented!(), }}
+                            }
+                        }}
+                        ${let [] = kind.entries((forward), (reverse $value:ident)) { unimplemented!() }}
+                    }}
+                }
+            }
+        }}
+        ${for a in e.attrs(#[func(impl $trait:path for $target:ty { $($methods:tt)* })])
+          let [m] = a.methods.entries(($name_vis:vis fn $name:ident($($params:tt)*) -> $result:ty $(as $alias:ident)? $($default:block)?)) {
+            impl ${a.trait} for ${a.target} {
+                fn ${m.name}(${m.params}) -> ${m.result} { unimplemented!() }
+            }
+        }}
+    } reads {
+        ${for v in e.variants for a in v.attrs(#[assoc($($opts:tt)*)])
+          for opt in a.opts.entries(($name:ident = $value:expr), ($name:ident = $pattern:pat)) {
+            note(${opt.name}, association);
+        }}
+    };
+}

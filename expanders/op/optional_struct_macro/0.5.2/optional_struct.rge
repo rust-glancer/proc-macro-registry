@@ -1,0 +1,111 @@
+macro_rules! optional_struct {
+    attr($($args:tt)*) ($s:named_struct) => {
+        ${let params = match args {
+              () => { (${concat(Optional, ${s.name})}; true) };
+              ($name:ident $(,)?) => { ($name; true) };
+              ($name:ident, $wrap:literal $(,)?) => { ($name; $wrap) };
+              _ => {};
+          }
+          let supported = match s {
+              ($(#[$attrs:meta])* $vis:vis struct $name:ident $(<$($type:ident),+ $(,)?>)? { $($fields:tt)* }) => { plain };
+              _ => {};
+          }
+          let blocked = match s.name {
+              _ => {
+                  ${let [] = supported.entries((plain)) { blocked, }}
+                  ${let [] = params.entries((($name:ident; $wrap:literal))) { blocked, }}
+              };
+          }
+          {
+              ${when any { for reason in blocked.entries((blocked)) } { $s }}
+              ${let [] = blocked.entries((blocked))
+                let [config] = params.entries((($name:ident; $wrap:literal)))
+                {
+                    ${s.outer_attrs}
+                    ${s.vis} struct ${s.name}${s.impl_generics} {
+                        ${for f in s.fields
+                          let vis = match f {
+                              ($(#[$($attrs:tt)*])* $vis:vis $name:ident : $ty:ty) => { $vis };
+                              _ => {};
+                          }
+                          {
+                              ${for attr in f.attrs(#[$($body:tt)*])
+                                let kept = match attr.body {
+                                    (optional_wrap) => {};
+                                    (optional_skip_wrap) => {};
+                                    (optional_serde_skip_none) => {};
+                                    (optional_rename($($opts:tt)*)) => {};
+                                    _ => { #[${attr.body}] };
+                                } { $kept }}
+                              $vis ${f.name}: ${f.ty},
+                          }}
+                    }
+                    #[derive(
+                        ${let [] = s.options(derive, (Clone)) { Clone, }}
+                        ${let [] = s.options(derive, (PartialEq)) { PartialEq, }}
+                        ${let [] = s.options(derive, (Default)) { Default, }}
+                        ${let [] = s.options(derive, (Debug)) { Debug, }}
+                    )]
+                    ${s.outer_attrs}
+                    ${s.vis} struct ${config.name}${s.impl_generics} {
+                        ${for f in s.fields
+                          let custom = match f.ty {
+                              _ => {
+                                  ${for attr in f.attrs(#[optional_rename($ty:ty)]) { ${attr.ty} }}
+                                  ${let [] = f.attrs(optional_rename) { ${f.ty} }}
+                              };
+                          }
+                          let option = match f.ty.last_segment { (Option<$ty:ty>) => { option }; _ => {}; }
+                          let globally_wrapped = match config.wrap { (true) => { wrap }; _ => {}; }
+                          let wrapped = match f.ty {
+                              _ => {
+                                  ${when any { for attr in f.attrs(optional_wrap) } { wrap }}
+                                  ${let [] = f.attrs(optional_wrap)
+                                    let [] = f.attrs(optional_skip_wrap)
+                                    let [] = f.attrs(optional_rename)
+                                    let [] = option.entries((option))
+                                    let [_] = globally_wrapped.entries((wrap)) { wrap }}
+                              };
+                          }
+                          let typed = match wrapped {
+                              (wrap) => { ::core::option::Option<$custom> };
+                              _ => { $custom };
+                          }
+                          {
+                              ${for attr in f.attrs(#[$($body:tt)*])
+                                let kept = match attr.body {
+                                    (optional_wrap) => {};
+                                    (optional_skip_wrap) => {};
+                                    (optional_serde_skip_none) => {};
+                                    (optional_rename($($opts:tt)*)) => {};
+                                    _ => { #[${attr.body}] };
+                                } { $kept }}
+                              ${for attr in f.attrs(#[optional_serde_skip_none]) {
+                                  #[serde(skip_serializing_if = "Option::is_none")]
+                              }}
+                              pub ${f.name}: $typed,
+                          }}
+                    }
+                    impl ${s.impl_generics} ::optional_struct::Applicable for ${config.name}${s.type_generics} {
+                        type Base = ${s.name}${s.type_generics};
+                        fn apply_to(self, target: &mut Self::Base) { unimplemented!() }
+                        fn apply_to_opt(self, target: &mut Self) { unimplemented!() }
+                        fn can_convert(&self) -> bool { unimplemented!() }
+                    }
+                    impl ${s.impl_generics} ::core::convert::TryFrom<${config.name}${s.type_generics}> for ${s.name}${s.type_generics} {
+                        type Error = ${config.name}${s.type_generics};
+                        fn try_from(value: ${config.name}${s.type_generics}) -> ::core::result::Result<Self, Self::Error> {
+                            unimplemented!()
+                        }
+                    }
+                }}
+          }}
+    } reads {
+        ${for f in s.fields for attr in f.attrs(#[$key:ident])
+          let help = match attr.key {
+              (optional_wrap) => { note(${attr.key}, wrap); };
+              (optional_skip_wrap) => { note(${attr.key}, skip); };
+              _ => {};
+          } { $help }}
+    };
+}

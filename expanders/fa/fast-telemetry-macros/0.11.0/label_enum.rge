@@ -1,0 +1,48 @@
+macro_rules! LabelEnum {
+    derive() ($e:enum_item) => {
+        ${let [name] = e.attrs(#[label_name = $text:literal])
+          let generics = match e.impl_generics { () => { plain }; _ => {}; }
+          let [_] = generics.entries((plain))
+          when any { for _ in e.variants }
+          when none {
+              for v in e.variants
+              let plain = match v {
+                  ($(#[$meta:meta])* $name:ident $(= $value:expr)?) => { plain };
+                  _ => {};
+              }
+              let [] = plain.entries((plain))
+          } {
+            impl ::fast_telemetry::LabelEnum for ${e.name} {
+                const CARDINALITY: usize = 0 ${for _ in e.variants { + 1 }};
+                const LABEL_NAME: &'static str = ${name.text};
+
+                fn as_index(self) -> usize {
+                    enum LabelIndex { ${for v in e.variants { ${v.name}, }} }
+
+                    match self {
+                        ${for v in e.variants { Self::${v.name} => LabelIndex::${v.name} as usize, }}
+                    }
+                }
+
+                fn from_index(index: usize) -> Self {
+                    let variants = [${for v in e.variants { Self::${v.name}, }}];
+                    variants[index.min(Self::CARDINALITY - 1)]
+                }
+
+                fn variant_name(self) -> &'static str {
+                    match self {
+                        ${for v in e.variants {
+                            Self::${v.name} => {
+                                ${let [label] = v.attrs(#[label = $text:literal]) { ${label.text} }}
+                                ${let [] = v.attrs(#[label = $text:literal]) { unimplemented!() }}
+                            },
+                        }}
+                    }
+                }
+            }
+        }}
+    } reads {
+        ${for a in e.attrs(#[label_name = $text:literal]) { note(${a.text}, label_name); }}
+        ${for v in e.variants for a in v.attrs(#[label = $text:literal]) { note(${a.text}, label); }}
+    };
+}

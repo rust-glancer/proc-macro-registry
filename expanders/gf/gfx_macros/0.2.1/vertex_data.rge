@@ -1,0 +1,37 @@
+macro_rules! VertexData {
+    derive() ($s:named_struct) => {
+        ${let [] = s.type_generics.entries((<$($params:tt)*>))
+        {
+            unsafe impl gfx::traits::Pod for ${s.name} {}
+
+            impl gfx::pso::buffer::Structure<gfx::format::Format> for ${s.name} {
+                fn query(field_name: &str)
+                    -> Option<gfx::pso::buffer::Element<gfx::format::Format>>
+                {
+                    use gfx::pso::buffer::{ElemOffset, Element};
+
+                    let mut parts = field_name.split(|c| c == '[' || c == ']');
+                    let _ = parts.next();
+                    let (sub_name, base_offset) = match parts.next() {
+                        Some(index) => {
+                            let index: ElemOffset = index.parse().unwrap();
+                            let sub_name = parts.next().and_then(|name| name.strip_prefix('.')).unwrap_or(field_name);
+                            (sub_name, index * (std::mem::size_of::<Self>() as ElemOffset))
+                        }
+                        None => (field_name, 0),
+                    };
+
+                    match sub_name {
+                        ${for f in s.fields {
+                            stringify!(${f.name}) => Some(Element {
+                                format: <${f.ty} as gfx::format::Formatted>::get_format(),
+                                offset: std::mem::offset_of!(Self, ${f.name}) as ElemOffset + base_offset,
+                            }),
+                        }}
+                        _ => None,
+                    }
+                }
+            }
+        }}
+    };
+}

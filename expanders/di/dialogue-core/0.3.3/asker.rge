@@ -1,0 +1,101 @@
+macro_rules! Asker {
+    derive() ($d:named_struct) => {
+        ${let concrete = match d.impl_generics { () => { yes }; _ => {}; }
+          let [_] = concrete.entries((yes))
+          let builder = match d.name { _ => { ${concat(${d.name}, Asker)} }; }
+          {
+              impl ${d.name} {
+                  pub fn asker() -> $builder {
+                      $builder {
+                          ${for f in d.fields
+                            let initial = match f.ty.last_segment {
+                                (Vec<$ty:ty>) => { Vec::new() };
+                                _ => { None };
+                            }
+                            { ${f.name}: $initial, }}
+                      }
+                  }
+              }
+
+              pub struct $builder {
+                  ${for f in d.fields
+                    let storage = match f.ty.last_segment {
+                        (Vec<$ty:ty>) => { Vec<$ty> };
+                        (Option<$ty:ty>) => { Option<$ty> };
+                        _ => { Option<${f.ty}> };
+                    }
+                    { ${f.name}: $storage, }}
+              }
+
+              impl $builder {
+                  pub fn finish(&self) -> ${d.name} {
+                      ${d.name} {
+                          ${for f in d.fields
+                            let value = match f.ty.last_segment {
+                                (Vec<$ty:ty>) => { self.${f.name}.clone() };
+                                (Option<$ty:ty>) => { self.${f.name}.clone() };
+                                _ => { self.${f.name}.clone().expect("required field was not set") };
+                            }
+                            { ${f.name}: $value, }}
+                      }
+                  }
+
+                  ${for f in d.fields
+                    let [] = f.options(asker, (skip))
+                    let [] = f.options(asker, (SubAsker))
+                    let [] = f.attrs(select)
+                    let [] = f.attrs(multiselect)
+                    let scalar = match f.ty.last_segment {
+                        (Vec<$ty:ty>) => {};
+                        (Option<$ty:ty>) => { $ty };
+                        _ => { ${f.ty} };
+                    }
+                    let [_] = scalar.entries(($ty:ty))
+                    let prompt = match f.name {
+                        _ => {
+                            ${for opt in f.options(input, (prompt = $text:literal)) { ${opt.text} }}
+                            ${for opt in f.options(confirm, (prompt = $text:literal)) { ${opt.text} }}
+                            ${for opt in f.options(password, (prompt = $text:literal)) { ${opt.text} }}
+                        };
+                    }
+                    let prompt_params = match prompt { () => { prompt: &str }; _ => {}; }
+                    let prompt_value = match prompt { ($text:literal) => { $text }; _ => { prompt }; }
+                    let runner = match scalar {
+                        (bool) => {
+                            ${let [] = f.attrs(input) { ::dialogue_macro::dialoguer::Confirm::with_theme }}
+                            ${let [_] = f.attrs(input) { ::dialogue_macro::dialoguer::Input::with_theme }}
+                        };
+                        (String) => {
+                            ${let [] = f.attrs(password) { ::dialogue_macro::dialoguer::Input::with_theme }}
+                            ${let [_] = f.attrs(password) { ::dialogue_macro::dialoguer::Password::with_theme }}
+                        };
+                        _ => { ${let [] = f.attrs(password) { ::dialogue_macro::dialoguer::Input::with_theme }} };
+                    }
+                    let [_] = runner.entries(($path:path))
+                    {
+                        pub fn ${f.name}(&mut self, $prompt_params) -> &mut Self {
+                            let value = $runner(&::dialogue_macro::ColorfulTheme::default())
+                                .with_prompt($prompt_value)
+                                .interact()
+                                .unwrap();
+                            self.${f.name} = Some(value);
+                            self
+                        }
+                    }}
+              }
+          }}
+    } reads {
+        ${for f in d.fields for opt in f.options(input, ($key:ident = $text:literal))
+          let help = match opt.key { (prompt) => { note(${opt.key}, prompt); }; _ => {}; }
+          { $help }}
+        ${for f in d.fields for opt in f.options(confirm, ($key:ident = $text:literal))
+          let help = match opt.key { (prompt) => { note(${opt.key}, prompt); }; _ => {}; }
+          { $help }}
+        ${for f in d.fields for opt in f.options(password, ($key:ident = $text:literal))
+          let help = match opt.key { (prompt) => { note(${opt.key}, prompt); }; _ => {}; }
+          { $help }}
+        ${for f in d.fields for opt in f.options(asker, ($key:ident))
+          let help = match opt.key { (skip) => { note(${opt.key}, skip); }; _ => {}; }
+          { $help }}
+    };
+}

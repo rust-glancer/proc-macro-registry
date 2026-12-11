@@ -1,0 +1,64 @@
+macro_rules! SortBy {
+    derive() ($s:struct_or_enum) => {
+        ${let keys = match s {
+            _ => {
+                ${for attr in s.attrs(#[sort_by($($args:tt)*)])
+                  for key in attr.args.entries(
+                      ($first:tt $(. $next:ident)? $($call:ident)?),
+                      ($first:tt $(. $next:ident)? $call:tt)
+                  )
+                  let suffix = match key.next {
+                      ($field:ident) => { .$field };
+                      _ => {};
+                  }
+                  let call = match key.call {
+                      (()) => { () };
+                      _ => {};
+                  }
+                  let path = match key.first {
+                      ($field:ident) => { (key ($field $suffix $call)), };
+                      ($index:literal) => { (key ($index $suffix $call)), };
+                      _ => { (unsupported ()), };
+                  } { $path }}
+                ${for f in s.fields let [_] = f.attrs(#[sort_by])
+                  let name = match f {
+                      ($(#[$attr:meta])* $vis:vis $field:ident : $ty:ty) => { (key ($field)), };
+                      _ => { (unsupported ()), };
+                  } { $name }}
+            };
+        }
+        when any { for key in keys.entries((($kind:ident ($($path:tt)*)))) } {
+            impl ${s.impl_generics} ::std::hash::Hash for ${s.name}${s.type_generics} ${s.where_clause} {
+                fn hash<H: ::std::hash::Hasher>(&self, state: &mut H) {
+                    ${for key in keys.entries((($kind:ident ($($path:tt)*))))
+                      let call = match key.kind {
+                          (key) => { ::std::hash::Hash::hash(&self.${key.path}, state); };
+                          _ => { unimplemented!(); };
+                      } { $call }}
+                }
+            }
+
+            impl ${s.impl_generics} ::core::cmp::Eq for ${s.name}${s.type_generics} ${s.where_clause} {}
+
+            impl ${s.impl_generics} ::core::cmp::PartialEq for ${s.name}${s.type_generics} ${s.where_clause} {
+                fn eq(&self, other: &Self) -> bool { self.cmp(other).is_eq() }
+            }
+
+            impl ${s.impl_generics} ::core::cmp::PartialOrd for ${s.name}${s.type_generics} ${s.where_clause} {
+                fn partial_cmp(&self, other: &Self) -> Option<::core::cmp::Ordering> { Some(self.cmp(other)) }
+            }
+
+            impl ${s.impl_generics} ::core::cmp::Ord for ${s.name}${s.type_generics} ${s.where_clause} {
+                fn cmp(&self, other: &Self) -> ::core::cmp::Ordering {
+                    let mut ordering = ::core::cmp::Ordering::Equal;
+                    ${for key in keys.entries((($kind:ident ($($path:tt)*))))
+                      let step = match key.kind {
+                          (key) => { ordering = ordering.then_with(|| ::core::cmp::Ord::cmp(&self.${key.path}, &other.${key.path})); };
+                          _ => { unimplemented!(); };
+                      } { $step }}
+                    ordering
+                }
+            }
+        }}
+    };
+}

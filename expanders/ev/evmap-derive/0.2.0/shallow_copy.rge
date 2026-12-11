@@ -1,0 +1,58 @@
+macro_rules! ShallowCopy {
+    derive() ($d:struct_or_enum) => {
+        ${let generics = match d.type_generics {
+              () => { () };
+              (<$lifetime:lifetime>) => { () };
+              (<$param:ident>) => { ($param) };
+              (<$lifetime:lifetime, $param:ident>) => { ($param) };
+              (<$first:ident, $second:ident>) => { ($first, $second) };
+              _ => {};
+          }
+          let [params] = generics.entries((($($names:tt)*)))
+          let where_predicates = match d.where_clause {
+              (where $($predicates:tt)*) => { $predicates };
+              _ => {};
+          }
+          let layout = match d {
+              ($(#[$attrs:meta])* $vis:vis struct $name:ident $(<$($param:ident),+>)? { $($fields:tt)* }) => { named };
+              ($(#[$attrs:meta])* $vis:vis struct $name:ident $(<$($param:ident),+>)? ($($fields:tt)*) ;) => { tuple };
+              ($(#[$attrs:meta])* $vis:vis struct $name:ident ;) => { unit };
+              _ => {};
+          }
+          {
+              impl ${d.impl_generics} ::evmap::shallow_copy::ShallowCopy for ${d.name}${d.type_generics}
+              ${when any { for p in params.names.entries(($name:ident)) }
+                { where ${for p in params.names.entries(($name:ident)) { ${p.name}: ::evmap::shallow_copy::ShallowCopy, }} $where_predicates }}
+              ${when none { for p in params.names.entries(($name:ident)) } { ${d.where_clause} }}
+              {
+                  unsafe fn shallow_copy(&self) -> ::std::mem::ManuallyDrop<Self> {
+                      ${let [_] = layout.entries((named))
+                        {
+                            ::std::mem::ManuallyDrop::new(Self {
+                                ${for f in d.fields {
+                                    ${f.name}: ::std::mem::ManuallyDrop::into_inner(
+                                        unsafe { ::evmap::shallow_copy::ShallowCopy::shallow_copy(&self.${f.name}) },
+                                    ),
+                                }}
+                            })
+                        }}
+                      ${let [_] = layout.entries((tuple))
+                        let [_] = d.fields
+                        {
+                            ::std::mem::ManuallyDrop::new(Self(
+                                ::std::mem::ManuallyDrop::into_inner(
+                                    unsafe { ::evmap::shallow_copy::ShallowCopy::shallow_copy(&self.0) },
+                                ),
+                            ))
+                        }}
+                      ${let [_] = layout.entries((unit)) { ::std::mem::ManuallyDrop::new(Self) }}
+                      ${when none { for item in layout.entries((named), (tuple), (unit)) }
+                        { ::core::unimplemented!() }}
+                      ${let [_] = layout.entries((tuple))
+                        when none { let [_] = d.fields }
+                        { ::core::unimplemented!() }}
+                  }
+              }
+          }}
+    };
+}

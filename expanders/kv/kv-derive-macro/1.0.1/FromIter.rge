@@ -1,0 +1,34 @@
+macro_rules! FromIter {
+    derive() ($item:named_struct) => {
+        ${let generics = match item.impl_generics { () => { supported }; _ => {}; }
+          let [_] = generics.entries((supported))
+          when none { for field in item.fields for attr in field.options(kv, (from_repr_with = $value:expr)) }
+          when none { for field in item.fields for attr in field.options(kv, (flatten)) }
+          when none { for field in item.fields for attr in field.options(kv, (flatten($($opts:tt)*))) }
+          when none { for field in item.fields for attr in field.options(kv, (collection)) }
+          when none { for field in item.fields for attr in field.options(kv, (optional)) }
+          when none { for field in item.fields let [] = field.attrs(#[kv(default())]) }
+        {
+            impl ::kv_derive::from_iter::FromIter for ${item.name} {
+                fn from_iter<'a>(iter: impl IntoIterator<Item = (&'a str, &'a str)>) -> ::kv_derive::result::Result<Self> {
+                    let mut this = Self {
+                        ${for field in item.fields { ${field.name}: Default::default(), }}
+                    };
+                    for (key, value) in iter {
+                        match key {
+                            ${for field in item.fields {
+                                ${let [rename] = field.options(kv, (rename = $value:literal)) { ${rename.value} }}
+                            ${let [] = field.options(kv, (rename = $value:literal)) { stringify!(${field.name}) }} => {
+                                    ::kv_derive::consumer::ScalarConsumer(::std::marker::PhantomData)
+                                        .consume(&mut this.${field.name}, value.parse()?);
+                                }
+                            }}
+                            _ => {}
+                        }
+                    }
+                    Ok(this)
+                }
+            }
+        }}
+    };
+}

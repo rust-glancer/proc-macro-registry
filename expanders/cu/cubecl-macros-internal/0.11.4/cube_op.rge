@@ -1,0 +1,115 @@
+macro_rules! cube_op {
+    attr($($args:tt)*) ($item:named_struct) => {
+        ${let [op] = args.entries((name = $name:literal))
+          let declaration = match item {
+              ($(#[$attr:meta])* $vis:vis struct $name:ident { $($fields:tt)* }) => { simple };
+              _ => {};
+          }
+          let [_] = declaration.entries((simple)) {
+              ${for attr in item.attrs(#[ $written:meta ])
+                let retained = match attr.written {
+                    (result_ty($($opts:tt)*)) => {};
+                    _ => { #[${attr.written}] };
+                } { $retained }}
+              #[::pliron::derive::pliron_op(name = ${op.name})]
+              ${item.vis} struct ${item.name};
+
+              impl ${item.name} {
+                  pub fn new(
+                      ctx: &mut ::pliron::context::Context,
+                      ${when any { for opt in item.options(result_ty, (argument)) } {
+                          result_ty: ::pliron::r#type::TypeHandle,
+                      }}
+                      ${for field in item.fields
+                        let param_type = match field.ty.last_segment {
+                            (Value) => { ${field.ty} };
+                            _ => { impl Into<${field.ty}> };
+                        }
+                        let patterns = match field.name {
+                            _ => {
+                                ${when any {
+                                    for flag in field.options(operand, (optional))
+                                } { optional }}
+                                ${when none {
+                                    for flag in field.options(operand, (optional))
+                                }
+                                when any {
+                                    for flag in field.options(attribute, (optional))
+                                } { optional }}
+                            };
+                        } {
+                            ${let [_] = patterns.entries((optional)) {
+                                ${field.name}: Option<${field.ty}>,
+                            }}
+                            ${let [] = patterns.entries((optional)) {
+                                ${field.name}: $param_type,
+                            }}
+                        }}
+                  ) -> Self {
+                      ::core::unimplemented!()
+                  }
+
+                  ${for field in item.fields
+                    let visibility = match field {
+                        ($(#[$attr:meta])* $vis:vis $name:ident : $ty:ty) => { $vis };
+                        _ => {};
+                    }
+                    let accessor = match field.ty.last_segment {
+                        (Value) => {
+                            $visibility fn ${field.name}(&self, ctx: &::pliron::context::Context) -> ${field.ty} {
+                                ::core::unimplemented!()
+                            }
+
+                            $visibility fn ${concat(${field.name}, _as_use)}(
+                                &self, ctx: &::pliron::context::Context,
+                            ) -> ::pliron::value::Use<${field.ty}> {
+                                ::core::unimplemented!()
+                            }
+                        };
+                        _ => {
+                            ${let optional = match field.name {
+                                _ => {
+                                    ${when any { for opt in field.options(attribute, (optional)) } { yes }}
+                                };
+                            }
+                              let result = match optional {
+                                  (yes) => {
+                                      ${let inner = match field.ty.last_segment {
+                                          (UnitAttr) => { bool };
+                                          _ => { Option<::core::cell::Ref<'a, ${field.ty}>> };
+                                      } { $inner }}
+                                  };
+                                  _ => { ::core::cell::Ref<'a, ${field.ty}> };
+                              }
+                              let setter = match field.ty.last_segment {
+                                  (UnitAttr) => {};
+                                  _ => { , value: impl Into<${field.ty}> };
+                              } {
+                                  $visibility fn ${field.name}<'a>(&self, ctx: &'a ::pliron::context::Context) -> $result {
+                                      ::core::unimplemented!()
+                                  }
+
+                                  $visibility fn ${concat(set_, ${field.name})}(&self, ctx: &::pliron::context::Context $setter) {
+                                      ::core::unimplemented!()
+                                  }
+
+                                  ${let [_] = optional.entries((yes)) {
+                                      $visibility fn ${concat(remove_, ${field.name})}(&self, ctx: &::pliron::context::Context) {
+                                          ::core::unimplemented!()
+                                      }
+                                  }}
+                              }}
+                        };
+                    } { $accessor }}
+              }
+          }}
+    } reads {
+        ${for opt in args.entries((name = $value:literal)) { note(${opt.head}, name); }}
+        ${for opt in args.entries((format = $value:literal)) { note(${opt.head}, format); }}
+        ${for opt in args.entries((verifier = $value:literal)) { note(${opt.head}, verifier); }}
+        ${for attr in item.attrs(#[result_ty($($options:tt)*)])
+          for opt in attr.options.entries((fixed = $value:expr), (from_inputs = $value:expr)) {
+            expr(${opt.value});
+        }}
+    };
+}

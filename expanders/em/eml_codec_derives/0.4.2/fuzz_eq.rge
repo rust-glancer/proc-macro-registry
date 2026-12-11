@@ -1,0 +1,28 @@
+macro_rules! FuzzEq {
+    derive() ($item:named_struct) => {
+        ${let shape = match item.impl_generics { () => { simple }; _ => {}; }
+          let [_] = shape.entries((simple)) {
+            impl FuzzEq for ${item.name} {
+                fn fuzz_eq(&self, other: &Self) -> eyre::Result<()> {
+                    use eyre::Context;
+                    let body = || -> eyre::Result<()> {
+                        ${for field in item.fields
+                          let [] = field.attrs(#[fuzz_eq(ignore)]) {
+                            ${let [] = field.attrs(#[fuzz_eq(use_eq)]) {
+                                self.${field.name}.fuzz_eq(&other.${field.name})
+                                    .context(concat!("field .", stringify!(${field.name})))?;
+                            }}
+                            ${let [_] = field.attrs(#[fuzz_eq(use_eq)]) {
+                                if &self.${field.name} != &other.${field.name} {
+                                    return Err(eyre::eyre!(concat!("field .", stringify!(${field.name}))));
+                                }
+                            }}
+                        }}
+                        Ok(())
+                    };
+                    body().context(concat!("type ", stringify!(${item.name})))
+                }
+            }
+        }}
+    };
+}

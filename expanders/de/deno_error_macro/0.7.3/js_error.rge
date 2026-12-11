@@ -1,0 +1,121 @@
+macro_rules! JsError {
+    derive() ($s:struct_or_enum) => {
+        ${let valid = match s.impl_generics { () => { yes }; _ => {}; }
+          let [_] = valid.entries((yes))
+          let class_body = match s {
+              ($(#[$a:meta])* $vis:vis enum $name:ident $($rest:tt)*) => {
+                  ${let [] = s.attrs(#[class(inherit)])
+                    when none {
+                        for v in s.variants
+                        let [] = s.attrs(class)
+                        let [] = v.attrs(class)
+                    }
+                    when none {
+                        for v in s.variants
+                        let [_] = v.attrs(#[class(inherit)])
+                        when none {
+                            let [_] = v.fields
+                        }
+                        when none {
+                            for f in v.fields
+                            let [_] = f.attrs(inherit)
+                        }
+                    } { (unimplemented!()) }}
+              };
+              _ => {
+                  ${let [class] = s.attrs(#[class($name:literal)])
+                    let value = match class.name {
+                        ("Error") => {};
+                        ("RangeError") => {};
+                        ("TypeError") => {};
+                        ("SyntaxError") => {};
+                        ("URIError") => {};
+                        ("ReferenceError") => {};
+                        ("NotSupportedError") => {};
+                        ($name:literal) => { (::std::borrow::Cow::Borrowed($name)) };
+                        _ => {};
+                    } { $value }}
+                  ${let [class] = s.attrs(#[class($name:ident)])
+                    let builtin = match class.name {
+                        (generic) => { GENERIC_ERROR };
+                        (range) => { RANGE_ERROR };
+                        (type) => { TYPE_ERROR };
+                        (syntax) => { SYNTAX_ERROR };
+                        (uri) => { URI_ERROR };
+                        (reference) => { REFERENCE_ERROR };
+                        (not_supported) => { NOT_SUPPORTED_ERROR };
+                        _ => {};
+                    }
+                    let [name] = builtin.entries(($name:ident)) {
+                        (::std::borrow::Cow::Borrowed(::deno_error::builtin_classes::${name.name}))
+                    }}
+                  ${let inherited = match s {
+                        _ => {
+                            ${let [] = s.attrs(class) let [_] = s.fields { yes, }}
+                            ${let [_] = s.attrs(#[class(inherit)]) { yes, }}
+                        };
+                    }
+                    when any { for _ in inherited.entries((yes)) }
+                    for f in s.fields
+                    let chosen = match s {
+                        _ => {
+                            ${let [_] = s.fields { yes }}
+                            ${when none { let [_] = s.fields }
+                              let [_] = f.attrs(inherit) { yes }}
+                        };
+                    }
+                    let [_] = chosen.entries((yes))
+                    let member = match f {
+                        ($(#[$a:meta])* $vis:vis $name:ident : $ty:ty) => { $name };
+                        _ => { 0 };
+                    }
+                    let wrapped = match f.ty.last_segment {
+                        (Box $(::)? <$($args:tt)*) => { yes };
+                        (Rc $(::)? <$($args:tt)*) => { yes };
+                        (Arc $(::)? <$($args:tt)*) => { yes };
+                        _ => {};
+                    }
+                    let access = match wrapped {
+                        (yes) => { &*self.$member };
+                        _ => { &self.$member };
+                    } { (::deno_error::JsErrorClass::get_class($access)) }}
+              };
+          }
+          let [body] = class_body.entries((($expr:expr))) {
+            impl ::deno_error::JsErrorClass for ${s.name} {
+                fn get_class(&self) -> ::std::borrow::Cow<'static, str> { ${body.expr} }
+
+                fn get_message(&self) -> ::std::borrow::Cow<'static, str> {
+                    self.to_string().into()
+                }
+
+                fn get_additional_properties(&self) -> ::deno_error::AdditionalProperties {
+                    unimplemented!()
+                }
+
+                fn get_ref(&self) -> &(dyn ::std::error::Error + Send + Sync + 'static) { self }
+            }
+        }}
+    } reads {
+        ${let property = match s {
+              ($(#[$a:meta])* $vis:vis enum $name:ident $($rest:tt)*) => {
+                  ${for v in s.variants for a in v.attrs(#[property($name:literal = $value:expr)]) {
+                      expr(${a.value});
+                  }}
+              };
+              _ => {};
+          } { $property }}
+        ${for a in s.attrs(#[property($name:literal = $value:expr)]) { expr(${a.value}); }}
+        ${for f in s.all_fields for a in f.attrs(#[$key:ident $($args:tt)*])
+          let note = match a.key {
+              (inherit) => { note(${a.key}, inherit); };
+              (property) => { note(${a.key}, property); };
+              _ => {};
+          } { $note }}
+        ${for a in s.attrs(#[$key:ident($($args:tt)*)])
+          let note = match a.key {
+              (class) => { note(${a.key}, class); };
+              _ => {};
+          } { $note }}
+    };
+}

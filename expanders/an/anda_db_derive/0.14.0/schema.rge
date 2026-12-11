@@ -1,0 +1,94 @@
+macro_rules! AndaDBSchema {
+    derive() ($s:named_struct) => {
+        ${let [] = s.attrs(serde)
+          let [] = s.attrs(cbor)
+          let [] = s.type_generics.entries(($($generics:tt)+))
+          let fields = match s.name {
+              _ => {
+                  ${for field in s.fields
+                    let [] = field.options(serde, (skip))
+                    let [] = field.options(serde, (skip_serializing))
+                    let name = match field.name {
+                        _ => {
+                            ${let [option] = field.options(serde, (rename = $value:literal)) { ${option.value} }}
+                            ${let [] = field.options(serde, (rename = $value:literal)) { ::core::stringify!(${field.name}) }}
+                        };
+                    }
+                    let kind = match field.ty.last_segment {
+                        (String) => { Text };
+                        (str) => { Text };
+                        (bool) => { Bool };
+                        (u8) => { U64 };
+                        (u16) => { U64 };
+                        (u32) => { U64 };
+                        (u64) => { U64 };
+                        (usize) => { U64 };
+                        (i8) => { I64 };
+                        (i16) => { I64 };
+                        (i32) => { I64 };
+                        (i64) => { I64 };
+                        (isize) => { I64 };
+                        (f32) => { F32 };
+                        (f64) => { F64 };
+                        _ => {};
+                    }
+                    let unique = match field.name {
+                        _ => {
+                            ${let [_] = field.attrs(#[unique]) { unique }}
+                            ${let [] = field.attrs(unique) { ordinary }}
+                        };
+                    }
+                    { (${field.name} ($name) ($kind) ($unique)), }}
+              };
+          }
+          when none {
+              for field in fields.entries((($name:ident ($($column:tt)*) ($($kind:tt)*) ($unique:ident))))
+              let unknown = match field.kind { () => { yes }; _ => {}; }
+              let [_] = unknown.entries((yes))
+          }
+          when none {
+              for field in s.fields
+              for attribute in field.attrs(cbor)
+          }
+          when none {
+              for field in s.fields
+              for attribute in field.attrs(field_type)
+          }
+          when any {
+              for field in fields.entries((($name:ident ($($column:tt)*) ($kind:ident) ($unique:ident))))
+              let key = match field.name { (_id) => { yes }; _ => {}; }
+              let [_] = key.entries((yes))
+              let [_] = field.kind.entries((U64))
+          }
+          when any {
+              for field in s.fields
+              let key = match field.name { (_id) => { yes }; _ => {}; }
+              let [_] = key.entries((yes))
+              let width = match field.ty { (u64) => { yes }; _ => {}; }
+              let [_] = width.entries((yes))
+          }
+          {
+              impl ${s.name} {
+                  pub fn schema() -> ::core::result::Result<::anda_db_schema::Schema, ::anda_db_schema::SchemaError> {
+                      let mut builder = ::anda_db_schema::Schema::builder();
+                      ${for field in fields.entries((($name:ident ($($column:tt)*) ($kind:ident) ($unique:ident))))
+                        let keep = match field.name { (_id) => {}; _ => { yes }; }
+                        let [_] = keep.entries((yes))
+                        {
+                            let entry = ::anda_db_schema::FieldEntry::new(
+                                ${field.column}.to_string(),
+                                ::anda_db_schema::FieldType::${field.kind},
+                            )?;
+                            ${let [_] = field.unique.entries((unique)) { let entry = entry.with_unique(); }}
+                            builder.add_field(entry)?;
+                        }}
+                      builder.build()
+                  }
+              }
+          }}
+    } reads {
+        ${for field in s.fields for option in field.options(serde, (rename = $value:literal)) {
+            note(${option.value}, rename);
+        }}
+    };
+}

@@ -1,0 +1,46 @@
+macro_rules! FromPyObject {
+    derive() ($item:named_struct) => {
+        ${let lifetime = match item.impl_generics {
+              () => { 'source };
+              (<$written:lifetime>) => { $written };
+              _ => {};
+          }
+          let [source] = lifetime.entries(($name:lifetime)) {
+              impl<${source.name}> ::pyo3::FromPyObject<${source.name}> for ${item.name}${item.type_generics} ${item.where_clause} {
+                  fn extract_bound(
+                      obj: &::pyo3::Bound<${source.name}, ::pyo3::types::PyAny>,
+                  ) -> ::pyo3::PyResult<Self> {
+                      use ::pyo3::types::{PyAnyMethods, PyDictMethods};
+
+                      let dict = obj.downcast::<::pyo3::types::PyDict>().map_err(|_| {
+                          ::pyo3::exceptions::PyTypeError::new_err("Invalid type to convert, expected dict")
+                      })?;
+
+                      Ok(Self {
+                          ${for field in item.fields
+                            let missing = match field.ty.last_segment {
+                                (Option<$inner:ty $(,)?>) => { None };
+                                _ => {
+                                    return Err(::pyo3::exceptions::PyValueError::new_err(
+                                        ::core::concat!("Missing required key: ", ::core::stringify!(${field.name})),
+                                    ));
+                                };
+                            } {
+                                ${field.name}: match dict.get_item(::core::stringify!(${field.name}))? {
+                                    Some(value) => <${field.ty} as ::pyo3::FromPyObject<${source.name}>>::extract_bound(&value)
+                                        .map_err(|err| {
+                                            ::pyo3::exceptions::PyTypeError::new_err(::std::format!(
+                                                "Unable to convert key: {}. Error: {}",
+                                                ::core::stringify!(${field.name}),
+                                                err,
+                                            ))
+                                        })?,
+                                    None => { $missing }
+                                },
+                            }}
+                      })
+                  }
+              }
+          }}
+    };
+}

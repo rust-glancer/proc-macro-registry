@@ -1,0 +1,156 @@
+macro_rules! FromMeta {
+    derive() ($d:struct_or_enum) => {
+        // An override in a string can be a read, but the rule cannot turn it into impl tokens.
+        ${let overrides = match d.name {
+              _ => {
+                  ${for attr in d.attrs(#[darling($($args:tt)*)])
+                    for opt in attr.args.entries((crate $($suffix:tt)*))
+                    { (crate ${opt.suffix}) }}
+              };
+          }
+          let runtime = match overrides {
+              () => { ::darling };
+              ((crate = $path:path)) => { $path };
+              _ => {};
+          }
+          let shape = match d {
+              ($(#[$attr:meta])* $vis:vis struct $name:ident ($($fields:tt)*) $($rest:tt)*) => {
+                  ${let [_] = d.fields { delegated }}
+              };
+              ($(#[$attr:meta])* $vis:vis struct $name:ident ;) => {
+                  ${let [] = d.options(darling, (transparent)) { unit }}
+              };
+              ($(#[$attr:meta])* $vis:vis struct $name:ident { $($fields:tt)* }) => {
+                  ${let [] = d.options(darling, (transparent)) { named }}
+                  ${let [_] = d.options(darling, (transparent)) let [_] = d.fields { delegated }}
+              };
+              ($(#[$attr:meta])* $vis:vis enum $name:ident $($rest:tt)*) => {
+                  // A tuple variant must have a single field unless the variant is skipped.
+                  ${let invalid = match d.name {
+                        _ => {
+                            ${for v in d.variants
+                              let [] = v.options(darling, (skip))
+                              let [] = v.options(darling, (skip = true))
+                              let [] = v.options(darling, (skip = "true"))
+                              let error = match v {
+                                  ($(#[$attr:meta])* $name:ident ($($fields:tt)*) $($rest:tt)*) => {
+                                      ${when none { let [_] = v.fields } { tuple }}
+                                  };
+                                  _ => {};
+                              }
+                              { $error }}
+                        };
+                    }
+                    let supported = match invalid { () => { enumeration }; _ => {}; }
+                    { $supported }}
+              };
+              _ => {};
+          }
+          // Generic receivers can need inferred bounds based on the fields that Darling parses.
+          let receiver = match d.type_generics {
+              () => { (${shape}) ${runtime} };
+              _ => {};
+          }
+          let expansion = match receiver {
+              (($kind:ident) $r:path) => {
+                  impl $r::FromMeta for ${d.name} ${d.where_clause} {
+                      ${let primary = match shape {
+                          (delegated) => {
+                              fn from_meta(item: &$r::export::syn::Meta) -> $r::Result<Self> {
+                                  unimplemented!()
+                              }
+                          };
+                          (unit) => {
+                              fn from_word() -> $r::Result<Self> { unimplemented!() }
+                          };
+                          _ => {
+                              fn from_list(items: &[$r::export::NestedMeta]) -> $r::Result<Self> {
+                                  unimplemented!()
+                              }
+                          };
+                      } { $primary }}
+                      ${let by_name = match shape {
+                          (enumeration) => {
+                              fn from_string(value: &str) -> $r::Result<Self> { unimplemented!() }
+                          };
+                          _ => {};
+                      } { $by_name }}
+                  }
+                  ${let [_] = d.options(darling, (derive_syn_parse $($suffix:tt)*))
+                    when any {
+                      for attr in d.attrs(#[darling($($args:tt)*)])
+                      for _opt in attr.args.entries((derive_syn_parse), (derive_syn_parse = true), (derive_syn_parse = "true"))
+                  } {
+                      impl $r::export::syn::parse::Parse for ${d.name} ${d.where_clause} {
+                          fn parse(input: $r::export::syn::parse::ParseStream<'_>) -> $r::export::syn::Result<Self> {
+                              unimplemented!()
+                          }
+                      }
+                  }}
+              };
+              _ => {};
+          }
+          { $expansion }}
+    } reads {
+        ${for attr in d.attrs(#[darling($($args:tt)*)])
+          for opt in attr.args.entries(($key:ident $(= $value:expr)?))
+          let reference = match opt.value {
+              () => {};
+              ($path:literal) => { path_in_string($path, value); };
+              _ => { expr(${opt.value}); };
+          }
+          let help = match opt.key {
+              (derive_syn_parse) => { note(${opt.head}, derive_syn_parse); };
+              (transparent) => { note(${opt.head}, transparent); };
+              (from_word) => { note(${opt.head}, from_word); $reference };
+              (from_none) => { note(${opt.head}, from_none); $reference };
+              (from_expr) => { note(${opt.head}, from_expr); $reference };
+              (map) => { note(${opt.head}, map); $reference };
+              (and_then) => { note(${opt.head}, and_then); $reference };
+              (default) => { note(${opt.head}, default); $reference };
+              _ => {};
+          }
+          { $help }}
+        ${for attr in d.attrs(#[darling($($args:tt)*)])
+          for opt in attr.args.entries((crate = $value:expr))
+          let reference = match opt.value {
+              ($path:literal) => { path_in_string($path, module); };
+              _ => {};
+          }
+          { note(${opt.head}, crate); $reference }}
+        ${for f in d.all_fields
+          for attr in f.attrs(#[darling($($args:tt)*)])
+          for opt in attr.args.entries(($key:ident $(= $value:expr)?))
+          let reference = match opt.value {
+              () => {};
+              ($path:literal) => { path_in_string($path, value); };
+              _ => { expr(${opt.value}); };
+          }
+          let help = match opt.key {
+              (rename) => { note(${opt.head}, rename); };
+              (skip) => { note(${opt.head}, skip); };
+              (with) => { note(${opt.head}, with); $reference };
+              (map) => { note(${opt.head}, map); $reference };
+              (and_then) => { note(${opt.head}, and_then); $reference };
+              (default) => { note(${opt.head}, default); $reference };
+              _ => {};
+          }
+          { $help }}
+        ${let variants = match d {
+            ($(#[$attr:meta])* $vis:vis enum $name:ident $($rest:tt)*) => {
+                ${for v in d.variants
+                  for attr in v.attrs(#[darling($($args:tt)*)])
+                  for opt in attr.args.entries(($key:ident $(= $value:expr)?))
+                  let help = match opt.key {
+                      (rename) => { note(${opt.head}, rename); };
+                      (skip) => { note(${opt.head}, skip); };
+                      (transparent) => { note(${opt.head}, transparent); };
+                      (word) => { note(${opt.head}, word); };
+                      _ => {};
+                  }
+                  { $help }}
+            };
+            _ => {};
+        } { $variants }}
+    };
+}

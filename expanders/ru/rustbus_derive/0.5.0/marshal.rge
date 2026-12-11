@@ -1,0 +1,54 @@
+macro_rules! Marshal {
+    derive() ($s:named_struct) => {
+        impl ${s.impl_generics} ::rustbus::Marshal for ${s.name}${s.type_generics} ${s.where_clause} {
+            fn marshal(&self, ctx: &mut ::rustbus::wire::marshal::MarshalContext<'_, '_>) -> Result<(), ::rustbus::wire::errors::MarshalError> {
+                ctx.align_to(8);
+                ${for f in s.fields { ::rustbus::Marshal::marshal(&self.${f.name}, ctx)?; }}
+                Ok(())
+            }
+        }
+    };
+
+    derive() ($e:enum_item) => {
+        ${when any { for _ in e.variants }
+          when none {
+              for v in e.variants
+              let valid = match v {
+                  ($(#[$a:meta])* $name:ident { $($fields:tt)+ } $(= $value:expr)?) => { valid };
+                  ($(#[$a:meta])* $name:ident($ty:ty $(,)?) $(= $value:expr)?) => { valid };
+                  _ => {};
+              }
+              let [] = valid.entries((valid))
+          } {
+            impl ${e.impl_generics} ::rustbus::Marshal for ${e.name}${e.type_generics} ${e.where_clause} {
+                fn marshal(&self, ctx: &mut ::rustbus::wire::marshal::MarshalContext<'_, '_>) -> Result<(), ::rustbus::wire::errors::MarshalError> {
+                    match self {
+                        ${for v in e.variants
+                          let shape = match v {
+                              ($(#[$a:meta])* $name:ident { $($fields:tt)* } $(= $value:expr)?) => { named };
+                              _ => {};
+                          }
+                          let pattern = match shape {
+                              (named) => { { ${for f in v.fields sep(,) { ${f.name} }} } };
+                              _ => { (value) };
+                          } {
+                            Self::${v.name}$pattern => {
+                                let mut signature = ::rustbus::wire::marshal::traits::SignatureBuffer::new();
+                                ${let [_] = shape.entries((named)) { signature.push_static("("); }}
+                                ${for f in v.fields { <${f.ty} as ::rustbus::Signature>::sig_str(&mut signature); }}
+                                ${let [_] = shape.entries((named)) { signature.push_static(")"); }}
+                                ::rustbus::wire::util::write_signature(signature.as_str(), &mut ctx.buf);
+                                ${let [_] = shape.entries((named)) {
+                                    ctx.align_to(8);
+                                    ${for f in v.fields { ::rustbus::Marshal::marshal(${f.name}, ctx)?; }}
+                                }}
+                                ${let [] = shape.entries((named)) { ::rustbus::Marshal::marshal(value, ctx)?; }}
+                                Ok(())
+                            },
+                        }}
+                    }
+                }
+            }
+        }}
+    };
+}

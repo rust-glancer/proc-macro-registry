@@ -1,0 +1,31 @@
+macro_rules! hook {
+    attr($($args:tt)*) ($owner:fn_item) => {
+        ${let replacement = match owner {
+            ($(#[$attr:meta])* $vis:vis async fn $name:ident($($params:tt)*) $(-> $ret:ty)? $body:block) => {
+                ${let output = match ret {
+                    ($ty:ty) => { $ty };
+                    _ => { () };
+                }
+                let replacement = match params {
+                    ($($param:ident: $ty:ty),* $(,)?) => {
+                            ${owner.outer_attrs}
+                            $vis fn $name<'fut>(
+                                ${for param in params.entries(($name:ident: $ty:ty))
+                                  let ty = match param.ty {
+                                      (& $lt:lifetime mut $inner:ty) => { &'fut mut $inner };
+                                      (& mut $inner:ty) => { &'fut mut $inner };
+                                      (& $lt:lifetime $inner:ty) => { &'fut $inner };
+                                      (& $inner:ty) => { &'fut $inner };
+                                      _ => { ${param.ty} };
+                                  } sep(,) { ${param.name}: $ty }}
+                            ) -> ::std::pin::Pin<::std::boxed::Box<dyn ::std::future::Future<Output = $output> + Send + 'fut>> {
+                                ::std::boxed::Box::pin(async move $body)
+                            }
+                    };
+                    _ => { $owner };
+                } { $replacement }}
+            };
+            _ => { $owner };
+        } { $replacement }}
+    };
+}

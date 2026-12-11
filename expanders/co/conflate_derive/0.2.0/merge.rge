@@ -1,0 +1,76 @@
+macro_rules! Merge {
+    derive() ($e:enum_item) => {};
+    derive() ($d:struct_or_enum) => {
+        ${
+          // Upstream emits a bare target type and does not carry over generic parameters.
+          let shape = match d.impl_generics {
+              () => { concrete };
+              _ => {};
+          }
+          let [_] = shape.entries((concrete))
+          let default_strategy = match d.name {
+              _ => {
+                  ${for attr in d.attrs(#[merge($($args:tt)*)])
+                    for opt in attr.args.entries((strategy = $path:path)) {
+                        ${opt.path},
+                    }}
+              };
+          }
+          {
+              impl ::conflate::Merge for ${d.name} {
+                  fn merge(&mut self, other: Self) {
+                      ${
+                          let tuple = match d {
+                              ($(#[$($attr:tt)*])* $vis:vis struct $name:ident ($($fields:tt)*) $($rest:tt)*) => { yes };
+                              _ => {};
+                          }
+                          let [_] = tuple.entries((yes))
+                          { unimplemented!() }
+                      }
+                      ${for field in d.fields
+                        let named = match field {
+                            ($(#[$($attr:tt)*])* $vis:vis $name:ident : $ty:ty) => { yes };
+                            _ => {};
+                        }
+                        let [_] = named.entries((yes))
+                        let [] = field.options(merge, (skip))
+                        let strategy = match field.name {
+                            _ => {
+                                ${for attr in field.attrs(#[merge($($args:tt)*)])
+                                  for opt in attr.args.entries((strategy = $path:path)) {
+                                      ${opt.path},
+                                  }}
+                            };
+                        }
+                        let active = match strategy {
+                            () => { $default_strategy };
+                            _ => { $strategy };
+                        }
+                        let call = match active {
+                            () => { ::conflate::Merge::merge };
+                            ($path:path,) => { $path };
+                            _ => {};
+                        }
+                        let [function] = call.entries(($path:path))
+                        {
+                            ${function.path}(&mut self.${field.name}, other.${field.name});
+                        }}
+                  }
+              }
+          }}
+    } reads {
+        ${for attr in d.attrs(#[merge($($args:tt)*)])
+          for opt in attr.args.entries((strategy = $path:path)) {
+              expr(${opt.path});
+              note(${opt.head}, default_strategy);
+          }}
+        ${for field in d.fields
+          for attr in field.attrs(#[merge($($args:tt)*)]) {
+              ${for opt in attr.args.entries((skip)) { note(${opt.head}, skip); }}
+              ${for opt in attr.args.entries((strategy = $path:path)) {
+                  expr(${opt.path});
+                  note(${opt.head}, strategy);
+              }}
+          }}
+    };
+}

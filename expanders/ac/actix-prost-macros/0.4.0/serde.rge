@@ -1,0 +1,53 @@
+macro_rules! serde {
+    attr($($args:tt)*) ($d:named_struct) => {
+        ${d.outer_attrs}
+        ${when any {
+            for field in d.fields
+            let ty = match field.ty {
+                (i64) => { display };
+                (u64) => { display };
+                (::prost::bytes::Bytes) => { base64 };
+                _ => {};
+            }
+            for _ in ty.entries(($mode:ident))
+        } { #[serde_with::serde_as] }}
+        #[derive(serde::Serialize, serde::Deserialize)]
+        ${when none { for name in args.entries((rename_all = $case:literal)) } {
+            #[serde(rename_all = "camelCase")]
+        }}
+        ${for name in args.entries((rename_all = $case:literal))
+          let style = match name.case {
+            ("none") => {};
+            ("None") => {};
+            ("NONE") => {};
+            _ => { ${name.case} };
+          }
+          let [style] = style.entries(($case:literal)) {
+            #[serde(rename_all = ${style.case})]
+        }}
+        ${d.vis} struct ${d.name}${d.impl_generics} ${d.where_clause} {
+            ${for f in d.fields {
+                ${f.outer_attrs}
+                ${let attribute = match f.ty {
+                    (i64) => { #[serde_as(as = "serde_with::DisplayFromStr")] };
+                    (u64) => { #[serde_as(as = "serde_with::DisplayFromStr")] };
+                    (::prost::bytes::Bytes) => { #[serde_as(as = "serde_with::base64::Base64")] };
+                    (::core::option::Option<i64>) => { #[serde(default, with = "actix_prost::serde::option_i64")] };
+                    (::core::option::Option<u64>) => { #[serde(default, with = "actix_prost::serde::option_u64")] };
+                    (::core::option::Option<::prost::bytes::Bytes>) => { #[serde(default, with = "actix_prost::serde::option_bytes")] };
+                    _ => {};
+                } { $attribute }}
+                ${for option in f.options(prost, (oneof = $type:literal)) { #[serde(flatten)] }}
+                ${f.vis} ${f.name}: ${f.ty},
+            }}
+        }
+    } reads {
+        ${for setting in args.entries((rename_all = $name:literal)) {
+            note(${setting.head}, rename_all);
+        }}
+        ${for field in d.fields
+          for option in field.options(prost, (enumeration = $type:literal)) {
+            path_in_string(${option.type}, type);
+        }}
+    };
+}

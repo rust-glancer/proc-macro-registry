@@ -1,0 +1,151 @@
+macro_rules! DelegateDebug {
+    derive() ($item:struct_or_enum) => {
+        ${let formats = match item {
+            _ => {
+                ${let target = match item {
+                    _ => {
+                        ${let [a] = item.options(ddebug, (delegate_to($ty:ty))) { ${a.ty} }}
+                        ${let [] = item.options(ddebug, (delegate_to($ty:ty)))
+                          let [a] = item.options(dany, (delegate_to($ty:ty))) { ${a.ty} }}
+                    };
+                } { format(ddebug, Debug, ($target)), }}
+            };
+        }
+
+          let shape = match item {
+              ($(#[$attrs:meta])* $vis:vis enum $owner:ident $($rest:tt)*) => { enumeration };
+              _ => { structure };
+          }
+          let implementations = match item {
+              _ => {
+                  ${for fmt in formats.entries((format($flag:ident, $trait:ident, ($($explicit:tt)*))))
+                    let choices = match shape {
+                        (structure) => {
+                            ${for f in item.fields
+                              let member = match f {
+                                  ($(#[$attrs:meta])* $vis:vis $name:ident: $ty:ty) => { $name };
+                                  _ => {};
+                              }
+                              let priority = match f {
+                                  _ => {
+                                      ${when any { for _ in f.attrs(ddebug) } { primary }}
+                                      ${when none { for _ in f.attrs(ddebug) }
+                                        when any { for _ in f.attrs(dany) } { shared }}
+                                  };
+                              } {
+                                field((${f.ty}), ($member), ($priority)),
+                            }}
+                        };
+                        _ => {};
+                    }
+                    let chosen = match choices {
+                        () => { empty };
+                        _ => {
+                            ${let [single] = choices.entries((field(($ty:ty), ($($name:tt)*), ($($mark:tt)*)))) {
+                                chosen(${single.ty}, (${single.name}), single)
+                            }}
+                            ${when none { let [_] = choices.entries((field(($ty:ty), ($($name:tt)*), ($($mark:tt)*)))) }
+                              let [primary] = choices.entries((field(($ty:ty), ($($name:tt)*), (primary)))) {
+                                chosen(${primary.ty}, (${primary.name}), primary)
+                            }}
+                            ${when none { let [_] = choices.entries((field(($ty:ty), ($($name:tt)*), ($($mark:tt)*)))) }
+                              when none { for _ in choices.entries((field(($ty:ty), ($($name:tt)*), (primary)))) }
+                              let [fallback] = choices.entries((field(($ty:ty), ($($name:tt)*), (shared)))) {
+                                chosen(${fallback.ty}, (${fallback.name}), shared)
+                            }}
+                        };
+                    }
+                    let struct_body = match chosen {
+                        (empty) => { Ok(()) };
+                        (chosen($ty:ty, ($name:ident), $mode:ident)) => {
+                            let Self { $name: value, .. } = self;
+                            ${let target = match fmt.explicit { () => { $ty }; _ => { ${fmt.explicit} }; } {
+                                <$target as ::core::fmt::${fmt.trait}>::fmt(value, f)
+                            }}
+                        };
+                        (chosen($ty:ty, (), $mode:ident)) => {
+                            let Self(
+                                ${for slot in choices.entries((field(($ty:ty), (), ($($mark:tt)*))))
+                                  let selected = match slot.mark {
+                                      _ => { bind($mode, (${slot.mark})) };
+                                  }
+                                  let binding = match selected {
+                                      (bind(single, ($($mark:tt)*))) => { value };
+                                      (bind(primary, (primary))) => { value };
+                                      (bind(shared, (shared))) => { value };
+                                      _ => { _ };
+                                  } sep(,) { $binding }}
+                            ) = self;
+                            ${let target = match fmt.explicit { () => { $ty }; _ => { ${fmt.explicit} }; } {
+                                <$target as ::core::fmt::${fmt.trait}>::fmt(value, f)
+                            }}
+                        };
+                        _ => { unimplemented!() };
+                    }
+                    let variants = match shape {
+                        (enumeration) => {
+                            ${for v in item.variants
+                              let [field] = v.fields
+                              let pattern = match field {
+                                  ($(#[$attrs:meta])* $vis:vis $name:ident: $ty:ty) => { { $name: value } };
+                                  _ => { (value) };
+                              } {
+                                variant(${v.name}, (${field.ty}), ($pattern)),
+                            }}
+                        };
+                        _ => {};
+                    }
+                    let inferred = match shape {
+                        (enumeration) => {
+                            ${for row in variants.entries((variant($name:ident, ($ty:ty), ($($pattern:tt)*)))) {
+                                ${row.ty}: ::core::fmt::${fmt.trait},
+                            }}
+                        };
+                        _ => {
+                            ${for row in chosen.entries((chosen($ty:ty, ($($name:tt)*), $mode:ident))) {
+                                ${row.ty}: ::core::fmt::${fmt.trait},
+                            }}
+                        };
+                    }
+                    let extra = match item.impl_generics {
+                        () => {};
+                        _ => {
+                            ${let bounds = match fmt.explicit {
+                                () => { $inferred };
+                                _ => { ${fmt.explicit}: ::core::fmt::${fmt.trait}, };
+                            } { $bounds }}
+                        };
+                    }
+                    let bounds = match extra {
+                        () => { ${item.where_clause} };
+                        _ => {
+                            ${let existing = match item.where_clause {
+                                (where $($clauses:tt)*) => { $clauses };
+                                _ => {};
+                            } { where $extra $existing }}
+                        };
+                    } {
+                      #[automatically_derived]
+                      impl ${item.impl_generics} ::core::fmt::${fmt.trait}
+                          for ${item.name}${item.type_generics} $bounds
+                      {
+                          fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+                              ${let body = match shape {
+                                  (enumeration) => {
+                                      match self {
+                                          ${for v in variants.entries((variant($name:ident, ($ty:ty), ($($pattern:tt)*))))
+                                            let target = match fmt.explicit { () => { ${v.ty} }; _ => { ${fmt.explicit} }; } {
+                                              Self::${v.name}${v.pattern} => <$target as ::core::fmt::${fmt.trait}>::fmt(value, f),
+                                          }}
+                                          _ => Ok(()),
+                                      }
+                                  };
+                                  _ => { $struct_body };
+                              } { $body }}
+                          }
+                      }
+                  }}
+              };
+          } { $implementations }}
+    };
+}

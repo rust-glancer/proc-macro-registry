@@ -1,0 +1,83 @@
+macro_rules! Pack {
+    derive() ($d:struct_or_enum) => {
+        ${let [bits] = d.options(ribbit, (size = $value:literal))
+        let raw = match bits.value {
+            (0) => { () };
+            (1) => { ::ribbit::u1 };
+            (2) => { ::ribbit::u2 };
+            (4) => { ::ribbit::u4 };
+            (8) => { ::ribbit::u8 };
+            (12) => { ::ribbit::u12 };
+            (16) => { ::ribbit::u16 };
+            (24) => { ::ribbit::u24 };
+            (32) => { ::ribbit::u32 };
+            (48) => { ::ribbit::u48 };
+            (64) => { ::ribbit::u64 };
+            _ => {};
+        }
+        let [supported] = raw.entries(($value:ty))
+        let [] = d.options(ribbit, packed, (rename = $name:literal))
+        let packed_name = match d.name { _ => { ${concat(${d.name}, Packed)} }; }
+        let option = match d.name {
+            _ => { ${for opt in d.options(ribbit, packed, (vis = $vis:literal)) { ${opt.vis} }} };
+        }
+        let packed_vis = match option {
+            ("pub") => { (pub) };
+            ("pub(crate)") => { (pub(crate)) };
+            ("") => { () };
+            () => { (${d.vis}) };
+            _ => {};
+        }
+        let [visibility] = packed_vis.entries((($($written:tt)*)))
+        let [] = d.options(ribbit, (non_zero))
+        let [] = d.options(ribbit, (non_zero = true))
+        let [] = d.impl_generics.entries(($($params:tt)+))
+        {
+            #[repr(transparent)]
+            ${visibility.written} struct ${packed_name} { value: ${supported.value} }
+
+            impl ::core::marker::Copy for ${packed_name} {}
+            impl ::core::clone::Clone for ${packed_name} {
+                fn clone(&self) -> Self { *self }
+            }
+
+            unsafe impl ::ribbit::Pack for ${d.name} {
+                type Packed = ${packed_name};
+                fn pack(self) -> Self::Packed { unimplemented!() }
+            }
+
+            unsafe impl ::ribbit::Unpack for ${packed_name} {
+                const BITS: usize = ${bits.value};
+                type Unpacked = ${d.name};
+                type Raw = ${supported.value};
+                type Loose = <${supported.value} as ::ribbit::Unpack>::Loose;
+
+                fn unpack(self) -> Self::Unpacked { unimplemented!() }
+                fn into_raw(self) -> Self::Raw { self.value }
+                unsafe fn from_raw_unchecked(raw: Self::Raw) -> Self { Self { value: raw } }
+            }
+
+            impl ${packed_name} {
+                ${let [] = d.options(ribbit, into_raw, (skip))
+                  let [] = d.options(ribbit, into_raw, (skip = true))
+                  let [] = d.options(ribbit, into_raw, (rename = $name:literal))
+                  let [] = d.options(ribbit, into_raw, (vis = $vis:literal))
+                  { ${d.vis} const fn into_raw(self) -> ${supported.value} { self.value } }}
+                ${let [] = d.options(ribbit, from_raw_unchecked, (skip))
+                  let [] = d.options(ribbit, from_raw_unchecked, (skip = true))
+                  let [] = d.options(ribbit, from_raw_unchecked, (rename = $name:literal))
+                  let [] = d.options(ribbit, from_raw_unchecked, (vis = $vis:literal))
+                  { ${d.vis} const unsafe fn from_raw_unchecked(raw: ${supported.value}) -> Self { Self { value: raw } } }}
+            }
+        }}
+    } reads {
+        ${for attr in d.attrs(#[ribbit($($args:tt)*)]) {
+            ${for opt in attr.args.entries((size = $width:literal)) { note(${opt.head}, size); }}
+            ${for opt in attr.args.entries((packed($($options:tt)*))) { note(${opt.head}, packed); }}
+        }}
+        ${for f in d.fields for attr in f.attrs(#[ribbit($($args:tt)*)]) {
+            ${for opt in attr.args.entries((get($($options:tt)*))) { note(${opt.head}, get); }}
+            ${for opt in attr.args.entries((with($($options:tt)*))) { note(${opt.head}, with); }}
+        }}
+    };
+}

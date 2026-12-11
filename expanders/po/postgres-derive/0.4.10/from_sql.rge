@@ -1,0 +1,80 @@
+macro_rules! FromSql {
+    derive() ($s:struct_or_enum) => {
+        ${let kind = match s {
+              ($(#[$($attrs:tt)*])* $vis:vis enum $name:ident $($rest:tt)*) => { enumeration };
+              _ => {
+                  ${when any {
+                      for f in s.fields
+                      let named = match f {
+                          ($(#[$($attrs:tt)*])* $vis:vis $name:ident : $ty:ty) => { composite };
+                          _ => {};
+                      }
+                      let [_] = named.entries((composite))
+                  } { composite }}
+                  ${let [f] = s.fields
+                    let tuple = match f {
+                        ($(#[$($attrs:tt)*])* $vis:vis $ty:ty) => { tuple };
+                        _ => {};
+                    }
+                    { $tuple }}
+              };
+          }
+          let [_] = kind.entries((enumeration), (composite), (tuple))
+          when none {
+              let [] = kind.entries((enumeration))
+              for opt in s.options(postgres, (allow_mismatch))
+          }
+          when none {
+              when any { for opt in s.options(postgres, (transparent)) }
+              let [] = kind.entries((tuple))
+          }
+          when none {
+              when any { for opt in s.options(postgres, (transparent)) }
+              for helper in s.attrs(#[postgres($($args:tt)*)])
+              for opt in helper.args.entries((name = $name:literal), (rename_all = $style:literal))
+          }
+          when none {
+              let [_] = kind.entries((enumeration))
+              for v in s.variants
+              let data = match v {
+                  ($(#[$($attrs:tt)*])* $name:ident $(= $value:expr)?) => {};
+                  _ => { data };
+              }
+              let [_] = data.entries((data))
+          }
+          let params = match s.impl_generics {
+              () => { (<'a>) };
+              (<$t:ident>) => { (<'a, $t: ::postgres_types::FromSql<'a>>) };
+              (<$first:ident, $second:ident>) => { (<'a, $first: ::postgres_types::FromSql<'a>, $second: ::postgres_types::FromSql<'a>>) };
+              (<$first:ident, $second:ident, $third:ident>) => { (<'a, $first: ::postgres_types::FromSql<'a>, $second: ::postgres_types::FromSql<'a>, $third: ::postgres_types::FromSql<'a>>) };
+              _ => {};
+          }
+          let [header] = params.entries((($($params:tt)*)))
+          {
+              impl ${header.params} ::postgres_types::FromSql<'a> for ${s.name}${s.type_generics} ${s.where_clause} {
+                  fn from_sql(ty: &::postgres_types::Type, buf: &'a [u8])
+                      -> ::core::result::Result<Self, ::std::boxed::Box<dyn ::std::error::Error + Sync + Send>>
+                  { unimplemented!() }
+
+                  fn accepts(ty: &::postgres_types::Type) -> bool { unimplemented!() }
+              }
+          }}
+    } reads {
+        ${for helper in s.attrs(#[postgres($($args:tt)*)]) {
+            ${for opt in helper.args.entries((name = $name:literal)) { note(${opt.head}, type_name); }}
+            ${for opt in helper.args.entries((rename_all = $style:literal)) { note(${opt.head}, rename_all); }}
+            ${for opt in helper.args.entries((transparent)) { note(${opt.head}, transparent); }}
+            ${for opt in helper.args.entries((allow_mismatch)) { note(${opt.head}, allow_mismatch); }}
+        }}
+        ${let options = match s {
+              ($(#[$($attrs:tt)*])* $vis:vis enum $name:ident $($rest:tt)*) => {
+                  ${for v in s.variants for helper in v.attrs(#[postgres($($args:tt)*)]) { (${helper.args}), }}
+              };
+              _ => {
+                  ${for f in s.fields for helper in f.attrs(#[postgres($($args:tt)*)]) { (${helper.args}), }}
+              };
+          }
+          for helper in options.entries((($($args:tt)*)))
+          for opt in helper.args.entries((name = $name:literal)) { note(${opt.head}, field_name); }}
+    };
+}

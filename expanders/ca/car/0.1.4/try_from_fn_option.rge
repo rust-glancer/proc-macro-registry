@@ -1,0 +1,38 @@
+macro_rules! try_from_fn_option {
+    (|$($index:ident $(: $index_ty:ty)?)?| $body:expr) => {{
+
+        const fn reserve<T, const N: usize>() -> [::core::mem::MaybeUninit<T>; N] {
+            [const { ::core::mem::MaybeUninit::uninit() }; N]
+        }
+
+        const unsafe fn finish<T, const N: usize>(array: [::core::mem::MaybeUninit<T>; N]) -> [T; N] {
+            unsafe { ::core::mem::transmute_copy(&array) }
+        }
+
+        let mut output = reserve();
+        let mut index = 0usize;
+        loop {
+            if index == output.len() {
+                break Some(unsafe { finish(output) });
+            }
+            let next = {
+                $(let $index $(: $index_ty)? = index;)?
+                $body
+            };
+            match next {
+                Some(value) => {
+                    output[index] = ::core::mem::MaybeUninit::new(value);
+                }
+                None => {
+                    let mut initialized = 0;
+                    while initialized < index {
+                        let _ = unsafe { output[initialized].assume_init_read() };
+                        initialized += 1;
+                    }
+                    break None;
+                }
+            }
+            index += 1;
+        }
+    }};
+}

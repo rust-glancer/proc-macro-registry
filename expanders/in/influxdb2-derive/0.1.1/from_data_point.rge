@@ -1,0 +1,41 @@
+macro_rules! FromDataPoint {
+    derive() ($d:named_struct) => {
+        impl ${d.impl_generics} ::influxdb2_structmap::FromMap for ${d.name}${d.type_generics} ${d.where_clause} {
+            fn from_genericmap(hashmap: ::influxdb2_structmap::GenericMap) -> Self {
+                let mut settings = Self::default();
+
+                ${for field in d.fields
+                  let entry = match field.ty {
+                      (i64) => { (Long, *value) };
+                      (u64) => { (UnsignedLong, *value) };
+                      (bool) => { (Bool, *value) };
+                      (String) => { (String, value.clone()) };
+                      (f64) => { (Double, ::num_traits::cast::ToPrimitive::to_f64(value).unwrap()) };
+                      _ => {};
+                  }
+                  let [mapping] = entry.entries((($kind:ident, $value:expr)))
+                  {
+                      {
+                          let key = ::core::stringify!(${field.name});
+                          let fallback;
+                          let key = if hashmap.contains_key(key) {
+                              key
+                          } else {
+                              fallback = format!("_{}", key);
+                              fallback.as_str()
+                          };
+
+                          match hashmap.get(key) {
+                              Some(::influxdb2_structmap::value::Value::${mapping.kind}(value)) => {
+                                  settings.${field.name} = ${mapping.value};
+                              }
+                              Some(_) => {}
+                              None => panic!("Cannot parse out map entry, key: {}", key),
+                          }
+                      }
+                  }}
+                settings
+            }
+        }
+    };
+}

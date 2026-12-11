@@ -1,0 +1,44 @@
+macro_rules! warning {
+    attr($($args:tt)*)
+    (
+        $(#[$attr:meta])*
+        $vis:vis fn $name:ident($($argument:ident : $ty:ty),* $(,)?) $(-> $ret:ty)? $body:block
+    ) => {
+        #[allow(non_camel_case_types)]
+        $(#[$attr])*
+        $vis struct $name {}
+
+        mod ${concat(__, $name)} {
+            use super::*;
+
+            pub(crate) enum __Callable {
+                #[allow(non_camel_case_types)]
+                $name,
+            }
+
+            impl __Callable {
+                fn __run_if_enabled($( ${concat(__arg_, $argument)}: $ty ),*) {
+                    <$name as ::warnings::Warning>::ID.if_enabled(|| {
+                        $(#[$attr])*
+                        $vis fn $name($($argument: $ty),*) $(-> $ret)? $body
+                        $name($( ${concat(__arg_, $argument)} ),*);
+                    });
+                }
+            }
+
+            impl ::std::ops::Deref for __Callable {
+                type Target = fn($($ty),*);
+
+                fn deref(&self) -> &Self::Target {
+                    &(Self::__run_if_enabled as fn($($ty),*))
+                }
+            }
+        }
+
+        $vis use ${concat(__, $name)}::__Callable::*;
+
+        impl ::warnings::Warning for $name {
+            const ID: ::warnings::WarningId = ::warnings::WarningId::of::<$name>();
+        }
+    };
+}

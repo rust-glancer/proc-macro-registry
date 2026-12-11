@@ -1,0 +1,124 @@
+macro_rules! unstable {
+    attr($(issue = $issue:literal $(,)?)?) ($(#[$attrs:meta])* pub fn $($rest:tt)*) => {
+        #[cfg(feature = "unstable")]
+        $(#[$attrs])* pub fn $($rest)*
+        #[cfg(not(feature = "unstable"))]
+        #[allow(dead_code)]
+        $(#[$attrs])* pub(crate) fn $($rest)*
+    };
+    attr($(issue = $issue:literal $(,)?)?) ($(#[$attrs:meta])* pub enum $($rest:tt)*) => {
+        #[cfg(feature = "unstable")]
+        $(#[$attrs])* pub enum $($rest)*
+        #[cfg(not(feature = "unstable"))]
+        #[allow(dead_code)]
+        $(#[$attrs])* pub(crate) enum $($rest)*
+    };
+    attr($(issue = $issue:literal $(,)?)?) ($(#[$attrs:meta])* pub type $($rest:tt)*) => {
+        #[cfg(feature = "unstable")]
+        $(#[$attrs])* pub type $($rest)*
+        #[cfg(not(feature = "unstable"))]
+        #[allow(dead_code)]
+        $(#[$attrs])* pub(crate) type $($rest)*
+    };
+    attr($(issue = $issue:literal $(,)?)?) ($(#[$attrs:meta])* pub trait $($rest:tt)*) => {
+        #[cfg(feature = "unstable")]
+        $(#[$attrs])* pub trait $($rest)*
+        #[cfg(not(feature = "unstable"))]
+        #[allow(dead_code)]
+        $(#[$attrs])* pub(crate) trait $($rest)*
+    };
+    attr($(issue = $issue:literal $(,)?)?) ($(#[$attrs:meta])* pub const $($rest:tt)*) => {
+        #[cfg(feature = "unstable")]
+        $(#[$attrs])* pub const $($rest)*
+        #[cfg(not(feature = "unstable"))]
+        #[allow(dead_code)]
+        $(#[$attrs])* pub(crate) const $($rest)*
+    };
+    attr($(issue = $issue:literal $(,)?)?) ($(#[$attrs:meta])* pub static $($rest:tt)*) => {
+        #[cfg(feature = "unstable")]
+        $(#[$attrs])* pub static $($rest)*
+        #[cfg(not(feature = "unstable"))]
+        #[allow(dead_code)]
+        $(#[$attrs])* pub(crate) static $($rest)*
+    };
+    attr($(issue = $issue:literal $(,)?)?) ($(#[$attrs:meta])* pub use $($rest:tt)*) => {
+        #[cfg(feature = "unstable")]
+        $(#[$attrs])* pub use $($rest)*
+        #[cfg(not(feature = "unstable"))]
+        #[allow(dead_code)]
+        $(#[$attrs])* pub(crate) use $($rest)*
+    };
+    attr($(issue = $issue:literal $(,)?)?) ($(#[$attrs:meta])* pub mod $($rest:tt)*) => {
+        #[cfg(feature = "unstable")]
+        $(#[$attrs])* pub mod $($rest)*
+        #[cfg(not(feature = "unstable"))]
+        #[allow(dead_code)]
+        $(#[$attrs])* pub(crate) mod $($rest)*
+    };
+    attr($(issue = $issue:literal $(,)?)?) ($s:named_struct) => {
+        ${let mode = match s.vis {
+              (pub) => { public };
+              _ => {};
+          }
+          let eligible = match s.impl_generics { () => { no_params }; _ => {}; }
+          {
+              ${when none { let [_] = mode.entries((public)) let [_] = eligible.entries((no_params)) } { $s }}
+              ${let [_] = mode.entries((public)) let [_] = eligible.entries((no_params)) {
+                  #[cfg(feature = "unstable")]
+                  $s
+                  #[cfg(not(feature = "unstable"))]
+                  #[allow(dead_code)]
+                  ${s.outer_attrs} pub(crate) struct ${s.name} {
+                      ${for f in s.fields
+                        let simple = match f { ($(#[$($attrs:tt)*])* pub $name:ident : $ty:ty) => { public }; _ => {}; }
+                        {
+                            ${let [] = simple.entries((public)) { ${f}, }}
+                            ${let [_] = simple.entries((public)) {
+                                ${for attr in f.attrs(#[$($tokens:tt)*]) { #[${attr.tokens}] }}
+                                pub(crate) ${f.name}: ${f.ty},
+                            }}
+                        }}
+                  }
+              }}
+          }}
+    };
+
+    attr($(issue = $issue:literal $(,)?)?) ($(#[$attrs:meta])* pub struct $name:ident;) => {
+        #[cfg(feature = "unstable")]
+        $(#[$attrs])* pub struct $name;
+        #[cfg(not(feature = "unstable"))]
+        #[allow(dead_code)]
+        $(#[$attrs])* pub(crate) struct $name;
+    };
+
+    attr($(issue = $issue:literal $(,)?)?) ($s:tuple_struct) => {
+        ${let scope = match s.vis { (pub) => { public }; _ => {}; }
+          let shape = match s.impl_generics { () => { simple }; _ => {}; }
+          let result = match scope {
+              (public) => {
+                  ${let [_] = shape.entries((simple)) {
+                      #[cfg(feature = "unstable")]
+                      $s
+                      #[cfg(not(feature = "unstable"))]
+                      #[allow(dead_code)]
+                      ${s.outer_attrs} pub(crate) struct ${s.name}(
+                          ${for f in s.fields
+                            let hidden = match f {
+                                ($(#[$attrs:meta])* pub $ty:ty) => {
+                                    ${for attr in f.attrs(#[$($tokens:tt)*]) { #[${attr.tokens}] }} pub(crate) $ty
+                                };
+                                _ => { ${f} };
+                            }
+                            { $hidden, }}
+                      );
+                  }}
+              };
+              _ => {};
+          }
+          let replacement = match result { () => { $s }; _ => { $result }; }
+          { $replacement }}
+    };
+
+    attr(feature = $name:literal $(, issue = $issue:literal)? $(,)?) ($item:item) => { $item }
+        reads { note($name, feature); };
+}

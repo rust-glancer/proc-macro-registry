@@ -1,0 +1,123 @@
+macro_rules! SerdeDiff {
+    derive() ($d:struct_or_enum) => {
+        ${
+          let plain = match d.impl_generics { () => { yes }; _ => {}; }
+          let [_] = plain.entries((yes))
+          let shape = match d {
+              ($(#[$attr:meta])* $vis:vis struct $name:ident { $($fields:tt)* }) => { named };
+              _ => { other_shape };
+          }
+          let modes = match d.name {
+              _ => {
+                  ${for a in d.attrs(#[serde_diff($($args:tt)*)])
+                    for opt in a.args.entries((opaque), (target = $name:literal)) {
+                        ${opt.head},
+                    }}
+              };
+          }
+          {
+              impl serde_diff::SerdeDiff for ${d.name} {
+                  fn diff<'a, S: serde_diff::_serde::ser::SerializeSeq>(
+                      &self, ctx: &mut serde_diff::DiffContext<'a, S>, other: &Self,
+                  ) -> Result<bool, S::Error> {
+                      ${when any { for opt in modes.entries((opaque)) } {
+                          if self != other {
+                              ctx.save_value(other)?;
+                              return Ok(true);
+                          }
+                          return Ok(false);
+                      }}
+                      ${let [] = modes.entries((opaque), (target))
+                        let [_] = shape.entries((named))
+                        {
+                            let mut changed = false;
+                            ${for f in d.fields
+                              let [] = f.options(serde_diff, (skip))
+                              {
+                                  ctx.push_field(stringify!(${f.name}));
+                                  ${when any { for opt in f.options(serde_diff, (opaque)) } {
+                                      if self.${f.name} != other.${f.name} {
+                                          ctx.save_value(&other.${f.name})?;
+                                          changed = true;
+                                      }
+                                  }}
+                                  ${when none { for opt in f.options(serde_diff, (opaque)) } {
+                                      changed |= <${f.ty} as serde_diff::SerdeDiff>::diff(
+                                          &self.${f.name}, ctx, &other.${f.name},
+                                      )?;
+                                  }}
+                                  ctx.pop_path_element()?;
+                              }}
+                            return Ok(changed);
+                        }}
+                      unimplemented!()
+                  }
+
+                  fn apply<'de, A>(
+                      &mut self, seq: &mut A, ctx: &mut serde_diff::ApplyContext,
+                  ) -> Result<bool, <A as serde_diff::_serde::de::SeqAccess<'de>>::Error>
+                  where A: serde_diff::_serde::de::SeqAccess<'de>,
+                  {
+                      ${when any { for opt in modes.entries((opaque)) } {
+                          return ctx.read_value(seq, self);
+                      }}
+                      ${let [] = modes.entries((opaque), (target))
+                        let [_] = shape.entries((named))
+                        {
+                            let mut changed = false;
+                            let mut index = 0u16;
+                            ${for f in d.fields {
+                                ${let [] = f.options(serde_diff, (skip)) {
+                                    let ${concat(__field_index_, ${f.name})} = index;
+                                }}
+                                index = index.wrapping_add(1);
+                            }}
+                            while let Some(element) = ctx.next_path_element(seq)? {
+                                match element {
+                                    ${for f in d.fields
+                                      let [] = f.options(serde_diff, (skip))
+                                      {
+                                          selected if match &selected {
+                                              serde_diff::DiffPathElementValue::Field(field)
+                                                  => *field == stringify!(${f.name}),
+                                              serde_diff::DiffPathElementValue::FieldIndex(index)
+                                                  => *index == ${concat(__field_index_, ${f.name})},
+                                              _ => false,
+                                          } => {
+                                                  ${when any { for opt in f.options(serde_diff, (opaque)) } {
+                                                      changed |= ctx.read_value(seq, &mut self.${f.name})?;
+                                                  }}
+                                                  ${when none { for opt in f.options(serde_diff, (opaque)) } {
+                                                      changed |= <${f.ty} as serde_diff::SerdeDiff>::apply(
+                                                          &mut self.${f.name}, seq, ctx,
+                                                      )?;
+                                                  }}
+                                              }
+                                      }}
+                                    _ => ctx.skip_value(seq)?,
+                                }
+                            }
+                            return Ok(changed);
+                        }}
+                      unimplemented!()
+                  }
+              }
+          }}
+    } reads {
+        ${for a in d.attrs(#[serde_diff($($args:tt)*)]) {
+            ${for opt in a.args.entries((opaque)) { note(${opt.head}, opaque); }}
+            ${for opt in a.args.entries((target = $name:literal)) {
+                path_in_string(${opt.name}, type);
+                note(${opt.head}, target);
+            }}
+        }}
+        ${for f in d.all_fields for a in f.attrs(#[serde_diff($($args:tt)*)])
+          for opt in a.args.entries((skip), (opaque))
+          let help = match opt.head {
+              (skip) => { note(${opt.head}, skip); };
+              (opaque) => { note(${opt.head}, opaque); };
+              _ => {};
+          }
+          { ${help} }}
+    };
+}

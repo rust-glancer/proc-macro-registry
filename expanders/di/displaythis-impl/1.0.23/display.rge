@@ -1,0 +1,83 @@
+macro_rules! Display {
+    derive() ($item:named_struct) => {
+        ${let [display] = item.attrs(#[display($format:literal)])
+          when none { for field in item.fields for attr in field.attrs(display) } {
+            impl ${item.impl_generics} ::std::fmt::Display for ${item.name}${item.type_generics} ${item.where_clause} {
+                fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+                    #[allow(unused_variables, deprecated)]
+                    let Self { ${for field in item.fields { ${field.name}, }} } = self;
+                    ::std::write!(formatter, ${display.format})
+                }
+            }
+        }}
+    };
+
+    derive() ($item:tuple_struct) => {
+        ${let [_] = item.fields
+          let [display] = item.attrs(#[display($format:literal)])
+          when none { for field in item.fields for marker in field.attrs(display) }
+          {
+              impl ${item.impl_generics} ::std::fmt::Display
+                  for ${item.name}${item.type_generics} ${item.where_clause}
+              {
+                  fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+                      ${let body = match display.format {
+                          ("{0}") => {
+                              use ::displaythis::private::{DisplayAsDisplay, PathAsDisplay};
+                              ::std::write!(formatter, "{0}", (&self.0).as_display())
+                          };
+                          ("{0:?}") => { ::std::write!(formatter, "{0:?}", &self.0) };
+                          _ => { ::core::unimplemented!() };
+                      } { $body }}
+                  }
+              }
+          }}
+    };
+
+    derive() ($item:unit_struct) => {
+        ${let [display] = item.attrs(#[display($format:literal)]) {
+            impl ${item.impl_generics} ::std::fmt::Display for ${item.name}${item.type_generics} ${item.where_clause} {
+                fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+                    ::std::write!(formatter, ${display.format})
+                }
+            }
+        }}
+    };
+
+    derive() ($item:enum_item) => {
+        ${let shape = match item {
+              ($(#[$attrs:meta])* $vis:vis enum $name:ident { $($(#[$variant_attrs:meta])* $variant:ident),+ $(,)? }) => { supported };
+              _ => {};
+          }
+          let [_] = shape.entries((supported))
+          when none {
+              for variant in item.variants
+              let [] = variant.attrs(#[display($format:literal)])
+              let [] = item.attrs(#[display($format:literal)])
+          }
+          when none {
+              for variant in item.variants
+              let [] = variant.attrs(#[display($format:literal)])
+              for unsupported in variant.attrs(display)
+          }
+          {
+            impl ::std::fmt::Display for ${item.name} {
+                fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+                    match self {
+                        ${for variant in item.variants {
+                            Self::${variant.name} => {
+                                ${let [display] = variant.attrs(#[display($format:literal)]) {
+                                    ::std::write!(formatter, ${display.format})
+                                }}
+                                ${let [] = variant.attrs(display)
+                                  let [display] = item.attrs(#[display($format:literal)]) {
+                                    ::std::write!(formatter, ${display.format})
+                                }}
+                            },
+                        }}
+                    }
+                }
+            }
+        }}
+    };
+}

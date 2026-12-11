@@ -1,0 +1,87 @@
+macro_rules! SerializeWithDiscriminant {
+    derive() ($d:enum_item) => {
+        ${
+          let plain = match d.impl_generics { () => { yes }; _ => {}; }
+          let [_] = plain.entries((yes))
+          let [repr] = d.attrs(#[repr($word:ident)])
+          let number = match repr.word {
+              (u8) => { u8 };
+              (u16) => { u16 };
+              (u32) => { u32 };
+              (u64) => { u64 };
+              (u128) => { u128 };
+              (usize) => { usize };
+              (i8) => { i8 };
+              (i16) => { i16 };
+              (i32) => { i32 };
+              (i64) => { i64 };
+              (i128) => { i128 };
+              (isize) => { isize };
+              _ => {};
+          }
+          let [integer] = number.entries(($ty:ty))
+          let wire_name = match d.name {
+              _ => {
+                  ${let [] = d.options(serde, (rename = $name:literal)) { stringify!(${d.name}) }}
+                  ${let [alias] = d.options(serde, (rename = $name:literal)) { ${alias.name} }}
+              };
+          }
+          let [_] = wire_name.entries(($value:expr))
+          when none {
+              for v in d.variants
+              let [] = v.discriminant.entries((= $value:expr))
+          }
+          {
+              impl ::serde::Serialize for ${d.name} {
+                  fn serialize<S>(&self, serializer: S) -> ::std::result::Result<S::Ok, S::Error>
+                  where S: ::serde::Serializer,
+                  {
+                      match self {
+                          ${for v in d.variants
+                            let [tag] = v.discriminant.entries((= $value:expr))
+                            let payload = match v {
+                                ($(#[$attrs:meta])* $name:ident { $($fields:tt)* } = $value:expr) => {
+                                    (${d.name}::${v.name} { ${for f in v.fields sep(,) { ${f.name} }} })
+                                    (1usize ${for f in v.fields { + 1usize }})
+                                    {
+                                        ${for f in v.fields {
+                                            ::serde::ser::SerializeStruct::serialize_field(&mut state, stringify!(${f.name}), ${f.name})?;
+                                        }}
+                                    }
+                                };
+                                ($(#[$attrs:meta])* $name:ident ($one:ty $(,)?) = $value:expr) => {
+                                    (${d.name}::${v.name}(field0))
+                                    (2usize)
+                                    { ::serde::ser::SerializeStruct::serialize_field(&mut state, "field0", field0)?; }
+                                };
+                                ($(#[$attrs:meta])* $name:ident ($one:ty, $two:ty $(,)?) = $value:expr) => {
+                                    (${d.name}::${v.name}(field0, field1))
+                                    (3usize)
+                                    {
+                                        ::serde::ser::SerializeStruct::serialize_field(&mut state, "field0", field0)?;
+                                        ::serde::ser::SerializeStruct::serialize_field(&mut state, "field1", field1)?;
+                                    }
+                                };
+                                ($(#[$attrs:meta])* $name:ident ($($fields:tt)*) = $value:expr) => {
+                                    (${d.name}::${v.name}(..)) (0usize) { return unimplemented!(); }
+                                };
+                                _ => { (${d.name}::${v.name}) (1usize) {} };
+                            }
+                            let [parts] = payload.entries((($($pat:tt)*) ($count:expr) { $($fields:tt)* }))
+                            {
+                                ${parts.pat} => {
+                                    let mut state = ::serde::ser::Serializer::serialize_struct(serializer, ${wire_name}, ${parts.count})?;
+                                    ::serde::ser::SerializeStruct::serialize_field::<${integer.ty}>(&mut state, "discriminant", &(${tag.value}))?;
+                                    ${parts.fields}
+                                    ::serde::ser::SerializeStruct::end(state)
+                                },
+                            }}
+                      }
+                  }
+              }
+          }}
+    } reads {
+        ${for attr in d.attrs(#[serde($($args:tt)*)])
+          for opt in attr.args.entries((rename = $name:literal)) { note(${opt.head}, rename); }}
+    };
+}

@@ -1,0 +1,126 @@
+macro_rules! fakeable {
+    attr($($args:tt)*) ($d:named_struct) => {
+        ${let plain = match d.type_generics { () => { (concrete) }; _ => {}; }
+        let [_] = plain.entries(((concrete)))
+        let [] = d.attrs(repr)
+        when none {
+            for field in d.fields
+            let visible = match field.vis { () => {}; _ => { (visible) }; }
+            let [_] = visible.entries(((visible)))
+        }
+        let [fake] = args.entries((fake_impl = $path:path))
+        let [] = args.entries((fake_constructor = $name:literal))
+        let gate = match args.entry(value, (fakes_feature = $value:literal)) {
+            (false) => { #[cfg(test)] };
+            ($feature:literal) => { #[cfg(any(feature = $feature, test))] };
+            _ => { #[cfg(any(feature = "test-util", test))] };
+        }
+        {
+            ${for attr in d.attrs(#[cfg($condition:meta)]) { #[cfg(${attr.condition})] }}
+            #[allow(non_snake_case)]
+            mod ${concat(__fakeable__, ${d.name})} {
+                use super::*;
+
+                ${for attr in d.attrs(#[derive($($list:tt)*)]) { #[derive(${attr.list})] }}
+                pub(super) enum Enum {
+                    Real(${d.name}),
+                    $gate
+                    Fake(${fake.path}),
+                }
+
+                ${d.outer_attrs}
+                pub(super) struct ${d.name} {
+                    ${for field in d.fields {
+                        ${field.outer_attrs}
+                        pub(super) ${field.name}: ${field.ty},
+                    }}
+                }
+            }
+
+            ${d.outer_attrs}
+            ${d.vis} struct ${d.name} {
+                inner: ${concat(__fakeable__, ${d.name})}::Enum,
+            }
+
+            ${for attr in d.attrs(#[cfg($condition:meta)]) { #[cfg(${attr.condition})] }}
+            impl ${d.name} {
+                $gate
+                ${d.vis} fn fake(fake_impl: ${fake.path}) -> Self {
+                    Self { inner: ${concat(__fakeable__, ${d.name})}::Enum::Fake(fake_impl) }
+                }
+            }
+        }}
+    } reads {
+        ${for opt in args.entries((fake_impl = $path:path)) {
+            ty(${opt.path});
+        }}
+    };
+
+    attr() (
+        impl $name:ident {
+            pub fn $ctor:ident($($init:ident : $init_ty:ty),* $(,)?) -> Self $make:block
+            $(
+                pub fn $method:ident(&self $(, $arg:ident : $ty:ty)* $(,)?) -> $ret:ty $body:block
+            )+
+        }
+    ) => {
+        impl ${concat(__fakeable__, $name)}::$name {
+            pub fn $ctor($($init: $init_ty),*) -> Self $make
+            $(pub fn $method(&self $(, $arg: $ty)*) -> $ret $body)+
+        }
+
+        impl $name {
+            pub fn $ctor($($init: $init_ty),*) -> Self {
+                Self {
+                    inner: ${concat(__fakeable__, $name)}::Enum::Real(
+                        ${concat(__fakeable__, $name)}::$name::$ctor($($init),*)
+                    )
+                }
+            }
+
+            $(
+                pub fn $method(&self $(, $arg: $ty)*) -> $ret {
+                    match &self.inner {
+                        ${concat(__fakeable__, $name)}::Enum::Real(real) => real.$method($($arg),*),
+                        #[cfg(any(feature = "test-util", test))]
+                        ${concat(__fakeable__, $name)}::Enum::Fake(fake) => fake.$method($($arg),*),
+                    }
+                }
+            )+
+        }
+    };
+
+    attr(fakes_feature = false $(,)?) (
+        impl $name:ident {
+            pub fn $ctor:ident($($init:ident : $init_ty:ty),* $(,)?) -> Self $make:block
+            $(
+                pub fn $method:ident(&self $(, $arg:ident : $ty:ty)* $(,)?) -> $ret:ty $body:block
+            )+
+        }
+    ) => {
+        impl ${concat(__fakeable__, $name)}::$name {
+            pub fn $ctor($($init: $init_ty),*) -> Self $make
+            $(pub fn $method(&self $(, $arg: $ty)*) -> $ret $body)+
+        }
+
+        impl $name {
+            pub fn $ctor($($init: $init_ty),*) -> Self {
+                Self {
+                    inner: ${concat(__fakeable__, $name)}::Enum::Real(
+                        ${concat(__fakeable__, $name)}::$name::$ctor($($init),*)
+                    )
+                }
+            }
+
+            $(
+                pub fn $method(&self $(, $arg: $ty)*) -> $ret {
+                    match &self.inner {
+                        ${concat(__fakeable__, $name)}::Enum::Real(real) => real.$method($($arg),*),
+                        #[cfg(test)]
+                        ${concat(__fakeable__, $name)}::Enum::Fake(fake) => fake.$method($($arg),*),
+                    }
+                }
+            )+
+        }
+    };
+}

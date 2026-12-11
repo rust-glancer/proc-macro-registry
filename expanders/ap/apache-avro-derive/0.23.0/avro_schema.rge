@@ -1,0 +1,67 @@
+macro_rules! AvroSchema {
+    derive() ($s:struct_or_enum) => {
+        ${let valid = match s {
+            ($(#[$a:meta])* $vis:vis enum $name:ident $($rest:tt)*) => {
+                ${let [] = s.options(serde, (transparent)) { yes }}
+            };
+            _ => {
+                ${let [] = s.options(serde, (transparent)) { yes }}
+                ${let [_] = s.options(serde, (transparent))
+                  let kind = match s {
+                      ($(#[$a:meta])* $vis:vis struct $name:ident $(<$($param:ident $(: $bound:path)?),+ $(,)?>)? $(where $($arg:ident : $constraint:path),+ $(,)?)? { $($fields:tt)* }) => { named };
+                      _ => {};
+                  }
+                  let [_] = kind.entries((named))
+                  let fields = match s {
+                      _ => {
+                          ${for f in s.fields
+                            let [] = f.options(serde, (skip))
+                            when none {
+                                let [_] = f.options(serde, (skip_serializing))
+                                let [_] = f.options(serde, (skip_deserializing))
+                            } { (${f.name}), }}
+                      };
+                  }
+                  let [_] = fields.entries((($n:ident))) { yes }}
+            };
+        }
+        let [_] = valid.entries((yes)) {
+            impl ${s.impl_generics} ::apache_avro::AvroSchemaComponent for ${s.name}${s.type_generics} ${s.where_clause} {
+                fn get_schema_in_ctxt(
+                    named_schemas: &mut ::std::collections::HashSet<::apache_avro::schema::Name>,
+                    enclosing_namespace: ::apache_avro::schema::NamespaceRef,
+                ) -> ::apache_avro::schema::Schema { unimplemented!() }
+
+                fn get_record_fields_in_ctxt(
+                    named_schemas: &mut ::std::collections::HashSet<::apache_avro::schema::Name>,
+                    enclosing_namespace: ::apache_avro::schema::NamespaceRef,
+                ) -> ::std::option::Option<::std::vec::Vec<::apache_avro::schema::RecordField>> { unimplemented!() }
+
+                fn field_default() -> ::std::option::Option<::serde_json::Value> { unimplemented!() }
+            }
+        }}
+    } reads {
+        ${for a in s.attrs(#[avro($($args:tt)*)]) {
+            ${for opt in a.args.entries((repr = $value:literal)) { note(${opt.head}, representation); }}
+            ${for opt in a.args.entries((default = $value:expr)) { note(${opt.head}, default); }}
+        }}
+        ${for a in s.attrs(#[serde($($args:tt)*)])
+          for opt in a.args.entries((transparent)) { note(${opt.head}, transparent); }}
+        ${for f in s.all_fields {
+            ${for a in f.attrs(#[avro($($args:tt)*)]) {
+                ${for opt in a.args.entries((with = $p:expr)) {
+                    note(${opt.head}, schema_function);
+                    expr(${opt.p});
+                }}
+                ${for opt in a.args.entries((with)) { note(${opt.head}, schema_module); }}
+                ${for opt in a.args.entries((default = $value:expr)) { note(${opt.head}, default); }}
+            }}
+            ${let [_] = f.options(avro, (with))
+              let [opt] = f.options(serde, (with = $p:literal)) { path_in_string(${opt.p}, module); }}
+            ${for a in f.attrs(#[serde($($args:tt)*)]) {
+                ${for opt in a.args.entries((skip)) { note(${opt.head}, skip); }}
+                ${for opt in a.args.entries((flatten)) { note(${opt.head}, flatten); }}
+            }}
+        }}
+    };
+}

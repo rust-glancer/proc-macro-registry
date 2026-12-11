@@ -1,0 +1,137 @@
+macro_rules! Node {
+    derive() ($d:named_struct) => {
+        ${let plain = match d.type_generics { () => { (concrete) }; _ => {}; }
+        let [_] = plain.entries(((concrete)))
+        {
+            impl Node for ${d.name} {
+                fn node_step(&mut self, mut runner: NodeRunner) -> String {
+                    match runner.step() {
+                        NodeToken::ChainProperty(property) => {
+                        match property.as_str() {
+                            ${for field in d.fields
+                              let public = match field.vis {
+                                  (pub) => { (public) };
+                                  _ => {};
+                              }
+                              let [_] = public.entries(((public)))
+                              {
+                                  stringify!(${field.name}) => self.${field.name}.node_step(runner),
+                              }}
+                            prop => format!("{} does not have a property '{}'", stringify!(${d.name}), prop),
+                        }
+                        }
+                        NodeToken::Get => {
+                            match serde_json::to_string_pretty(self) {
+                                Ok(value) => value,
+                                Err(err) => format!("{} get Error: {}", stringify!(${d.name}), err),
+                            }
+                        }
+                        NodeToken::Set(value) => {
+                            match serde_json::from_str(value.as_str()) {
+                                Ok(value) => {
+                                    *self = value;
+                                    String::new()
+                                }
+                                Err(err) => format!("{} set Error: {}", stringify!(${d.name}), err),
+                            }
+                        }
+                        NodeToken::SetDefault => {
+                            *self = Default::default();
+                            String::new()
+                        }
+                        NodeToken::CopyFrom | NodeToken::PasteTo | NodeToken::Help | NodeToken::Custom(_, _) => unimplemented!(),
+                        action => format!("{} cannot '{:?}'", stringify!(${d.name}), action),
+                    }
+                }
+            }
+        }}
+    } reads {
+        ${for attr in d.attrs(#[NodeActions($($args:tt)*)])
+          for action in attr.args.entries((NodeAction($($options:tt)*)))
+          for opt in action.options.entries(
+              (action = $value:literal),
+              (function = $value:literal),
+              (args = $value:literal),
+              (return_string)
+          )
+          let help = match opt.head {
+              (action) => { note(${opt.head}, action); };
+              (function) => { note(${opt.head}, function); };
+              (args) => { note(${opt.head}, args); };
+              _ => { note(${opt.head}, return_string); };
+          } { $help }}
+    };
+
+    derive() ($d:enum_item) => {
+        ${let plain = match d.type_generics { () => { (concrete) }; _ => {}; }
+        let [_] = plain.entries(((concrete)))
+        {
+            impl Node for ${d.name} {
+                fn node_step(&mut self, mut runner: NodeRunner) -> String {
+                    match runner.step() {
+                        NodeToken::ChainProperty(property) => {
+                        match self {
+                            ${for v in d.variants
+                              let body = match v {
+                                  ($(#[$attr:meta])* $name:ident { $($fields:tt)* } $($rest:tt)*) => {
+                                      Self::${v.name} { ${for field in v.fields sep(,) { ${field.name} }} } =>
+                                          match property.as_str() {
+                                              ${for field in v.fields {
+                                                  stringify!(${field.name}) => ${field.name}.node_step(runner),
+                                              }}
+                                              _ => format!("{} does not have a property '{}'", stringify!(${v.name}), property),
+                                          },
+                                  };
+                                  ($(#[$attr:meta])* $name:ident ($($fields:tt)*) $($rest:tt)*) => {
+                                      Self::${v.name}(..) => format!("Cannot access properties on {}", stringify!(${v.name})),
+                                  };
+                                  _ => {
+                                      Self::${v.name} => format!("Cannot access properties on {}", stringify!(${v.name})),
+                                  };
+                              }
+                              { $body }}
+                        }
+                        }
+                        NodeToken::Get => {
+                            match serde_json::to_string_pretty(self) {
+                                Ok(value) => value,
+                                Err(err) => format!("{} get Error: {}", stringify!(${d.name}), err),
+                            }
+                        }
+                        NodeToken::Set(value) => {
+                            match serde_json::from_str(value.as_str()) {
+                                Ok(value) => {
+                                    *self = value;
+                                    String::new()
+                                }
+                                Err(err) => format!("{} set Error: {}", stringify!(${d.name}), err),
+                            }
+                        }
+                        NodeToken::SetDefault => {
+                            *self = Default::default();
+                            String::new()
+                        }
+                        NodeToken::ChainIndex(_) | NodeToken::SetVariant(_) => unimplemented!(),
+                        NodeToken::CopyFrom | NodeToken::PasteTo | NodeToken::Help | NodeToken::Custom(_, _) => unimplemented!(),
+                        action => format!("{} cannot '{:?}'", stringify!(${d.name}), action),
+                    }
+                }
+            }
+        }}
+    } reads {
+        ${for attr in d.attrs(#[NodeActions($($args:tt)*)])
+          for action in attr.args.entries((NodeAction($($options:tt)*)))
+          for opt in action.options.entries(
+              (action = $value:literal),
+              (function = $value:literal),
+              (args = $value:literal),
+              (return_string)
+          )
+          let help = match opt.head {
+              (action) => { note(${opt.head}, action); };
+              (function) => { note(${opt.head}, function); };
+              (args) => { note(${opt.head}, args); };
+              _ => { note(${opt.head}, return_string); };
+          } { $help }}
+    };
+}

@@ -1,0 +1,60 @@
+macro_rules! Store {
+    derive() ($s:named_struct) => {
+        ${let shape = match s.impl_generics { () => { concrete }; _ => {}; }
+          let [_] = shape.entries((concrete))
+          let store = match s.name { _ => { ${concat(${s.name}, Store)} }; } {
+            ${s.vis} struct $store {
+                ${for f in s.fields
+                  let visibility = match f.vis { () => { pub }; _ => { ${f.vis} }; } {
+                    $visibility ${f.name}: ::strata_dom::Signal<${f.ty}>,
+                }}
+            }
+
+            impl Clone for $store {
+                fn clone(&self) -> Self {
+                    Self { ${for f in s.fields { ${f.name}: self.${f.name}.clone(), }} }
+                }
+            }
+
+            impl $store {
+                pub fn new(initial: ${s.name}) -> Self {
+                    Self { ${for f in s.fields { ${f.name}: ::strata_dom::Signal::new(initial.${f.name}), }} }
+                }
+
+                pub fn get(&self) -> ${s.name} {
+                    ${s.name} { ${for f in s.fields { ${f.name}: self.${f.name}.get(), }} }
+                }
+
+                pub fn set(&self, next: ${s.name}) {
+                    ::strata_dom::batch(|| {
+                        ${for f in s.fields { self.${f.name}.set(next.${f.name}); }}
+                    });
+                }
+
+                pub fn batch<R>(&self, f: impl FnOnce(&Self) -> R) -> R {
+                    ::strata_dom::batch(|| f(self))
+                }
+
+                pub fn snapshot(&self) -> ${s.name} {
+                    ${s.name} { ${for f in s.fields { ${f.name}: self.${f.name}.untracked_get(), }} }
+                }
+
+                pub fn restore(&self, snapshot: &${s.name}) {
+                    ::strata_dom::batch(|| {
+                        ${for f in s.fields { self.${f.name}.set(snapshot.${f.name}.clone()); }}
+                    });
+                }
+            }
+
+            impl Default for $store where ${s.name}: Default {
+                fn default() -> Self {
+                    Self::new(${s.name}::default())
+                }
+            }
+
+            impl ${s.name} {
+                pub fn into_store(self) -> $store { $store::new(self) }
+            }
+        }}
+    };
+}

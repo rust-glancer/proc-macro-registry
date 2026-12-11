@@ -1,0 +1,49 @@
+macro_rules! EdifactDeserialize {
+    derive() ($item:named_struct) => {
+        ${let shape = match item.impl_generics { () => { (supported) }; _ => {}; }
+          let [_] = shape.entries(((supported)))
+          let [tag] = item.attrs(#[edifact(segment = $name:literal)])
+          when none { for field in item.fields let [] = field.attrs(#[edifact(element = $index:literal)]) }
+          when none {
+              for field in item.fields
+              let shape = match field.ty {
+                  (String) => { (supported) };
+                  (Option<String>) => { (supported) };
+                  _ => {};
+              }
+              let [] = shape.entries(((supported)))
+          } {
+            impl ::edifact::EdifactDeserialize for ${item.name} {
+                fn edifact_deserialize(segments: &[::edifact::Segment<'_>]) -> Result<Self, ::edifact::EdifactError> {
+                    let segment = segments.iter().find(|segment| segment.tag == ${tag.name})
+                        .ok_or_else(|| ::edifact::EdifactError::MissingSegment {
+                            tag: ${tag.name}.to_owned(),
+                            expected_position: "message body".to_owned(),
+                        })?;
+
+                    Ok(Self {
+                        ${for field in item.fields
+                          let [position] = field.attrs(#[edifact(element = $index:literal)])
+                          let option = match field.ty {
+                              (Option<String>) => { (optional) };
+                              _ => {};
+                          } {
+                            ${field.name}: segment.element_str(${position.index}).filter(|value| !value.is_empty())
+                            ${let [] = option.entries(((optional))) {
+                                .ok_or_else(|| ::edifact::EdifactError::MissingRequiredElement {
+                                    tag: ${tag.name}.to_owned(),
+                                    element_index: ${position.index},
+                                })?.to_owned()
+                            }}
+                            ${let [_] = option.entries(((optional))) { .map(String::from) }},
+                        }}
+                    })
+                }
+            }
+
+            impl ::edifact::EdifactSegmentTag for ${item.name} {
+                const SEGMENT_TAG: &'static str = ${tag.name};
+            }
+        }}
+    };
+}

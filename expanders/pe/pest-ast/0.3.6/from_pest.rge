@@ -1,0 +1,66 @@
+macro_rules! FromPest {
+    derive() ($d:named_struct) => {
+        ${let [_] = d.attrs(pest_ast)
+          let [grammar] = d.attrs(#[pest_ast(rule($rule:ident::$variant:ident) $(,)? )])
+          let lifetime = match d.impl_generics {
+              () => { 'unique_lifetime_name };
+              (<$lt:lifetime>) => { $lt };
+              _ => {};
+          }
+          let [parameter] = lifetime.entries(($lt:lifetime))
+          when none {
+              for field in d.fields
+              for attr in field.attrs(pest_ast)
+              let [] = field.attrs(#[pest_ast(outer())])
+              let [] = field.attrs(#[pest_ast(outer(with($adapter:path) $(,)? ))])
+          }
+          {
+              impl<${parameter.lt}> ::from_pest::FromPest<${parameter.lt}>
+                  for ${d.name}${d.type_generics} ${d.where_clause} {
+                  type Rule = ${grammar.rule};
+                  type FatalError = ::from_pest::Void;
+
+                  fn from_pest(
+                      pest: &mut ::from_pest::pest::iterators::Pairs<${parameter.lt}, Self::Rule>,
+                  ) -> ::std::result::Result<Self, ::from_pest::ConversionError<Self::FatalError>> {
+                      let mut clone = pest.clone();
+                      let pair = clone.next().ok_or(::from_pest::ConversionError::NoMatch)?;
+                      if pair.as_rule() != ${grammar.rule}::${grammar.variant} {
+                          return Err(::from_pest::ConversionError::NoMatch);
+                      }
+
+                      let span = pair.as_span();
+                      let mut inner = pair.into_inner();
+                      let inner = &mut inner;
+                      let this = Self {
+                          ${for field in d.fields {
+                              ${field.name}:
+                              ${let parser = match field.name {
+                                    _ => {
+                                        ${let [] = field.attrs(pest_ast) { ::from_pest::FromPest::from_pest(inner)? }}
+                                        ${for attr in field.attrs(#[pest_ast(outer())]) { span }}
+                                        ${for attr in field.attrs(#[pest_ast(outer(with($adapter:path) $(,)? ))]) { ${attr.adapter}(span) }}
+                                    };
+                                }
+                                { ${parser} }},
+                          }}
+                      };
+
+                      if inner.clone().next().is_some() {
+                          return Err(::from_pest::ConversionError::Extraneous {
+                              current_node: stringify!(${d.name}),
+                          });
+                      }
+
+                      *pest = clone;
+                      Ok(this)
+                  }
+              }
+          }}
+    } reads {
+        ${for attr in d.attrs(#[pest_ast(rule($rule:ident::$variant:ident) $(,)? )]) {
+            ty(${attr.rule});
+            expr(${attr.rule}::${attr.variant});
+        }}
+    };
+}

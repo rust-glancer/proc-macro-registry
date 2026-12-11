@@ -1,0 +1,127 @@
+macro_rules! Fieldwork {
+    derive() ($item:named_struct) => {
+        ${when none { for option in item.options(fieldwork, ($name:meta))
+            let unsupported = match option.name {
+                (get) => {};
+                (get_mut) => {};
+                (set) => {};
+                (take) => {};
+                (with) => {};
+                (without) => {};
+                (into_field) => {};
+                _ => { unsupported };
+            }
+            let [_] = unsupported.entries((unsupported))
+          } {
+              impl ${item.impl_generics} ${item.name}${item.type_generics} ${item.where_clause} {
+                  ${for field in item.fields
+                    when none { let [_] = field.attrs(#[field = false]) }
+                    when none { for option in field.options(field, ($name:meta))
+                        let unsupported = match option.name {
+                            (get) => {};
+                            (get = false) => {};
+                            (get_mut) => {};
+                            (get_mut = false) => {};
+                            (set) => {};
+                            (set = false) => {};
+                            (take) => {};
+                            (take = false) => {};
+                            (skip) => { unsupported };
+                            _ => { unsupported };
+                        }
+                        let [_] = unsupported.entries((unsupported))
+                    }
+                    let methods = match field.name {
+                        _ => {
+                            ${for option in item.options(fieldwork, ($method:ident)) { ${option.method}, }}
+                            ${for option in field.options(field, ($method:ident)) { ${option.method}, }}
+                        };
+                    }
+                    let inner = match field.ty.last_segment {
+                        (Option<$inner:ty $(,)?>) => { $inner };
+                        _ => {};
+                    }
+                    let getter_type = match inner {
+                        () => { ${field.ty.last_segment} };
+                        _ => { $inner };
+                    }
+                    let raw_type = match inner {
+                        () => { ${field.ty} };
+                        _ => { $inner };
+                    }
+                    let borrowed = match getter_type {
+                        (String) => { str };
+                        (Vec<$element:ty $(,)?>) => { [$element] };
+                        (PathBuf) => { ::std::path::Path };
+                        (OsString) => { ::std::ffi::OsStr };
+                        (Box<$target:ty $(,)?>) => {};
+                        (Arc<$target:ty $(,)?>) => {};
+                        (Rc<$target:ty $(,)?>) => {};
+                        (Cow<$l:lifetime, $target:ty $(,)?>) => {};
+                        _ => { $raw_type };
+                    }
+                    let copy = match getter_type {
+                        (bool) => { yes };
+                        (char) => { yes };
+                        (f32) => { yes };
+                        (f64) => { yes };
+                        (i8) => { yes };
+                        (i16) => { yes };
+                        (i32) => { yes };
+                        (i64) => { yes };
+                        (i128) => { yes };
+                        (isize) => { yes };
+                        (u8) => { yes };
+                        (u16) => { yes };
+                        (u32) => { yes };
+                        (u64) => { yes };
+                        (u128) => { yes };
+                        (usize) => { yes };
+                        _ => {};
+                    }
+                    let result = match inner {
+                        () => {
+                            ${when any { let [_] = copy.entries((yes)) } { ${field.ty} }}
+                            ${when none { let [_] = copy.entries((yes)) } { &$borrowed }}
+                        };
+                        _ => {
+                            ${when any { let [_] = copy.entries((yes)) } { ${field.ty} }}
+                            ${when none { let [_] = copy.entries((yes)) } { ::core::option::Option<&$borrowed> }}
+                        };
+                    }
+                    let result_mut = match inner {
+                        () => { &mut $borrowed };
+                        _ => { ::core::option::Option<&mut $borrowed> };
+                    }
+                    let [reference] = raw_type.entries(($value:ty)) {
+                        ${when any { for method in methods.entries((get)) }
+                          when none { for option in field.options(field, (get = false)) }
+                          let [_] = borrowed.entries(($value:ty))
+                          when none { let [_] = raw_type.entries((& $($rest:tt)*)) } {
+                              pub fn ${field.name}(&self) -> $result { ::core::unimplemented!() }
+                          }}
+                        ${when any { for method in methods.entries((get_mut)) }
+                          when none { for option in field.options(field, (get_mut = false)) }
+                          let [_] = borrowed.entries(($value:ty))
+                          when none { let [_] = raw_type.entries((& $($rest:tt)*)) } {
+                              pub fn ${concat(${field.name}, _mut)}(&mut self) -> $result_mut { ::core::unimplemented!() }
+                          }}
+                        ${when any { for method in methods.entries((set)) }
+                          when none { for option in field.options(field, (set = false)) } {
+                              pub fn ${concat(set_, ${field.name})}(&mut self, value: ${field.ty}) -> &mut Self {
+                                  self.${field.name} = value;
+                                  self
+                              }
+                          }}
+                        ${when any { for method in methods.entries((take)) }
+                          when none { for option in field.options(field, (take = false)) }
+                          let [_] = inner.entries(($value:ty)) {
+                              pub fn ${concat(take_, ${field.name})}(&mut self) -> ${field.ty} {
+                                  self.${field.name}.take()
+                              }
+                          }}
+                    }}
+              }
+          }}
+    };
+}

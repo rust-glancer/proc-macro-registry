@@ -1,0 +1,57 @@
+macro_rules! TryFromInner {
+    derive() ($d:struct_or_enum) => {
+        ${
+        let [field] = d.fields
+        let kind = match field {
+            ($(#[$attrs:meta])* $vis:vis $name:ident: $ty:ty) => { named };
+            _ => { tuple };
+        }
+        let constructor = match kind {
+            (named) => { Self { ${field.name}: inner } };
+            _ => { Self(inner) };
+        }
+        let validator = match d.name {
+            _ => {
+                ${let [regex] = d.attrs(#[try_from_inner_regex = $pattern:literal])
+                  let [] = d.attrs(try_from_inner) { (regex ${regex.pattern}) }}
+                ${let [_] = d.attrs(#[try_from_inner = $path:literal])
+                  let [] = d.attrs(try_from_inner_regex) { (named) }}
+            };
+        }
+        let valid = match validator {
+            () => {};
+            _ => { yes };
+        }
+        let [_] = valid.entries((yes))
+        let body = match validator {
+            ((regex $pattern:literal)) => {
+                lazy_static! {
+                    static ref RE: ::regex::Regex = ::regex::Regex::new($pattern).expect("invalid regex");
+                }
+                if RE.is_match(&inner) {
+                    Ok(${constructor})
+                } else {
+                    Err("value does not match regular expression")
+                }
+            };
+            _ => { unimplemented!() };
+        }
+        {
+            impl ${d.impl_generics} ::try_from::TryFrom<${field.ty}> for ${d.name}${d.type_generics} ${d.where_clause} {
+                type Err = &'static str;
+
+                fn try_from(inner: ${field.ty}) -> Result<Self, &'static str> {
+                    ${body}
+                }
+            }
+        }}
+    } reads {
+        ${for attr in d.attrs(#[try_from_inner = $path:literal]) {
+            note(${attr.path}, try_from_inner);
+            path_in_string(${attr.path}, value);
+        }}
+        ${for attr in d.attrs(#[try_from_inner_regex = $pattern:literal]) {
+            note(${attr.pattern}, try_from_inner_regex);
+        }}
+    };
+}

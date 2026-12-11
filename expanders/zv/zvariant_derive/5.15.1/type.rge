@@ -1,0 +1,104 @@
+macro_rules! Type {
+    derive() ($d:struct_or_enum) => {
+        // A string-valued crate override cannot be turned into a Rust path by the rule.
+        ${let [] = d.options(zbus, (crate = $path:literal))
+          let [] = d.options(zvariant, (crate = $path:literal))
+          let explicit = match d.name {
+              _ => {
+                  ${for item in d.options(zbus, (signature = $value:literal)) { (${item.value}) }}
+                  ${for item in d.options(zvariant, (signature = $value:literal)) { (${item.value}) }}
+              };
+          }
+          let shape = match d {
+              ($(#[$attrs:meta])* $vis:vis struct $name:ident ;) => { unit };
+              ($(#[$attrs:meta])* $vis:vis struct $name:ident { $($fields:tt)* }) => {
+                  ${let [] = d.fields { empty }}
+                  ${when any { for field in d.fields } { structure }}
+              };
+              ($(#[$attrs:meta])* $vis:vis struct $name:ident ($($fields:tt)*) $($rest:tt)*) => {
+                  ${let [_] = d.fields { newtype }}
+                  ${when none { let [_] = d.fields } { structure }}
+              };
+              ($(#[$attrs:meta])* $vis:vis struct $name:ident $($rest:tt)*) => {
+                  ${let field_kind = match d.name {
+                      _ => {
+                          ${for f in d.fields
+                            let kind = match f {
+                                ($(#[$field_attr:meta])* $field_vis:vis $field:ident : $ty:ty) => { named };
+                                _ => { unnamed };
+                            }
+                            { $kind, }}
+                      };
+                  }
+                  let shape = match field_kind {
+                      (unnamed,) => { newtype };
+                      () => {};
+                      _ => { structure };
+                  }
+                  { $shape }}
+              };
+              ($(#[$attrs:meta])* $vis:vis enum $name:ident {
+                  $($(#[$variant_attrs:meta])* $variant:ident $(= $discriminant:expr)?),+ $(,)?
+              }) => { enumeration };
+              _ => {};
+          }
+          let implicit = match shape {
+              (unit) => { &::zvariant::Signature::Unit };
+              (empty) => { &::zvariant::Signature::U8 };
+              (newtype) => {
+                  ${let [field] = d.fields { <${field.ty} as ::zvariant::Type>::SIGNATURE }}
+              };
+              (structure) => {
+                  &::zvariant::Signature::Structure(::zvariant::signature::Fields::Static {
+                      fields: &[${for field in d.fields sep(,) { <${field.ty} as ::zvariant::Type>::SIGNATURE }}],
+                  })
+              };
+              (enumeration) => {
+                  ${let repr = match d.name {
+                      _ => { ${for attr in d.attrs(#[repr($ty:ty)]) { (${attr.ty}) }} };
+                  }
+                  let sig = match repr {
+                      () => { <u32 as ::zvariant::Type>::SIGNATURE };
+                      (($t:ty)) => { <$t as ::zvariant::Type>::SIGNATURE };
+                      _ => {};
+                  }
+                  { $sig }}
+              };
+              _ => {};
+          }
+          let signature = match explicit {
+              (($sig:literal)) => { &::zvariant::signature!($sig) };
+              () => { $implicit };
+              _ => {};
+          }
+          let generated = match signature {
+              () => {};
+              _ => {
+                  impl ${d.impl_generics} ::zvariant::Type for ${d.name}${d.type_generics} ${d.where_clause} {
+                      const SIGNATURE: &'static ::zvariant::Signature = $signature;
+                  }
+              };
+          }
+          { $generated }}
+    } reads {
+        ${for attr in d.attrs(#[$list:ident($($args:tt)*)])
+          let help = match attr.list {
+              (zbus) => { zbus };
+              (zvariant) => { zvariant };
+              _ => {};
+          }
+          let notes = match help {
+              () => {};
+              _ => {
+                  ${for opt in attr.args.entries((crate = $value:literal), (signature = $value:literal))
+                    let read = match opt.head {
+                        (crate) => { note(${opt.head}, crate); path_in_string(${opt.value}, module); };
+                        (signature) => { note(${opt.head}, signature); };
+                        _ => {};
+                    }
+                    { $read }}
+              };
+          }
+          { $notes }}
+    };
+}

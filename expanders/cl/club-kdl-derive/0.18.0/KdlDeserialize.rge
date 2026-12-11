@@ -1,0 +1,72 @@
+macro_rules! KdlDeserialize {
+    derive() ($item:named_struct) => {
+        ${let shape = match item.impl_generics { () => { supported }; _ => {}; }
+          let [_] = shape.entries((supported))
+          let [container] = item.options(kdl, (name = $name:literal))
+          let [] = item.options(kdl, (document))
+          when none {
+              for field in item.fields
+              for attr in field.attrs(#[kdl($($tokens:tt)*)])
+              let valid = match attr.tokens {
+                  (property $( (rename = $name:literal) )? $(,)?) => { supported };
+                  (default $(,)?) => { supported };
+                  (skip $(,)?) => { supported };
+                  _ => {};
+              }
+              let [] = valid.entries((supported))
+          } {
+            impl<'de> ::club_kdl::KdlDeserialize<'de> for ${item.name} {
+                fn from_kdl_node(node: &'de ::club_kdl::ast::Node<'de>) -> ::club_kdl::Result<Self> {
+                    if node.name() != ${container.name}
+                        ${for alias in item.options(kdl, (alias = $name:literal)) { && node.name() != ${alias.name} }}
+                    {
+                        return Err(::club_kdl::Error::UnexpectedNode {
+                            expected: ${container.name},
+                            found: node.name().to_string(),
+                        });
+                    }
+                    <Self as ::club_kdl::KdlDeserialize>::__from_kdl_node_unnamed(node)
+                }
+
+                fn kdl_node_name() -> Option<&'static str> { Some(${container.name}) }
+
+                fn __from_kdl_node_unnamed(node: &'de ::club_kdl::ast::Node<'de>) -> ::club_kdl::Result<Self> {
+                    (|| -> ::club_kdl::Result<Self> {
+                        Ok(Self {
+                            ${for field in item.fields {
+                                ${field.name}: {
+                                    ${let [_] = field.options(kdl, (skip)) { Default::default() }}
+                                    ${let [] = field.options(kdl, (skip)) {
+                                        ${let [rename] = field.options(kdl, property, (rename = $name:literal)) {
+                                            let key = ${rename.name};
+                                        }}
+                                        ${let [] = field.options(kdl, property, (rename = $name:literal)) {
+                                            let key = stringify!(${field.name});
+                                        }}
+                                        ${let [_] = field.options(kdl, (default)) {
+                                            node.prop(key).map(::club_kdl::FromKdlValue::from_kdl_value)
+                                                .transpose()?.unwrap_or_default()
+                                        }}
+                                        ${let [] = field.options(kdl, (default))
+                                          let read = match field.ty.last_segment {
+                                              (Option<$inner:ty>) => {
+                                                  node.prop(key).filter(|value| !value.is_null())
+                                                      .map(::club_kdl::FromKdlValue::from_kdl_value).transpose()?
+                                              };
+                                              _ => {
+                                                  node.prop(key).ok_or(::club_kdl::Error::MissingField(key))
+                                                      .and_then(::club_kdl::FromKdlValue::from_kdl_value)?
+                                              };
+                                          } {
+                                            ${read}
+                                        }}
+                                    }}
+                                },
+                            }}
+                        })
+                    })().map_err(|error| error.in_context(stringify!(${item.name})))
+                }
+            }
+        }}
+    };
+}

@@ -1,0 +1,73 @@
+macro_rules! DiagnosticInfo {
+    derive() ($d:struct_or_enum) => {
+        ${
+          let shape = match d {
+              ($(#[$attr:meta])* $vis:vis struct $name:ident { $($fields:tt)* }) => { named };
+              ($(#[$attr:meta])* $vis:vis struct $name:ident ;) => { unit };
+              _ => {};
+          }
+          let [_] = shape.entries((named), (unit))
+          let [id] = d.options(diagnostic, (id = $value:literal))
+          {
+              impl ::techy::__private::DiagnosticInfo for ${d.name} {
+                  const IDENTIFIER: &'static str = ${id.value};
+
+                  fn serializable_data(&self) -> ::techy::__private::DiagnosticValue {
+                      ${let [] = d.fields { ::techy::__private::DiagnosticValue::empty_map() }}
+                      ${when any { for f in d.fields } {
+                          let mut data = ::techy::__private::Vec::new();
+                          ${for f in d.fields {
+                              data.push((
+                                  ::techy::__private::String::from(
+                                      ${let [] = f.options(diagnostic, (key = $key:literal)) {
+                                          stringify!(${f.name})
+                                      }}
+                                      ${let [key] = f.options(diagnostic, (key = $key:literal)) {
+                                          ${key.key}
+                                      }},
+                                  ),
+                                  ::techy::__private::ToDiagnosticValue::to_diagnostic_value(&self.${f.name}),
+                              ));
+                          }}
+                          ::techy::__private::DiagnosticValue::Map(data)
+                      }}
+                  }
+              }
+
+              ${let [_] = d.options(diagnostic, (message = $value:literal)) {
+                  impl ::core::fmt::Display for ${d.name} {
+                      fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+                          unimplemented!()
+                      }
+                  }
+              }}
+
+              ${let [] = d.options(diagnostic, (no_constructor)) {
+                  impl ${d.name} {
+                      pub fn new(${for f in d.fields sep(,) {
+                          ${f.name}: impl ::core::convert::Into<${f.ty}>
+                      }}) -> Self {
+                          ${let [_] = shape.entries((unit)) { Self }}
+                          ${let [_] = shape.entries((named)) {
+                              Self { ${for f in d.fields { ${f.name}: ${f.name}.into(), }} }
+                          }}
+                      }
+                  }
+              }}
+          }}
+    } reads {
+        ${for attr in d.attrs(#[diagnostic($($args:tt)*)])
+          for opt in attr.args.entries((id = $id:literal), (message = $message:literal), (no_constructor)) {
+              ${let help = match opt.head {
+                    (id) => { note(${opt.head}, id); };
+                    (message) => { note(${opt.head}, message); };
+                    (no_constructor) => { note(${opt.head}, no_constructor); };
+                    _ => {};
+                }
+                { ${help} }}
+          }}
+        ${for f in d.all_fields
+          for attr in f.attrs(#[diagnostic($($args:tt)*)])
+          for opt in attr.args.entries((key = $key:literal)) { note(${opt.head}, key); }}
+    };
+}

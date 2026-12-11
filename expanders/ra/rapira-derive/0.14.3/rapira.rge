@@ -1,0 +1,183 @@
+macro_rules! Rapira {
+    derive() ($d:struct_or_enum) => {
+        ${
+          let plain = match d.impl_generics { () => { yes }; _ => {}; }
+          let [_] = plain.entries((yes))
+          let kind = match d {
+              ($(#[$attrs:meta])* $vis:vis struct $name:ident { $($fields:tt)* }) => { named };
+              ($(#[$attrs:meta])* $vis:vis struct $name:ident ($($fields:tt)*);) => { positional };
+              ($(#[$attrs:meta])* $vis:vis struct $name:ident;) => { unit };
+              ($(#[$attrs:meta])* $vis:vis enum $name:ident { $($variants:tt)* }) => {
+                  ${when any { for a in d.attrs(primitive) } { primitive_enum }}
+                  ${when none { for a in d.attrs(primitive) } {
+                      ${when any { for f in d.all_fields } { data_enum }}
+                      ${when none { for f in d.all_fields } { unit_enum }}
+                  }}
+              };
+              _ => {};
+          }
+          let [_] = kind.entries((named), (positional), (unit), (primitive_enum), (data_enum), (unit_enum))
+          when none {
+              let [_] = kind.entries((primitive_enum))
+              for a in d.attrs(#[rapira(peer)])
+          }
+          when none {
+              let [_] = kind.entries((primitive_enum))
+              for v in d.variants
+              for a in v.options(rapira, (unknown))
+          }
+          let static_attr = match d.name {
+              _ => {
+                  ${for a in d.attrs(#[rapira(static_size = $value:expr)]) { ${a.value} }}
+              };
+          }
+          let min_attr = match d.name {
+              _ => {
+                  ${for a in d.attrs(#[rapira(min_size = $value:expr)]) { ${a.value} }}
+              };
+          }
+          let static_size = match kind {
+              (unit) => { Some(0) };
+              (unit_enum) => { Some(1) };
+              (data_enum) => {
+                  ${let [] = static_attr.entries(($value:expr)) { unimplemented!() }}
+                  ${let [entry] = static_attr.entries(($value:expr)) { ${entry.value} }}
+              };
+              (primitive_enum) => { unimplemented!() };
+              _ => {
+                  rapira::static_size([
+                      ${for f in d.fields
+                        let [] = f.attrs(#[rapira(skip)])
+                        {
+                            ${let [] = f.attrs(#[rapira(with = $wire:path)]) { <${f.ty} as rapira::Rapira>::STATIC_SIZE, }}
+                            ${let [opt] = f.attrs(#[rapira(with = $wire:path)]) {
+                                ${opt.wire}::static_size(core::marker::PhantomData::<${f.ty}>),
+                            }}
+                        }}
+                  ])
+              };
+          }
+          let min_size = match kind {
+              (unit) => { 0 };
+              (unit_enum) => { 1 };
+              (data_enum) => {
+                  ${let [] = min_attr.entries(($value:expr)) { unimplemented!() }}
+                  ${let [entry] = min_attr.entries(($value:expr)) { ${entry.value} }}
+              };
+              (primitive_enum) => { unimplemented!() };
+              _ => {
+                  rapira::min_size(&[
+                      ${for f in d.fields
+                        let [] = f.attrs(#[rapira(skip)])
+                        {
+                            ${let [] = f.attrs(#[rapira(with = $wire:path)]) { <${f.ty} as rapira::Rapira>::MIN_SIZE, }}
+                            ${let [opt] = f.attrs(#[rapira(with = $wire:path)]) {
+                                ${opt.wire}::min_size(core::marker::PhantomData::<${f.ty}>),
+                            }}
+                        }}
+                  ])
+              };
+          }
+          {
+              impl rapira::Rapira for ${d.name} {
+                  const STATIC_SIZE: Option<usize> = ${static_size};
+                  const MIN_SIZE: usize = ${min_size};
+
+                  fn from_slice(slice: &mut &[u8]) -> rapira::Result<Self> {
+                      ${let [_] = kind.entries((unit)) { return Ok(Self); }}
+                      ${let [_] = kind.entries((named))
+                        let [] = d.attrs(#[rapira(version = $version:literal)])
+                        {
+                            return Ok(Self {
+                                ${for f in d.fields {
+                                    ${let [_] = f.attrs(#[rapira(skip)]) {
+                                        ${f.name}: Default::default(),
+                                    }}
+                                    ${let [] = f.attrs(#[rapira(skip)]) {
+                                        ${let [] = f.attrs(#[rapira(with = $wire:path)]) {
+                                            ${f.name}: <${f.ty} as rapira::Rapira>::from_slice(slice)?,
+                                        }}
+                                        ${let [opt] = f.attrs(#[rapira(with = $wire:path)]) {
+                                            ${f.name}: ${opt.wire}::from_slice(slice)?,
+                                        }}
+                                    }}
+                                }}
+                            });
+                        }}
+                      unimplemented!()
+                  }
+
+                  fn check_bytes(slice: &mut &[u8]) -> rapira::Result<()> { unimplemented!() }
+                  unsafe fn from_slice_unchecked(slice: &mut &[u8]) -> rapira::Result<Self> { unimplemented!() }
+                  unsafe fn from_slice_unsafe(slice: &mut &[u8]) -> rapira::Result<Self> { unimplemented!() }
+
+                  fn try_convert_to_bytes(&self, slice: &mut [u8], cursor: &mut usize) -> rapira::Result<()> {
+                      unimplemented!()
+                  }
+                  fn convert_to_bytes(&self, slice: &mut [u8], cursor: &mut usize) { unimplemented!() }
+                  fn size(&self) -> usize { unimplemented!() }
+
+                  ${let [_] = kind.entries((named), (positional))
+                    let [_] = d.attrs(#[rapira(version = $version:literal)])
+                    {
+                        fn from_slice_versioned(slice: &mut &[u8], version: u8) -> rapira::Result<Self> {
+                            unimplemented!()
+                        }
+                    }}
+
+                  ${let [_] = kind.entries((named), (positional), (data_enum))
+                    let [_] = d.attrs(#[rapira(debug)])
+                    {
+                        fn debug_from_slice(slice: &mut &[u8]) -> rapira::Result<Self> {
+                            unimplemented!()
+                        }
+                    }}
+
+                  ${let [_] = kind.entries((named), (positional), (data_enum), (primitive_enum)) {
+                      fn convert_to_bytes_ctx(&self, slice: &mut [u8], cursor: &mut usize, flags: rapira::RapiraFlags) {
+                          unimplemented!()
+                      }
+                      fn from_slice_ctx(slice: &mut &[u8], flags: rapira::RapiraFlags) -> rapira::Result<Self> {
+                          unimplemented!()
+                      }
+                      fn size_ctx(&self, flags: rapira::RapiraFlags) -> usize { unimplemented!() }
+                  }}
+              }
+          }}
+    } reads {
+        ${for a in d.attrs(#[rapira($($args:tt)*)]) {
+            ${for opt in a.args.entries((version = $version:literal)) { note(${opt.head}, version); }}
+            ${for opt in a.args.entries((static_size = $size:expr)) {
+                expr(${opt.size});
+                note(${opt.head}, static_size);
+            }}
+            ${for opt in a.args.entries((min_size = $size:expr)) {
+                expr(${opt.size});
+                note(${opt.head}, min_size);
+            }}
+        }}
+        ${for f in d.all_fields for a in f.attrs(#[rapira($($args:tt)*)]) {
+            ${for opt in a.args.entries((skip)) { note(${opt.head}, skip); }}
+            ${for opt in a.args.entries((since = $version:literal)) { note(${opt.head}, since); }}
+            ${for opt in a.args.entries((with = $wire:path)) { note(${opt.head}, with); }}
+        }}
+        ${let shape = match d {
+              ($(#[$attrs:meta])* $vis:vis enum $name:ident { $($variants:tt)* }) => { enumeration };
+              _ => {};
+          }
+          let [_] = shape.entries((enumeration))
+          for v in d.variants for a in v.attrs(#[rapira($($args:tt)*)])
+          for opt in a.args.entries((unknown)) { note(${opt.head}, unknown); }}
+        ${let shape = match d {
+              ($(#[$attrs:meta])* $vis:vis enum $name:ident { $($variants:tt)* }) => { enumeration };
+              _ => {};
+          }
+          let [_] = shape.entries((enumeration))
+          for v in d.variants for a in v.attrs(#[$key:ident = $value:literal])
+          let help = match a.key {
+              (idx) => { note(${a.key}, idx); };
+              _ => {};
+          }
+          { ${help} }}
+    };
+}

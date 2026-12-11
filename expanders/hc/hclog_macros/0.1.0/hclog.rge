@@ -1,0 +1,68 @@
+macro_rules! HCLog {
+    derive() ($item:enum_item) => {
+        ${let shape = match item {
+              ($(#[$attrs:meta])* $vis:vis enum $name:ident { $($(#[$variant_attrs:meta])* $variant:ident),+ $(,)? }) => {
+                  supported
+              };
+              _ => {};
+          }
+          let [_] = shape.entries((supported))
+          let [] = item.attrs(hclog)
+          when none { for variant in item.variants for attr in variant.attrs(hclog) }
+          {
+              use hclog::{Scope, LogKey};
+
+              #[automatically_derived]
+              impl std::fmt::Display for ${item.name} {
+                  fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                      match (&*self,) {
+                          ${for variant in item.variants {
+                              (&${item.name}::${variant.name},) => f.write_str(stringify!(${variant.name})),
+                          }}
+                      }
+                  }
+              }
+
+              #[automatically_derived]
+              impl hclog::Scope for ${item.name} {
+                  fn init<S: std::fmt::Display>(
+                      name: S, level: ::hclog::Level, facade: ::hclog::FacadeVariant,
+                      options: ::hclog::options::Options,
+                  ) -> ::hclog::Result<()> {
+                      hclog::init::<Self, S>(name, level, facade, options)?;
+                      hclog::add_submodules(&[${for variant in item.variants { ${item.name}::${variant.name}, }}])?;
+                      Ok(())
+                  }
+              }
+
+              #[automatically_derived]
+              impl hclog::LogKey for ${item.name} {
+                  fn log_key(&self) -> hclog::ContextKey {
+                      enum VariantIndex {
+                          ${for variant in item.variants { ${variant.name}, }}
+                      }
+                      match (&*self,) {
+                          ${for variant in item.variants {
+                              (&${item.name}::${variant.name},) => VariantIndex::${variant.name} as hclog::ContextKey,
+                          }}
+                      }
+                  }
+              }
+          }}
+    } reads {
+        ${for attr in item.attrs(#[hclog($($args:tt)*)])
+          for option in attr.args.entries((scope = $target:path)) {
+            note(${option.head}, scope);
+            expr(${option.target});
+        }}
+        ${for variant in item.variants
+          for attr in variant.attrs(#[hclog($($args:tt)*)]) {
+            ${for option in attr.args.entries((name = $value:literal)) {
+                note(${option.head}, name);
+            }}
+            ${for option in attr.args.entries((ignore)) {
+                note(${option.head}, ignore);
+            }}
+        }}
+    };
+}

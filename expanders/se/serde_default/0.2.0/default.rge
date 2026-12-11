@@ -1,0 +1,89 @@
+macro_rules! DefaultFromSerde {
+    derive() ($d:struct_or_enum) => {
+        ${let structure = match d {
+              ($(#[$a:meta])* $vis:vis struct $name:ident ;) => {};
+              ($(#[$a:meta])* $vis:vis struct $name:ident $($tail:tt)+) => { yes };
+              _ => {};
+          }
+          let [_] = structure.entries((yes))
+          let accepted = match d.impl_generics {
+              () => { yes };
+              (<$name:ident $( : $bound:path)? $(,)?>) => { yes };
+              (<$first:ident, $second:ident $( : $bound:path)? $(,)?>) => { yes };
+              (<$l:lifetime>) => { yes };
+              (<$l:lifetime, $name:ident $( : $bound:path)? $(,)?>) => { yes };
+              (<$l:lifetime, $first:ident, $second:ident $( : $bound:path)? $(,)?>) => { yes };
+              _ => {};
+          }
+          let [_] = accepted.entries((yes))
+          let generics = match d.impl_generics {
+              (<$name:ident $(,)?>) => { <$name: ::std::default::Default> };
+              (<$name:ident : $bound:path $(,)?>) => { <$name: $bound + ::std::default::Default> };
+              (<$first:ident, $second:ident $(,)?>) => {
+                  <$first: ::std::default::Default, $second: ::std::default::Default>
+              };
+              (<$first:ident, $second:ident : $bound:path $(,)?>) => {
+                  <$first: ::std::default::Default, $second: $bound + ::std::default::Default>
+              };
+              (<$l:lifetime, $name:ident $(,)?>) => { <$l, $name: ::std::default::Default> };
+              (<$l:lifetime, $name:ident : $bound:path $(,)?>) => { <$l, $name: $bound + ::std::default::Default> };
+              (<$l:lifetime, $first:ident, $second:ident $(,)?>) => {
+                  <$l, $first: ::std::default::Default, $second: ::std::default::Default>
+              };
+              (<$l:lifetime, $first:ident, $second:ident : $bound:path $(,)?>) => {
+                  <$l, $first: ::std::default::Default, $second: $bound + ::std::default::Default>
+              };
+              _ => { ${d.impl_generics} };
+          }
+          let named = match d {
+              ($(#[$a:meta])* $vis:vis struct $name:ident {$($fields:tt)*}) => { yes };
+              _ => {
+                  ${when any {
+                      for field in d.fields
+                      let form = match field {
+                          ($(#[$attr:meta])* $vis:vis $name:ident : $ty:ty) => { yes };
+                          _ => {};
+                      }
+                      let [_] = form.entries((yes))
+                  } { yes }}
+              };
+          }
+          let initializer = match d.name {
+              _ => {
+                  ${for field in d.fields sep(,) {
+                      ${let [_] = named.entries((yes)) { ${field.name}: }}
+                      ${let [] = field.options(serde, (default = $path:literal)) {
+                          ::std::default::Default::default()
+                      }}
+                      ${when any { for attr in field.options(serde, (default = $path:literal)) } {
+                          unimplemented!()
+                      }}
+                  }}
+              };
+          }
+          {
+              #[automatically_derived]
+              ${for a in d.attrs(#[allow($($args:tt)*)]) { #[allow(${a.args})] }}
+              ${for a in d.attrs(#[cfg($($args:tt)*)]) { #[cfg(${a.args})] }}
+              impl ${generics} ::std::default::Default for ${d.name}${d.type_generics} ${d.where_clause} {
+                  fn default() -> Self {
+                      ${let [_] = named.entries((yes)) { Self { ${initializer} } }}
+                      ${let [] = named.entries((yes)) { Self(${initializer}) }}
+                  }
+              }
+          }}
+    } reads {
+        ${let structure = match d {
+              ($(#[$a:meta])* $vis:vis struct $name:ident $($tail:tt)*) => { yes };
+              _ => {};
+          }
+          let [_] = structure.entries((yes))
+          for f in d.fields for a in f.attrs(#[serde($($args:tt)*)]) {
+            ${for opt in a.args.entries((default)) { note(${opt.head}, default); }}
+            ${for opt in a.args.entries((default = $path:literal)) {
+                note(${opt.head}, custom_default);
+                path_in_string(${opt.path}, value);
+            }}
+        }}
+    };
+}

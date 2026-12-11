@@ -1,0 +1,41 @@
+macro_rules! main {
+    attr($($args:tt)*) ($function:fn_item) => {
+        ${let original = match args {
+            () => { (default) };
+            (profile = $profile:expr $(, $key:ident = $value:expr)* $(,)?) => {
+                (profile($profile))
+            };
+            ($leading:ident = $expr:expr $(, $key:ident = $value:expr)* $(,)?) => {
+                (default)
+            };
+            ($settings:expr $(, $key:ident = $value:expr)* $(,)?) => {
+                (inline($settings))
+            };
+            _ => { (default) };
+        }
+        let parsed = match original {
+            ((default) $($chain:tt)*) => { ::hegel::Settings::new() $chain };
+            ((profile($value:expr)) $($chain:tt)*) => { ::hegel::Settings::from_profile($value) $chain };
+            ((inline($value:expr)) $($chain:tt)*) => { ($value) $chain };
+            _ => { ::hegel::Settings::new() };
+        }
+        let harness = match function {
+            ($(#[$attrs:meta])* $vis:vis fn $name:ident ($case:ident : $ty:ty $(,)?) $body:block) => {
+
+                ${function.outer_attrs}
+                $vis fn $name() {
+                    let settings = $parsed
+                        ${for option in args.entries(($key:ident = $value:expr))
+                          let method = match option.key {
+                              (profile) => {};
+                              ($key:ident) => { .$key(${option.value}) };
+                              _ => {};
+                          } { $method }};
+
+                    ::hegel::Hegel::new(|$case : $ty| $body).settings(settings).run();
+                }
+            };
+            _ => { $function };
+        } { $harness }}
+    };
+}

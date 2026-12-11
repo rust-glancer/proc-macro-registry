@@ -1,0 +1,114 @@
+macro_rules! AtatCmd {
+    derive() ($owner:struct_or_enum) => {
+        ${let supported = match owner {
+            ($(#[$attrs:meta])* $vis:vis struct $($item:tt)*) => { yes };
+            _ => {};
+        }
+          let [_] = supported.entries((yes))
+          for attr in owner.attrs(#[at_cmd($command:literal, $response:path $($tail:tt)*)])
+          let options = match attr.tail {
+              (, $($settings:tt)*) => { $settings };
+              _ => {};
+          }
+          let parser = match options.entry(hook, (parse = $hook:path)) {
+              ($hook:path) => { $hook };
+              _ => { atat::serde_at::from_slice::<${attr.response}> };
+          } {
+            #[automatically_derived]
+            impl ${owner.impl_generics} atat::AtatCmd
+                for ${owner.name}${owner.type_generics} ${owner.where_clause}
+            {
+                type Response = ${attr.response};
+                ${for opt in options.entries((timeout_ms = $value:literal)) {
+                    const MAX_TIMEOUT_MS: u32 = ${opt.value};
+                }}
+                ${for opt in options.entries((attempts = $value:literal)) {
+                    const ATTEMPTS: u8 = ${opt.value};
+                }}
+                ${for opt in options.entries((abortable = $value:literal)) {
+                    const CAN_ABORT: bool = ${opt.value};
+                }}
+                ${for opt in options.entries((reattempt_on_parse_err = $value:literal)) {
+                    const REATTEMPT_ON_PARSE_ERR: bool = ${opt.value};
+                }}
+                ${for opt in options.entries((response_code = $value:literal)) {
+                    const EXPECTS_RESPONSE_CODE: bool = ${opt.value};
+                }}
+
+                fn write(&self, buf: &mut [u8]) -> usize {
+                    match atat::serde_at::to_slice(self, ${attr.command}, buf, atat::serde_at::SerializeOptions {
+                        value_sep: ${let value = match options.entry(option, (value_sep = $option:literal)) {
+                            ($literal:literal) => { $literal };
+                            _ => { true };
+                        } { $value }},
+                        cmd_prefix: ${let value = match options.entry(option, (cmd_prefix = $option:literal)) {
+                            ($literal:literal) => { $literal };
+                            _ => { "AT" };
+                        } { $value }},
+                        termination: ${let value = match options.entry(option, (termination = $option:literal)) {
+                            ($literal:literal) => { $literal };
+                            _ => { "\r" };
+                        } { $value }},
+                        escape_strings: ${let value = match options.entry(option, (escape_strings = $option:literal)) {
+                            ($literal:literal) => { $literal };
+                            _ => { true };
+                        } { $value }},
+                    }) {
+                        Ok(size) => size,
+                        Err(_) => panic!("Failed to serialize command"),
+                    }
+                }
+
+                fn parse(&self, response: Result<&[u8], atat::InternalError>) -> Result<Self::Response, atat::Error> {
+                    match response {
+                        Ok(bytes) => $parser(bytes).map_err(|_| atat::Error::Parse),
+                        Err(error) => Err(error.into()),
+                    }
+                }
+            }
+
+            #[automatically_derived]
+            impl ${owner.impl_generics} atat::serde_at::serde::Serialize
+                for ${owner.name}${owner.type_generics} ${owner.where_clause}
+            {
+                fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+                where
+                    S: atat::serde_at::serde::Serializer,
+                {
+                    unimplemented!()
+                }
+            }
+        }}
+    } reads {
+        ${for attr in owner.attrs(#[at_cmd($command:literal, $response:path $($tail:tt)*)])
+          let options = match attr.tail {
+              (, $($settings:tt)*) => { $settings };
+              _ => {};
+          } {
+            note(${attr.command}, command);
+            ty(${attr.response});
+            ${for opt in options.entries((parse = $hook:path)) {
+                note(${opt.head}, command_parse);
+                expr(${opt.hook});
+            }}
+            ${for opt in options.entries(($key:ident = $value:literal))
+              let read = match opt.key {
+                  (timeout_ms) => { note(${opt.head}, timeout_ms); };
+                  (attempts) => { note(${opt.head}, attempts); };
+                  (abortable) => { note(${opt.head}, abortable); };
+                  (reattempt_on_parse_err) => { note(${opt.head}, reattempt_on_parse_err); };
+                  (response_code) => { note(${opt.head}, response_code); };
+                  (value_sep) => { note(${opt.head}, value_sep); };
+                  (cmd_prefix) => { note(${opt.head}, cmd_prefix); };
+                  (termination) => { note(${opt.head}, termination); };
+                  (escape_strings) => { note(${opt.head}, escape_strings); };
+                  _ => {};
+              } { $read }}
+        }}
+        ${for field in owner.all_fields
+          for attr in field.attrs(#[at_arg($($args:tt)*)])
+          for opt in attr.args.entries((position = $value:literal)) {
+            note(${opt.head}, position);
+        }}
+    };
+}

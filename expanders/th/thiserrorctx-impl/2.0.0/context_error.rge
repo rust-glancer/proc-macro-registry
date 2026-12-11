@@ -1,0 +1,114 @@
+macro_rules! context_error {
+    attr($(result = $alias:literal $(,)?)?)
+    (
+        $(#[$attr:meta])*
+        $vis:vis enum $name:ident {
+            $(
+                $(#[$variant_attr:meta])* $variant:ident
+                $(($($tuple:tt)*))? $({$($fields:tt)*})? $(= $value:expr)?
+            ),* $(,)?
+        }
+    ) => {
+        #[derive(Debug, ::thiserror::Error)]
+        $(#[$attr])*
+        $vis enum $name {
+            $(
+                $(#[$variant_attr])* $variant
+                $(($($tuple)*))? $({$($fields)*})? $(= $value)?,
+            )*
+            #[error("{}", ${concat("__", $name, "ContextDisplay")}(.err, .contexts))]
+            Context {
+                #[source]
+                err: Box<Self>,
+                contexts: Vec<String>,
+            },
+        }
+
+        #[doc(hidden)]
+        $vis struct ${concat("__", $name, "ContextDisplay")}<'a>(&'a Box<$name>, &'a Vec<String>);
+
+        $($vis type ${concat($alias, "")}<T> = std::result::Result<T, $name>;)?
+
+        impl std::fmt::Display for ${concat("__", $name, "ContextDisplay")}<'_> {
+            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                if self.1.is_empty() {
+                    return write!(f, "{}", self.0);
+                }
+                for ctx in self.1.iter().rev() {
+                    writeln!(f, "{}", ctx)?;
+                    write!(f, "  ↳ ")?;
+                }
+                write!(f, "{}", self.0)
+            }
+        }
+
+        impl<T, E> ::thiserrorctx::Context<$name> for std::result::Result<T, E>
+        where
+            E: Into<$name>,
+        {
+            type Ok = T;
+
+            fn context<C>(self, ctx: C) -> std::result::Result<T, $name>
+            where
+                C: std::fmt::Display + Send + Sync + 'static,
+            {
+                self.map_err(|e| $name::context(e.into(), ctx))
+            }
+
+            fn with_context<C, F>(self, f: F) -> std::result::Result<T, $name>
+            where
+                C: std::fmt::Display + Send + Sync + 'static,
+                F: FnOnce() -> C,
+            {
+                self.map_err(|e| $name::with_context(e.into(), f))
+            }
+        }
+
+        impl $name {
+            pub fn context<C>(self, ctx: C) -> Self
+            where
+                C: std::fmt::Display + Send + Sync + 'static,
+            {
+                match self {
+                    Self::Context { mut contexts, err } => {
+                        contexts.push(ctx.to_string());
+                        Self::Context { contexts, err }
+                    }
+                    other => Self::Context {
+                        contexts: vec![ctx.to_string()],
+                        err: Box::new(other),
+                    },
+                }
+            }
+
+            pub fn with_context<C, F>(self, f: F) -> Self
+            where
+                C: std::fmt::Display + Send + Sync + 'static,
+                F: FnOnce() -> C,
+            {
+                self.context(f())
+            }
+
+            pub fn root_cause(&self) -> &Self {
+                match self {
+                    Self::Context { err, .. } => err.as_ref(),
+                    _ => self,
+                }
+            }
+
+            pub fn into_root_cause(self) -> Self {
+                match self {
+                    Self::Context { err, .. } => *err,
+                    _ => self,
+                }
+            }
+
+            pub fn contexts(&self) -> &[String] {
+                match self {
+                    Self::Context { contexts, .. } => contexts.as_slice(),
+                    _ => &[],
+                }
+            }
+        }
+    };
+}

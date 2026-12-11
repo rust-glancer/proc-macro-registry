@@ -1,0 +1,98 @@
+macro_rules! Conf {
+    derive() ($record:named_struct) => {
+        #[automatically_derived]
+        #[allow(unused_qualifications)]
+        impl ${record.impl_generics} ::conf::Conf for ${record.name}${record.type_generics} ${record.where_clause} {
+            const PROGRAM_OPTIONS: ::conf::lazybuf::LazyBuf<::conf::ProgramOption> = {
+                static NODES: &[::conf::lazybuf::Node<::conf::ProgramOption>] = &[
+                    ${for field in record.fields
+                      for attr in field.attrs(#[conf($($args:tt)*)])
+                      for _option in attr.args.entries((flatten))
+                      let nested = match field.ty.last_segment {
+                          (Option<$t:ty>) => { ($t) };
+                          _ => { (${field.ty}) };
+                      }
+                      let [member] = nested.entries((($ty:ty))) {
+                        ::conf::lazybuf::Node::Branch(::conf::lazybuf::LazyBuf {
+                            buffer: <${member.ty} as ::conf::Conf>::PROGRAM_OPTIONS.buffer,
+                            transform: |opt: &::conf::ProgramOption| {
+                                (<${member.ty} as ::conf::Conf>::PROGRAM_OPTIONS.transform)(opt)
+                            },
+                        }),
+                    }}
+                ];
+                ::conf::lazybuf::LazyBuf {
+                    buffer: NODES,
+                    transform: |opt: &::conf::ProgramOption| opt.clone(),
+                }
+            };
+
+            fn get_parser_config() -> Result<::conf::ParserConfig, ::conf::Error> {
+                Ok(::conf::ParserConfig {
+                    about: ${when none { for opt in record.options(conf, (about = $about:literal)) } { None }}
+                        ${for opt in record.options(conf, (about = $about:literal)) { Some(${opt.about}) }},
+                    name: ${when none { for opt in record.options(conf, (name = $name:literal)) } { env!("CARGO_PKG_NAME") }}
+                        ${for opt in record.options(conf, (name = $name:literal)) { ${opt.name} }},
+                    no_help_flag: ${when none { for opt in record.options(conf, (no_help_flag)) } { false }}
+                        ${for opt in record.options(conf, (no_help_flag)) { true }},
+                    styles: ${when none { for opt in record.options(conf, (styles = $styles:expr)) } { None }}
+                        ${for opt in record.options(conf, (styles = $styles:expr)) { Some(${opt.styles}) }},
+                    version: ${when none { for opt in record.options(conf, (version_fn = $version:expr)) } { None }}
+                        ${for opt in record.options(conf, (version_fn = $version:expr)) { Some(${opt.version}) }},
+                })
+            }
+
+            fn get_subcommands(parsed_env: &::conf::ParsedEnv) -> Result<Vec<::conf::Parser>, ::conf::Error> {
+                let mut parsers = vec![];
+                ${for field in record.fields
+                  for attr in field.attrs(#[conf($($args:tt)*)])
+                  for _option in attr.args.entries((subcommands))
+                  let command = match field.ty.last_segment {
+                      (Option<$t:ty>) => { ($t) };
+                      _ => { (${field.ty}) };
+                  }
+                  let [kind] = command.entries((($ty:ty))) {
+                    parsers.extend(<${kind.ty} as ::conf::Subcommands>::get_parsers(parsed_env)?);
+                }}
+                Ok(parsers)
+            }
+
+            fn from_conf_context(conf_context: ::conf::ConfContext<'_>) -> Result<Self, Vec<::conf::InnerError>> {
+                unimplemented!()
+            }
+
+            fn get_name() -> &'static str {
+                stringify!(${record.name})
+            }
+
+            fn debug_asserts() {}
+        }
+    } reads {
+        ${for attr in record.attrs(#[conf($($args:tt)*)])
+          for option in attr.args.entries((validation_predicate = $callback:expr), (styles = $callback:expr), (version_fn = $callback:expr))
+          let help = match option.head {
+              (validation_predicate) => { note(${option.head}, validation); };
+              (styles) => { note(${option.head}, styles); };
+              _ => { note(${option.head}, version); };
+          } {
+            $help
+            expr(${option.callback});
+        }}
+        ${for field in record.fields
+          for opts in field.attrs(#[conf($($args:tt)*)])
+          for option in opts.args.entries((value_parser = $parse:expr), (value_parser_os = $parse:expr), (default_value = $value:literal), (default = $value:expr))
+          let help = match option.head {
+              (value_parser) => { note(${option.head}, value_parser); expr(${option.parse}); };
+              (value_parser_os) => { note(${option.head}, value_parser); expr(${option.parse}); };
+              _ => { note(${option.head}, default); };
+          } { $help }}
+        ${for field in record.fields
+          for opts in field.attrs(#[arg($($args:tt)*)])
+          for option in opts.args.entries((value_parser = $parse:expr), (value_parser_os = $parse:expr), (default_value = $value:literal), (default = $value:expr))
+          let help = match option.head {
+              (value_parser) => { note(${option.head}, value_parser); expr(${option.parse}); };
+              (value_parser_os) => { note(${option.head}, value_parser); expr(${option.parse}); };
+              _ => { note(${option.head}, default); };
+          } { $help }}
+    };
+}

@@ -1,0 +1,74 @@
+macro_rules! io {
+    attr() ($d:named_struct) => {
+        ${let generics = match d.impl_generics {
+              () => { supported };
+              (<IO>) => { supported };
+              _ => {};
+          }
+          let [_] = generics.entries((supported))
+          let predicates = match d.where_clause { () => { supported }; _ => {}; }
+          let [_] = predicates.entries((supported))
+          let bounds = match d.name {
+              _ => { 'static + tokio::io::AsyncReadExt + tokio::io::AsyncWriteExt + std::marker::Unpin + std::marker::Send };
+          }
+          {
+              ${d.outer_attrs}
+              ${d.vis} struct ${d.name}<IO>
+              where
+                  IO: ${bounds},
+              {
+                  ${for field in d.fields { ${field}, }}
+                  stream: IO,
+                  addr: std::option::Option<prosa::io::SocketAddr>,
+                  buffer: bytes::BytesMut,
+                  socket_id: u32,
+              }
+
+              impl<IO> ${d.name}<IO>
+              where
+                  IO: ${bounds},
+              {
+                  ${d.vis} fn socket_id(&self) -> u32 {
+                      self.socket_id
+                  }
+
+                  ${d.vis} fn set_socket_id(&mut self, socket_id: u32) {
+                      self.socket_id = socket_id;
+                  }
+              }
+
+              impl<IO> std::convert::From<IO> for ${d.name}<IO>
+              where
+                  IO: ${bounds} + std::os::fd::AsRawFd,
+              {
+                  fn from(stream: IO) -> Self {
+                      let socket_id = stream.as_raw_fd() as u32;
+                      Self {
+                          stream,
+                          addr: None,
+                          buffer: bytes::BytesMut::with_capacity(16384),
+                          socket_id,
+                          ${for field in d.fields { ${field.name}: std::default::Default::default(), }}
+                      }
+                  }
+              }
+
+              impl<IO> std::convert::From<(IO, prosa::io::SocketAddr)> for ${d.name}<IO>
+              where
+                  IO: ${bounds} + std::os::fd::AsRawFd,
+              {
+                  fn from(socket: (IO, prosa::io::SocketAddr)) -> Self {
+                      let (stream, addr) = socket;
+                      let socket_id = stream.as_raw_fd() as u32;
+                      Self {
+                          stream,
+                          addr: Some(addr),
+                          buffer: bytes::BytesMut::with_capacity(16384),
+                          socket_id,
+                          ${for field in d.fields { ${field.name}: std::default::Default::default(), }}
+                      }
+                  }
+              }
+          }}
+    };
+}

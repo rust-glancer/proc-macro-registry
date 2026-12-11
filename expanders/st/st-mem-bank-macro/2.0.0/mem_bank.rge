@@ -1,0 +1,44 @@
+macro_rules! mem_bank {
+    attr($device:ident, generics = $count:literal) ($bank:enum_item) => {
+        ${when any { for v in bank.variants let [_] = v.attrs(#[main]) }
+          when none { for field in bank.all_fields } {
+              ${bank.outer_attrs}
+              ${bank.vis} enum ${bank.name}${bank.impl_generics} ${bank.where_clause} {
+                  ${for v in bank.variants sep(,) {
+                      ${for attr in v.attrs(#[$key:ident $($options:tt)*])
+                        let kept = match attr.key {
+                            (main) => {};
+                            (state) => {};
+                            _ => { #[${attr.key} ${attr.options}] };
+                        } { $kept }}
+                      ${v.name} ${v.discriminant}
+                  }}
+              }
+
+              pub struct MainBank;
+
+              pub trait BankState {}
+              impl BankState for MainBank {}
+
+              ${for v in bank.variants
+                for state in v.attrs(#[state($name:ident, fn_name = $method:literal)]) {
+                  pub struct ${state.name};
+                  impl BankState for ${state.name} {}
+              }}
+          }}
+    } reads {
+        ${for v in bank.variants
+          for option in v.attrs(#[$key:ident $($rest:tt)*])
+          let help = match option.key {
+              (main) => { note(${option.key}, main_bank); };
+              (state) => { note(${option.key}, state_bank); };
+              _ => {};
+          } { $help }}
+        ${for v in bank.variants for state in v.attrs(#[state($name:ident, fn_name = $method:literal)]) {
+            note(${state.method}, method_name);
+        }}
+        ${when any { for v in bank.variants for state in v.attrs(#[state($name:ident, fn_name = $method:literal)]) } {
+            ty($device);
+        }}
+    };
+}

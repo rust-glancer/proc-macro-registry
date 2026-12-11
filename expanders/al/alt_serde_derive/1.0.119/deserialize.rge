@@ -1,0 +1,136 @@
+macro_rules! Deserialize {
+    derive() ($d:struct_or_enum) => {
+        ${
+          let borrowed = match d.name {
+              _ => {
+                  ${for field in d.all_fields
+                    let [] = field.options(serde, (skip))
+                    let [] = field.options(serde, (skip_deserializing))
+                    {
+                        ${let kind = match field.ty {
+                            (&'static str) => { static_ref, };
+                            (&'static [u8]) => { static_ref, };
+                            (Option<&'static str>) => { static_ref, };
+                            (Option<&'static [u8]>) => { static_ref, };
+                            (&$lt:lifetime str) => { borrow, };
+                            (&$lt:lifetime [u8]) => { borrow, };
+                            (Option<&$lt:lifetime str>) => { borrow, };
+                            (Option<&$lt:lifetime [u8]>) => { borrow, };
+                            _ => {};
+                        }
+                        { $kind }}
+                        ${for attr in field.attrs(#[serde($($args:tt)*)])
+                          for opt in attr.args.entries((borrow), (borrow = $lifetimes:literal)) { borrow, }}
+                    }}
+              };
+          }
+          let lifetime = match d.impl_generics {
+              () => {
+                  ${when any { for flag in borrowed.entries((static_ref)) } { ()('static) }}
+                  ${let [] = borrowed.entries((static_ref)) { (<'de>)('de) }}
+              };
+              (<$lt:lifetime>) => {
+                  ${when any { for flag in borrowed.entries((static_ref)) } { (<$lt>)('static) }}
+                  ${let [] = borrowed.entries((static_ref))
+                    when any { for flag in borrowed.entries((borrow)) } { (<'de: $lt, $lt>)('de) }}
+                  ${let [] = borrowed.entries((static_ref), (borrow)) { (<'de, $lt>)('de) }}
+              };
+              _ => {};
+          }
+          let [header] = lifetime.entries((($($params:tt)*)($de:lifetime)))
+          let overrides = match d.name {
+              _ => {
+                  ${for attr in d.attrs(#[serde($($args:tt)*)])
+                    for opt in attr.args.entries((crate = $path:literal)) { ${opt.path}, }}
+              };
+          }
+          let runtime = match overrides {
+              () => { (::serde) };
+              ("serde",) => { (::serde) };
+              ("::serde",) => { (::serde) };
+              ("alt_serde",) => { (::alt_serde) };
+              ("::alt_serde",) => { (::alt_serde) };
+              _ => {};
+          }
+          let [rt] = runtime.entries((($path:path)))
+          when none {
+              for attr in d.attrs(#[serde($($args:tt)*)])
+              for opt in attr.args.entries(
+                  (remote = $name:literal),
+                  (bound = $value:literal), (bound($($bounds:tt)*))
+              )
+          }
+          when none {
+              for field in d.all_fields
+              for attr in field.attrs(#[serde($($args:tt)*)])
+              for opt in attr.args.entries((bound = $value:literal), (bound($($bounds:tt)*)))
+          }
+          {
+              impl ${header.params} ${rt.path}::Deserialize<${header.de}> for ${d.name}${d.type_generics} ${d.where_clause} {
+                  fn deserialize<D>(deserializer: D) -> ::core::result::Result<Self, D::Error>
+                  where D: ${rt.path}::Deserializer<${header.de}>
+                  {
+                      unimplemented!()
+                  }
+              }
+          }}
+    } reads {
+        ${for attr in d.attrs(#[serde($($args:tt)*)]) {
+            ${for opt in attr.args.entries((crate = $path:literal)) {
+                path_in_string(${opt.path}, module);
+                note(${opt.head}, runtime_crate);
+            }}
+            ${for opt in attr.args.entries((remote = $path:literal)) {
+                path_in_string(${opt.path}, type);
+                note(${opt.head}, remote);
+            }}
+            ${for opt in attr.args.entries((from = $path:literal)) {
+                path_in_string(${opt.path}, type);
+                note(${opt.head}, convert_type);
+            }}
+            ${for opt in attr.args.entries((try_from = $path:literal)) {
+                path_in_string(${opt.path}, type);
+                note(${opt.head}, convert_type);
+            }}
+            ${for opt in attr.args.entries((default = $path:literal)) {
+                path_in_string(${opt.path}, value);
+                note(${opt.head}, default_value);
+            }}
+        }}
+        ${for f in d.all_fields
+          for attr in f.attrs(#[serde($($args:tt)*)]) {
+              ${for opt in attr.args.entries((with = $path:literal)) {
+                  path_in_string(${opt.path}, module);
+                  note(${opt.head}, with);
+              }}
+              ${for opt in attr.args.entries((deserialize_with = $path:literal)) {
+                  path_in_string(${opt.path}, value);
+                  note(${opt.head}, deserialize_with);
+              }}
+              ${for opt in attr.args.entries((default = $path:literal)) {
+                  path_in_string(${opt.path}, value);
+                  note(${opt.head}, default_value);
+              }}
+              ${for opt in attr.args.entries((borrow), (borrow = $lifetimes:literal)) {
+                  note(${opt.head}, borrow);
+              }}
+          }}
+        ${
+          let kind = match d {
+              ($(#[$($attr:tt)*])* $vis:vis enum $name:ident $($rest:tt)*) => { enum_item };
+              _ => {};
+          }
+          let [_] = kind.entries((enum_item))
+          for variant in d.variants
+          for attr in variant.attrs(#[serde($($args:tt)*)]) {
+              ${for opt in attr.args.entries((with = $path:literal)) {
+                  path_in_string(${opt.path}, module);
+                  note(${opt.head}, with);
+              }}
+              ${for opt in attr.args.entries((deserialize_with = $path:literal)) {
+                  path_in_string(${opt.path}, value);
+                  note(${opt.head}, deserialize_with);
+              }}
+          }}
+    };
+}

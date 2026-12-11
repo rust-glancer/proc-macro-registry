@@ -1,0 +1,96 @@
+macro_rules! Error {
+    derive() ($d:struct_or_enum) => {
+        ${let formatted = match d {
+              ($(#[$outer:meta])* $vis:vis enum $name:ident $($rest:tt)*) => {
+                  ${when none {
+                        for variant in d.variants
+                        let [] = variant.attrs(#[error(display = $message:literal $($suffix:tt)*)])
+                    } { supported }}
+              };
+              _ => {
+                  ${let [_] = d.attrs(#[error(display = $message:literal $($suffix:tt)*)])
+                    { supported }}
+              };
+          }
+          {
+              ${when any { for marker in formatted.entries((supported)) } {
+                  impl ${d.impl_generics} ::core::fmt::Display for ${d.name}${d.type_generics} ${d.where_clause} {
+                      fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+                          unimplemented!()
+                      }
+                  }
+
+                  impl ${d.impl_generics} ::std::error::Error for ${d.name}${d.type_generics} ${d.where_clause} {
+                      fn source(&self) -> ::core::option::Option<&(dyn ::std::error::Error + 'static)> {
+                          unimplemented!()
+                      }
+                  }
+
+                  ${for f in d.all_fields
+                    let [_] = f.parent.fields
+                    let [] = f.options(error, (no_from))
+                    let eligible = match f.ty {
+                        _ => {
+                            ${when any { for explicit in f.options(error, (from)) } { enabled, }}
+                            ${let [] = d.options(error, (no_from)) {
+                                ${when any { for attr in f.attrs(source) } { enabled, }}
+                                ${when any { for attr in f.attrs(cause) } { enabled, }}
+                                ${when any { for entry in f.options(error, (source)) } { enabled, }}
+                                ${when any { for entry in f.options(error, (cause)) } { enabled, }}
+                            }}
+                        };
+                    }
+                    when any { for marker in eligible.entries((enabled)) }
+                    {
+                        impl ${d.impl_generics} ::core::convert::From<${f.ty}>
+                            for ${d.name}${d.type_generics} ${d.where_clause} {
+                            fn from(source: ${f.ty}) -> Self { unimplemented!() }
+                        }
+
+                        ${let boxed = match f.ty {
+                              (Box<$inner:ty $(,)?>) => { $inner };
+                              _ => {};
+                          }
+                          {
+                              ${for source in boxed.entries(($inner:ty)) {
+                                  impl ${d.impl_generics} ::core::convert::From<${source.inner}>
+                                      for ${d.name}${d.type_generics} ${d.where_clause} {
+                                      fn from(source: ${source.inner}) -> Self {
+                                          ::core::convert::From::from(Box::new(source))
+                                      }
+                                  }
+                              }}
+                          }}
+                    }}
+              }}
+          }}
+    } reads {
+        ${for attr in d.attrs(#[error($($args:tt)*)])
+          for option in attr.args.entries((display = $message:literal)) {
+              note(${option.head}, display, ::core::fmt::Display::fmt);
+          }}
+        ${let variants = match d {
+              ($(#[$outer:meta])* $vis:vis enum $name:ident $($rest:tt)*) => {
+                  ${for variant in d.variants
+                    for attr in variant.attrs(#[error($($args:tt)*)])
+                    for option in attr.args.entries((display = $message:literal)) {
+                        note(${option.head}, display, ::core::fmt::Display::fmt);
+                    }}
+              };
+              _ => {};
+          }
+          { ${variants} }}
+        ${for field in d.all_fields
+          for attr in field.attrs(#[error($($args:tt)*)])
+          for option in attr.args.entries((source), (cause), (from), (no_from)) {
+              ${let note = match option.head {
+                    (source) => { note(${option.head}, source, ::std::error::Error::source); };
+                    (cause) => { note(${option.head}, source, ::std::error::Error::source); };
+                    (from) => { note(${option.head}, from, ::core::convert::From::from); };
+                    (no_from) => { note(${option.head}, no_from); };
+                    _ => {};
+                }
+                { ${note} }}
+          }}
+    };
+}

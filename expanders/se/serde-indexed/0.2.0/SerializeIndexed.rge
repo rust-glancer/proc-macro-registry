@@ -1,0 +1,125 @@
+macro_rules! SerializeIndexed {
+    derive() ($d:named_struct) => {
+        ${
+            let automatic = match d.name {
+                _ => {
+                    ${for a in d.attrs(#[$attr:ident($($args:tt)*)])
+                      let kind = match a.attr {
+                          (serde) => { yes };
+                          (serde_indexed) => { yes };
+                          _ => {};
+                      }
+                      let [_] = kind.entries((yes))
+                      for opt in a.args.entries((auto_index)) { auto, }}
+                };
+            }
+            let mode = match automatic { () => { explicit }; _ => { auto }; }
+            when none {
+                for f in d.fields
+                for opt in f.options(serde, (index = $number:literal))
+                let [_] = mode.entries((auto))
+            }
+            when none {
+                for f in d.fields
+                let [] = f.options(serde, (index = $n:literal))
+                let [] = f.options(serde, (skip))
+                let [] = f.options(serde, (skip(no_increment)))
+                let [] = mode.entries((auto))
+            }
+            let header = match d.impl_generics {
+                () => { () };
+                (<$lt:lifetime>) => { (<$lt>) };
+                (<$t:ident>) => { (<$t: ::serde::Serialize>) };
+                (<$t:ident : $bound:path>) => { (<$t: $bound + ::serde::Serialize>) };
+                (<$t:ident, $u:ident>) => { (<$t: ::serde::Serialize, $u: ::serde::Serialize>) };
+                (<$lt:lifetime, $t:ident>) => { (<$lt, $t: ::serde::Serialize>) };
+                (<const $n:ident : $ty:ty>) => { (<const $n: $ty>) };
+                _ => {};
+            }
+            let [params] = header.entries((($($decl:tt)*)))
+            let offsets = match d.name {
+                _ => {
+                    ${for a in d.attrs(#[$attr:ident($($args:tt)*)])
+                      let kind = match a.attr {
+                          (serde) => { yes };
+                          (serde_indexed) => { yes };
+                          _ => {};
+                      }
+                      let [_] = kind.entries((yes))
+                      for opt in a.args.entries((offset = $value:literal)) { ${opt.value}, }}
+                };
+            }
+            let offset = match offsets { () => { (0usize) }; ($value:literal,) => { ($value) }; _ => {}; }
+            let [key] = offset.entries((($value:literal)))
+            let behavior = match d.name {
+                _ => {
+                    ${
+                      when none {
+                          for f in d.fields
+                          for a in f.attrs(#[serde($($args:tt)*)])
+                          for opt in a.args.entries((with = $value:literal), (serialize_with = $value:literal), (skip_serializing_if = $value:literal))
+                      }
+                      {
+                          use ::serde::ser::SerializeMap;
+                          let offset: usize = ${key.value};
+                          let mut map = serializer.serialize_map(Some(
+                              0usize ${for f in d.fields let [] = f.options(serde, (skip)) let [] = f.options(serde, (skip(no_increment))) { + 1 }}
+                          ))?;
+                          ${let [_] = mode.entries((explicit)) {
+                              ${for f in d.fields for opt in f.options(serde, (index = $index:literal)) {
+                                  map.serialize_entry(&(offset + ${opt.index}), &self.${f.name})?;
+                              }}
+                          }}
+                          ${let [_] = mode.entries((auto)) {
+                              let mut index = offset;
+                              ${for f in d.fields {
+                                  ${let [] = f.options(serde, (skip)) let [] = f.options(serde, (skip(no_increment))) {
+                                      map.serialize_entry(&index, &self.${f.name})?;
+                                  }}
+                                  ${let [] = f.options(serde, (skip(no_increment))) { index += 1; }}
+                              }}
+                          }}
+                          map.end()
+                      }
+                    }
+                };
+            }
+            let body = match behavior { () => { unimplemented!() }; _ => { ${behavior} }; }
+            {
+                impl ${params.decl} ::serde::Serialize for ${d.name}${d.type_generics} ${d.where_clause} {
+                    fn serialize<S: ::serde::Serializer>(&self, serializer: S) -> ::core::result::Result<S::Ok, S::Error> {
+                        ${body}
+                    }
+                }
+            }
+        }
+    } reads {
+        ${for attr in d.attrs(#[$name:ident($($args:tt)*)])
+          let kind = match attr.name {
+              (serde) => { yes };
+              (serde_indexed) => { yes };
+              _ => {};
+          }
+          let [_] = kind.entries((yes)) {
+              ${for opt in attr.args.entries((auto_index)) { note(${opt.head}, auto_index); }}
+              ${for opt in attr.args.entries((offset = $value:literal)) { note(${opt.head}, offset); }}
+        }}
+        ${for field in d.fields for attr in field.attrs(#[serde($($args:tt)*)]) {
+            ${for opt in attr.args.entries((index = $key:literal)) { note(${opt.head}, index); }}
+            ${for opt in attr.args.entries((skip)) { note(${opt.head}, skip); }}
+            ${for opt in attr.args.entries((skip(no_increment))) { note(${opt.head}, skip_no_increment); }}
+            ${for opt in attr.args.entries((with = $path:literal)) {
+                path_in_string(${opt.path}, module);
+                note(${opt.head}, with);
+            }}
+            ${for opt in attr.args.entries((serialize_with = $path:literal)) {
+                path_in_string(${opt.path}, value);
+                note(${opt.head}, serialize_with);
+            }}
+            ${for opt in attr.args.entries((skip_serializing_if = $path:literal)) {
+                path_in_string(${opt.path}, value);
+                note(${opt.head}, skip_serializing_if);
+            }}
+        }}
+    };
+}

@@ -1,0 +1,188 @@
+macro_rules! ToLeStream {
+    derive() ($d:named_struct) => {
+        ${
+          let syntax = match d.impl_generics {
+              () => { supported };
+              (<$t:ident>) => { supported };
+              (<$lt:lifetime>) => { supported };
+              (<const $t:ident : $type:ty>) => { supported };
+              _ => {};
+          }
+          let [_] = syntax.entries((supported))
+          let written = match d.where_clause {
+              (where $($predicates:tt)+) => { , $predicates };
+              _ => {};
+          }
+          let bounds = match d.impl_generics {
+              (<$t:ident>) => { where $t: ::le_stream::ToLeStream $written };
+              _ => { ${d.where_clause} };
+          }
+          let fields = match d.name {
+              _ => { ${for f in d.fields { (${f.name}, ${f.ty}), }} };
+          }
+          let first = match fields {
+              (($name:ident, $type:ty), $($rest:tt)*) => { ($name, $type) };
+              _ => {};
+          }
+          let rest = match fields {
+              (($name:ident, $type:ty), $($rest:tt)*) => { $rest };
+              _ => {};
+          }
+          {
+              impl ${d.impl_generics} ::le_stream::ToLeStream for ${d.name}${d.type_generics} $bounds {
+                  type Iter =
+                    ${let [] = first.entries((($name:ident, $type:ty))) { ::core::iter::Empty<u8> }}
+                    ${let [head] = first.entries((($name:ident, $type:ty))) {
+                        ${for following in rest.entries((($name:ident, $type:ty))) { ::core::iter::Chain< }}
+                        <${head.type} as ::le_stream::ToLeStream>::Iter
+                        ${for following in rest.entries((($name:ident, $type:ty))) { , <${following.type} as ::le_stream::ToLeStream>::Iter > }}
+                    }}
+                  ;
+
+                  fn to_le_stream(self) -> <Self as ::le_stream::ToLeStream>::Iter {
+                      ${let [] = first.entries((($name:ident, $type:ty))) { ::core::iter::empty() }}
+                      ${let [head] = first.entries((($name:ident, $type:ty))) {
+                          <${head.type} as ::le_stream::ToLeStream>::to_le_stream(self.${head.name})
+                          ${for next_field in rest.entries((($name:ident, $type:ty))) {
+                              .chain(<${next_field.type} as ::le_stream::ToLeStream>::to_le_stream(self.${next_field.name}))
+                          }}
+                      }}
+                  }
+              }
+          }}
+    };
+
+    derive() ($d:tuple_struct) => {
+        ${
+          let syntax = match d.impl_generics {
+              () => { supported };
+              (<$t:ident>) => { supported };
+              (<$lt:lifetime>) => { supported };
+              (<const $t:ident : $type:ty>) => { supported };
+              _ => {};
+          }
+          let [_] = syntax.entries((supported))
+          let written = match d.where_clause {
+              (where $($predicates:tt)+) => { , $predicates };
+              _ => {};
+          }
+          let bounds = match d.impl_generics {
+              (<$t:ident>) => { where $t: ::le_stream::ToLeStream $written };
+              _ => { ${d.where_clause} };
+          }
+          let fields = match d.name {
+              _ => { ${for f in d.fields { (${f.ty}), }} };
+          }
+          let first = match fields {
+              (($type:ty), $($rest:tt)*) => { ($type) };
+              _ => {};
+          }
+          let rest = match fields {
+              (($type:ty), $($rest:tt)*) => { $rest };
+              _ => {};
+          }
+          {
+              impl ${d.impl_generics} ::le_stream::ToLeStream for ${d.name}${d.type_generics} $bounds {
+                  type Iter =
+                    ${let [] = first.entries((($type:ty))) { ::core::iter::Empty<u8> }}
+                    ${let [head] = first.entries((($type:ty))) {
+                        ${for following in rest.entries((($type:ty))) { ::core::iter::Chain< }}
+                        <${head.type} as ::le_stream::ToLeStream>::Iter
+                        ${for following in rest.entries((($type:ty))) { , <${following.type} as ::le_stream::ToLeStream>::Iter > }}
+                    }}
+                  ;
+
+                  fn to_le_stream(self) -> <Self as ::le_stream::ToLeStream>::Iter {
+                      unimplemented!()
+                  }
+              }
+          }}
+    };
+
+    derive() ($d:unit_struct) => {
+        ${
+          let syntax = match d.impl_generics {
+              () => { supported };
+              (<$t:ident>) => { supported };
+              (<$lt:lifetime>) => { supported };
+              (<const $t:ident : $type:ty>) => { supported };
+              _ => {};
+          }
+          let [_] = syntax.entries((supported))
+          let written = match d.where_clause {
+              (where $($predicates:tt)+) => { , $predicates };
+              _ => {};
+          }
+          let bounds = match d.impl_generics {
+              (<$t:ident>) => { where $t: ::le_stream::ToLeStream $written };
+              _ => { ${d.where_clause} };
+          }
+          {
+              impl ${d.impl_generics} ::le_stream::ToLeStream for ${d.name}${d.type_generics} $bounds {
+                  type Iter = ::core::iter::Empty<u8>;
+
+                  fn to_le_stream(self) -> <Self as ::le_stream::ToLeStream>::Iter {
+                      ::core::iter::empty()
+                  }
+              }
+          }}
+    };
+
+    derive() ($d:enum_item) => {
+        ${
+          let syntax = match d.impl_generics { () => { supported }; _ => {}; }
+          let [_] = syntax.entries((supported))
+          let [repr] = d.attrs(#[repr($ty:ident)])
+          when none {
+              for variant in d.variants
+              let absent = match variant.discriminant { () => { no_discrim }; _ => {}; }
+              let [_] = absent.entries((no_discrim))
+          }
+          let payload_iter = match d.name { _ => { ${concat(__, ${d.name}, ToLeStreamIterator)} }; }
+          {
+              impl ::le_stream::ToLeStream for ${d.name} ${d.where_clause} {
+                  type Iter = ::core::iter::Chain<
+                      <${repr.ty} as ::le_stream::ToLeStream>::Iter, $payload_iter,
+                  >;
+
+                  fn to_le_stream(self) -> <Self as ::le_stream::ToLeStream>::Iter { unimplemented!() }
+              }
+
+              #[doc(hidden)]
+              pub enum $payload_iter {
+                  ${for variant in d.variants
+                    let fields = match variant.name {
+                        _ => { ${for f in variant.fields { (${f.ty}), }} };
+                    }
+                    let first = match fields {
+                        (($type:ty), $($rest:tt)*) => { ($type) };
+                        _ => {};
+                    }
+                    let rest = match fields {
+                        (($type:ty), $($rest:tt)*) => { $rest };
+                        _ => {};
+                    }
+                    {
+                        ${variant.name}(
+                            ${let [] = first.entries((($type:ty))) { ::core::iter::Empty<u8> }}
+                            ${let [head] = first.entries((($type:ty))) {
+                                ${for following in rest.entries((($type:ty))) { ::core::iter::Chain< }}
+                                <${head.type} as ::le_stream::ToLeStream>::Iter
+                                ${for following in rest.entries((($type:ty))) { , <${following.type} as ::le_stream::ToLeStream>::Iter > }}
+                            }}
+                        ),
+                    }}
+              }
+
+              impl ::core::iter::Iterator for $payload_iter {
+                  type Item = u8;
+
+                  fn next(&mut self) -> ::core::option::Option<Self::Item> {
+                      match self {
+                          ${for variant in d.variants { Self::${variant.name}(iterator) => iterator.next(), }}
+                      }
+                  }
+              }
+          }}
+    };
+}

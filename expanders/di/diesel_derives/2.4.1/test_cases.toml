@@ -1,0 +1,195 @@
+version = "2.4.1"
+
+[[case]]
+export = "FromSqlRow"
+name = "scalar row delegates to FromSql"
+input = "enum Priority { Low, High }"
+contains = [
+    "Queryable<__ST,__DB>forPriority",
+    "__ST:::diesel::sql_types::SingleValue",
+    "Self:::diesel::deserialize::FromSql<__ST,__DB>",
+    "typeRow=Self;",
+    "fnbuild(row:Self)->::diesel::deserialize::Result<Self>",
+]
+
+[[case]]
+export = "FromSqlRow"
+name = "foreign derive targets the wrapped type"
+input = "#[diesel(foreign_derive)] struct Proxy(remote::Value);"
+contains = ["Queryable<__ST,__DB>forremote::Value"]
+excludes = ["Queryable<__ST,__DB>forProxy"]
+notes = ["foreign_derive foreign_derive"]
+
+[[case]]
+export = "Queryable"
+name = "ordered row tuple uses the selected deserialization type"
+input = '''
+struct Book {
+    id: i32,
+    #[diesel(deserialize_as = wire::Label<String>)]
+    name: String,
+}
+'''
+contains = [
+    "Queryable<(__ST0,__ST1,),__DB>forBook",
+    "(i32,wire::Label<String>,):::diesel::deserialize::FromStaticSqlRow<(__ST0,__ST1,),__DB>",
+    "typeRow=(i32,wire::Label<String>,);",
+]
+reads = ["ty wire::Label<String>"]
+notes = ["deserialize_as deserialize_as"]
+
+[[case]]
+export = "Queryable"
+name = "seven columns leave the SQL type parameters unknown"
+input = "struct Wide(i32, i32, i32, i32, i32, i32, i32);"
+excludes = ["Queryable"]
+
+[[case]]
+export = "QueryId"
+name = "query identity follows generic query identity"
+input = "struct Wrapper<T>(T);"
+contains = [
+    "T:::diesel::query_builder::QueryId",
+    "typeQueryId=Wrapper<<Tas::diesel::query_builder::QueryId>::QueryId>;",
+    "constHAS_STATIC_QUERY_ID:bool=(<Tas::diesel::query_builder::QueryId>::HAS_STATIC_QUERY_ID);",
+]
+
+[[case]]
+export = "QueryId"
+name = "lifetimes do not change a query identity"
+input = "struct Borrowed<'a>(&'a str);"
+contains = ["QueryIdforBorrowed<'a>", "typeQueryId=Borrowed<'static>;"]
+
+[[case]]
+export = "ValidGrouping"
+name = "aggregate marker fixes the result"
+input = "#[diesel(aggregate)] struct Total;"
+contains = ["ValidGrouping<__GroupByClause>forTotal", "typeIsAggregate=::diesel::expression::is_aggregate::Yes;"]
+notes = ["aggregate aggregate"]
+
+[[case]]
+export = "ValidGrouping"
+name = "plain grouping inherits the wrapped expression's marker"
+input = "struct Wrapper<T>(T);"
+contains = [
+    "whereT:::diesel::expression::ValidGrouping<__GroupByClause>",
+    "typeIsAggregate=<Tas::diesel::expression::ValidGrouping<__GroupByClause>>::IsAggregate;",
+]
+excludes = ["is_aggregate::Yes"]
+
+[[case]]
+export = "Selectable"
+name = "column selection combines renames, embedded rows, and custom types"
+input = '''
+#[diesel(table_name = schema::books, check_for_backend(diesel::sqlite::Sqlite))]
+struct Book {
+    id: i32,
+    #[diesel(column_name = title)]
+    display_title: String,
+    #[diesel(embed)]
+    tags: Tags,
+    #[diesel(select_expression = diesel::dsl::count_star(), select_expression_type = diesel::dsl::CountStar)]
+    count: i64,
+}
+'''
+contains = [
+    "Selectable<__DB>forBook",
+    "Tags:::diesel::expression::Selectable<__DB>",
+    "typeSelectExpression=(schema::books::id,schema::books::title,<Tagsas::diesel::expression::Selectable<__DB>>::SelectExpression,diesel::dsl::CountStar,);",
+]
+reads = ["expr schema::books", "ty diesel::sqlite::Sqlite", "expr diesel::dsl::count_star()", "ty diesel::dsl::CountStar"]
+notes = ["table_name table_name", "check_for_backend check_for_backend", "column_name column_name", "embed embed", "select_expression select_expression", "select_expression_type select_expression_type"]
+
+[[case]]
+export = "Selectable"
+name = "untyped expression keeps navigation without guessing a Rust type"
+input = '''
+#[diesel(table_name = books)]
+struct Book {
+    #[diesel(select_expression = custom())]
+    value: i64,
+}
+'''
+excludes = ["Selectable"]
+reads = ["expr books", "expr custom()"]
+notes = ["table_name table_name", "select_expression select_expression"]
+
+[[case]]
+export = "table_proc"
+name = "plain schema makes columns and their SQL types visible"
+position = "items"
+input = "books (id) { id -> Integer, title -> Nullable<Text>, }"
+contains = [
+    "pubmodbooks",
+    "pubstructtable;",
+    "pubusesuper::tableasbooks;",
+    "pubstructtitle;",
+    "Expressionfortitle{typeSqlType=Nullable::<Text>;",
+    "pubtypeAllColumns=(id,title,);",
+    "pubconstall_columns:AllColumns=(id,title,);",
+    "pubtypeSqlType=<AllColumnsas::diesel::Expression>::SqlType;",
+]
+
+[[case]]
+export = "table_proc"
+name = "conditionally declared columns need a varying tuple type"
+position = "items"
+input = "books (id) { id -> Integer, #[cfg(feature = \"title\")] title -> Text, }"
+miss = true
+
+[[case]]
+export = "table_proc"
+name = "id-first table without an explicit key retains its query interfaces"
+position = "items"
+input = "authors { id -> Integer, display_name -> Text, }"
+contains = ["pubmodauthors", "impl::diesel::Tablefortable", "typePrimaryKey=id",
+    "impl::diesel::QuerySourcefortable", "Columnfordisplay_name", "pubtypeBoxedQuery<'a,DB,ST=SqlType>"]
+
+[[case]]
+export = "table_proc"
+name = "multiple written keys produce the composite primary-key type"
+position = "items"
+input = "translations (text_id, locale) { text_id -> Integer, locale -> Text, }"
+contains = ["typePrimaryKey=(text_id,locale)", "typeAllColumns=(text_id,locale,)"]
+
+[[case]]
+export = "table_proc"
+name = "a missing default key does not publish a table"
+position = "items"
+input = "authors { name -> Text, }"
+miss = true
+
+[[case]]
+export = "allow_tables_to_appear_in_same_query"
+name = "three qualified tables contribute both directions for every pair"
+position = "items"
+input = "schema::authors, schema::books, tags"
+contains = ["TableNotEqual<schema::books::table>forschema::authors::table",
+    "TableNotEqual<schema::authors::table>forschema::books::table",
+    "TableNotEqual<tags::table>forschema::authors::table",
+    "TableNotEqual<schema::authors::table>fortags::table",
+    "TableNotEqual<tags::table>forschema::books::table",
+    "TableNotEqual<schema::books::table>fortags::table"]
+excludes = ["TableNotEqual<tags::table>fortags::table"]
+
+[[case]]
+export = "QueryId"
+name = "query identity combines the flags for every type parameter"
+input = "struct Join<L, R>(L, R);"
+contains = ["QueryIdforJoin<L,R>", "typeQueryId=Join<<Las::diesel::query_builder::QueryId>::QueryId,<Ras::diesel::query_builder::QueryId>::QueryId>;",
+    "HAS_STATIC_QUERY_ID&&<Ras::diesel::query_builder::QueryId>::HAS_STATIC_QUERY_ID",
+    "IS_WINDOW_FUNCTION||<Ras::diesel::query_builder::QueryId>::IS_WINDOW_FUNCTION"]
+
+[[case]]
+export = "QueryId"
+name = "const generic remains part of the query identity"
+input = "struct Count<const N: usize>;"
+contains = ["impl<constN:usize>", "typeQueryId=Count<N>;"]
+
+[[case]]
+export = "DieselNumericOps"
+name = "SQL expression operators publish their converted operand and output"
+input = "struct Price;"
+contains = ["impl<__Rhs>::core::ops::Add<__Rhs>forPrice", "impl<__Rhs>::core::ops::Sub<__Rhs>forPrice",
+    "impl<__Rhs>::core::ops::Mul<__Rhs>forPrice", "impl<__Rhs>::core::ops::Div<__Rhs>forPrice",
+    "typeOutput=::diesel::internal::derives::numeric_ops::Add<Self,__Rhs::Expression>"]

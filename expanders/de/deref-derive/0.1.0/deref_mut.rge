@@ -1,0 +1,49 @@
+macro_rules! DerefMut {
+    derive() ($s:enum_item) => {};
+
+    derive() ($s:struct_or_enum) => {
+        ${let targets = match s {
+              _ => {
+                  ${for f in s.fields
+                    let choice = match f {
+                        _ => {
+                            ${let [_] = s.fields { selected }}
+                            ${when none { let [_] = s.fields } when any { for _ in f.attrs(deref) } { selected }}
+                        };
+                    }
+                    let [_] = choice.entries((selected))
+                    let member = match f {
+                        ($(#[$a:meta])* $vis:vis $name:ident : $ty:ty) => { named($name) };
+                        _ => { tuple };
+                    } { field((${f.ty}), ($member)), }}
+              };
+          }
+          let [field] = targets.entries((field(($ty:ty), ($($member:tt)*))))
+          let pattern = match field.member {
+              (named($name:ident)) => { Self { $name: value, .. } };
+              _ => {
+                  Self(${for f in s.fields sep(,) {
+                      ${let [_] = s.fields { value }}
+                      ${when none { let [_] = s.fields }
+                        when any { for _ in f.attrs(deref) } { value }}
+                      ${when none { let [_] = s.fields }
+                        when none { for _ in f.attrs(deref) } { _ }}
+                  }})
+              };
+          }
+
+          {
+            #[automatically_derived]
+            impl ${s.impl_generics} ::std::ops::DerefMut for ${s.name}${s.type_generics} ${s.where_clause} {
+                #[inline(always)]
+                fn deref_mut(&mut self) -> &mut Self::Target {
+                    let $pattern = self;
+                    value
+                }
+            }
+        }}
+    } reads {
+        ${for f in s.fields for a in f.attrs(#[$name:ident])
+          let help = match a.name { (deref) => { note(${a.name}, deref); }; _ => {}; } { $help }}
+    };
+}

@@ -1,0 +1,65 @@
+macro_rules! Decode {
+    derive() ($owner:struct_or_enum) => {
+        ${let [] = owner.options(rasn, (crate_root = $path:literal))
+          let kind = match owner {
+              ($(#[$attr:meta])* $vis:vis enum $name:ident $($rest:tt)*) => {
+                  ${let [] = owner.options(rasn, (enumerated)) let [_] = owner.options(rasn, (choice)) { choice }}
+                  ${let [] = owner.options(rasn, (choice)) let [_] = owner.options(rasn, (enumerated)) { enumerated }}
+              };
+              ($(#[$attr:meta])* $vis:vis struct $name:ident;) => { unit };
+              _ => { structure };
+          }
+          let header = match owner.impl_generics {
+              () => { plain };
+              (<$lt:lifetime>) => { plain };
+              (<$ty:ident>) => { bound($ty) };
+              (<$ty:ident: $bound:path>) => { bound($ty) };
+              _ => {};
+          }
+          let predicates = match owner.where_clause {
+              (where $($predicates:tt)*) => { $predicates };
+              _ => {};
+          }
+          let where_clause = match header {
+              (bound($ty:ident)) => { where $ty: rasn::Decode, $predicates };
+              _ => { ${owner.where_clause} };
+          }
+          let supported = match header {
+              () => {};
+              _ => { $kind };
+          }
+          let generated = match supported {
+              () => {};
+              _ => {
+                  impl ${owner.impl_generics} rasn::Decode for ${owner.name}${owner.type_generics} $where_clause {
+                      fn decode_with_tag_and_constraints<D: rasn::Decoder>(
+                          decoder: &mut D, tag: rasn::types::Tag, constraints: &rasn::types::Constraints,
+                      ) -> ::core::result::Result<Self, D::Error> { unimplemented!() }
+                  }
+                  ${let specific = match kind {
+                      (choice) => {
+                          impl ${owner.impl_generics} rasn::types::DecodeChoice for ${owner.name}${owner.type_generics} $where_clause {
+                              fn from_tag<D: rasn::Decoder>(decoder: &mut D, tag: rasn::types::Tag)
+                                  -> ::core::result::Result<Self, D::Error> { unimplemented!() }
+                          }
+                      };
+                      _ => {};
+                  } { $specific }}
+              };
+          } { $generated }}
+    } reads {
+        ${for attr in owner.attrs(#[rasn($($args:tt)*)])
+          for option in attr.args.entries(($key:ident $(= $value:literal)?), ($key:ident($($args:tt)*)))
+          let read = match option.key {
+              (crate_root) => { note(${option.key}, crate_root); path_in_string(${option.value}, module); };
+              _ => {};
+          } { $read }}
+        ${for field in owner.all_fields
+          for attr in field.attrs(#[rasn($($args:tt)*)])
+          for option in attr.args.entries(($key:ident $(= $value:literal)?), ($key:ident($($args:tt)*)))
+          let read = match option.key {
+              (default) => { note(${option.key}, default); path_in_string(${option.value}, value); };
+              _ => {};
+          } { $read }}
+    };
+}

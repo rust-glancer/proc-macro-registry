@@ -1,0 +1,101 @@
+macro_rules! interfaces {
+    (
+        $(
+            $(#[doc = $doc:literal])*
+            #[uuid($iid:literal)]
+            $vis:vis unsafe interface $name:ident : $parent:path {
+                $(
+                    $(#[doc = $method_doc:literal])*
+                    $method_vis:vis unsafe fn $method:ident
+                        (&self $(, $arg:ident : $ty:ty)* $(,)?)
+                        $(-> $ret:ty)?;
+                )*
+            }
+        )+
+    ) => {
+        $(
+            $(#[doc = $doc])*
+            #[repr(transparent)]
+            #[derive(Debug, PartialEq, Eq)]
+            $vis struct $name {
+                inner: ::core::ptr::NonNull<${concat($name, VPtr)}>,
+            }
+
+            $vis type ${concat($name, VPtr)} = ::core::ptr::NonNull<${concat($name, VTable)}>;
+
+            #[repr(C)]
+            $vis struct ${concat($name, VTable)} {
+                pub parent: <$parent as ::com::Interface>::VTable,
+                $(
+                    pub $method: unsafe extern "system" fn(
+                        ::core::ptr::NonNull<${concat($name, VPtr)}>
+                        $(, <$ty as ::com::AbiTransferable>::Abi)*
+                    ) $(-> $ret)?,
+                )*
+            }
+
+            unsafe impl ::com::Interface for $name {
+                type VTable = ${concat($name, VTable)};
+                type Super = $parent;
+
+                const IID: ::com::sys::IID = {
+                    const fn hex(bytes: &[u8], start: usize, end: usize) -> u32 {
+                        let mut result = 0;
+                        let mut offset = start;
+                        while offset < end {
+                            let value = match bytes[offset] {
+                                b'0'..=b'9' => bytes[offset] - b'0',
+                                b'a'..=b'f' => bytes[offset] - b'a' + 10,
+                                b'A'..=b'F' => bytes[offset] - b'A' + 10,
+                                _ => panic!("invalid COM interface identifier"),
+                            };
+                            result = (result << 4) | (value as u32);
+                            offset += 1;
+                        }
+                        result
+                    }
+
+                    let bytes = $iid.as_bytes();
+                    ::com::sys::IID {
+                        data1: hex(bytes, 0, 8),
+                        data2: hex(bytes, 9, 13) as u16,
+                        data3: hex(bytes, 14, 18) as u16,
+                        data4: [
+                            hex(bytes, 19, 21) as u8,
+                            hex(bytes, 21, 23) as u8,
+                            hex(bytes, 24, 26) as u8,
+                            hex(bytes, 26, 28) as u8,
+                            hex(bytes, 28, 30) as u8,
+                            hex(bytes, 30, 32) as u8,
+                            hex(bytes, 32, 34) as u8,
+                            hex(bytes, 34, 36) as u8,
+                        ],
+                    }
+                };
+            }
+
+            impl ::core::ops::Deref for $name {
+                type Target = $parent;
+
+                fn deref(&self) -> &Self::Target {
+                    ::core::unimplemented!()
+                }
+            }
+
+            impl ::core::clone::Clone for $name {
+                fn clone(&self) -> Self {
+                    ::core::unimplemented!()
+                }
+            }
+
+            impl $name {
+                $(
+                    $(#[doc = $method_doc])*
+                    $method_vis unsafe fn $method<'a>(&self $(, $arg: impl ::core::convert::Into<::com::Param<'a, $ty>>)*) $(-> $ret)? {
+                        ::core::unimplemented!()
+                    }
+                )*
+            }
+        )+
+    };
+}

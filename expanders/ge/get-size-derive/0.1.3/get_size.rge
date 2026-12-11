@@ -1,0 +1,76 @@
+macro_rules! GetSize {
+    derive() ($s:named_struct) => {
+        ${let generated = match s.type_generics {
+            () => {
+                impl GetSize for ${s.name} ${s.where_clause} {
+                    fn get_heap_size(&self) -> usize {
+                        0 ${for field in s.fields let [] = field.options(get_size, (ignore))
+                           let custom = match field.name {
+                               _ => {
+                                   ${for opt in field.options(get_size, (size = $value:literal)) { (size ${opt.value}) }}
+                                   ${for opt in field.options(get_size, (size_fn = $value:ident)) { (size_fn ${opt.value}) }}
+                               };
+                           }
+                           let contribution = match custom {
+                               () => { + GetSize::get_heap_size(&self.${field.name}) };
+                               ((size $size:literal)) => { + $size };
+                               ((size_fn $size:ident)) => { + $size(&self.${field.name}) };
+                               _ => {};
+                           }
+                           { $contribution }}
+                    }
+                }
+            };
+            _ => {};
+        }
+        { $generated }}
+    } reads {
+        ${for attr in s.attrs(#[get_size($($args:tt)*)])
+          for opt in attr.args.entries((ignore($($types:tt)*))) { note(${opt.head}, ignore_generics); }}
+        ${for field in s.fields
+          for attr in field.attrs(#[get_size($($args:tt)*)])
+          for opt in attr.args.entries((ignore), (size = $value:literal), (size_fn = $value:ident))
+          let help = match opt.head {
+              (ignore) => { note(${opt.head}, ignore); };
+              (size) => { note(${opt.head}, size); };
+              (size_fn) => { note(${opt.head}, size_fn); expr(${opt.value}); };
+              _ => {};
+          }
+          { $help }}
+    };
+    derive() ($s:unit_struct) => {
+        impl GetSize for ${s.name} {}
+    };
+    derive() ($d:enum_item) => {
+        ${let generated = match d.type_generics {
+            () => {
+                ${let [] = d.variants { impl GetSize for ${d.name} {} }}
+                ${when any { for variant in d.variants } {
+                    impl GetSize for ${d.name} ${d.where_clause} {
+                        fn get_heap_size(&self) -> usize {
+                            match self {
+                                ${for variant in d.variants
+                                  let arm = match variant {
+                                      ($(#[$attr:meta])* $name:ident { $($payload:tt)* } $(= $value:expr)?) => {
+                                          Self::${variant.name} { ${for field in variant.fields { ${field.name}, }} } => {
+                                              0 ${for field in variant.fields { + GetSize::get_heap_size(${field.name}) }}
+                                          },
+                                      };
+                                      ($(#[$attr:meta])* $name:ident($ty:ty $(,)?) $(= $value:expr)?) => {
+                                          Self::${variant.name}(value) => GetSize::get_heap_size(value),
+                                      };
+                                      ($(#[$attr:meta])* $name:ident($($payload:tt)*) $(= $value:expr)?) => {
+                                          Self::${variant.name}(..) => unimplemented!(),
+                                      };
+                                      _ => { Self::${variant.name} => 0, };
+                                  } { $arm }}
+                            }
+                        }
+                    }
+                }}
+            };
+            _ => {};
+        }
+        { $generated }}
+    };
+}

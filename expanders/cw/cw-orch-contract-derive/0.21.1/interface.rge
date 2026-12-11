@@ -1,0 +1,88 @@
+macro_rules! interface {
+    attr($($args:tt)*) ($s:unit_struct) => {
+        ${let plain = match args {
+            (
+                $($init_part:ident)::+,
+                $($exec_part:ident)::+,
+                $($query_part:ident)::+,
+                $($migrate_part:ident)::+
+                $(, id = $id:expr)? $(,)?
+            ) => { plain };
+            _ => {};
+        }
+        let transformed = match plain {
+            (plain) => {
+                ${let output = match args {
+                    ($init:path, $exec:path, $query:path, $migrate:path $(, id = $id:expr)? $(,)?) => {
+                        #[cfg(not(target_arch = "wasm32"))]
+                        #[derive(::std::clone::Clone)]
+                        pub struct ${s.name}<Chain>(::cw_orch::core::contract::Contract<Chain>);
+
+                        #[cfg(target_arch = "wasm32")]
+                        #[derive(::std::clone::Clone)]
+                        pub struct ${s.name};
+
+                        #[cfg(not(target_arch = "wasm32"))]
+                        impl<Chain> ${s.name}<Chain> {
+                            ${let constructor = match id {
+                                () => {
+                                    pub fn new(contract_id: impl ToString, chain: Chain) -> Self {
+                                        Self(::cw_orch::core::contract::Contract::new(contract_id, chain))
+                                    }
+                                };
+                                ($contract_id:expr) => {
+                                    pub fn new(chain: Chain) -> Self {
+                                        Self(::cw_orch::core::contract::Contract::new($contract_id, chain))
+                                    }
+                                };
+                                _ => {};
+                            } { $constructor }}
+                        }
+
+                        #[cfg(not(target_arch = "wasm32"))]
+                        impl<Chain: ::cw_orch::core::environment::ChainState>
+                            ::cw_orch::core::contract::interface_traits::ContractInstance<Chain>
+                            for ${s.name}<Chain>
+                        {
+                            fn as_instance(&self) -> &::cw_orch::core::contract::Contract<Chain> {
+                                &self.0
+                            }
+
+                            fn as_instance_mut(&mut self) -> &mut ::cw_orch::core::contract::Contract<Chain> {
+                                &mut self.0
+                            }
+                        }
+
+                        #[cfg(not(target_arch = "wasm32"))]
+                        impl<Chain> ::cw_orch::core::contract::interface_traits::InstantiableContract for ${s.name}<Chain> {
+                            type InstantiateMsg = $init;
+                        }
+
+                        #[cfg(not(target_arch = "wasm32"))]
+                        impl<Chain> ::cw_orch::core::contract::interface_traits::ExecutableContract for ${s.name}<Chain> {
+                            type ExecuteMsg = $exec;
+                        }
+
+                        #[cfg(not(target_arch = "wasm32"))]
+                        impl<Chain> ::cw_orch::core::contract::interface_traits::QueryableContract for ${s.name}<Chain> {
+                            type QueryMsg = $query;
+                        }
+
+                        #[cfg(not(target_arch = "wasm32"))]
+                        impl<Chain> ::cw_orch::core::contract::interface_traits::MigratableContract for ${s.name}<Chain> {
+                            type MigrateMsg = $migrate;
+                        }
+                    };
+                    _ => { $s };
+                } { $output }}
+            };
+            _ => { $s };
+        } { $transformed }}
+    } reads {
+        ${for opt in args.entries((id = $value:expr))
+          let help = match opt.head {
+              (id) => { note(${opt.head}, id); };
+              _ => {};
+          } { $help }}
+    };
+}

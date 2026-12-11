@@ -1,0 +1,60 @@
+macro_rules! SenRouter {
+    derive() ($e:enum_item) => {
+        ${let [_] = e.options(sen, (state = $state:path))
+          for state in e.options(sen, (state = $state:path))
+          let generic = match e.impl_generics { () => { simple }; _ => {}; }
+          let [_] = generic.entries((simple))
+          when none { for v in e.variants when none { let [_] = v.options(sen, (handler = $handler:path)) } }
+          when none {
+              for v in e.variants
+              let shape = match v {
+                  ($(#[$a:meta])* $name:ident $(= $d:expr)?) => { supported };
+                  ($(#[$a:meta])* $name:ident ($(#[$f:meta])* $ty:ty $(,)?)) => { supported };
+                  _ => {};
+              }
+              let [] = shape.entries((supported))
+          } {
+            impl ${e.name} {
+                pub async fn execute(self, state: sen::State<${state.state}>) -> sen::Response {
+                    use sen::IntoResponse;
+                    match self {
+                        ${for v in e.variants for handler in v.options(sen, (handler = $handler:path)) {
+                            ${let [] = v.fields {
+                                Self::${v.name} => ${handler.handler}(state).await.into_response(),
+                            }}
+                            ${let [arg] = v.fields {
+                                Self::${v.name}(args) => ${handler.handler}(state, args).await.into_response(),
+                            }}
+                        }}
+                    }
+                }
+
+                pub fn commands_metadata() -> Vec<(&'static str, Option<&'static str>)> {
+                    vec![
+                        ${for v in e.variants {
+                            ({
+                                static NAME: ::std::sync::LazyLock<String> =
+                                    ::std::sync::LazyLock::new(|| stringify!(${v.name}).to_lowercase());
+                                NAME.as_str()
+                            }, None ${for desc in v.options(sen, (desc = $desc:literal)) { .or(Some(${desc.desc})) }}),
+                        }}
+                    ]
+                }
+
+                pub fn help() -> String {
+                    let mut help = String::from("Commands:\n");
+                    let metadata = Self::commands_metadata();
+                    let max_len = metadata.iter().map(|(command, _)| command.len()).max().unwrap_or(0);
+                    for (command, desc) in metadata {
+                        if let Some(desc) = desc {
+                            help.push_str(&format!("  {:width$}  {}\n", command, desc, width = max_len));
+                        } else {
+                            help.push_str(&format!("  {}\n", command));
+                        }
+                    }
+                    help
+                }
+            }
+        }}
+    };
+}

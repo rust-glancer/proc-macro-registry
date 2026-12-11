@@ -1,0 +1,81 @@
+macro_rules! ToToml {
+    derive() ($d:named_struct) => {
+        ${let signature = match d.impl_generics {
+            () => { () () };
+            (<$param:ident $(,)?>) => { (<$param>) ($param) };
+            _ => {};
+        }
+        let [sig] = signature.entries((($($params:tt)*) ($($bounds:tt)*)))
+        let [] = d.where_clause.entries(($($tokens:tt)+))
+        {
+            impl ${sig.params} ::decent_toml_rs_alternative::ToToml for ${d.name}${d.type_generics}
+                ${for param in sig.bounds.entries(($name:ident)) { where ${param.name}: ::decent_toml_rs_alternative::ToToml }}
+            {
+                fn to_toml(&self) -> Option<::decent_toml_rs_alternative::TomlValue> {
+                    let mut table = ::std::collections::HashMap::new();
+                    ${for field in d.fields {
+                        if let Some(value) = self.${field.name}.to_toml() {
+                            table.insert(stringify!(${field.name}).to_string(), value);
+                        }
+                    }}
+                    Some(::decent_toml_rs_alternative::TomlValue::Table(table))
+                }
+            }
+        }}
+    };
+    derive() ($d:enum_item) => {
+        ${let signature = match d.impl_generics {
+            () => { () () };
+            (<$param:ident $(,)?>) => { (<$param>) ($param) };
+            _ => {};
+        }
+        let [sig] = signature.entries((($($params:tt)*) ($($bounds:tt)*)))
+        let [] = d.where_clause.entries(($($tokens:tt)+))
+        when none {
+            for variant in d.variants
+            let shape = match variant {
+                ($(#[$attrs:meta])* $name:ident) => {};
+                ($(#[$attrs:meta])* $name:ident { $($fields:tt)* }) => {};
+                _ => { unsupported };
+            }
+            for marker in shape.entries((unsupported))
+        }
+        {
+            impl ${sig.params} ::decent_toml_rs_alternative::ToToml for ${d.name}${d.type_generics}
+                ${for param in sig.bounds.entries(($name:ident)) { where ${param.name}: ::decent_toml_rs_alternative::ToToml }}
+            {
+                fn to_toml(&self) -> Option<::decent_toml_rs_alternative::TomlValue> {
+                    let mut table = ::std::collections::HashMap::new();
+                    match self {
+                        ${for variant in d.variants
+                          let pattern = match variant {
+                              ($(#[$attrs:meta])* $name:ident { $($fields:tt)* }) => {
+                                  { ${for field in variant.fields { ${field.name}, }} }
+                              };
+                              _ => {};
+                          }
+                          let payload = match variant {
+                              ($(#[$attrs:meta])* $name:ident { $($fields:tt)* }) => {
+                                  let mut payload = ::std::collections::HashMap::new();
+                                  ${for field in variant.fields {
+                                      if let Some(value) = ${field.name}.to_toml() {
+                                          payload.insert(stringify!(${field.name}).to_string(), value);
+                                      }
+                                  }}
+                                  table.insert("payload".to_string(), ::decent_toml_rs_alternative::TomlValue::Table(payload));
+                              };
+                              _ => {};
+                          } {
+                            Self::${variant.name} ${pattern} => {
+                                table.insert("kind".to_string(), ::decent_toml_rs_alternative::TomlValue::String(stringify!(${variant.name}).to_string()));
+                                ${payload}
+                            },
+                        }}
+                    }
+                    Some(::decent_toml_rs_alternative::TomlValue::Table(table))
+                }
+            }
+        }}
+    };
+    derive() ($d:struct_or_enum) => {};
+}

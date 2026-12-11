@@ -1,0 +1,89 @@
+macro_rules! account {
+    attr($($args:tt)*) ($d:struct_or_enum) => {
+        ${let shape = match d {
+              ($(#[$attr:meta])* $vis:vis struct $($rest:tt)*) => { supported };
+              _ => {};
+          }
+          let [_] = shape.entries((supported))
+          let mode = match args {
+              () => { (ordinary ()) };
+              (discriminator = [$($bytes:tt)*] $(,)?) => { (ordinary (&[$bytes])) };
+              (discriminator = $path:path $(,)?) => { (ordinary ($path)) };
+              (zero_copy $(,)?) => { (zero_copy ()) };
+              (zero_copy, discriminator = [$($bytes:tt)*] $(,)?) => { (zero_copy (&[$bytes])) };
+              (zero_copy, discriminator = $path:path $(,)?) => { (zero_copy ($path)) };
+              (zero_copy(unsafe) $(,)?) => { (unsafe_copy ()) };
+              (zero_copy(unsafe), discriminator = [$($bytes:tt)*] $(,)?) => { (unsafe_copy (&[$bytes])) };
+              (zero_copy(unsafe), discriminator = $path:path $(,)?) => { (unsafe_copy ($path)) };
+              _ => {};
+          }
+          let [settings] = mode.entries((($style:ident $discriminator:tt)))
+          {
+              ${let [_] = settings.style.entries((ordinary)) {
+                  #[derive(AnchorSerialize, AnchorDeserialize, Clone)]
+                  $d
+
+                  impl ${d.impl_generics} arch_satellite_lang::AccountSerialize
+                      for ${d.name}${d.type_generics} ${d.where_clause}
+                  {
+                      fn try_serialize<W: ::std::io::Write>(&self, writer: &mut W) -> arch_satellite_lang::Result<()> {
+                          unimplemented!()
+                      }
+                  }
+              }}
+
+              ${let [_] = settings.style.entries((zero_copy)) {
+                  #[zero_copy]
+                  $d
+
+                  impl ${d.impl_generics} arch_satellite_lang::ZeroCopy
+                      for ${d.name}${d.type_generics} ${d.where_clause} {}
+              }}
+              ${let [_] = settings.style.entries((unsafe_copy)) {
+                  #[zero_copy(unsafe)]
+                  $d
+
+                  unsafe impl ${d.impl_generics} arch_satellite_lang::__private::bytemuck::Pod
+                      for ${d.name}${d.type_generics} ${d.where_clause} {}
+                  unsafe impl ${d.impl_generics} arch_satellite_lang::__private::bytemuck::Zeroable
+                      for ${d.name}${d.type_generics} ${d.where_clause} {}
+                  impl ${d.impl_generics} arch_satellite_lang::ZeroCopy
+                      for ${d.name}${d.type_generics} ${d.where_clause} {}
+              }}
+
+              impl ${d.impl_generics} arch_satellite_lang::AccountDeserialize
+                  for ${d.name}${d.type_generics} ${d.where_clause}
+              {
+                  fn try_deserialize(buffer: &mut &[u8]) -> arch_satellite_lang::Result<Self> {
+                      unimplemented!()
+                  }
+                  fn try_deserialize_unchecked(buffer: &mut &[u8]) -> arch_satellite_lang::Result<Self> {
+                      unimplemented!()
+                  }
+              }
+
+              impl ${d.impl_generics} arch_satellite_lang::Owner for ${d.name}${d.type_generics} ${d.where_clause} {
+                  fn owner() -> Pubkey {
+                      crate::ID
+                  }
+              }
+
+              impl ${d.impl_generics} arch_satellite_lang::Discriminator
+                  for ${d.name}${d.type_generics} ${d.where_clause}
+              {
+                  const DISCRIMINATOR: &'static [u8] = {
+                      ${let discriminator = match settings.discriminator {
+                          (()) => { unimplemented!() };
+                          (($expr:expr)) => { $expr };
+                          _ => {};
+                      } { ${discriminator} }}
+                  };
+              }
+          }}
+    } reads {
+        ${for opt in args.entries((discriminator = $value:expr)) {
+            note(${opt.head}, discriminator);
+            expr(${opt.value});
+        }}
+    };
+}

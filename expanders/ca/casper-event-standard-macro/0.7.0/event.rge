@@ -1,0 +1,55 @@
+macro_rules! Event {
+    derive() ($s:named_struct) => {
+        ${let [] = s.type_generics.entries(($($params:tt)+))
+          {
+              impl casper_event_standard::casper_types::CLTyped for ${s.name} {
+                  fn cl_type() -> casper_event_standard::casper_types::CLType {
+                      casper_event_standard::casper_types::CLType::Any
+                  }
+              }
+
+              impl casper_event_standard::casper_types::bytesrepr::ToBytes for ${s.name} {
+                  fn to_bytes(&self) -> Result<casper_event_standard::alloc::vec::Vec<u8>, casper_event_standard::casper_types::bytesrepr::Error> {
+                      use casper_event_standard::casper_types::bytesrepr::ToBytes as _;
+                      let name = concat!("event_", stringify!(${s.name}));
+                      let mut vec = casper_event_standard::alloc::vec::Vec::with_capacity(self.serialized_length());
+                      vec.extend(name.to_bytes()?);
+                      ${for f in s.fields {
+                          casper_event_standard::validate_type(&self.${f.name})?;
+                          vec.extend(self.${f.name}.to_bytes()?);
+                      }}
+                      Ok(vec)
+                  }
+
+                  fn serialized_length(&self) -> usize {
+                      use casper_event_standard::casper_types::bytesrepr::ToBytes as _;
+                      let name = concat!("event_", stringify!(${s.name}));
+                      name.serialized_length() ${for f in s.fields { + self.${f.name}.serialized_length() }}
+                  }
+              }
+
+              impl casper_event_standard::casper_types::bytesrepr::FromBytes for ${s.name} {
+                  fn from_bytes(bytes: &[u8]) -> Result<(Self, &[u8]), casper_event_standard::casper_types::bytesrepr::Error> {
+                      use casper_event_standard::casper_types::bytesrepr::FromBytes;
+                      let (_, bytes): (casper_event_standard::alloc::string::String, &[u8]) = FromBytes::from_bytes(bytes)?;
+                      ${for f in s.fields { let (${f.name}, bytes) = <${f.ty} as FromBytes>::from_bytes(bytes)?; }}
+                      Ok((Self { ${for f in s.fields { ${f.name}, }} }, bytes))
+                  }
+              }
+
+              impl casper_event_standard::EventInstance for ${s.name} {
+                  fn name() -> casper_event_standard::alloc::string::String {
+                      casper_event_standard::alloc::string::String::from(stringify!(${s.name}))
+                  }
+
+                  fn schema() -> casper_event_standard::Schema {
+                      let mut schema = casper_event_standard::Schema::new();
+                      ${for f in s.fields {
+                          schema.with_elem(stringify!(${f.name}), <${f.ty} as casper_event_standard::casper_types::CLTyped>::cl_type());
+                      }}
+                      schema
+                  }
+              }
+          }}
+    };
+}

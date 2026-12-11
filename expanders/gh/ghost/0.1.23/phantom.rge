@@ -1,0 +1,83 @@
+macro_rules! phantom {
+    attr() ($item:unit_struct) => {
+        ${let marker = match item {
+            ($(#[$a:meta])* $v:vis struct $name:ident<$t:ident $(,)?>;) => {
+                ((<$t>), (<$t>), ::core::marker::PhantomData<$t>)
+            };
+            ($(#[$a:meta])* $v:vis struct $name:ident<$t:ident, $u:ident $(,)?>;) => {
+                ((<$t, $u>), (<$t, $u>), ::core::marker::PhantomData<($t, $u)>)
+            };
+            ($(#[$a:meta])* $v:vis struct $name:ident<$l:lifetime, $t:ident $(,)?>;) => {
+                ((<$l, $t>), (<$l, $t>), ::core::marker::PhantomData<(&$l (), $t)>)
+            };
+            ($(#[$a:meta])* $v:vis struct $name:ident<$t:ident: ?Sized $(,)?>;) => {
+                ((<$t: ?Sized>), (<$t: ?Sized>), ::core::marker::PhantomData<$t>)
+            };
+            ($(#[$a:meta])* $v:vis struct $name:ident<$t:ident = $default:ty $(,)?>;) => {
+                ((<$t = $default>), (<$t>), ::core::marker::PhantomData<$t>)
+            };
+            ($(#[$a:meta])* $v:vis struct $name:ident<$l:lifetime $(,)?>;) => {
+                ((<$l>), (<$l>), ::core::marker::PhantomData<&$l ()>)
+            };
+            ($(#[$a:meta])* $v:vis struct $name:ident<#[contra] $l:lifetime $(,)?>;) => {
+                ((<$l>), (<$l>), ::core::marker::PhantomData<fn(&$l ())>)
+            };
+            ($(#[$a:meta])* $v:vis struct $name:ident<#[invariant] $l:lifetime $(,)?>;) => {
+                ((<$l>), (<$l>), ::core::marker::PhantomData<fn(&$l ()) -> &$l ()>)
+            };
+            ($(#[$a:meta])* $v:vis struct $name:ident<#[contra] $t:ident $(,)?>;) => {
+                ((<$t>), (<$t>), ::core::marker::PhantomData<fn(*const $t)>)
+            };
+            ($(#[$a:meta])* $v:vis struct $name:ident<#[invariant] $t:ident $(,)?>;) => {
+                ((<$t>), (<$t>), ::core::marker::PhantomData<fn(*const $t) -> *const $t>)
+            };
+            _ => {};
+        }
+          let separate_derive = match item.outer_attrs {
+              (#[derive(Copy, Clone $(,)?)]) => { copy_clone };
+              (#[derive(Clone, Copy $(,)?)]) => { copy_clone };
+              _ => {};
+          }
+          let preserved_attrs = match separate_derive {
+              (copy_clone) => {};
+              _ => { ${item.outer_attrs} };
+          }
+          let visibility = match item.vis {
+              (pub) => { pub };
+              (pub(crate)) => { pub(crate) };
+              (pub(super)) => { pub(in super::super) };
+              _ => { pub(super) };
+          }
+          let emitted = match marker {
+              ((($($decl:tt)*), ($($impl:tt)*), $payload:ty)) => {
+                  ${when any { let [_] = separate_derive.entries((copy_clone)) } { valid }}
+                  ${when none { for derive in item.attrs(derive) } { valid }}
+              };
+              _ => {};
+          } {
+              ${when none { let [_] = emitted.entries((valid)) } { $item }}
+              ${let [_] = emitted.entries((valid))
+                let [shape] = marker.entries(((($($decl:tt)*), ($($impl:tt)*), $payload:ty))) {
+                  // A unit variant gives the marker both a type and a value in Rust.
+                  ${preserved_attrs}
+                  ${item.vis} enum ${item.name} ${shape.decl} {
+                      #[doc(hidden)]
+                      __Phantom((::core::convert::Infallible, ${shape.payload})),
+                      ${item.name},
+                  }
+                  mod ${concat(__value_, ${item.name})} {
+                      #[doc(hidden)]
+                      $visibility use super::${item.name}::${item.name};
+                  }
+                  #[doc(hidden)]
+                  ${item.vis} use self::${concat(__value_, ${item.name})}::*;
+                  ${when any { let [_] = separate_derive.entries((copy_clone)) } {
+                      impl ${shape.impl} ::core::marker::Copy for ${item.name}${item.type_generics} {}
+                      impl ${shape.impl} ::core::clone::Clone for ${item.name}${item.type_generics} {
+                          fn clone(&self) -> Self { *self }
+                      }
+                  }}
+              }}
+          }}
+    };
+}

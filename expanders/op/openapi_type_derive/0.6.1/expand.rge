@@ -1,0 +1,70 @@
+macro_rules! OpenapiType {
+    derive() ($d:named_struct) => {
+        impl ${d.impl_generics} ::openapi_type::OpenapiType for ${d.name}${d.type_generics} ${d.where_clause} {
+            fn visit_type<__openapi_type_V>(visitor: &mut __openapi_type_V)
+            where
+                __openapi_type_V: ::openapi_type::Visitor,
+            {
+                ${let plain = match d {
+                    ($(#[$attr:meta])* $vis:vis struct $name:ident { $($fields:tt)* }) => { basic };
+                    _ => {};
+                }
+                let [_] = plain.entries((basic)) {
+                    let object_visitor = ::openapi_type::Visitor::visit_object(visitor);
+                    ${for key in d.options(openapi, (rename = $value:literal)) {
+                        ::openapi_type::ObjectVisitor::visit_name(object_visitor, ::std::string::String::from(${key.value}));
+                    }}
+                    ${when none { for key in d.options(openapi, (rename = $value:literal)) } {
+                        ::openapi_type::ObjectVisitor::visit_name(object_visitor, ::std::string::String::from(stringify!(${d.name})));
+                    }}
+                    ${when any { for flag in d.options(openapi, (deny_unknown_fields)) } {
+                        ::openapi_type::ObjectVisitor::visit_deny_additional(object_visitor);
+                    }}
+                    ${for f in d.fields when none { for skip in f.options(openapi, (skip)) } {
+                        ${when any { for flag in f.options(openapi, (flatten)) } {
+                            let field_visitor = ::openapi_type::ObjectVisitor::visit_flatten_field(object_visitor);
+                            <${f.ty} as ::openapi_type::OpenapiType>::visit_type(field_visitor);
+                        }}
+                        ${when none { for flag in f.options(openapi, (flatten)) } {
+                            let field_name = stringify!(${f.name});
+                            ${for rename in f.options(openapi, (rename = $value:literal)) {
+                                let field_name = ${rename.value};
+                            }}
+                            let field_visitor = ::openapi_type::ObjectVisitor::visit_field(
+                                object_visitor, ::std::string::String::from(field_name), None,
+                            );
+                            <${f.ty} as ::openapi_type::OpenapiType>::visit_type(field_visitor);
+                        }}
+                    }}
+                }}
+            }
+        }
+    } reads {
+        ${for container in d.attrs(#[openapi($($options:tt)*)])
+          for option in container.options.entries((rename = $value:literal), (rename_all = $value:literal), (deny_unknown_fields)) {
+            note(${option.head}, schema_option);
+        }}
+        ${for field in d.fields for field_attr in field.attrs(#[openapi($($options:tt)*)])
+          for option in field_attr.options.entries((rename = $value:literal), (default), (default = $value:literal), (skip), (flatten), (skip_serializing), (skip_deserializing), (skip_serializing_if = $function:literal)) {
+            note(${option.head}, field_option);
+        }}
+        ${for field in d.fields for field_attr in field.attrs(#[openapi($($options:tt)*)])
+          for option in field_attr.options.entries((skip_serializing_if = $function:literal)) {
+            path_in_string(${option.function}, value);
+        }}
+    };
+    derive() ($d:enum_item) => {
+        impl ${d.impl_generics} ::openapi_type::OpenapiType for ${d.name}${d.type_generics} ${d.where_clause} {
+            fn visit_type<__openapi_type_V>(visitor: &mut __openapi_type_V)
+            where
+                __openapi_type_V: ::openapi_type::Visitor,
+            {
+            }
+        }
+    } reads {
+        ${for container in d.attrs(#[openapi($($options:tt)*)])
+          for option in container.options.entries((rename = $value:literal), (rename_all = $value:literal), (tag = $value:literal), (content = $value:literal), (untagged)) {
+            note(${option.head}, enum_schema);
+        }}
+    };
+}

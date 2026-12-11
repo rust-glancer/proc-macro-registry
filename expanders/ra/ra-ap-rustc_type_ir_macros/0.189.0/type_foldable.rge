@@ -1,0 +1,56 @@
+macro_rules! TypeFoldable_Generic {
+    derive() ($item:named_struct) => {
+        ${let shape = match item.impl_generics {
+            () => { (owner()) };
+            (<I>) => { (owner(<I>)) };
+            (<I: Interner>) => { (owner(<I>)) };
+            _ => {};
+        }
+        let [recognized] = shape.entries(((owner($($generics:tt)*))))
+        let restrictions = match item.where_clause {
+            () => { (none) };
+            _ => {};
+        }
+        let [plain] = restrictions.entries(((none)))
+        {
+            impl<I> ::rustc_type_ir::TypeFoldable<I> for ${item.name}${recognized.generics}
+            where
+                I: ::rustc_type_ir::Interner,
+                ${for field in item.fields
+                  let [] = field.options(type_foldable, (identity)) {
+                    ${field.ty}: ::rustc_type_ir::TypeFoldable<I>,
+                }}
+            {
+                fn try_fold_with<F: ::rustc_type_ir::FallibleTypeFolder<I>>(
+                    self, folder: &mut F,
+                ) -> Result<Self, F::Error> {
+                    Ok(Self {
+                        ${for field in item.fields sep(,) {
+                            ${field.name}:
+                            ${let [] = field.options(type_foldable, (identity)) {
+                                ::rustc_type_ir::TypeFoldable::try_fold_with(self.${field.name}, folder)?
+                            }}
+                            ${let [identity] = field.options(type_foldable, (identity)) {
+                                self.${field.name}
+                            }}
+                        }}
+                    })
+                }
+
+                fn fold_with<F: ::rustc_type_ir::TypeFolder<I>>(self, folder: &mut F) -> Self {
+                    Self {
+                        ${for field in item.fields sep(,) {
+                            ${field.name}:
+                            ${let [] = field.options(type_foldable, (identity)) {
+                                ::rustc_type_ir::TypeFoldable::fold_with(self.${field.name}, folder)
+                            }}
+                            ${let [identity] = field.options(type_foldable, (identity)) {
+                                self.${field.name}
+                            }}
+                        }}
+                    }
+                }
+            }
+        }}
+    };
+}

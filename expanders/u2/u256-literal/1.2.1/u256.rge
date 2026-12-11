@@ -1,0 +1,98 @@
+macro_rules! u256 {
+    ($value:literal) => {
+        const {
+            const fn add_digit(words: &mut [u64; 4], radix: u32, digit: u32) {
+                let mut carry = digit as u128;
+                let mut index = 0;
+                while index < words.len() {
+                    carry += words[index] as u128 * radix as u128;
+                    words[index] = carry as u64;
+                    carry >>= 64;
+                    index += 1;
+                }
+                assert!(carry == 0, "the number can't fit into U256");
+            }
+
+            const fn parse(value: &str) -> [u64; 4] {
+                let text = value.as_bytes();
+                let (radix, mut index) = if text.len() > 2 && text[0] == b'0' {
+                    match text[1] {
+                        b'x' => (16, 2),
+                        b'o' => (8, 2),
+                        b'b' => (2, 2),
+                        _ => (10, 0),
+                    }
+                } else {
+                    (10, 0)
+                };
+
+                let mut words = [0; 4];
+                let mut digits = 0;
+                let mut fraction = false;
+                let mut fraction_digits = 0;
+                while index < text.len() {
+                    let ch = text[index];
+                    if ch == b'_' {
+                        index += 1;
+                        continue;
+                    }
+                    if radix == 10 && ch == b'.' {
+                        assert!(!fraction, "multiple decimal points");
+                        fraction = true;
+                        index += 1;
+                        continue;
+                    }
+
+                    let digit = match ch {
+                        b'0'..=b'9' => ch - b'0',
+                        b'a'..=b'f' if radix == 16 => ch - b'a' + 10,
+                        b'A'..=b'F' if radix == 16 => ch - b'A' + 10,
+                        _ => break,
+                    };
+                    assert!((digit as u32) < radix, "digit outside literal radix");
+                    digits += 1;
+                    if fraction {
+                        fraction_digits += 1;
+                    }
+                    add_digit(&mut words, radix, digit as u32);
+                    index += 1;
+                }
+                assert!(digits > 0, "expected a numeric literal");
+
+                if radix == 10 && index < text.len() && text[index] == b'e' {
+                    index += 1;
+                    if index < text.len() && text[index] == b'+' {
+                        index += 1;
+                    }
+                    let mut exponent = 0usize;
+                    let mut exponent_digits = 0;
+                    while index < text.len() {
+                        match text[index] {
+                            b'0'..=b'9' => {
+                                exponent = exponent.saturating_mul(10).saturating_add((text[index] - b'0') as usize);
+                                exponent_digits += 1;
+                            }
+                            b'_' => {}
+                            _ => break,
+                        }
+                        index += 1;
+                    }
+                    assert!(exponent_digits > 0, "expected a nonnegative exponent");
+                    assert!(exponent >= fraction_digits, "the exponent leaves a fractional result");
+
+                    let mut remaining = exponent - fraction_digits;
+                    while remaining != 0 && (words[0] | words[1] | words[2] | words[3]) != 0 {
+                        add_digit(&mut words, 10, 0);
+                        remaining -= 1;
+                    }
+                } else {
+                    assert!(fraction_digits == 0, "fractions require a decimal exponent");
+                }
+
+                words
+            }
+
+            primitive_types::U256(parse(stringify!($value)))
+        }
+    };
+}

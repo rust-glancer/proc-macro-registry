@@ -1,0 +1,86 @@
+macro_rules! MessageSet {
+    derive() ($vis:vis enum $name:ident<$param:ident $(= $default:ty)?> {
+        $variant:ident($payload:ident $(,)?) $(,)?
+    }) => {
+        #[automatically_derived]
+        impl<$param: ::bloop_protocol::set::MessageSet> ::bloop_protocol::set::MessageSet
+            for $name<$param>
+        {
+            fn opcode(&self) -> u8 {
+                match self {
+                    Self::$variant(extension) => ::bloop_protocol::set::MessageSet::opcode(extension),
+                }
+            }
+
+            fn encode(self) -> Result<::bloop_protocol::frame::RawMessage, ::bloop_protocol::codec::EncodeError> {
+                match self {
+                    Self::$variant(extension) => ::bloop_protocol::set::MessageSet::encode(extension),
+                }
+            }
+
+            fn decode(message: &::bloop_protocol::frame::RawMessage)
+                -> Result<Self, ::bloop_protocol::set::MessageSetError>
+            {
+                <$payload as ::bloop_protocol::set::MessageSet>::decode(message).map(Self::$variant)
+            }
+        }
+    };
+
+    derive() ($d:enum_item) => {
+        ${let concrete = match d.impl_generics { () => { yes }; _ => {}; }
+          let [_] = concrete.entries((yes))
+          let [] = d.attrs(bloop)
+          when any { for v in d.variants }
+          when none {
+              for v in d.variants
+              when none {
+                  let tuple = match v {
+                      ($(#[$a:meta])* $v:ident ($ty:ty $(,)?)) => { yes };
+                      _ => {};
+                  }
+                  let [_] = tuple.entries((yes))
+                  let [] = v.attrs(bloop)
+              }
+          }
+          {
+              #[automatically_derived]
+              impl ::bloop_protocol::set::MessageSet for ${d.name} {
+                  fn opcode(&self) -> u8 {
+                      match self {
+                          ${for v in d.variants let [field] = v.fields {
+                              Self::${v.name}(_) => <${field.ty} as ::bloop_protocol::set::Payload>::OPCODE,
+                          }}
+                      }
+                  }
+
+                  fn encode(self) -> Result<::bloop_protocol::frame::RawMessage, ::bloop_protocol::codec::EncodeError> {
+                      match self {
+                          ${for v in d.variants {
+                              Self::${v.name}(message) => ::bloop_protocol::set::encode_message(&message),
+                          }}
+                      }
+                  }
+
+                  fn decode(message: &::bloop_protocol::frame::RawMessage)
+                      -> Result<Self, ::bloop_protocol::set::MessageSetError>
+                  {
+                      ${for v in d.variants let [field] = v.fields {
+                          if message.message_type == <${field.ty} as ::bloop_protocol::set::Payload>::OPCODE {
+                              return ::bloop_protocol::set::decode_message(message).map(Self::${v.name});
+                          }
+                      }}
+                      Err(::bloop_protocol::set::MessageSetError::UnknownOpcode(message.message_type))
+                  }
+              }
+
+              ${for v in d.variants let [field] = v.fields {
+                  #[automatically_derived]
+                  impl ::std::convert::From<${field.ty}> for ${d.name} {
+                      fn from(message: ${field.ty}) -> Self {
+                          Self::${v.name}(message)
+                      }
+                  }
+              }}
+          }}
+    };
+}

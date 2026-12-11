@@ -1,0 +1,64 @@
+macro_rules! ZeroCopyEq {
+    derive() ($d:named_struct) => {
+        ${
+          let generics = match d.impl_generics { () => { concrete }; _ => {}; }
+          let [_] = generics.entries((concrete))
+          when any { for attr in d.options(repr, (C)) }
+          when any { for field in d.fields }
+          let layout = match d.name {
+              _ => {
+                  ${for field in d.fields
+                    let kind = match field.ty.last_segment {
+                        (Vec<u8>) => { bytes };
+                        (bool) => { fixed };
+                        (u8) => { fixed }; (i8) => { fixed };
+                        (u16) => { fixed }; (i16) => { fixed };
+                        (u32) => { fixed }; (i32) => { fixed };
+                        (u64) => { fixed }; (i64) => { fixed };
+                        _ => { unsupported };
+                    }
+                    { $kind, }}
+              };
+          }
+          let ordered = match layout {
+              ($(fixed,)* $(bytes,)*) => { valid };
+              _ => {};
+          }
+          let [_] = ordered.entries((valid))
+          let view = match d.name { _ => { ${concat(Z, ${d.name})} }; }
+          {
+              impl<'a> PartialEq<${d.name}> for $view<'a> {
+                  fn eq(&self, other: &${d.name}) -> bool { unimplemented!() }
+              }
+
+              impl<'a> PartialEq<$view<'a>> for ${d.name} {
+                  fn eq(&self, other: &$view<'a>) -> bool { other.eq(self) }
+              }
+
+              impl<'a> From<$view<'a>> for ${d.name} {
+                  fn from(value: $view<'a>) -> Self { unimplemented!() }
+              }
+
+              impl<'a> From<&$view<'a>> for ${d.name} {
+                  fn from(value: &$view<'a>) -> Self { unimplemented!() }
+              }
+          }}
+    };
+
+    derive() ($d:unit_struct) => {
+        ${
+          let generics = match d.impl_generics { () => { concrete }; _ => {}; }
+          let [_] = generics.entries((concrete))
+          when any { for attr in d.options(repr, (C)) }
+          let view = match d.name { _ => { ${concat(Z, ${d.name})} }; }
+          {
+              impl<'a> ::core::cmp::PartialEq<${d.name}> for $view<'a> {
+                  fn eq(&self, _other: &${d.name}) -> bool { true }
+              }
+
+              impl<'a> ::core::cmp::PartialEq<$view<'a>> for ${d.name} {
+                  fn eq(&self, _other: &$view<'a>) -> bool { true }
+              }
+          }}
+    };
+}

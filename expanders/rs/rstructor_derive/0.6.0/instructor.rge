@@ -1,0 +1,271 @@
+macro_rules! Instructor {
+    derive() ($item:named_struct) => {
+        ${let scope = match item.impl_generics {
+              (<$life:lifetime $($more:tt)* >) => { schema_for_named };
+              _ => { schema_for };
+          }
+          let [s] = scope.entries(($method:ident))
+          let written = match item.where_clause { (where $($rest:tt)*) => { $rest }; _ => {}; }
+          let generics = match item.type_generics {
+              (<$a:ident $(,)?>) => { $a, };
+              (<$a:ident, $b:ident $(,)?>) => { $a, $b, };
+              (<$lt:lifetime, $a:ident $(,)?>) => { $a, };
+              _ => {};
+          } {
+            impl ${item.impl_generics} ::rstructor::schema::SchemaType for ${item.name}${item.type_generics}
+            where
+                Self: Sized,
+                ${when any { let [_] = scope.entries((schema_for)) } { Self: 'static, }}
+                ${for param in generics.entries(($ty:ident)) { ${param.ty}: ::rstructor::schema::SchemaType, }}
+                $written
+            {
+                fn schema() -> ::rstructor::schema::Schema {
+                    let mut context = ::rstructor::schema::__private::SchemaBuildContext::new();
+                    let root = <Self as ::rstructor::schema::SchemaType>::schema_in(&mut context);
+                    ::rstructor::schema::Schema::new(context.finish(root))
+                }
+
+                fn schema_in(context: &mut ::rstructor::schema::__private::SchemaBuildContext) -> ::serde_json::Value {
+                    context.${s.method}::<Self, _>(stringify!(${item.name}), |context| {
+                        let mut schema = ::serde_json::json!({
+                            "type": "object",
+                            "title": stringify!(${item.name}),
+                            "properties": {},
+                            "required": []
+                        });
+                        let rename_key = |name: &str| {
+                            let style: &[&str] = &[
+                                ${for a in item.options(serde, (rename_all = $name:literal)) { ${a.name}, }}
+                                ${for a in item.options(serde, rename_all, (deserialize = $name:literal)) { ${a.name}, }}
+                            ];
+                            match style.first().copied() {
+                                Some("lowercase") => name.to_lowercase(),
+                                Some("UPPERCASE") => name.to_uppercase(),
+                                Some("camelCase") => {
+                                    let mut parts = name.split('_');
+                                    let first = parts.next().unwrap_or_default();
+                                    let mut result = if name.contains('_') {
+                                        first.to_lowercase()
+                                    } else {
+                                        let mut chars = first.chars();
+                                        chars.next().map_or_else(String::new, |initial| {
+                                            initial.to_ascii_lowercase().to_string() + chars.as_str()
+                                        })
+                                    };
+                                    for part in parts {
+                                        let mut chars = part.chars();
+                                        if let Some(initial) = chars.next() {
+                                            result.push(initial.to_ascii_uppercase());
+                                            result.extend(chars.map(|c| c.to_ascii_lowercase()));
+                                        }
+                                    }
+                                    result
+                                }
+                                _ => name.to_string(),
+                            }
+                        };
+                        ${for a in item.options(llm, (title = $text:literal)) {
+                            schema["title"] = ::serde_json::json!(${a.text});
+                        }}
+                        ${for a in item.options(llm, (description = $text:literal)) {
+                            schema["description"] = ::serde_json::json!(${a.text});
+                        }}
+                        ${for a in item.attrs(#[llm($($opts:tt)*)]) for term in a.opts.entries((examples = $examples:expr)) {
+                            schema["examples"] = ::serde_json::json!(${term.examples});
+                        }}
+
+                        ${for f in item.fields let [] = f.options(serde, (skip)) let [] = f.options(serde, (skip_deserializing))
+                          let name = match f {
+                              _ => {
+                                ${let [a] = f.options(serde, (rename = $value:literal)) { ${a.value}.to_string() }}
+                                ${let [a] = f.options(serde, rename, (deserialize = $value:literal)) { ${a.value}.to_string() }}
+                                ${let [] = f.options(serde, (rename = $value:literal))
+                                  let [] = f.options(serde, rename, (deserialize = $value:literal)) { rename_key(stringify!(${f.name})) }}
+                              };
+                          }
+                          let value = match f.ty.last_segment {
+                              (Option<$inner:ty>) => { property(($inner), optional) };
+                              _ => { property((${f.ty}), required) };
+                          }
+                          let [field] = value.entries((property(($ty:ty), $mode:ident))) {
+                            {
+                                let key = $name;
+                                let mut property = <${field.ty} as ::rstructor::schema::SchemaType>::schema_in(context);
+                                ${for opt in f.options(llm, (description = $text:literal)) {
+                                    property["description"] = ::serde_json::json!(${opt.text});
+                                }}
+                                ${for a in f.attrs(#[llm($($opts:tt)*)]) for term in a.opts.entries((example = $value:expr)) {
+                                    property["example"] = ::serde_json::json!(${term.value});
+                                }}
+                                schema["properties"][key.as_str()] = property;
+                                ${let required = match field.mode {
+                                      (required) => {
+                                          schema["required"].as_array_mut().expect("required is an array")
+                                              .push(::serde_json::json!(key));
+                                      };
+                                      _ => {};
+                                  } { $required }}
+                            }
+                        }}
+                        schema
+                    })
+                }
+
+                fn schema_name() -> Option<String> {
+                    Some(stringify!(${item.name}).to_string())
+                }
+            }
+
+            impl ${item.impl_generics} ::rstructor::model::Instructor for ${item.name}${item.type_generics}
+            where
+                Self: ::rstructor::schema::SchemaType + ::serde::Serialize + ::serde::de::DeserializeOwned,
+                $written
+            {
+                fn validate(&self) -> ::rstructor::error::Result<()> {
+                    use ::rstructor::model::__private::ProbeFallback as _;
+                    ${for f in item.fields {
+                        ::rstructor::model::__private::Probe(&self.${f.name}).rstructor_probe()?;
+                    }}
+                    Ok(())
+                }
+            }
+        }}
+    } reads {
+        ${for a in item.attrs(#[llm($($opts:tt)*)])
+          for opt in a.opts.entries((validate = $target:literal)) {
+            note(${opt.head}, validate);
+            path_in_string(${opt.target}, value);
+        }}
+    };
+
+    derive() ($item:enum_item) => {
+        ${let scope = match item.impl_generics {
+              (<$life:lifetime $($more:tt)* >) => { schema_for_named };
+              _ => { schema_for };
+          }
+          let [s] = scope.entries(($method:ident))
+          let written = match item.where_clause { (where $($rest:tt)*) => { $rest }; _ => {}; }
+          let generics = match item.type_generics {
+              (<$a:ident $(,)?>) => { $a, };
+              (<$a:ident, $b:ident $(,)?>) => { $a, $b, };
+              (<$lt:lifetime, $a:ident $(,)?>) => { $a, };
+              _ => {};
+          } {
+            impl ${item.impl_generics} ::rstructor::schema::SchemaType for ${item.name}${item.type_generics}
+            where
+                Self: Sized,
+                ${when any { let [_] = scope.entries((schema_for)) } { Self: 'static, }}
+                ${for param in generics.entries(($ty:ident)) { ${param.ty}: ::rstructor::schema::SchemaType, }}
+                $written
+            {
+                fn schema() -> ::rstructor::schema::Schema {
+                    let mut context = ::rstructor::schema::__private::SchemaBuildContext::new();
+                    let root = <Self as ::rstructor::schema::SchemaType>::schema_in(&mut context);
+                    ::rstructor::schema::Schema::new(context.finish(root))
+                }
+
+                fn schema_in(context: &mut ::rstructor::schema::__private::SchemaBuildContext) -> ::serde_json::Value {
+                    context.${s.method}::<Self, _>(stringify!(${item.name}), |context| {
+                        ${when none { for v in item.variants for _ in v.fields }
+                          let [] = item.options(serde, (tag = $tag:literal)) {
+                            let mut schema = ::serde_json::json!({
+                                "type": "string",
+                                "title": stringify!(${item.name}),
+                                "enum": []
+                            });
+                        let rename_key = |name: &str| {
+                            let style: &[&str] = &[
+                                ${for a in item.options(serde, (rename_all = $name:literal)) { ${a.name}, }}
+                                ${for a in item.options(serde, rename_all, (deserialize = $name:literal)) { ${a.name}, }}
+                            ];
+                            match style.first().copied() {
+                                Some("lowercase") => name.to_lowercase(),
+                                Some("UPPERCASE") => name.to_uppercase(),
+                                Some("camelCase") => {
+                                    let mut parts = name.split('_');
+                                    let first = parts.next().unwrap_or_default();
+                                    let mut result = if name.contains('_') {
+                                        first.to_lowercase()
+                                    } else {
+                                        let mut chars = first.chars();
+                                        chars.next().map_or_else(String::new, |initial| {
+                                            initial.to_ascii_lowercase().to_string() + chars.as_str()
+                                        })
+                                    };
+                                    for part in parts {
+                                        let mut chars = part.chars();
+                                        if let Some(initial) = chars.next() {
+                                            result.push(initial.to_ascii_uppercase());
+                                            result.extend(chars.map(|c| c.to_ascii_lowercase()));
+                                        }
+                                    }
+                                    result
+                                }
+                                _ => name.to_string(),
+                            }
+                        };
+                        ${for a in item.options(llm, (title = $text:literal)) {
+                            schema["title"] = ::serde_json::json!(${a.text});
+                        }}
+                        ${for a in item.options(llm, (description = $text:literal)) {
+                            schema["description"] = ::serde_json::json!(${a.text});
+                        }}
+                        ${for a in item.attrs(#[llm($($opts:tt)*)]) for term in a.opts.entries((examples = $examples:expr)) {
+                            schema["examples"] = ::serde_json::json!(${term.examples});
+                        }}
+                            ${for f in item.variants let [] = f.options(serde, (skip)) let [] = f.options(serde, (skip_deserializing))
+                              let name = match f {
+                              _ => {
+                                ${let [a] = f.options(serde, (rename = $value:literal)) { ${a.value}.to_string() }}
+                                ${let [a] = f.options(serde, rename, (deserialize = $value:literal)) { ${a.value}.to_string() }}
+                                ${let [] = f.options(serde, (rename = $value:literal))
+                                  let [] = f.options(serde, rename, (deserialize = $value:literal)) { rename_key(stringify!(${f.name})) }}
+                              };
+                          } {
+                                schema["enum"].as_array_mut().expect("enum is an array").push(::serde_json::json!($name));
+                            }}
+                            return schema;
+                        }}
+                        unimplemented!()
+                    })
+                }
+
+                fn schema_name() -> Option<String> {
+                    Some(stringify!(${item.name}).to_string())
+                }
+            }
+
+            impl ${item.impl_generics} ::rstructor::model::Instructor for ${item.name}${item.type_generics}
+            where
+                Self: ::rstructor::schema::SchemaType + ::serde::Serialize + ::serde::de::DeserializeOwned,
+                $written
+            {
+                fn validate(&self) -> ::rstructor::error::Result<()> {
+                    use ::rstructor::model::__private::ProbeFallback as _;
+                    match self {
+                        ${for v in item.variants
+                          let kind = match v {
+                              ($(#[$attrs:meta])* $name:ident {$($fields:tt)*} $(= $value:expr)?) => { named };
+                              _ => {};
+                          }
+                          let [_] = kind.entries((named)) {
+                            Self::${v.name} { ${for f in v.fields { ${f.name}, }} } => {
+                                ${for f in v.fields { ::rstructor::model::__private::Probe(${f.name}).rstructor_probe()?; }}
+                            },
+                        }}
+                        _ => {}
+                    }
+                    Ok(())
+                }
+            }
+        }}
+    } reads {
+        ${for a in item.attrs(#[llm($($opts:tt)*)])
+          for opt in a.opts.entries((validate = $target:literal)) {
+            note(${opt.head}, validate);
+            path_in_string(${opt.target}, value);
+        }}
+    };
+
+    derive() ($item:struct_or_enum) => {};
+}

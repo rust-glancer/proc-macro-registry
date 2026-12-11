@@ -1,0 +1,107 @@
+macro_rules! ReactiveState {
+    derive() ($d:named_struct) => {
+        ${let rx = match d.name { _ => { ${concat(${d.name}, PerseusRxIntermediate)} }; }
+          let implementation = match d.type_generics {
+            () => {
+                #[derive(Clone)]
+                ${d.vis} struct $rx {
+                    ${for field in d.fields
+                      let ty = match field.ty {
+                          _ => {
+                              ${when any { for helper in field.options(rx, (nested $(= true)?)) } {
+                                  <${field.ty} as ::perseus::state::MakeRx>::Rx
+                              }}
+                              ${when none { for helper in field.options(rx, (nested $(= true)?)) } {
+                                  ::sycamore::prelude::RcSignal<${field.ty}>
+                              }}
+                          };
+                      } { ${field.vis} ${field.name}: $ty, }}
+                }
+
+                impl ::core::convert::From<$rx> for ${d.name} {
+                    fn from(value: $rx) -> Self {
+                        ::perseus::state::MakeUnrx::make_unrx(value)
+                    }
+                }
+
+                impl ::core::convert::From<${d.name}> for $rx {
+                    fn from(value: ${d.name}) -> Self {
+                        ::perseus::state::MakeRx::make_rx(value)
+                    }
+                }
+
+                impl ::perseus::state::MakeRx for ${d.name} {
+                    type Rx = $rx;
+
+                    #[cfg(debug_assertions)]
+                    const HSR_IGNORE: bool =
+                        ${when any { for helper in d.options(rx, (hsr_ignore $(= true)?)) } { true }}
+                        ${when none { for helper in d.options(rx, (hsr_ignore $(= true)?)) } { false }};
+
+                    fn make_rx(self) -> Self::Rx {
+                        Self::Rx {
+                            ${for field in d.fields
+                              let value = match field.name {
+                                  _ => {
+                                      ${when any { for helper in field.options(rx, (nested $(= true)?)) } {
+                                          ::perseus::state::MakeRx::make_rx(self.${field.name})
+                                      }}
+                                      ${when none { for helper in field.options(rx, (nested $(= true)?)) } {
+                                          ::sycamore::prelude::create_rc_signal(self.${field.name})
+                                      }}
+                                  };
+                              } { ${field.name}: $value, }}
+                        }
+                    }
+                }
+
+                impl ::perseus::state::MakeUnrx for $rx {
+                    type Unrx = ${d.name};
+
+                    fn make_unrx(self) -> Self::Unrx {
+                        Self::Unrx {
+                            ${for field in d.fields
+                              let value = match field.name {
+                                  _ => {
+                                      ${when any { for helper in field.options(rx, (nested $(= true)?)) } {
+                                          ::perseus::state::MakeUnrx::make_unrx(self.${field.name}.clone())
+                                      }}
+                                      ${when none { for helper in field.options(rx, (nested $(= true)?)) } {
+                                          (*self.${field.name}.get_untracked()).clone()
+                                      }}
+                                  };
+                              } { ${field.name}: $value, }}
+                        }
+                    }
+
+                    #[cfg(client)]
+                    fn compute_suspense<'a>(&self, cx: ::sycamore::prelude::Scope<'a>) {
+                        unimplemented!()
+                    }
+                }
+
+                impl ::perseus::state::Freeze for $rx {
+                    fn freeze(&self) -> ::std::string::String {
+                        let unrx = ::perseus::state::MakeUnrx::make_unrx(self.clone());
+                        ::serde_json::to_string(&unrx).unwrap()
+                    }
+                }
+            };
+            _ => {};
+          } { $implementation }}
+    } reads {
+        ${for outer in d.attrs(#[rx($($opts:tt)*)])
+          for opt in outer.opts.entries((alias = $alias:literal)) { note(${opt.head}, alias); }}
+        ${for field in d.fields for helper in field.attrs(#[rx($($args:tt)*)]) {
+            ${for opt in helper.args.entries((nested $(= $value:literal)?)) { note(${opt.head}, nested); }}
+            ${for opt in helper.args.entries((suspense = $function:literal)) {
+                note(${opt.head}, suspense);
+                path_in_string(${opt.function}, value);
+            }}
+            ${for opt in helper.args.entries((suspense = $function:ident)) {
+                note(${opt.head}, suspense);
+                expr(${opt.function});
+            }}
+        }}
+    };
+}

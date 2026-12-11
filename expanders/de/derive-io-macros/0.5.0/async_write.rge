@@ -1,0 +1,88 @@
+macro_rules! AsyncWrite {
+    derive() ($d:struct_or_enum) => {
+        ${let layout = match d {
+              ($(#[$attr:meta])* $vis:vis struct $($tail:tt)*) => { supported };
+              _ => {};
+          }
+          let [_] = layout.entries((supported))
+          let marked = match d.name {
+              _ => {
+                  ${for field in d.fields
+                    when any { for attr in field.attrs(write) }
+                    { (found), }}
+              };
+          }
+          let [_] = marked.entries(((found)))
+          for field in d.fields
+          let [_] = field.attrs(write)
+          when none {
+              for attr in field.attrs(#[write($($args:tt)*)])
+              for opt in attr.args.entries(($written:meta))
+              let [] = opt.written.entries((poll_write = $callback:ident), (poll_flush = $callback:ident), (poll_shutdown = $callback:ident), (is_write_vectored = $callback:ident), (poll_write_vectored = $callback:ident))
+          }
+          let access = match field {
+              ($(#[$attr:meta])* $vis:vis $name:ident : $ty:ty) => { ($name) };
+              _ => { ${let [_] = d.fields { (0) }} };
+          }
+          let [member] = access.entries((($part:tt)))
+          {
+              impl ${d.impl_generics} ::tokio::io::AsyncWrite for ${d.name}${d.type_generics}
+              ${let predicates = match d.where_clause {
+                  (where $($written:tt)*) => { where ${field.ty}: ::tokio::io::AsyncWrite, $written };
+                  _ => { where ${field.ty}: ::tokio::io::AsyncWrite };
+              } { ${predicates} }}
+              {
+                  fn poll_write(self: ::std::pin::Pin<&mut Self>, cx: &mut ::std::task::Context<'_>, buf: &[u8]) -> ::std::task::Poll<::std::io::Result<usize>> {
+                      ${let [] = field.options(write, (poll_write = $callback:ident)) {
+                          ::tokio::io::AsyncWrite::poll_write(unsafe { self.map_unchecked_mut(|this| &mut this.${member.part}) }, cx, buf)
+                      }}
+                      ${let [override] = field.options(write, (poll_write = $callback:ident)) {
+                          ${override.callback}(unsafe { self.map_unchecked_mut(|this| &mut this.${member.part}) }, cx, buf)
+                      }}
+                  }
+
+                  fn poll_flush(self: ::std::pin::Pin<&mut Self>, cx: &mut ::std::task::Context<'_>) -> ::std::task::Poll<::std::io::Result<()>> {
+                      ${let [] = field.options(write, (poll_flush = $callback:ident)) {
+                          ::tokio::io::AsyncWrite::poll_flush(unsafe { self.map_unchecked_mut(|this| &mut this.${member.part}) }, cx)
+                      }}
+                      ${let [override] = field.options(write, (poll_flush = $callback:ident)) {
+                          ${override.callback}(unsafe { self.map_unchecked_mut(|this| &mut this.${member.part}) }, cx)
+                      }}
+                  }
+
+                  fn poll_shutdown(self: ::std::pin::Pin<&mut Self>, cx: &mut ::std::task::Context<'_>) -> ::std::task::Poll<::std::io::Result<()>> {
+                      ${let [] = field.options(write, (poll_shutdown = $callback:ident)) {
+                          ::tokio::io::AsyncWrite::poll_shutdown(unsafe { self.map_unchecked_mut(|this| &mut this.${member.part}) }, cx)
+                      }}
+                      ${let [override] = field.options(write, (poll_shutdown = $callback:ident)) {
+                          ${override.callback}(unsafe { self.map_unchecked_mut(|this| &mut this.${member.part}) }, cx)
+                      }}
+                  }
+
+                  fn is_write_vectored(&self) -> bool {
+                      ${let [] = field.options(write, (is_write_vectored = $callback:ident)) {
+                          ::tokio::io::AsyncWrite::is_write_vectored(&self.${member.part})
+                      }}
+                      ${let [override] = field.options(write, (is_write_vectored = $callback:ident)) {
+                          ${override.callback}(&self.${member.part})
+                      }}
+                  }
+
+                  fn poll_write_vectored(self: ::std::pin::Pin<&mut Self>, cx: &mut ::std::task::Context<'_>, bufs: &[::std::io::IoSlice<'_>]) -> ::std::task::Poll<::std::io::Result<usize>> {
+                      ${let [] = field.options(write, (poll_write_vectored = $callback:ident)) {
+                          ::tokio::io::AsyncWrite::poll_write_vectored(unsafe { self.map_unchecked_mut(|this| &mut this.${member.part}) }, cx, bufs)
+                      }}
+                      ${let [override] = field.options(write, (poll_write_vectored = $callback:ident)) {
+                          ${override.callback}(unsafe { self.map_unchecked_mut(|this| &mut this.${member.part}) }, cx, bufs)
+                      }}
+                  }
+              }
+          }}
+    } reads {
+        ${for field in d.all_fields for attr in field.attrs(#[write($($args:tt)*)])
+          for opt in attr.args.entries((poll_write = $callback:ident), (poll_flush = $callback:ident), (poll_shutdown = $callback:ident), (is_write_vectored = $callback:ident), (poll_write_vectored = $callback:ident)) {
+              note(${opt.head}, callback);
+              expr(${opt.callback});
+          }}
+    };
+}

@@ -1,0 +1,93 @@
+macro_rules! Zeroable {
+    derive() ($s:struct_or_enum) => {
+        ${let [] = s.attrs(zero)
+          let shape = match s {
+              ($(#[$($attrs:tt)*])* $vis:vis struct $name:ident $($rest:tt)*) => { record };
+              ($(#[$($attrs:tt)*])* $vis:vis enum $name:ident $($rest:tt)*) => { choice };
+              _ => {};
+          }
+          {
+              ${let [_] = shape.entries((record))
+                let params = match s.impl_generics {
+                    () => { () };
+                    (<$t:ident $(,)?>) => { ($t: ::zeroable::Zeroable,) };
+                    (<$t:ident, $u:ident $(,)?>) => { ($t: ::zeroable::Zeroable, $u: ::zeroable::Zeroable,) };
+                    _ => {};
+                }
+                let [bounds] = params.entries((($($tokens:tt)*)))
+                let written = match s.where_clause {
+                    (where $($predicates:tt)+) => { $predicates };
+                    _ => {};
+                }
+                {
+                    unsafe impl ${s.impl_generics} ::zeroable::Zeroable for ${s.name}${s.type_generics}
+                    where
+                        ${bounds.tokens}
+                        ${for f in s.fields { ${f.ty}: ::zeroable::Zeroable, }}
+                        $written
+                    {}
+                }}
+              ${let [_] = shape.entries((choice))
+                let plain = match s.impl_generics { () => { yes }; _ => {}; }
+                let [_] = plain.entries((yes))
+                when any {
+                    for attr in s.attrs(#[repr($kind:ident)])
+                    let repr = match attr.kind {
+                        (C) => { yes };
+                        (u8) => { yes };
+                        (u16) => { yes };
+                        (u32) => { yes };
+                        (u64) => { yes };
+                        (u128) => { yes };
+                        (usize) => { yes };
+                        (i8) => { yes };
+                        (i16) => { yes };
+                        (i32) => { yes };
+                        (i64) => { yes };
+                        (i128) => { yes };
+                        (isize) => { yes };
+                        _ => {};
+                    }
+                    let [_] = repr.entries((yes))
+                }
+                when none {
+                    for v in s.variants
+                    let shape = match v {
+                        ($(#[$($attrs:tt)*])* $name:ident $(= $disc:expr)?) => { unit };
+                        _ => {};
+                    }
+                    let [] = shape.entries((unit))
+                }
+                let first = match s {
+                    ($(#[$($attrs:tt)*])* $vis:vis enum $name:ident {
+                        $(#[$($variant_attrs:tt)*])* $first:ident $(, $($rest:tt)*)?
+                    }) => { zero };
+                    _ => {};
+                }
+                let zero = match s.name {
+                    _ => {
+                        ${let [_] = first.entries((zero)) { yes }}
+                        ${let [] = first.entries((zero))
+                          when any {
+                              for v in s.variants
+                              let value = match v.discriminant { (= 0) => { zero }; _ => {}; }
+                              let [_] = value.entries((zero))
+                          }
+                          { yes }}
+                    };
+                }
+                let [_] = zero.entries((yes))
+                {
+                    unsafe impl ::zeroable::Zeroable for ${s.name} {}
+                }}
+          }}
+    } reads {
+        ${for attr in s.attrs(#[zero($($args:tt)*)])
+          for opt in attr.args.entries((bound = $value:literal), (not_zeroable($($params:ident),* $(,)?)))
+          let help = match opt.head {
+              (bound) => { note(${opt.head}, bound); };
+              (not_zeroable) => { note(${opt.head}, not_zeroable); };
+              _ => {};
+          } { $help }}
+    };
+}

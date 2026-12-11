@@ -1,0 +1,36 @@
+macro_rules! FunctionType {
+    derive() ($item:named_struct) => {
+        impl ${item.impl_generics} ::keepcrafting_companion_plugin_sdk::function::FunctionType
+            for ${item.name}${item.type_generics} ${item.where_clause}
+        {
+            fn function_type() -> ::keepcrafting_companion_plugin_sdk::serde_json::Value {
+                use ::keepcrafting_companion_plugin_sdk::serde_json::{Value, json};
+                let fields = vec![
+                    ${for field in item.fields let [] = field.options(serde, (skip)) {
+                        {
+                            ${let [name] = field.options(serde, (rename = $name:literal)) { let name = ${name.name}; }}
+                            ${let [] = field.options(serde, (rename = $name:literal)) { let name = stringify!(${field.name}); }}
+                            ${let shape = match field.ty.last_segment {
+                                (Option<$inner:ty>) => { true };
+                                _ => { false };
+                            } {
+                                let optional = ${shape};
+                            }}
+                            let mut entry = json!({
+                                "name": name,
+                                "type": <${field.ty} as ::keepcrafting_companion_plugin_sdk::function::FunctionType>::function_type(),
+                                "optional": optional,
+                            });
+                            ${let [value] = field.options(function, (default = $value:expr)) { entry["default"] = json!(${value.value}); }}
+                            ${let [description] = field.options(function, (description = $value:literal)) {
+                                entry["description"] = json!(${description.value});
+                            }}
+                            entry
+                        },
+                    }}
+                ];
+                json!({ "kind": "struct", "fields": Value::Array(fields) })
+            }
+        }
+    };
+}

@@ -1,0 +1,76 @@
+macro_rules! Readable {
+    derive() ($d:struct_or_enum) => {
+        ${let params = match d.impl_generics {
+              () => { (()) };
+              (<$l:lifetime $(,)?>) => { (($l,)) };
+              _ => {};
+          }
+          let [header] = params.entries(((($($tokens:tt)*))))
+          let written = match d.where_clause {
+              (where $($items:tt)*) => { $items };
+              _ => {};
+          }
+          let where_clause = match d.impl_generics {
+              (<$l:lifetime $(,)?>) => { where 'a_: $l, $l: 'a_, ${written} };
+              _ => { ${d.where_clause} };
+          }
+          {
+            impl<'a_, ${header.tokens} C_: speedy::Context> speedy::Readable<'a_, C_>
+                for ${d.name}${d.type_generics} ${where_clause}
+            {
+              fn read_from<R: speedy::Reader<'a_, C_>>(reader: &mut R) -> ::core::result::Result<Self, C_::Error> {
+              ${let named = match d {
+                    ($(#[$attr:meta])* $vis:vis struct $name:ident $($rest:tt)*) => { struct_item };
+                    _ => {};
+                }
+                let [_] = named.entries((struct_item))
+                let members = match d.name {
+                    _ => {
+                        ${for f in d.fields
+                          let form = match f {
+                              ($(#[$attr:meta])* $vis:vis $name:ident : $ty:ty) => { named, };
+                              _ => { unnamed, };
+                          }
+                          { $form }}
+                    };
+                }
+                let [] = members.entries((unnamed))
+                when any { for f in d.fields for a in f.attrs(#[speedy($($args:tt)*)]) for opt in a.args.entries((length = $expr:expr)) }
+                {
+                    ${for f in d.fields {
+                        ${for a in f.attrs(#[speedy($($args:tt)*)])
+                          let [] = a.args.entries((length = ..))
+                          for opt in a.args.entries((length = $expr:expr)) { let _ = ${opt.expr}; }}
+                        let ${f.name}: ${f.ty} = unimplemented!();
+                    }}
+                }}
+                unimplemented!()
+              }
+              fn minimum_bytes_needed() -> usize { unimplemented!() }
+            }
+          }}
+    } reads {
+        ${for a in d.attrs(#[speedy($($args:tt)*)]) {
+            ${for opt in a.args.entries((tag_type = $ty:ident)) { note(${opt.head}, tag_type); }}
+            ${for opt in a.args.entries((peek_tag)) { note(${opt.head}, peek_tag); }}
+        }}
+        ${let kind = match d {
+              ($(#[$attr:meta])* $vis:vis enum $name:ident $($body:tt)*) => { enum_item };
+              _ => {};
+          }
+          let [_] = kind.entries((enum_item))
+          for v in d.variants
+          for a in v.attrs(#[speedy($($args:tt)*)])
+          for opt in a.args.entries((tag = $value:literal)) { note(${opt.head}, tag); }}
+        ${for f in d.all_fields for a in f.attrs(#[speedy($($args:tt)*)]) {
+            ${for opt in a.args.entries((length = ..)) { note(${opt.head}, rest); }}
+            ${let [] = a.args.entries((length = ..))
+              for opt in a.args.entries((length = $expr:expr)) { note(${opt.head}, length); }}
+            ${for opt in a.args.entries((length_type = $ty:ident)) { note(${opt.head}, length_type); }}
+            ${for opt in a.args.entries((constant_prefix = $value:expr)) { note(${opt.head}, constant_prefix); }}
+            ${for opt in a.args.entries((skip)) { note(${opt.head}, skip); }}
+            ${for opt in a.args.entries((varint)) { note(${opt.head}, varint); }}
+            ${for opt in a.args.entries((default_on_eof)) { note(${opt.head}, default_on_eof); }}
+        }}
+    };
+}

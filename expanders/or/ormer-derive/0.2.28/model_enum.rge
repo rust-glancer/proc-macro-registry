@@ -1,0 +1,88 @@
+macro_rules! ModelEnum {
+    derive() ($s:tuple_struct) => {
+        ${let [f] = s.fields
+          let [] = s.impl_generics.entries(($($generics:tt)+)) {
+            impl ::core::convert::From<${s.name}> for ::ormer::model::Value {
+                fn from(value: ${s.name}) -> Self {
+                    Into::into(value.0)
+                }
+            }
+
+            impl ::ormer::model::FromValue for ${s.name} {
+                fn from_value(value: &::ormer::model::Value) -> ::ormer::Result<Self> {
+                    <${f.ty} as ::ormer::model::FromValue>::from_value(value).map(Self)
+                }
+            }
+
+            impl ::ormer::model::FromRowValues for ${s.name} {
+                fn from_row_values(values: &[::ormer::model::Value]) -> ::ormer::Result<Self> {
+                    let value = values.first().ok_or_else(|| ::ormer::ormer_error!("Expected a row value"))?;
+                    <Self as ::ormer::model::FromValue>::from_value(value)
+                }
+            }
+
+            impl ::ormer::model::FieldTypeProvider for ${s.name} {
+                const ENUM_VARIANTS: Option<&'static [&'static str]> = None;
+                const DB_VALUE_TYPE: Option<fn(::ormer::DbType) -> &'static str> = None;
+                const RUST_TYPE: Option<&'static str> = Some(stringify!(${f.ty}));
+            }
+
+            impl ::ormer::model::FieldType for ${s.name} {
+                const VARIANTS: &'static [&'static str] = &[];
+
+                fn name(&self) -> &'static str {
+                    stringify!(${s.name})
+                }
+
+                fn from_name(name: &str) -> ::ormer::Result<Self> {
+                    Err(::ormer::ormer_error!("{} is not an enum field type", stringify!(${s.name})))
+                }
+            }
+        }}
+    };
+
+    derive() (
+        $(#[$attrs:meta])* $vis:vis enum $name:ident {
+            $($variant:ident),+ $(,)?
+        }
+    ) => {
+        impl $name {
+            pub const VARIANTS: &'static [&'static str] = &[$(stringify!($variant)),+];
+        }
+
+        impl ::ormer::model::FieldTypeProvider for $name {
+            const ENUM_VARIANTS: Option<&'static [&'static str]> = Some(Self::VARIANTS);
+            const DB_VALUE_TYPE: Option<fn(::ormer::DbType) -> &'static str> = None;
+        }
+
+        impl ::ormer::model::FieldType for $name {
+            const VARIANTS: &'static [&'static str] = Self::VARIANTS;
+
+            fn name(&self) -> &'static str {
+                match self {
+                    $(Self::$variant => stringify!($variant),)+
+                }
+            }
+
+            fn from_name(value: &str) -> ::ormer::Result<Self> {
+                match value {
+                    $(stringify!($variant) => Ok(Self::$variant),)+
+                    _ => Err(::ormer::ormer_error!("Unknown enum variant '{}' for {}", value, stringify!($name))),
+                }
+            }
+        }
+
+        impl From<$name> for ::ormer::model::Value {
+            fn from(value: $name) -> Self {
+                ::ormer::model::Value::from(<$name as ::ormer::model::FieldType>::name(&value).to_owned())
+            }
+        }
+
+        impl ::ormer::model::FromValue for $name {
+            fn from_value(value: &::ormer::model::Value) -> ::ormer::Result<Self> {
+                let name = <String as ::ormer::model::FromValue>::from_value(value)?;
+                <Self as ::ormer::model::FieldType>::from_name(&name)
+            }
+        }
+    };
+}

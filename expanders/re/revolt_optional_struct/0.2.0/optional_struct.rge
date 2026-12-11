@@ -1,0 +1,119 @@
+macro_rules! OptionalStruct {
+    derive() (
+        #[optional_name = $generated:literal]
+        $vis:vis struct $name:ident {
+            $first_vis:vis $first:ident: Option<$optional:ty>,
+            $($field_vis:vis $field:ident: $ty:ident),* $(,)?
+        }
+    ) => {
+        pub struct ${concat($generated, "")} {
+            pub $first: Option<$optional>,
+            $(pub $field: Option<$ty>,)*
+        }
+
+        impl $name {
+            pub fn apply_options(&mut self, optional: ${concat($generated, "")}) {
+                self.$first = optional.$first;
+                $(if let Some(value) = optional.$field { self.$field = value; })*
+            }
+        }
+
+        impl ${concat($generated, "")} {
+            pub fn empty() -> Self { Self { $first: None, $($field: None,)* } }
+        }
+    };
+    derive() (
+        #[optional_name = $generated:literal]
+        $vis:vis struct $name:ident { $($field_vis:vis $field:ident: $ty:ident),* $(,)? }
+    ) => {
+        pub struct ${concat($generated, "")} {
+            $(pub $field: Option<$ty>,)*
+        }
+
+        impl $name {
+            pub fn apply_options(&mut self, optional: ${concat($generated, "")}) {
+                $(if let Some(value) = optional.$field { self.$field = value; })*
+            }
+        }
+
+        impl ${concat($generated, "")} {
+            pub fn empty() -> Self { Self { $($field: None,)* } }
+        }
+    };
+    derive() ($d:named_struct) => {
+        ${let [] = d.attrs(#[optional_name = $value:literal])
+          let [] = d.attrs(opt_nested_original)
+          let [] = d.attrs(opt_nested_generated)
+          let [] = d.type_generics.entries(($($params:tt)+))
+          let name = match d.name { _ => { ${concat(Optional, ${d.name})} }; }
+          {
+              ${let [attr] = d.attrs(#[optional_derive($($traits:tt)*)])
+                { #[derive(${attr.traits})] }}
+              pub struct $name {
+                  ${for field in d.fields
+                    let ty = match field.ty {
+                        (Option<$item:ty>) => { ${field.ty} };
+                        _ => { Option<${field.ty}> };
+                    }
+                    {
+                        ${let [_] = d.attrs(opt_skip_serializing_none)
+                          { #[serde(skip_serializing_if = "Option::is_none")] }}
+                        pub ${field.name}: $ty,
+                    }}
+              }
+
+              impl ${d.name} {
+                  pub fn apply_options(&mut self, optional: $name) {
+                      ${for field in d.fields
+                        let is_optional = match field.ty {
+                            (Option<$item:ty>) => { yes };
+                            _ => {};
+                        }
+                        {
+                            ${let [] = is_optional.entries((yes)) {
+                                if let Some(value) = optional.${field.name} {
+                                    self.${field.name} = value;
+                                }
+                            }}
+                            ${let [_] = is_optional.entries((yes))
+                              let [] = d.attrs(opt_some_priority)
+                              { self.${field.name} = optional.${field.name}; }}
+                            ${let [_] = is_optional.entries((yes))
+                              let [_] = d.attrs(opt_some_priority)
+                              {
+                                  if let Some(value) = optional.${field.name} {
+                                      self.${field.name}.replace(value);
+                                  }
+                              }}
+                        }}
+                  }
+              }
+
+              impl $name {
+                  pub fn empty() -> Self {
+                      Self { ${for field in d.fields { ${field.name}: None, }} }
+                  }
+              }
+          }}
+    } reads {
+        ${for attr in d.attrs(#[$key:ident])
+          let help = match attr.key {
+              (opt_skip_serializing_none) => { note(${attr.key}, opt_skip_serializing_none); };
+              (opt_lenient) => { note(${attr.key}, opt_lenient); };
+              (opt_some_priority) => { note(${attr.key}, opt_some_priority); };
+              _ => {};
+          } { $help }}
+        ${for attr in d.attrs(#[$key:ident($($options:tt)*)])
+          let help = match attr.key {
+              (optional_derive) => { note(${attr.key}, optional_derive); };
+              (opt_nested_original) => { note(${attr.key}, opt_nested_original); };
+              (opt_nested_generated) => { note(${attr.key}, opt_nested_generated); };
+              _ => {};
+          } { $help }}
+        ${for attr in d.attrs(#[$key:ident = $value:literal])
+          for key in attr.key.entries((optional_name)) { note(${key.head}, optional_name); }}
+        ${for field in d.fields
+          for attr in field.attrs(#[$key:ident])
+          for key in attr.key.entries((opt_passthrough)) { note(${key.head}, opt_passthrough); }}
+    };
+}

@@ -1,0 +1,83 @@
+macro_rules! BorshDeserializeBounded {
+    derive() ($d:struct_or_enum) => {
+        ${
+          // Inferred trait bounds depend on the use of type parameters.
+          let generics = match d.impl_generics {
+              () => { simple };
+              (<$($l:lifetime),+ $(,)?>) => { simple };
+              (<$(const $n:ident : $ty:ty),+ $(,)?>) => { simple };
+              _ => {};
+          }
+          let [_] = generics.entries((simple))
+          let [] = d.options(borsh, (crate = $path:literal))
+          when none {
+              for opt in d.options(borsh, (init = $method:path))
+              let [] = d.options(borsh, (init_bounded = $method:path))
+          }
+          when none {
+              for f in d.all_fields
+              for opt in f.options(borsh, (deserialize_with = $path:literal))
+              let [] = f.options(borsh, (deserialize_with_bounded = $path:literal))
+          }
+          let kind = match d {
+              ($(#[$($attr:tt)*])* $vis:vis enum $name:ident $($rest:tt)*) => { enum_item };
+              _ => { struct_item };
+          }
+          when none {
+              let [_] = kind.entries((struct_item))
+              for opt in d.options(borsh, (use_discriminant = $value:literal))
+          }
+          when none {
+              let [_] = kind.entries((enum_item))
+              when none {
+                  for attr in d.attrs(#[borsh($($args:tt)*)])
+                  for opt in attr.args.entries((use_discriminant = true), (use_discriminant = false))
+              }
+              for v in d.variants
+              let explicit = match v.discriminant {
+                  (= $value:expr) => { yes };
+                  _ => {};
+              }
+              let [_] = explicit.entries((yes))
+          }
+          {
+              impl ${d.impl_generics} borsh::de::BorshDeserializeBounded
+                  for ${d.name}${d.type_generics} ${d.where_clause}
+              {
+                  fn deserialize_bounded_alloc<__R: borsh::io::Read>(
+                      reader: &mut __R, budget: &mut borsh::de::Budget,
+                  ) -> ::core::result::Result<Self, borsh::io::Error> { unimplemented!() }
+              }
+          }}
+    } reads {
+        ${for attr in d.attrs(#[borsh($($args:tt)*)]) {
+            ${for opt in attr.args.entries((crate = $path:literal)) {
+                path_in_string(${opt.path}, module);
+                note(${opt.head}, crate_path);
+            }}
+            ${for opt in attr.args.entries((use_discriminant = true), (use_discriminant = false)) {
+                note(${opt.head}, use_discriminant);
+            }}
+        }}
+        ${for attr in d.attrs(#[borsh($($args:tt)*)])
+          for opt in attr.args.entries((init_bounded = $method:ident)) {
+              expr(${d.name}::${opt.method});
+              note(${opt.head}, init_bounded);
+          }}
+        ${for f in d.all_fields
+          for attr in f.attrs(#[borsh($($args:tt)*)])
+          for opt in attr.args.entries((skip)) { note(${opt.head}, skip); }}
+        ${for f in d.all_fields
+          for attr in f.attrs(#[borsh($($args:tt)*)])
+          for opt in attr.args.entries((deserialize_with_bounded = $path:literal)) {
+              path_in_string(${opt.path}, value);
+              note(${opt.head}, deserialize_with_bounded);
+          }}
+        ${for field in d.all_fields
+          for attr in field.attrs(#[borsh($($args:tt)*)])
+          for bounds in attr.args.entries((bound($($args:tt)*)))
+          for opt in bounds.args.entries((deserialize_bounded = $predicates:literal)) {
+              note(${opt.head}, bounded_bound);
+          }}
+    };
+}

@@ -1,0 +1,83 @@
+macro_rules! mock {
+    attr($($args:tt)*) ($f:fn_item) => {
+        ${
+          let header = match f {
+              ($(#[$attrs:meta])* $vis:vis async fn $name:ident ($($params:tt)*) -> $out:ty $body:block) => {
+                  (async) (-> $out) ($body)
+              };
+              ($(#[$attrs:meta])* $vis:vis async fn $name:ident ($($params:tt)*) $body:block) => {
+                  (async) () ($body)
+              };
+              ($(#[$attrs:meta])* $vis:vis fn $name:ident ($($params:tt)*) -> $out:ty $body:block) => {
+                  () (-> $out) ($body)
+              };
+              ($(#[$attrs:meta])* $vis:vis fn $name:ident ($($params:tt)*) $body:block) => {
+                  () () ($body)
+              };
+              _ => {};
+          }
+          let [sig] = header.entries((($($qualifier:tt)*) ($($ret:tt)*) ($body:block)))
+          let options = match f.name {
+              _ => {
+                  ${for opt in args.entries((full_path = $path:literal), (port = $port:literal), (verify = $verify:literal), ($relative:literal))
+                    let named = match opt.head {
+                        (full_path) => { full_path = ${opt.path}, };
+                        (port) => { port = ${opt.port}, };
+                        (verify) => { verify = ${opt.verify}, };
+                        _ => {};
+                    }
+                    { ${named} }}
+              };
+          }
+          let relative = match f.name {
+              _ => {
+                  ${for opt in args.entries((full_path = $path:literal), (port = $port:literal), (verify = $verify:literal), ($relative:literal))
+                    let path = match opt.head {
+                        ($part:literal) => { $part, };
+                        _ => {};
+                    }
+                    { ${path} }}
+              };
+          }
+          let path = match options.entry(path, (full_path = $path:literal)) {
+              ($path:literal) => { $path };
+              _ => {
+                  ${when any { for opt in relative.entries(($path:literal)) } {
+                      vec![${for opt in relative.entries(($path:literal)) { concat!("tests/stubs/", ${opt.path}), }}]
+                  }}
+                  ${when none { for opt in relative.entries(($path:literal)) } { "tests/stubs" }}
+              };
+          }
+          let port = match options.entry(value, (port = $value:literal)) {
+              ($n:literal) => { Some($n) };
+              _ => { None };
+          }
+          let verify = match options.entry(value, (verify = $value:literal)) {
+              (true) => { true };
+              _ => { false };
+          }
+          let config = match f.name {
+              _ => { stubr::Config { port: ${port}, verify: ${verify}, ..Default::default() } };
+          }
+          let server = match sig.qualifier {
+              (async) => { stubr::Stubr::start_with(${path}, ${config}).await };
+              _ => { stubr::Stubr::start_blocking_with(${path}, ${config}) };
+          }
+          {
+              ${f.outer_attrs}
+              ${f.vis} ${sig.qualifier} fn ${f.name}() ${sig.ret} {
+                  let stubr = ${server};
+                  ${sig.body}
+              }
+          }}
+    } reads {
+        ${for opt in args.entries((full_path = $path:literal), (port = $port:literal), (verify = $verify:literal), ($relative:literal))
+          let help = match opt.head {
+              (full_path) => { note(${opt.head}, full_path); };
+              (port) => { note(${opt.head}, port); };
+              (verify) => { note(${opt.head}, verify); };
+              _ => {};
+          }
+          { ${help} }}
+    };
+}

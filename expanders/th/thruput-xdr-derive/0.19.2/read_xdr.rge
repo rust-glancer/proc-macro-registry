@@ -1,0 +1,133 @@
+macro_rules! ReadXDR {
+    derive() ($d:struct_or_enum) => {
+        ${
+          let [] = d.options(xdr, (crate = $path:literal))
+          let [] = d.options(xdrs, (crate = $path:literal))
+          let shape = match d {
+              ($(#[$attr:meta])* $vis:vis enum $name:ident $($rest:tt)*) => { enum_item };
+              _ => { struct_item };
+          }
+          when none {
+              let [_] = shape.entries((enum_item))
+              let [] = d.attrs(#[repr(i32)])
+          }
+          when none {
+              let [_] = shape.entries((enum_item))
+              let tags = match d.name {
+                  _ => {
+                      ${for v in d.variants {
+                          ${let [] = v.options(xdr, (default_variant))
+                            let [] = v.options(xdrs, (default_variant)) { ordinary, }}
+                          ${when any { for opt in v.options(xdr, (default_variant)) } { fallback, }}
+                          ${when any { for opt in v.options(xdrs, (default_variant)) } { fallback, }}
+                      }}
+                  };
+              }
+              let ordered = match tags {
+                  ($(ordinary,)* $(fallback,)?) => { valid };
+                  _ => {};
+              }
+              let [] = ordered.entries((valid))
+          }
+          when none {
+              let [_] = shape.entries((enum_item))
+              for v in d.variants
+              let [] = v.fields
+              when any { for opt in v.options(xdr, (default_variant)) }
+          }
+          when none {
+              let [_] = shape.entries((enum_item))
+              for v in d.variants
+              let [] = v.fields
+              when any { for opt in v.options(xdrs, (default_variant)) }
+          }
+          when none {
+              let [_] = shape.entries((enum_item))
+              when any {
+                  for v in d.variants
+                  let [] = v.options(xdr, (default_variant))
+                  let [] = v.options(xdrs, (default_variant))
+                  let explicit = match v.discriminant { () => {}; _ => { written }; }
+                  let [_] = explicit.entries((written))
+              }
+              when any {
+                  for v in d.variants
+                  let [] = v.options(xdr, (default_variant))
+                  let [] = v.options(xdrs, (default_variant))
+                  let empty = match v.discriminant { () => { absent }; _ => {}; }
+                  let [_] = empty.entries((absent))
+              }
+          }
+          let [] = d.options(xdr, bound, (read = $bounds:literal))
+          let [] = d.options(xdrs, bound, (read = $bounds:literal))
+          let lifetimes = match d.impl_generics {
+              () => { <'_r> };
+              (<$lt:lifetime>) => { <$lt, '_r: $lt> };
+              (<$param:ident>) => { <'_r, $param> };
+              (<const $param:ident : $ty:ty>) => { <'_r, const $param: $ty> };
+              _ => {};
+          }
+          let supported = match lifetimes {
+              () => {};
+              _ => { yes };
+          }
+          let [_] = supported.entries((yes))
+          {
+              impl $lifetimes ::xdrs::ReadXDR<'_r> for ${d.name}${d.type_generics} ${d.where_clause} {
+                  fn read_xdr<__R: ::xdrs::Reader<'_r>>(r: &mut __R) -> ::xdrs::ReadResult<Self> {
+                      unimplemented!()
+                  }
+
+                  ${
+                      let [_] = shape.entries((struct_item))
+                      when any { for field in d.fields }
+                      let [] = d.options(repr, (packed))
+                      let [] = d.options(repr, (packed($value:literal)))
+                      let [] = d.options(xdr, (from_type = $type:literal))
+                      let [] = d.options(xdr, (via = $type:literal))
+                      let [] = d.options(xdrs, (from_type = $type:literal))
+                      let [] = d.options(xdrs, (via = $type:literal))
+                      {
+                          fn read_xdr_in_place<'__xdrs_s, __R: ::xdrs::Reader<'_r>>(
+                              r: &mut __R, slot: ::xdrs::Slot<'__xdrs_s, Self>,
+                          ) -> ::xdrs::ReadResult<::xdrs::Init<'__xdrs_s, Self>> {
+                              unimplemented!()
+                          }
+                      }}
+              }
+          }}
+    } reads {
+        ${for attr in d.attrs(#[$helper:ident($($args:tt)*)])
+          let active = match attr.helper { (xdr) => { yes }; (xdrs) => { yes }; _ => {}; }
+          let [_] = active.entries((yes))
+          {
+              ${for opt in attr.args.entries((crate = $value:literal)) { path_in_string(${opt.value}, module); note(${opt.head}, crate_path); }}
+              ${for opt in attr.args.entries((discriminant = $value:literal)) { path_in_string(${opt.value}, type); note(${opt.head}, discriminant); }}
+              ${for opt in attr.args.entries((bound($($predicates:tt)*))) { note(${opt.head}, bound); }}
+              ${for opt in attr.args.entries((from_type = $value:literal)) { path_in_string(${opt.value}, type); note(${opt.head}, from_type); }}
+              ${for opt in attr.args.entries((via = $value:literal)) { path_in_string(${opt.value}, type); note(${opt.head}, via); }}
+          }}
+        ${for field in d.all_fields
+          for attr in field.attrs(#[$helper:ident($($args:tt)*)])
+          let active = match attr.helper { (xdr) => { yes }; (xdrs) => { yes }; _ => {}; }
+          let [_] = active.entries((yes))
+          {
+              ${for opt in attr.args.entries((from_type = $value:literal)) { path_in_string(${opt.value}, type); note(${opt.head}, from_type); }}
+              ${for opt in attr.args.entries((via = $value:literal)) { path_in_string(${opt.value}, type); note(${opt.head}, via); }}
+          }}
+        ${
+          let shape = match d {
+              ($(#[$attr:meta])* $vis:vis enum $name:ident $($rest:tt)*) => { enum_item };
+              _ => {};
+          }
+          let [_] = shape.entries((enum_item))
+          for variant in d.variants
+          for attr in variant.attrs(#[$helper:ident($($args:tt)*)])
+          let active = match attr.helper { (xdr) => { yes }; (xdrs) => { yes }; _ => {}; }
+          let [_] = active.entries((yes))
+          {
+              ${for opt in attr.args.entries((default_variant)) { note(${opt.head}, default_variant); }}
+              ${for opt in attr.args.entries((name = $name:literal)) { note(${opt.head}, name); }}
+          }}
+    };
+}

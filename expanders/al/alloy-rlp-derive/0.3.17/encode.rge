@@ -1,0 +1,58 @@
+macro_rules! RlpEncodable {
+    derive() ($d:enum_item) => {};
+
+    derive() ($d:struct_or_enum) => {
+        ${
+          let optional = match d.name {
+              _ => {
+                  ${for f in d.fields when none { for a in f.attrs(#[rlp($($args:tt)*)]) for opt in a.args.entries((skip), (skip $($tail:tt)*)) }
+                    let ty = match f.ty { (Option<$inner:ty>) => { optional, }; _ => {}; }
+                    { ${ty} }}
+              };
+          }
+          let owner = match d.name {
+              _ => { ${for a in d.attrs(#[rlp($($args:tt)*)]) for opt in a.args.entries((trailing), (trailing($($opts:tt)*))) { trailing, }} };
+          }
+          let valid = match optional {
+              () => { yes };
+              _ => { ${when any { for opt in owner.entries((trailing)) } { yes }} };
+          }
+          let [_] = valid.entries((yes))
+          let params = match d.impl_generics {
+              () => { () };
+              (<$a:ident $(: $ra:path)? $(,)?>) => { ($a,) };
+              (<$a:ident $(: $ra:path)?, $b:ident $(: $rb:path)? $(,)?>) => { ($a, $b,) };
+              (<$($l:lifetime),+ $(,)?>) => { () };
+              (<$(const $n:ident : $t:ty),+ $(,)?>) => { () };
+              _ => {};
+          }
+          let [shape] = params.entries((($($tokens:tt)*)))
+          let written = match d.where_clause {
+              (where $($preds:tt)*) => { $preds };
+              _ => {};
+          }
+          let where_clause = match shape.tokens {
+              () => { ${d.where_clause} };
+              _ => { where ${for t in shape.tokens.entries(($name:ident)) { ${t.name}: ::alloy_rlp::Encodable, }} ${written} };
+          }
+          {
+            impl ${d.impl_generics} ::alloy_rlp::Encodable for ${d.name}${d.type_generics} ${where_clause} {
+                fn length(&self) -> usize { unimplemented!() }
+                fn encode(&self, out: &mut dyn ::alloy_rlp::BufMut) { unimplemented!() }
+            }
+            impl ${d.impl_generics} ${d.name}${d.type_generics} ${where_clause} {
+                fn _alloy_rlp_payload_length(&self) -> usize { unimplemented!() }
+            }
+          }}
+    } reads {
+        ${for a in d.attrs(#[rlp($($args:tt)*)]) for opt in a.args.entries((trailing), (trailing($($options:tt)*))) {
+            note(${opt.head}, trailing);
+        }}
+        ${for opt in d.options(rlp, (trailing($($options:tt)*))) {
+            ${for flag in opt.options.entries((no_gaps)) { note(${flag.head}, no_gaps); }}
+        }}
+        ${for f in d.fields for a in f.attrs(#[rlp($($args:tt)*)]) for opt in a.args.entries((skip)) {
+            note(${opt.head}, skip);
+        }}
+    };
+}

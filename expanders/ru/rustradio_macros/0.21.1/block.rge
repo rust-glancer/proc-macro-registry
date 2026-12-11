@@ -1,0 +1,203 @@
+macro_rules! Block {
+    derive() ($d:named_struct) => {
+        ${let options = match d.name {
+            _ => {
+                ${for attr in d.attrs(#[rustradio($($args:tt)*)])
+                  for flag in attr.args.entries((new), (crate), (custom_name), (noeof), (sync), (sync_tag), (sync_nocopy_tag), (bound = $value:literal))
+                  let marker = match flag.head {
+                      (crate) => { internal };
+                      _ => { ${flag.head} };
+                  } { ${marker}, }}
+            };
+        }
+        let runtime = match d.name {
+            _ => {
+                ${let [] = options.entries((internal)) { rustradio }}
+                ${when any { for flag in options.entries((internal)) } { crate }}
+            };
+        }
+        let fields = match d.name {
+            _ => {
+                ${for field in d.fields
+                  let stream = match field.ty.last_segment {
+                      (WriteStream<$t:ty>) => { copying };
+                      _ => { other };
+                  } {
+                    (${field.name} {${field.ty}} {${stream}} {
+                        ${for attr in field.attrs(#[rustradio($($args:tt)*)])
+                          for option in attr.args.entries((in), (out), (default), (into), (sample_rate = $value:literal))
+                          let marker = match option.head {
+                              (in) => { input };
+                              (out) => { output };
+                              _ => { ${option.head} };
+                          } { ${marker}, }}
+                    }),
+                }}
+            };
+        }
+        let sync = match d.name {
+            _ => {
+                ${for flag in options.entries((sync), (sync_tag), (sync_nocopy_tag)) { ${flag.head}, }}
+            };
+        }
+        let inputs = match d.name {
+            _ => {
+                ${for field in fields.entries((($name:ident {$ty:ty} {$stream:ident} {$($flags:tt)*})))
+                  when any { for flag in field.flags.entries((input)) } { input, }}
+            };
+        }
+        let outputs = match d.name {
+            _ => {
+                ${for field in fields.entries((($name:ident {$ty:ty} {$stream:ident} {$($flags:tt)*})))
+                  when any { for flag in field.flags.entries((output)) } { output, }}
+            };
+        }
+        let valid = match d.name {
+            _ => {
+                ${let [] = sync.entries((sync), (sync_tag), (sync_nocopy_tag)) { yes }}
+                ${let [_] = sync.entries((sync), (sync_tag), (sync_nocopy_tag))
+                  when any { for input in inputs.entries((input)) for output in outputs.entries((output)) }
+                  { yes }}
+            };
+        }
+        let [_] = valid.entries((yes))
+        {
+            impl ${d.impl_generics} ${runtime}::block::BlockName for ${d.name}${d.type_generics}
+                ${d.where_clause}
+            {
+                fn block_name(&self) -> &str {
+                    ${let [] = options.entries((custom_name)) { stringify!(${d.name}) }}
+                    ${when any { for flag in options.entries((custom_name)) } { self.custom_name() }}
+                }
+            }
+
+            ${let [] = options.entries((noeof)) {
+                impl ${d.impl_generics} ${runtime}::block::BlockEOF for ${d.name}${d.type_generics}
+                    ${d.where_clause}
+                {
+                    fn eof(&mut self) -> bool {
+                        ${let [] = inputs.entries((input)) { false }}
+                        ${for field in fields.entries((($name:ident {$ty:ty} {$stream:ident} {$($flags:tt)*})))
+                          when any { for flag in field.flags.entries((input)) }
+                          sep(&&) { self.${field.name}.eof() }}
+                    }
+                }
+            }}
+
+            ${let [_] = sync.entries((sync), (sync_tag), (sync_nocopy_tag))
+              let [] = options.entries((bound)) {
+                impl ${d.impl_generics} ${runtime}::block::Block for ${d.name}${d.type_generics}
+                    ${d.where_clause}
+                {
+                    fn work(&mut self) -> ${runtime}::Result<${runtime}::block::BlockRet<'_>> {
+                        unimplemented!()
+                    }
+                }
+            }}
+
+            ${when any { for output in outputs.entries((output)) }
+              let [] = options.entries((bound)) {
+                impl ${d.impl_generics} ${d.name}${d.type_generics} ${d.where_clause} {
+                    fn init_output_metadata(&self) {
+                        ${for field in fields.entries((($name:ident {$ty:ty} {$stream:ident} {$($flags:tt)*})))
+                          when any { for flag in field.flags.entries((output)) } {
+                            self.${concat(init_, ${field.name}, _metadata)}();
+                        }}
+                    }
+
+                    ${for field in fields.entries((($name:ident {$ty:ty} {$stream:ident} {$($flags:tt)*})))
+                      when any { for flag in field.flags.entries((output)) } {
+                        fn ${concat(init_, ${field.name}, _metadata)}(&self) {
+                            unimplemented!()
+                        }
+                    }}
+
+                    fn with_output_metadata(self) -> Self {
+                        self.init_output_metadata();
+                        self
+                    }
+                }
+            }}
+
+            ${when any { for flag in options.entries((new)) }
+              let [] = options.entries((bound))
+              let result = match d.name {
+                  _ => {
+                      (Self ${for field in fields.entries((($name:ident {$ty:ty} {$stream:ident} {$($flags:tt)*})))
+                        when any { for flag in field.flags.entries((output)) }
+                        let [] = field.flags.entries((default)) {
+                            , <${field.ty} as ${runtime}::stream::StreamReadSide>::ReadSide
+                        }})
+                  };
+              }
+              let fallible = match d.name {
+                  _ => {
+                      ${for field in fields.entries((($name:ident {$ty:ty} {$stream:ident} {$($flags:tt)*})))
+                        when any { for flag in field.flags.entries((output)) }
+                        let [] = field.flags.entries((default))
+                        for marker in field.stream.entries((copying)) { copying, }}
+                  };
+              }
+              {
+                impl ${d.impl_generics} ${d.name}${d.type_generics} ${d.where_clause} {
+                    pub fn new
+                        ${when any { for field in fields.entries((($name:ident {$ty:ty} {$stream:ident} {$($flags:tt)*}))) for flag in field.flags.entries((into)) } {
+                            <${for field in fields.entries((($name:ident {$ty:ty} {$stream:ident} {$($flags:tt)*})))
+                              when any { for flag in field.flags.entries((into)) }
+                              sep(,) { ${concat(Into, ${field.name})}: Into<${field.ty}> }}>
+                        }}
+                        (
+                            ${for field in fields.entries((($name:ident {$ty:ty} {$stream:ident} {$($flags:tt)*})))
+                              when any { for flag in field.flags.entries((input)) }
+                              let [] = field.flags.entries((default)) {
+                                ${field.name}: ${field.ty},
+                            }}
+                            ${for field in fields.entries((($name:ident {$ty:ty} {$stream:ident} {$($flags:tt)*})))
+                              let [] = field.flags.entries((input))
+                              let [] = field.flags.entries((output))
+                              let [] = field.flags.entries((default)) {
+                                ${field.name}:
+                                    ${let [] = field.flags.entries((into)) { ${field.ty} }}
+                                    ${when any { for flag in field.flags.entries((into)) } {
+                                        ${concat(Into, ${field.name})}
+                                    }},
+                            }}
+                        )
+                        ->
+                            ${let [] = fallible.entries((copying)) { ${result} }}
+                            ${when any { for output in fallible.entries((copying)) } {
+                                ${runtime}::Result<${result}>
+                            }}
+                    {
+                        unimplemented!()
+                    }
+                }
+            }}
+        }}
+    } reads {
+        ${for attr in d.attrs(#[rustradio($($args:tt)*)])
+          for option in attr.args.entries((new), (crate), (custom_name), (noeof), (sync), (sync_tag), (sync_nocopy_tag), (bound = $value:literal))
+          let description = match option.head {
+              (new) => { note(${option.head}, new); };
+              (crate) => { note(${option.head}, internal); };
+              (custom_name) => { note(${option.head}, custom_name); };
+              (noeof) => { note(${option.head}, noeof); };
+              (sync) => { note(${option.head}, sync); };
+              (sync_tag) => { note(${option.head}, sync_tag); };
+              (sync_nocopy_tag) => { note(${option.head}, sync_nocopy_tag); };
+              (bound) => { note(${option.head}, bound); };
+              _ => {};
+          } { $description }}
+        ${for field in d.fields for attr in field.attrs(#[rustradio($($args:tt)*)])
+          for option in attr.args.entries((in), (out), (default), (into), (sample_rate = $value:literal))
+          let description = match option.head {
+              (in) => { note(${option.head}, input); };
+              (out) => { note(${option.head}, output); };
+              (default) => { note(${option.head}, default); };
+              (into) => { note(${option.head}, into); };
+              (sample_rate) => { note(${option.head}, sample_rate); };
+              _ => {};
+          } { $description }}
+    };
+    derive() ($d:struct_or_enum) => {};
+}

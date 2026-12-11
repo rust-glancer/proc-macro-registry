@@ -1,0 +1,127 @@
+macro_rules! Io {
+    derive() ($s:named_struct) => {
+        ${let [option] = s.attrs(#[endian($name:ident)])
+          let default_order = match option.name {
+              (le) => { LittleEndian };
+              (little) => { LittleEndian };
+              (be) => { BigEndian };
+              (big) => { BigEndian };
+              (ne) => { NativeEndian };
+              (native) => { NativeEndian };
+              (_) => { NativeEndian };
+              _ => {};
+          }
+          let [_] = default_order.entries(($order:ident))
+          let fields = match s.name {
+              _ => {
+                  ${for field in s.fields
+                    let order = match field.name {
+                        _ => {
+                            ${let [] = field.attrs(endian) { $default_order }}
+                            ${let [option] = field.attrs(#[endian($name:ident)])
+                              let override_order = match option.name {
+                                  (le) => { LittleEndian };
+                                  (little) => { LittleEndian };
+                                  (be) => { BigEndian };
+                                  (big) => { BigEndian };
+                                  (ne) => { NativeEndian };
+                                  (native) => { NativeEndian };
+                                  (_) => { NativeEndian };
+                                  _ => {};
+                              }
+                              { $override_order }}
+                        };
+                    }
+                    let [_] = order.entries(($value:ident))
+                    { (${field.name} (${field.ty}) ($order)), }}
+              };
+          }
+          {
+              #[automatically_derived]
+              impl ${s.impl_generics} ::endiannezz::Io for ${s.name}${s.type_generics} ${s.where_clause} {
+                  fn write<W: ::std::io::Write>(&self, mut w: W) -> ::std::io::Result<()> {
+                      use ::endiannezz::{Endian, internal::{HackedIo, HackedPrimitive}};
+                      ${for field in fields.entries((($name:ident ($ty:ty) ($order:ident)))) {
+                          self.${field.name}.write_hacked::<::endiannezz::${field.order}, _>(&mut w)?;
+                      }}
+                      Ok(())
+                  }
+
+                  fn read<R: ::std::io::Read>(mut r: R) -> ::std::io::Result<Self> {
+                      use ::endiannezz::{Endian, internal::{HackedIo, HackedPrimitive}};
+                      Ok(Self {
+                          ${for field in fields.entries((($name:ident ($ty:ty) ($order:ident)))) {
+                              ${field.name}: <${field.ty}>::read_hacked::<::endiannezz::${field.order}, _>(&mut r)?,
+                          }}
+                      })
+                  }
+              }
+          }}
+    } reads {
+        ${for option in s.attrs(#[endian($value:ident)]) { note(${option.value}, endian); }}
+        ${for field in s.fields for option in field.attrs(#[endian($value:ident)]) {
+            note(${option.value}, endian);
+        }}
+    };
+
+    derive() ($item:enum_item) => {
+        ${let [option] = item.attrs(#[endian($name:ident)])
+          let order = match option.name {
+              (le) => { LittleEndian };
+              (little) => { LittleEndian };
+              (be) => { BigEndian };
+              (big) => { BigEndian };
+              (ne) => { NativeEndian };
+              (native) => { NativeEndian };
+              _ => {};
+          }
+          let [_] = order.entries(($order:ident))
+          let [repr] = item.attrs(#[repr($ty:ident)])
+          let integral = match repr.ty {
+              (u8) => { yes };
+              (u16) => { yes };
+              (u32) => { yes };
+              (u64) => { yes };
+              (u128) => { yes };
+              (usize) => { yes };
+              (i8) => { yes };
+              (i16) => { yes };
+              (i32) => { yes };
+              (i64) => { yes };
+              (i128) => { yes };
+              (isize) => { yes };
+              _ => {};
+          }
+          let [_] = integral.entries((yes))
+          when any { for variant in item.variants }
+          when none {
+              for variant in item.variants
+              let shape = match variant {
+                  ($(#[$attr:meta])* $name:ident = $value:literal) => { unit };
+                  _ => {};
+              }
+              let [] = shape.entries((unit))
+          } {
+            #[automatically_derived]
+            impl ${item.impl_generics} ::endiannezz::Io for ${item.name}${item.type_generics} ${item.where_clause} {
+                fn write<W: ::std::io::Write>(&self, mut w: W) -> ::std::io::Result<()> {
+                    use ::endiannezz::Endian;
+                    ::endiannezz::$order::write::<${repr.ty}, _>(*self as ${repr.ty}, &mut w)
+                }
+
+                fn read<R: ::std::io::Read>(mut r: R) -> ::std::io::Result<Self> {
+                    use ::endiannezz::Endian;
+                    Ok(match ::endiannezz::$order::read::<${repr.ty}, _>(&mut r)? {
+                        ${for variant in item.variants
+                          let [value] = variant.discriminant.entries((= $literal:literal)) {
+                            ${value.literal} => Self::${variant.name},
+                        }}
+                        _ => return Err(::std::io::Error::from(::std::io::ErrorKind::InvalidData)),
+                    })
+                }
+            }
+        }}
+    } reads {
+        ${for option in item.attrs(#[endian($value:ident)]) { note(${option.value}, endian); }}
+    };
+}

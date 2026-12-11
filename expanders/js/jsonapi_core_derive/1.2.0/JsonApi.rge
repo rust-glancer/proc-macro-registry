@@ -1,0 +1,77 @@
+macro_rules! JsonApi {
+    derive() ($item:named_struct) => {
+        ${let shape = match item.impl_generics { () => { supported }; _ => {}; }
+          let [_] = shape.entries((supported))
+          let [resource] = item.attrs(#[jsonapi(type = $name:literal)]) {
+            impl ::jsonapi_core::ResourceType for ${item.name} {
+                const TYPE: &'static str = ${resource.name};
+            }
+
+            ${for id in item.fields
+              let [_] = id.options(jsonapi, (id))
+              when none { for field in item.fields let [_] = field.options(jsonapi, (relationship)) }
+              let [] = item.attrs(#[jsonapi(case = $name:literal)]) {
+                impl ::jsonapi_core::ResourceObject for ${item.name} {
+                    fn resource_type(&self) -> &str { ${resource.name} }
+
+                    fn resource_id(&self) -> Option<&str> {
+                        ${let read = match id.ty.last_segment {
+                              (Option<$inner:ty>) => { self.${id.name}.as_deref() };
+                              _ => { Some(self.${id.name}.as_str()) };
+                          } {
+                            ${read}
+                        }}
+                    }
+
+                    fn field_names() -> &'static [&'static str] {
+                        &[${for field in item.fields
+                          let [] = field.options(jsonapi, (id))
+                          let [] = field.options(jsonapi, (lid))
+                          let [] = field.options(jsonapi, (links))
+                          let [] = field.options(jsonapi, (meta))
+                          let [] = field.options(jsonapi, (skip)) {
+                            ${let [rename] = field.options(jsonapi, (rename = $name:literal)) { ${rename.name}, }}
+                            ${let [] = field.options(jsonapi, (rename = $name:literal)) { stringify!(${field.name}), }}
+                        }}]
+                    }
+
+                    fn type_info() -> ::jsonapi_core::TypeInfo {
+                        ::jsonapi_core::TypeInfo::new(${resource.name}, Self::field_names(), &[])
+                    }
+
+                    fn resource_lid(&self) -> Option<&str> {
+                        ${for lid in item.fields let [_] = lid.options(jsonapi, (lid)) { self.${lid.name}.as_deref() }}
+                        ${when none { for lid in item.fields let [_] = lid.options(jsonapi, (lid)) } { None }}
+                    }
+                }
+
+                impl ::jsonapi_core::__private::serde::Serialize for ${item.name} {
+                    fn serialize<S>(&self, _: S) -> Result<S::Ok, S::Error>
+                    where S: ::jsonapi_core::__private::serde::Serializer
+                    {
+                        ::core::unimplemented!()
+                    }
+                }
+
+                impl<'de> ::jsonapi_core::__private::serde::Deserialize<'de> for ${item.name} {
+                    fn deserialize<D>(_: D) -> Result<Self, D::Error>
+                    where D: ::jsonapi_core::__private::serde::Deserializer<'de>
+                    {
+                        ::core::unimplemented!()
+                    }
+                }
+
+                ${for field in item.fields let [_] = field.options(jsonapi, (links)) {
+                    impl ::jsonapi_core::HasLinks for ${item.name} {
+                        fn links(&self) -> Option<&::jsonapi_core::Links> { self.${field.name}.as_ref() }
+                    }
+                }}
+                ${for field in item.fields let [_] = field.options(jsonapi, (meta)) {
+                    impl ::jsonapi_core::HasMeta for ${item.name} {
+                        fn meta(&self) -> Option<&::jsonapi_core::Meta> { self.${field.name}.as_ref() }
+                    }
+                }}
+            }}
+        }}
+    };
+}

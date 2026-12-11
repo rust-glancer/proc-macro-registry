@@ -1,0 +1,67 @@
+macro_rules! Deserialize {
+    derive() ($d:enum_item) => {
+        ${let [] = d.impl_generics.entries(($($params:tt)+))
+        {
+            impl<'de> ::serde::Deserialize<'de> for ${d.name} {
+                fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+                where D: ::serde::Deserializer<'de>,
+                {
+                    let name = <String as ::serde::Deserialize>::deserialize(deserializer)?;
+                    Self::from_str_name(&name).ok_or(::serde::de::Error::unknown_variant(&name, &[]))
+                }
+            }
+        }}
+    };
+
+    derive() ($d:named_struct) => {
+        ${let [] = d.impl_generics.entries(($($params:tt)+))
+        when none {
+            for field in d.fields
+            let [] = field.options(prost, (tag = $tag:literal))
+        }
+        {
+            impl<'de> ::serde::Deserialize<'de> for ${d.name} {
+                fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+                where D: ::serde::Deserializer<'de>,
+                {
+                    struct Visitor;
+
+                    impl<'de> ::serde::de::Visitor<'de> for Visitor {
+                        type Value = ${d.name};
+
+                        fn expecting(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+                            formatter.write_str(stringify!(${d.name}))
+                        }
+
+                        fn visit_map<A>(self, map: A) -> Result<Self::Value, A::Error>
+                        where A: ::serde::de::MapAccess<'de>,
+                        { unimplemented!() }
+                    }
+
+                    const FIELDS: &'static [&'static str] = &[
+                        ${for field in d.fields { stringify!(${field.name}), }}
+                    ];
+                    deserializer.deserialize_struct(stringify!(${d.name}), FIELDS, Visitor)
+                }
+            }
+        }}
+    } reads {
+        ${for attr in d.attrs(#[prost_serde_derive($($args:tt)*)])
+          for opt in attr.args.entries((ignore_unknown_fields), (use_default_for_missing_fields), (omit_type_errors))
+          let effect = match opt.head {
+              (ignore_unknown_fields) => { note(${opt.head}, unknown); };
+              (use_default_for_missing_fields) => { note(${opt.head}, default); };
+              (omit_type_errors) => { note(${opt.head}, omit_errors); };
+              _ => {};
+          }
+          { ${effect} }}
+        ${for field in d.fields for attr in field.attrs(#[prost($($args:tt)*)]) {
+            ${for opt in attr.args.entries((enumeration = $path:literal)) {
+                note(${opt.head}, enumeration);
+                path_in_string(${opt.path}, type);
+            }}
+            ${for opt in attr.args.entries((bytes = $kind:literal)) { note(${opt.head}, bytes); }}
+        }}
+    };
+    derive() ($d:struct_or_enum) => {};
+}

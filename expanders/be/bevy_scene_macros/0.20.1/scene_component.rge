@@ -1,0 +1,75 @@
+macro_rules! SceneComponent {
+    derive() ($d:struct_or_enum) => {
+        ${let generics = match d.impl_generics {
+              () => { supported };
+              _ => {};
+          }
+          let [_] = generics.entries((supported))
+          let [] = d.attrs(component)
+          let [] = d.attrs(require)
+          let [] = d.attrs(relationship)
+          let [] = d.attrs(relationship_target)
+          let supported = match d.name {
+              _ => {
+                  ${let [] = d.attrs(scene) { supported }}
+                  ${let [_] = d.attrs(scene)
+                    let [_] = d.attrs(#[scene($function:ident($props:path))])
+                    { supported }}
+                  ${let [_] = d.attrs(scene)
+                    let [_] = d.attrs(#[scene($asset:literal)])
+                    { supported }}
+              };
+          }
+          let [_] = supported.entries((supported))
+          let props = match d.name {
+              _ => {
+                  ${let [] = d.attrs(scene) { () }}
+                  ${for attr in d.attrs(#[scene($function:ident($props:path))]) { ${attr.props} }}
+                  ${for attr in d.attrs(#[scene($asset:literal)]) { () }}
+              };
+          }
+          let call = match d.name {
+              _ => {
+                  ${let [] = d.attrs(scene) { Self::scene() }}
+                  ${for attr in d.attrs(#[scene($function:ident($props:path))]) { ${attr.function}(props) }}
+                  ${for attr in d.attrs(#[scene($asset:literal)]) { bevy_scene::CachedSceneAsset::from(${attr.asset}) }}
+              };
+          }
+          when none { for field in d.all_fields for attr in field.attrs(entities) }
+          {
+              impl bevy_ecs::component::Component for ${d.name} ${d.where_clause} {
+                  const STORAGE_TYPE: bevy_ecs::component::StorageType =
+                      bevy_ecs::component::StorageType::Table;
+                  type Mutability = bevy_ecs::component::Mutable;
+
+                  fn register_required_components(
+                      _component_id: bevy_ecs::component::ComponentId,
+                      required_components: &mut bevy_ecs::component::RequiredComponentsRegistrator,
+                  ) {
+                      required_components.register_required(|| bevy_scene::SceneComponentInfo::new::<Self>(false));
+                  }
+              }
+
+              impl bevy_scene::SceneComponent for ${d.name} ${d.where_clause} {
+                  type Props = ${props};
+
+                  fn scene(props: Self::Props) -> impl bevy_scene::Scene {
+                      (
+                          ${call},
+                          <bevy_scene::InitTemplate<<Self as bevy_ecs::template::FromTemplate>::Template>
+                              as ::core::default::Default>::default(),
+                          bevy_scene::template_value(bevy_scene::SceneComponentInfo::new::<Self>(true)),
+                      )
+                  }
+              }
+          }}
+    } reads {
+        ${for attr in d.attrs(#[scene($function:ident($props:path))]) {
+            expr(${attr.function});
+            ty(${attr.props});
+        }}
+        ${for attr in d.attrs(#[scene($asset:literal)]) {
+            note(${attr.asset}, scene_asset);
+        }}
+    };
+}

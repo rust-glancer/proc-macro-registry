@@ -1,0 +1,87 @@
+macro_rules! bitfield {
+    attr($base:ident $(, $($options:tt)*)?) ($d:named_struct) => {
+        ${let output = match d.name {
+              _ => {
+                  ${let concrete = match d.type_generics { () => { ok }; _ => {}; }
+                    let [_] = concrete.entries((ok))
+                    let internal = match base {
+                        (u1) => { u8 }; (u2) => { u8 }; (u3) => { u8 }; (u4) => { u8 };
+                        (u5) => { u8 }; (u6) => { u8 }; (u7) => { u8 }; (u24) => { u32 };
+                        (u8) => { u8 }; (u16) => { u16 }; (u32) => { u32 }; (u64) => { u64 }; (u128) => { u128 };
+                        _ => {};
+                    }
+                    let [_] = internal.entries(($int:ident))
+                    {
+                        #[derive(Copy, Clone)]
+                        #[repr(C)]
+                        ${d.outer_attrs}
+                        ${d.vis} struct ${d.name} { raw_value: $internal }
+
+                        impl ${d.name} {
+                            pub const ZERO: Self = Self::new_with_raw_value(unimplemented!());
+                            pub const fn raw_value(&self) -> $base { unimplemented!() }
+                            pub const fn new_with_raw_value(value: $base) -> Self { unimplemented!() }
+
+                            ${when any { for opt in options.entries((default = $value:expr)) } {
+                                pub const DEFAULT: Self = unimplemented!();
+                                pub const fn new() -> Self { unimplemented!() }
+                            }}
+
+                            ${for f in d.fields
+                              let [layout] = f.attrs(#[$key:ident($($spec:tt)*)])
+                              let [_] = layout.key.entries((bit), (bits))
+                              let ty = match f.ty { ([$inner:ty; $length:literal]) => { $inner }; _ => { ${f.ty} }; }
+                              let index = match f.ty { ([$inner:ty; $length:literal]) => { , index: usize }; _ => {}; }
+                              let optional = match ty {
+                                  (Option<$inner:ty>) => { some };
+                                  (core::option::Option<$inner:ty>) => { some };
+                                  (std::option::Option<$inner:ty>) => { some };
+                                  _ => {};
+                              }
+                              let [] = optional.entries((some))
+                              let permission = match layout.spec {
+                                  ($range:expr, $access:ident $($rest:tt)*) => { $access };
+                                  _ => {};
+                              }
+                              {
+                                  ${when any { for access in permission.entries((r), (rw)) } {
+                                      pub const fn ${f.name}(&self $index) -> $ty { unimplemented!() }
+                                  }}
+                                  ${when any { for access in permission.entries((w), (rw)) } {
+                                      pub const fn ${concat(with_, ${f.name})}(&self $index, value: $ty) -> Self { unimplemented!() }
+                                      pub fn ${concat(set_, ${f.name})}(&mut self $index, value: $ty) { unimplemented!() }
+                                  }}
+                              }}
+                        }
+
+                        ${when any { for opt in options.entries((default = $value:expr)) } {
+                            impl ::core::default::Default for ${d.name} {
+                                fn default() -> Self { unimplemented!() }
+                            }
+                        }}
+                    }}
+              };
+          }
+          let selected = match output { () => { $d }; _ => { $output }; }
+          { $selected }}
+    } reads {
+        ${for opt in options.entries((default = $value:expr)) { note(${opt.head}, default); expr(${opt.value}); }}
+        ${for f in d.fields
+          for attr in f.attrs(#[$key:ident($($spec:tt)*)])
+          for key in attr.key.entries((bit), (bits))
+          let help = match key.head {
+              (bit) => { note(${key.head}, bit); };
+              _ => { note(${key.head}, bits); };
+          } {
+              $help
+              ${for option in attr.spec.entries((r), (w), (rw), (stride = $value:literal), ($range:expr))
+                let access = match option.head {
+                    (r) => { note(${option.head}, read); };
+                    (w) => { note(${option.head}, write); };
+                    (rw) => { note(${option.head}, read_write); };
+                    (stride) => { note(${option.head}, stride); };
+                    _ => {};
+                } { $access }}
+          }}
+    };
+}

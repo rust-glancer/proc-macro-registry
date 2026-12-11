@@ -1,0 +1,137 @@
+macro_rules! ClapConfigFile {
+    derive() ($owner:named_struct) => {
+        ${let supported = match owner.impl_generics {
+            () => { yes };
+            _ => {};
+        }
+        let [_] = supported.entries((yes)) {
+            impl ${owner.name} {
+                pub fn parse_info() -> (Self, Option<::std::path::PathBuf>, Option<&'static str>) {
+                    #[derive(::clap::Parser, ::std::fmt::Debug, ::std::default::Default)]
+                    struct ${concat(__, ${owner.name}, _Cli)} {
+                        #[clap(long = "no-config", default_value_t = false, help = "Do not use a config file")]
+                        __no_config: bool,
+
+                        #[clap(long = "config-file", help = "Path to the config file")]
+                        __config_file: Option<::std::path::PathBuf>,
+
+                        ${for field in owner.fields
+                          let [attr] = field.attrs(#[config_arg($($args:tt)*)])
+                          let [] = attr.args.entries((accept_from = "config_only"))
+                          let long = match attr.args.entry(value, (name = $value:literal)) {
+                              ($name:literal) => { long = $name };
+                              _ => { long };
+                          }
+                          let wrapped = match field.ty.last_segment {
+                              (Option<$($rest:tt)*) => { ${field.ty} };
+                              _ => { Option<${field.ty}> };
+                          }
+                          let action = match field.ty.last_segment {
+                              (bool) => { action = ::clap::ArgAction::SetTrue, };
+                              (Option<bool>) => { action = ::clap::ArgAction::SetTrue, };
+                              (Vec<$($rest:tt)*) => { num_args = 1.., action = ::clap::ArgAction::Append, };
+                              _ => {};
+                          }
+                          let positional_type = match field.ty.last_segment {
+                              (Vec<$($rest:tt)*) => { Option<Vec<String>> };
+                              _ => { Option<String> };
+                          } {
+                            ${let [] = attr.args.entries((positional)) {
+                                #[clap(
+                                    $long,
+                                    ${for opt in attr.args.entries((short = $value:literal)) { short = ${opt.value}, }}
+                                    $action
+                                )]
+                                ${field.name}: $wrapped,
+                            }}
+                            ${let [_] = attr.args.entries((positional)) {
+                                #[clap(
+                                    ${let explicit = match attr.args.entry(value, (name = $value:literal)) {
+                                        ($name:literal) => { value_name = $name, };
+                                        _ => {};
+                                    } { $explicit }}
+                                    ${let multi = match field.ty.last_segment {
+                                        (Vec<$($rest:tt)*) => { num_args = 1.., action = ::clap::ArgAction::Append, };
+                                        _ => {};
+                                    } { $multi }}
+                                )]
+                                ${field.name}: $positional_type,
+                            }}
+                        }}
+                    }
+
+                    #[derive(::serde::Deserialize, ::std::fmt::Debug, ::std::default::Default)]
+                    #[serde(rename_all = "kebab-case")]
+                    struct ${concat(__, ${owner.name}, _Cfg)} {
+                        ${for field in owner.fields
+                          let [attr] = field.attrs(#[config_arg($($args:tt)*)])
+                          let [] = attr.args.entries((positional), (accept_from = "cli_only"))
+                          let wrapped = match field.ty.last_segment {
+                              (Option<$($rest:tt)*) => { ${field.ty} };
+                              _ => { Option<${field.ty}> };
+                          } {
+                            ${for opt in attr.args.entries((name = $value:literal)) {
+                                #[serde(rename = ${opt.value})]
+                            }}
+                            #[serde(default)]
+                            pub ${field.name}: $wrapped,
+                        }}
+                    }
+
+                    unimplemented!()
+                }
+
+                pub fn parse() -> Self {
+                    Self::parse_info().0
+                }
+            }
+
+            impl ::std::fmt::Debug for ${owner.name} {
+                fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+                    let mut debug = f.debug_struct(stringify!(${owner.name}));
+                    ${for field in owner.fields {
+                        debug.field(stringify!(${field.name}), &self.${field.name});
+                    }}
+                    debug.finish()
+                }
+            }
+
+            impl ::serde::Serialize for ${owner.name} {
+                fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+                where
+                    S: ::serde::Serializer,
+                {
+                    use ::serde::ser::SerializeStruct;
+
+                    let mut state = serializer.serialize_struct(
+                        stringify!(${owner.name}),
+                        0 ${for field in owner.fields { + 1 }},
+                    )?;
+                    ${for field in owner.fields {
+                        state.serialize_field(stringify!(${field.name}), &self.${field.name})?;
+                    }}
+                    state.end()
+                }
+            }
+        }}
+    } reads {
+        ${for attr in owner.attrs(#[$key:ident = $value:literal])
+          let read = match attr.key {
+              (config_file_name) => { note(${attr.key}, config_file_name); };
+              (config_file_formats) => { note(${attr.key}, config_file_formats); };
+              _ => {};
+          } { $read }}
+        ${for field in owner.fields
+          for attr in field.attrs(#[config_arg($($args:tt)*)])
+          for opt in attr.args.entries(($key:ident = $value:literal), ($key:ident))
+          let read = match opt.key {
+              (name) => { note(${opt.head}, name); };
+              (short) => { note(${opt.head}, short); };
+              (default_value) => { note(${opt.head}, default_value); };
+              (positional) => { note(${opt.head}, positional); };
+              (accept_from) => { note(${opt.head}, accept_from); };
+              (multi_value_behavior) => { note(${opt.head}, multi_value_behavior); };
+              _ => {};
+          } { $read }}
+    };
+}

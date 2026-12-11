@@ -1,0 +1,59 @@
+macro_rules! BitFields {
+    derive() ($d:named_struct) => {
+        #[automatically_derived]
+        impl ${d.impl_generics} ${d.name}${d.type_generics} ${d.where_clause} {
+            ${for f in d.fields
+              let specs = match f.name {
+                  _ => {
+                          ${for a in f.attrs(#[bitfield($getter:tt @ $range:literal $($doc:literal)?)]) { ((${a.getter}) (${concat(set_, ${a.getter})}) (${a.range}) (${f.ty})), }}
+                          ${for a in f.attrs(#[bitfield($getter:tt @ $range:literal as $ty:ident $($doc:literal)?)]) { ((${a.getter}) (${concat(set_, ${a.getter})}) (${a.range}) (${a.ty})), }}
+                          ${for a in f.attrs(#[bitfield($getter:tt, $setter:tt @ $range:literal $($doc:literal)?)]) { ((${a.getter}) (${a.setter}) (${a.range}) (${f.ty})), }}
+                          ${for a in f.attrs(#[bitfield($getter:tt, $setter:tt @ $range:literal as $ty:ident $($doc:literal)?)]) { ((${a.getter}) (${a.setter}) (${a.range}) (${a.ty})), }}
+                  };
+              }
+              for spec in specs.entries(((($getter:tt) ($setter:tt) ($range:literal) ($ty:ty))))
+              let getter = match spec.getter { (_) => {}; ($name:ident) => { $name }; _ => {}; }
+              let setter = match spec.setter { (_) => {}; ($name:ident) => { $name }; _ => {}; }
+              {
+                  ${let [name] = getter.entries(($name:ident)) {
+                      ${f.vis} fn ${name.name}(&self) -> ${spec.ty} {
+                          let (msb, lsb) = ${spec.range}.split_once(':').unwrap_or((${spec.range}, ${spec.range}));
+                          let msb: u32 = msb.parse().expect("invalid most significant bit");
+                          let lsb: u32 = lsb.parse().expect("invalid least significant bit");
+                          let (one, overflow) = (1 as ${f.ty}).overflowing_shl(msb - lsb + 1);
+                          let mask = if overflow { <${f.ty}>::MAX } else { (one - 1) << lsb };
+                          let value = (self.${f.name} & mask) >> lsb;
+                          ${let result = match spec.ty {
+                              (bool) => { value != 0 };
+                              _ => { value as ${spec.ty} };
+                          } { $result }}
+                      }
+                  }}
+
+                  ${let [name] = setter.entries(($name:ident)) {
+                      ${f.vis} fn ${name.name}(&mut self, value: ${spec.ty}) {
+                          let (msb, lsb) = ${spec.range}.split_once(':').unwrap_or((${spec.range}, ${spec.range}));
+                          let lsb: u32 = lsb.parse().expect("invalid least significant bit");
+                          ${let operation = match spec.ty {
+                              (bool) => {
+                                  let mask = (1 as ${f.ty}) << lsb;
+                                  if value {
+                                      self.${f.name} |= mask;
+                                  } else {
+                                      self.${f.name} &= !mask;
+                                  }
+                              };
+                              _ => {
+                                  let msb: u32 = msb.parse().expect("invalid most significant bit");
+                                  let (one, overflow) = (1 as ${f.ty}).overflowing_shl(msb - lsb + 1);
+                                  let mask = if overflow { <${f.ty}>::MAX } else { (one - 1) << lsb };
+                                  self.${f.name} &= !mask;
+                                  self.${f.name} |= ((value as ${f.ty}) << lsb) & mask;
+                              };
+                          } { $operation }}
+                      }
+                  }}
+              }}
+        }
+    };
+}

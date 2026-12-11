@@ -1,0 +1,130 @@
+macro_rules! Error {
+    derive() ($item:named_struct) => {
+        ${let candidates = match item {
+            _ => {
+                ${for field in item.fields sep(,) {
+                    ${when any { for attr in field.attrs(error) } { (${field.name}) }}
+                    ${when none { for attr in field.attrs(error) }
+                      let recognized = match field.ty.last_segment {
+                          (OhnoCore) => { (${field.name}) };
+                          _ => {};
+                      } { $recognized }}
+                }}
+            };
+        }
+        let [field] = candidates.entries((($name:ident))) {
+            impl ${item.impl_generics} ::core::fmt::Display for ${item.name}${item.type_generics} ${item.where_clause} {
+                fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+                    self.${field.name}.format_error(f, stringify!(${item.name}), None)
+                }
+            }
+
+            impl ${item.impl_generics} ::std::error::Error for ${item.name}${item.type_generics} ${item.where_clause} {
+                fn source(&self) -> Option<&(dyn ::std::error::Error + 'static)> {
+                    self.${field.name}.source()
+                }
+            }
+
+            impl ${item.impl_generics} ::ohno::Enrichable for ${item.name}${item.type_generics} ${item.where_clause} {
+                fn add_enrichment(&mut self, entry: ::ohno::EnrichmentEntry) {
+                    ::ohno::Enrichable::add_enrichment(&mut self.${field.name}, entry);
+                }
+            }
+
+            impl ${item.impl_generics} ::ohno::ErrorExt for ${item.name}${item.type_generics} ${item.where_clause} {
+                fn message(&self) -> String {
+                    self.${field.name}.format_message(stringify!(${item.name}), None)
+                }
+
+                fn backtrace(&self) -> &::std::backtrace::Backtrace {
+                    self.${field.name}.backtrace()
+                }
+            }
+
+            ${let [] = item.attrs(no_debug) {
+                impl ${item.impl_generics} ::core::fmt::Debug for ${item.name}${item.type_generics} ${item.where_clause} {
+                    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+                        let mut formatter = f.debug_struct(stringify!(${item.name}));
+                        ${for field in item.fields {
+                            formatter.field(stringify!(${field.name}), &self.${field.name});
+                        }}
+                        formatter.finish()
+                    }
+                }
+            }}
+
+            ${let [] = item.attrs(no_constructors) {
+                impl ${item.impl_generics} ${item.name}${item.type_generics} ${item.where_clause} {
+                    pub(crate) fn new(${for field in item.fields
+                            when none { for attr in field.attrs(error) }
+                            let member = match field.ty.last_segment {
+                                (OhnoCore) => {};
+                                _ => { ${field.name}: impl ::core::convert::Into<${field.ty}>, };
+                            } { $member }}) -> Self { loop {} }
+
+                    pub(crate) fn caused_by(
+                        ${for field in item.fields
+                            when none { for attr in field.attrs(error) }
+                            let member = match field.ty.last_segment {
+                                (OhnoCore) => {};
+                                _ => { ${field.name}: impl ::core::convert::Into<${field.ty}>, };
+                            } { $member }}
+                        error: impl Into<Box<dyn ::std::error::Error + Send + Sync>>,
+                    ) -> Self { loop {} }
+                }
+            }}
+        }}
+    };
+
+    derive() ($item:tuple_struct) => {
+        ${let [field] = item.fields
+          let shape = match field.ty.last_segment { (OhnoCore) => { (supported) }; _ => {}; }
+          let [_] = shape.entries(((supported))) {
+            impl ${item.impl_generics} ::core::fmt::Display for ${item.name}${item.type_generics} ${item.where_clause} {
+                fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+                    self.0.format_error(f, stringify!(${item.name}), None)
+                }
+            }
+
+            impl ${item.impl_generics} ::std::error::Error for ${item.name}${item.type_generics} ${item.where_clause} {
+                fn source(&self) -> Option<&(dyn ::std::error::Error + 'static)> {
+                    self.0.source()
+                }
+            }
+
+            impl ${item.impl_generics} ::ohno::Enrichable for ${item.name}${item.type_generics} ${item.where_clause} {
+                fn add_enrichment(&mut self, entry: ::ohno::EnrichmentEntry) {
+                    ::ohno::Enrichable::add_enrichment(&mut self.0, entry);
+                }
+            }
+
+            impl ${item.impl_generics} ::ohno::ErrorExt for ${item.name}${item.type_generics} ${item.where_clause} {
+                fn message(&self) -> String {
+                    self.0.format_message(stringify!(${item.name}), None)
+                }
+
+                fn backtrace(&self) -> &::std::backtrace::Backtrace {
+                    self.0.backtrace()
+                }
+            }
+
+            ${let [] = item.attrs(no_debug) {
+                impl ${item.impl_generics} ::core::fmt::Debug for ${item.name}${item.type_generics} ${item.where_clause} {
+                    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+                        f.debug_tuple(stringify!(${item.name})).field(&self.0).finish()
+                    }
+                }
+            }}
+
+            ${let [] = item.attrs(no_constructors) {
+                impl ${item.impl_generics} ${item.name}${item.type_generics} ${item.where_clause} {
+                    pub(crate) fn new() -> Self { loop {} }
+
+                    pub(crate) fn caused_by(
+                        error: impl Into<Box<dyn ::std::error::Error + Send + Sync>>,
+                    ) -> Self { loop {} }
+                }
+            }}
+        }}
+    };
+}

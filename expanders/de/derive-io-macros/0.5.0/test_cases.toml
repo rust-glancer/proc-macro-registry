@@ -1,0 +1,58 @@
+version = "0.5.0"
+
+[[case]]
+name = "read selects the annotated field and keeps generic bounds"
+export = "Read"
+input = '''
+pub struct Reader<T> where T: Send {
+    unrelated: Handle,
+    #[read]
+    inner: T,
+}
+'''
+contains = ["impl<T>::std::io::ReadforReader<T>whereT:::std::io::Read,T:Send", "::std::io::Read::read(&mutself.inner,buf)"]
+excludes = ["self.unrelated"]
+
+[[case]]
+name = "buffered reading forwards the five stable methods"
+export = "BufRead"
+input = "struct Reader<T> { #[read] input: T }"
+contains = ["::std::io::BufRead::fill_buf(&mutself.input)", "::std::io::BufRead::consume(&mutself.input,amount)", "::std::io::BufRead::read_until(&mutself.input,byte,buf)", "::std::io::BufRead::skip_until(&mutself.input,byte)", "::std::io::BufRead::read_line(&mutself.input,out)"]
+
+[[case]]
+name = "tuple write selectors use the wrapped field"
+export = "Write"
+input = "pub struct Writer<T>(#[write] T);"
+contains = ["impl<T>::std::io::WriteforWriter<T>", "::std::io::Write::write(&mutself.0,buf)", "::std::io::Write::flush(&mutself.0)"]
+
+[[case]]
+name = "async read keeps the pinned Tokio buffer and context"
+export = "AsyncRead"
+input = "struct Reader<T> { #[read] inner: T }"
+contains = ["impl<T>::tokio::io::AsyncReadforReader<T>", "buf:&mut::tokio::io::ReadBuf<'_>", "self.map_unchecked_mut(|this|&mutthis.inner)", "::tokio::io::AsyncRead::poll_read"]
+
+[[case]]
+name = "async write can dispatch one method to a caller function"
+export = "AsyncWrite"
+input = "struct Writer<T> { #[write(poll_write = custom)] inner: T }"
+contains = ["impl<T>::tokio::io::AsyncWriteforWriter<T>", "custom(unsafe{self.map_unchecked_mut(|this|&mutthis.inner)},cx,buf)", "::tokio::io::AsyncWrite::poll_flush", "::tokio::io::AsyncWrite::poll_write_vectored"]
+reads = ["expr custom"]
+notes = ["callback poll_write"]
+
+[[case]]
+name = "file descriptor uses the Unix and Windows trait signatures"
+export = "AsFileDescriptor"
+input = "struct File(#[descriptor] std::fs::File);"
+contains = ["#[cfg(unix)]impl::std::os::fd::AsFdforFile", "::std::os::fd::AsRawFd::as_raw_fd(&self.0)", "#[cfg(windows)]impl::std::os::windows::io::AsHandleforFile", "::std::os::windows::io::AsRawHandle::as_raw_handle(&self.0)"]
+
+[[case]]
+name = "socket descriptor uses the Windows socket types"
+export = "AsSocketDescriptor"
+input = "struct Socket { #[descriptor] inner: SocketHandle }"
+contains = ["#[cfg(unix)]impl::std::os::fd::AsFdforSocket", "#[cfg(windows)]impl::std::os::windows::io::AsSocketforSocket", "::std::os::windows::io::AsRawSocket::as_raw_socket(&self.inner)"]
+
+[[case]]
+name = "duck forwarding stays native"
+export = "Read"
+input = "struct Reader { #[read(duck)] inner: Custom }"
+excludes = ["impl"]

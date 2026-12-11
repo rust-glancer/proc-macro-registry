@@ -1,0 +1,56 @@
+macro_rules! VisualContext {
+    derive() ($d:named_struct) => {
+        ${for app in d.fields let [_app] = app.attrs(app)
+          for window in d.fields let [_window] = window.attrs(window) {
+        impl ${d.impl_generics} gpui::VisualContext for ${d.name} ${d.type_generics}
+        ${d.where_clause}
+        {
+            fn window_handle(&self) -> gpui::AnyWindowHandle {
+                self.${window.name}.window_handle()
+            }
+
+            fn update_window_entity<T: 'static, R>(
+                &mut self,
+                entity: &gpui::Entity<T>,
+                update: impl FnOnce(&mut T, &mut gpui::Window, &mut gpui::Context<T>) -> R,
+            ) -> Self::Result<R> {
+                gpui::AppContext::update_entity(self.${app.name}, entity, |entity, cx| update(entity, self.${window.name}, cx))
+            }
+
+            fn new_window_entity<T: 'static>(
+                &mut self,
+                build_entity: impl FnOnce(&mut gpui::Window, &mut gpui::Context<'_, T>) -> T,
+            ) -> Self::Result<gpui::Entity<T>> {
+                gpui::AppContext::new(self.${app.name}, |cx| build_entity(self.${window.name}, cx))
+            }
+
+            fn replace_root_view<V>(
+                &mut self,
+                build_view: impl FnOnce(&mut gpui::Window, &mut gpui::Context<V>) -> V,
+            ) -> Self::Result<gpui::Entity<V>>
+            where
+                V: 'static + gpui::Render,
+            {
+                self.${window.name}.replace_root(self.${app.name}, build_view)
+            }
+
+            fn focus<V>(&mut self, entity: &gpui::Entity<V>) -> Self::Result<()>
+            where
+                V: gpui::Focusable,
+            {
+                let focus_handle = gpui::Focusable::focus_handle(entity, self.${app.name});
+                self.${window.name}.focus(&focus_handle)
+            }
+        }
+        }}
+    } reads {
+        ${for f in d.fields
+          for marker in f.attrs(#[$name:ident])
+          let help = match marker.name {
+              (app) => { note(${marker.name}, app); };
+              (window) => { note(${marker.name}, window); };
+              _ => {};
+          }
+          { $help }}
+    };
+}

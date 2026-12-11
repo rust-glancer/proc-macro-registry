@@ -1,0 +1,116 @@
+macro_rules! table {
+    attr($($args:tt)*) ($d:named_struct) => {
+        #[derive(spacetimedb::__TableHelper)]
+        $d
+
+        ${
+          let [accessor] = args.entries((accessor = $name:ident))
+          let [] = args.entries((outbox($($details:tt)*)))
+          let params = match d.impl_generics { () => { plain }; _ => {}; }
+          let [_] = params.entries((plain))
+          let handle = match accessor.name { _ => { ${concat(${accessor.name}, __TableHandle)} }; }
+          let view_handle = match accessor.name { _ => { ${concat(${accessor.name}, __ViewHandle)} }; }
+          let view = match accessor.name { _ => { ${concat(${accessor.name}, __view)} }; }
+          let query = match accessor.name { _ => { ${concat(${accessor.name}, __query)} }; }
+          let columns = match d.name { _ => { ${concat(${d.name}, Cols)} }; }
+          let unique = match d.name {
+              _ => {
+                  ${when any { for field in d.fields for flag in field.attrs(primary_key) } { yes }}
+                  ${when any { for field in d.fields for flag in field.attrs(unique) } { yes }}
+              };
+          }
+          let unique_error = match unique {
+              () => { ::core::convert::Infallible };
+              _ => { spacetimedb::UniqueConstraintViolation };
+          }
+          let sequenced = match d.name {
+              _ => {
+                  ${when any { for field in d.fields for flag in field.attrs(auto_inc) } { yes }}
+              };
+          }
+          let sequence_error = match sequenced {
+              () => { ::core::convert::Infallible };
+              _ => { spacetimedb::AutoIncOverflow };
+          }
+          {
+              ${d.vis} trait ${accessor.name} {
+                  fn ${accessor.name}(&self) -> $handle;
+              }
+
+              impl ${accessor.name} for spacetimedb::Local {
+                  fn ${accessor.name}(&self) -> $handle { unimplemented!() }
+              }
+
+              ${d.vis} trait $view {
+                  fn ${accessor.name}(&self) -> $view_handle;
+              }
+
+              impl $view for spacetimedb::LocalReadOnly {
+                  fn ${accessor.name}(&self) -> $view_handle { unimplemented!() }
+              }
+
+              ${d.vis} trait $query {
+                  fn ${accessor.name}(&self) -> spacetimedb::query_builder::Table<${d.name}> {
+                      spacetimedb::query_builder::Table::new(stringify!(${accessor.name}))
+                  }
+              }
+
+              impl $query for spacetimedb::QueryBuilder {}
+
+              pub struct $columns {
+                  ${for f in d.fields {
+                      pub ${f.name}: spacetimedb::query_builder::Col<${d.name}, ${f.ty}>,
+                  }}
+              }
+
+              #[non_exhaustive]
+              ${d.vis} struct $handle {
+                  pub __backend: spacetimedb::table::TableHandleBackend,
+              }
+
+              #[non_exhaustive]
+              ${d.vis} struct $view_handle {
+                  pub __backend: spacetimedb::table::TableHandleBackend,
+              }
+
+              impl $view_handle {
+                  pub fn count(&self) -> u64 { unimplemented!() }
+              }
+
+              impl spacetimedb::Table for $handle {
+                  type Row = ${d.name};
+                  type UniqueConstraintViolation = $unique_error;
+                  type AutoIncOverflow = $sequence_error;
+
+                  fn integrate_generated_columns(row: &mut Self::Row, generated: &[u8]) {
+                      unimplemented!()
+                  }
+              }
+
+              impl spacetimedb::rt::ExplicitNames for $handle {}
+
+              impl spacetimedb::table::TableInternal for $handle {
+                  const TABLE_NAME: &'static str = stringify!(${accessor.name});
+                  const UNIQUE_COLUMNS: &'static [u16] = unimplemented!();
+                  const INDEXES: &'static [spacetimedb::table::IndexDesc<'static>] = unimplemented!();
+                  const SEQUENCES: &'static [u16] = unimplemented!();
+
+                  fn table_id() -> spacetimedb::TableId { unimplemented!() }
+
+                  fn __backend(&self) -> &spacetimedb::table::TableHandleBackend { &self.__backend }
+
+                  fn get_default_col_values() -> Vec<spacetimedb::table::ColumnDefault> { unimplemented!() }
+              }
+          }}
+    } reads {
+        ${for opt in args.entries((accessor = $name:ident)) { note(${opt.head}, accessor); }}
+        ${for opt in args.entries((name = $name:literal)) { note(${opt.head}, export_name); }}
+        ${for field in d.fields
+          for attr in field.attrs(#[$marker:ident])
+          {
+              ${for fitted in attr.marker.entries((primary_key)) { note(${attr.marker}, primary_key); }}
+              ${for fitted in attr.marker.entries((unique)) { note(${attr.marker}, unique); }}
+              ${for fitted in attr.marker.entries((auto_inc)) { note(${attr.marker}, auto_inc); }}
+          }}
+    };
+}

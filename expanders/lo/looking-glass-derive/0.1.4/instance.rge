@@ -1,0 +1,119 @@
+macro_rules! Instance {
+    derive() ($d:named_struct) => {
+        ${let concrete = match d.impl_generics { () => { yes }; _ => {}; }
+          let [_] = concrete.entries((yes))
+          {
+              impl<'s> ::looking_glass::Instance<'s> for ${d.name} {
+                  fn name(&self) -> ::looking_glass::SmolStr {
+                      ::looking_glass::SmolStr::new(::core::stringify!(${d.name}))
+                  }
+
+                  fn as_inst(&self) -> &(dyn ::looking_glass::Instance<'s> + 's) {
+                      self
+                  }
+              }
+
+              impl<'s> ::looking_glass::Typed<'s> for ${d.name} {
+                  fn ty() -> ::looking_glass::ValueTy {
+                      ::looking_glass::ValueTy::Struct(::core::any::TypeId::of::<${d.name}>())
+                  }
+
+                  fn as_value<'t>(&'t self) -> ::looking_glass::Value<'t, 's> where 's: 't {
+                      ::looking_glass::Value::from_struct(self)
+                  }
+              }
+
+              impl<'s> ::looking_glass::StructInstance<'s> for ${d.name} {
+                  fn get_value<'v>(&'v self, field: &str) -> Option<::looking_glass::CowValue<'v, 's>>
+                  where
+                      's: 'v,
+                  {
+                      use ::looking_glass::Typed;
+
+                      match field {
+                          ${for f in d.fields
+                            let [] = f.options(field, (skip))
+                            let [] = f.options(field, (skip = true))
+                            { ::core::stringify!(${f.name}) => Some(::looking_glass::CowValue::Ref(self.${f.name}.as_value())), }}
+                          _ => None,
+                      }
+                  }
+
+                  fn values<'v>(&'v self)
+                      -> ::std::collections::HashMap<::looking_glass::SmolStr, ::looking_glass::CowValue<'v, 's>>
+                  {
+                      use ::looking_glass::Typed;
+
+                      let mut map = ::std::collections::HashMap::new();
+                      ${for f in d.fields
+                        let [] = f.options(field, (skip))
+                        let [] = f.options(field, (skip = true))
+                        {
+                            map.insert(
+                                ::looking_glass::SmolStr::new(::core::stringify!(${f.name})),
+                                ::looking_glass::CowValue::Ref(self.${f.name}.as_value()),
+                            );
+                        }}
+                      map
+                  }
+
+                  fn update<'v>(
+                      &'v mut self,
+                      instance: &'v (dyn ::looking_glass::StructInstance<'s> + 's),
+                      field_mask: Option<&::looking_glass::FieldMask>,
+                      replace_repeated: bool,
+                  ) -> Result<(), ::looking_glass::Error> {
+                      use ::looking_glass::IntoInner;
+
+                      ${for f in d.fields
+                        let [] = f.options(field, (skip))
+                        let [] = f.options(field, (skip = true))
+                        {
+                            let name = ::looking_glass::SmolStr::new(::core::stringify!(${f.name}));
+                            let child_mask = field_mask.and_then(|mask| mask.child(&name));
+                            if child_mask.is_some() || field_mask.is_none() {
+                                let old = self.get_value(::core::stringify!(${f.name}))
+                                    .ok_or_else(|| ::looking_glass::Error::NotFound(name.clone()))?;
+                                let mut new = instance.get_value(::core::stringify!(${f.name}))
+                                    .ok_or_else(|| ::looking_glass::Error::NotFound(name.clone()))?
+                                    .to_owned();
+
+                                if let (Some(old), ::looking_glass::OwnedValue::Struct(update)) =
+                                    (old.as_ref().as_reflected_struct(), &new)
+                                {
+                                    let mut merged = old.boxed_clone();
+                                    merged.update(update.as_ref(), child_mask, replace_repeated)?;
+                                    new = ::looking_glass::OwnedValue::Struct(merged);
+                                }
+                                if let (Some(old), ::looking_glass::OwnedValue::Vec(update)) =
+                                    (old.as_ref().as_reflected_vec(), &new)
+                                {
+                                    let mut merged = old.boxed_clone();
+                                    merged.update(update.as_ref(), replace_repeated)?;
+                                    new = ::looking_glass::OwnedValue::Vec(merged);
+                                }
+
+                                self.${f.name} = new.into_inner()?;
+                            }
+                        }}
+                      Ok(())
+                  }
+
+                  fn boxed_clone(&self) -> Box<dyn ::looking_glass::StructInstance<'s> + 's> {
+                      Box::new(self.clone())
+                  }
+
+                  fn into_boxed_instance(self: Box<Self>) -> Box<dyn ::looking_glass::Instance<'s> + 's> {
+                      self
+                  }
+              }
+          }}
+    } reads {
+        ${for f in d.fields for opt in f.options(field, ($name:ident))
+          let help = match opt.name { (skip) => { note(${opt.name}, skip); }; _ => {}; }
+          { $help }}
+        ${for f in d.fields for opt in f.options(field, ($name:ident = $value:tt))
+          let help = match opt.name { (skip) => { note(${opt.name}, skip); }; _ => {}; }
+          { $help }}
+    };
+}

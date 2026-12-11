@@ -1,0 +1,64 @@
+macro_rules! FromBitReader {
+    derive() ($item:named_struct) => {
+        ${let shape = match item.impl_generics { () => { supported }; _ => {}; }
+          let [_] = shape.entries((supported)) {
+            #[async_trait]
+            impl<R> FromBitReader<crate::ERROR, R> for ${item.name}
+            where Self: Sized, R: Read + ::std::marker::Unpin + ::std::marker::Send
+            {
+                async fn from_bitreader(reader: &mut bitreader_async::BitReader<R>) -> Result<Self, crate::ERROR> {
+                    Ok(Self { ${for field in item.fields {
+                        ${field.name}: <${field.ty}>::from_bitreader(reader).await?,
+                    }} })
+                }
+            }
+        }}
+    };
+    derive() ($item:tuple_struct) => {
+        ${let shape = match item.impl_generics { () => { supported }; _ => {}; }
+          let [_] = shape.entries((supported)) {
+            #[async_trait]
+            impl<R> FromBitReader<crate::ERROR, R> for ${item.name}
+            where Self: Sized, R: Read + ::std::marker::Unpin + ::std::marker::Send
+            {
+                async fn from_bitreader(reader: &mut bitreader_async::BitReader<R>) -> Result<Self, crate::ERROR> {
+                    ${let advanced = match item.name {
+                          _ => {
+                              ${for field in item.fields
+                                when any {
+                                    for attr in field.attrs(#[expose = $value:literal])
+                                } { yes, }}
+                              ${for field in item.fields
+                                when any {
+                                    for attr in field.attrs(#[flag = $value:literal])
+                                } { yes, }}
+                              ${for field in item.fields
+                                when any {
+                                    for attr in field.attrs(#[length = $value:literal])
+                                } { yes, }}
+                          };
+                      }
+                      let body = match advanced {
+                          () => {
+                              Ok(Self(
+                                  ${for field in item.fields {
+                                      <${field.ty}>::from_bitreader(reader).await?,
+                                  }}
+                              ))
+                          };
+                          _ => { ::core::unimplemented!() };
+                      } { $body }}
+                }
+            }
+        }}
+    } reads {
+        ${for field in item.fields
+          for attr in field.attrs(#[$key:ident = $value:literal])
+          let help = match attr.key {
+              (expose) => { note(${attr.key}, expose); };
+              (flag) => { note(${attr.key}, flag); };
+              (length) => { note(${attr.key}, length); };
+              _ => {};
+          } { $help }}
+    };
+}

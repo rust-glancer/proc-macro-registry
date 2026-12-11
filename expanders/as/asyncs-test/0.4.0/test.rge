@@ -1,0 +1,61 @@
+macro_rules! test {
+    attr($($args:tt)*) ($function:fn_item) => {
+        ${let harness = match function {
+            ($(#[$attrs:meta])* $vis:vis async fn $name:ident () $(-> $ret:ty)? $body:block) => {
+                ${let output = match ret {
+                    ($ty:ty) => { -> $ty };
+                    _ => {};
+                }
+                let run = match args {
+                    _ => {
+                        ${let [] = args.entries((parallelism = $p:literal)) {
+                            let parallelism = ::std::env::var("ASYNCS_TEST_PARALLELISM").ok()
+                                .and_then(|value| value.parse::<usize>().ok()).unwrap_or(2);
+                        }}
+                        ${for option in args.entries((parallelism = $p:literal)) {
+                            let parallelism = ${option.p};
+                        }}
+                        asyncs::__executor::Blocking::new(parallelism).block_on(async move $body)
+                    };
+                }
+                let adapted = match args {
+                    _ => {
+                        ${let [] = args.entries((send = false))
+                          let [] = args.entries((crate = $c:literal)) {
+                            $run
+                        }}
+                        ${when any {
+                            for local in args.entries((send = false))
+                        } {
+                            let _future = async move $body;
+                            unimplemented!()
+                        }}
+                        ${when any {
+                            let [] = args.entries((send = false))
+                            for krate in args.entries((crate = $c:literal))
+                        } {
+                            let _future = async move $body;
+                            unimplemented!()
+                        }}
+                    };
+                } {
+                    ${function.outer_attrs}
+                    #[::core::prelude::v1::test]
+                    $vis fn $name() $output { $adapted }
+                }}
+            };
+            _ => { $function };
+        } { $harness }}
+    } reads {
+        ${for option in args.entries((parallelism = $p:literal)) {
+            note(${option.head}, parallelism);
+        }}
+        ${for option in args.entries((send = $s:literal)) {
+            note(${option.head}, send);
+        }}
+        ${for option in args.entries((crate = $c:literal)) {
+            note(${option.head}, runtime_crate);
+            path_in_string(${option.c}, module);
+        }}
+    };
+}

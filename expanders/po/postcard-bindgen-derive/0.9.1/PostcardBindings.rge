@@ -1,0 +1,99 @@
+macro_rules! PostcardBindings {
+    derive() ($item:struct_or_enum) => {
+        ${let shape = match item {
+              ($(#[$attr:meta])* $vis:vis struct $name:ident { $($body:tt)* }) => { named };
+              ($(#[$attr:meta])* $vis:vis struct $name:ident ($($fields:tt)*) ;) => { tuple };
+              ($(#[$attr:meta])* $vis:vis struct $name:ident ;) => { unit };
+              ($(#[$attr:meta])* $vis:vis enum $name:ident { $($body:tt)* }) => { enumeration };
+              _ => {};
+          }
+          for supported in shape.entries((named), (tuple), (unit), (enumeration))
+          let [] = item.options(serde, (rename_all = $case:literal)) {
+            const _: () = {
+                extern crate postcard_bindgen as _pb;
+
+                impl _pb::__private::JsBindings for ${item.name} {
+                    fn create_bindings(reg: &mut _pb::__private::BindingsRegistry) {
+                        ${let [_] = shape.entries((named)) {
+                            let mut ty = _pb::__private::StructType::new();
+                            ${for field in item.fields
+                              let [] = field.options(serde, (skip))
+                              let [] = field.options(serde, (skip_serializing))
+                              let [] = field.options(serde, (skip_deserializing)) {
+                                ${let [rename] = field.options(serde, (rename = $name:literal)) {
+                                    ty.register_field::<${field.ty}>(${rename.name}.into());
+                                }}
+                                ${let [] = field.options(serde, (rename = $name:literal)) {
+                                    ty.register_field::<${field.ty}>(stringify!(${field.name}).into());
+                                }}
+                            }}
+                            reg.register_struct_binding(stringify!(${item.name}).into(), module_path!(), ty);
+                        }}
+                        ${let [_] = shape.entries((tuple)) {
+                            let mut ty = _pb::__private::TupleStructType::new();
+                            ${for field in item.fields
+                              let [] = field.options(serde, (skip))
+                              let [] = field.options(serde, (skip_serializing))
+                              let [] = field.options(serde, (skip_deserializing)) {
+                                ty.register_field::<${field.ty}>();
+                            }}
+                            reg.register_tuple_struct_binding(stringify!(${item.name}).into(), module_path!(), ty);
+                        }}
+                        ${let [_] = shape.entries((unit)) {
+                            let ty = _pb::__private::UnitStructType::new();
+                            reg.register_unit_struct_binding(stringify!(${item.name}).into(), module_path!(), ty);
+                        }}
+                        ${let [_] = shape.entries((enumeration)) {
+                            let mut ty = _pb::__private::EnumType::new();
+                            ${for variant in item.variants
+                              let name = match variant.name {
+                                  _ => {
+                                      ${let [rename] = variant.options(serde, (rename = $name:literal)) { ${rename.name} }}
+                                      ${let [] = variant.options(serde, (rename = $name:literal)) { stringify!(${variant.name}) }}
+                                  };
+                              }
+                              let variant_shape = match variant {
+                                  ($(#[$attrs:meta])* $name:ident { $($fields:tt)* }) => { named };
+                                  ($(#[$attrs:meta])* $name:ident ($($fields:tt)*)) => { tuple };
+                                  ($(#[$attrs:meta])* $name:ident $(= $value:expr)?) => { unit };
+                                  _ => {};
+                              }
+                            {
+                                ${let [_] = variant_shape.entries((unit)) {
+                                    ty.register_variant($name.into());
+                                }}
+                                ${let [_] = variant_shape.entries((tuple)) {
+                                    let mut fields = _pb::__private::TupleFields::default();
+                                    ${for field in variant.fields { fields.register_field::<${field.ty}>(); }}
+                                    ty.register_variant_tuple($name.into(), fields);
+                                }}
+                                ${let [_] = variant_shape.entries((named)) {
+                                    let mut fields = _pb::__private::StructFields::default();
+                                    ${for field in variant.fields {
+                                        ${let [rename] = field.options(serde, (rename = $name:literal)) {
+                                            fields.register_field::<${field.ty}>(${rename.name}.into());
+                                        }}
+                                        ${let [] = field.options(serde, (rename = $name:literal)) {
+                                            fields.register_field::<${field.ty}>(stringify!(${field.name}).into());
+                                        }}
+                                    }}
+                                    ty.register_unnamed_struct($name.into(), fields);
+                                }}
+                            }}
+                            reg.register_enum_binding(stringify!(${item.name}).into(), module_path!(), ty);
+                        }}
+                    }
+                }
+
+                impl _pb::__private::GenBinding for ${item.name} {
+                    fn get_type() -> _pb::__private::ValueType {
+                        _pb::__private::ValueType::Object(_pb::__private::ObjectMeta {
+                            name: stringify!(${item.name}).into(),
+                            path: _pb::__private::Path::new(module_path!(), "::"),
+                        })
+                    }
+                }
+            };
+        }}
+    };
+}

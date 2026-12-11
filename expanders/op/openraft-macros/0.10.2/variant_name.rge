@@ -1,0 +1,51 @@
+macro_rules! VariantName {
+    derive() ($d:enum_item) => {
+        ${let concrete = match d.type_generics { () => { yes }; _ => {}; }
+          let [_] = concrete.entries((yes))
+          when any { for v in d.variants }
+          when none {
+              for v in d.variants
+              let unsupported = match v {
+                  ($(#[$attr:meta])* $name:ident $(= $disc:expr)?) => {};
+                  ($(#[$attr:meta])* $name:ident ($(#[$field_attr:meta])* $ty:ty $(,)?) $(= $disc:expr)?) => {};
+                  _ => { unsupported };
+              }
+              let [_] = unsupported.entries((unsupported))
+          }
+          let prefix = match d.name {
+              _ => {
+                  ${let [] = d.options(variant_name, (prefix = $text:literal)) { "" }}
+                  ${let [prefix] = d.options(variant_name, (prefix = $text:literal)) { ${prefix.text} }}
+              };
+          }
+          {
+              impl ${d.name} {
+                  pub const COUNT: usize = 0 ${for v in d.variants {
+                      ${let [] = v.fields { + 1 }}
+                      ${let [f] = v.fields { + <${f.ty}>::COUNT }}
+                  }};
+                  pub const ALL: &'static [Self] = unimplemented!();
+
+                  pub const fn index(&self) -> usize { unimplemented!() }
+
+                  pub const fn as_str(&self) -> &'static str {
+                      match self {
+                          ${for v in d.variants {
+                              ${let [] = v.fields { Self::${v.name} => concat!($prefix, stringify!(${v.name})), }}
+                              ${let [_] = v.fields { Self::${v.name}(inner) => inner.as_str(), }}
+                          }}
+                      }
+                  }
+              }
+
+              impl ::core::fmt::Display for ${d.name} {
+                  fn fmt(&self, formatter: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+                      formatter.write_str(self.as_str())
+                  }
+              }
+          }}
+    } reads {
+        ${for opt in d.options(variant_name, ($key:ident = $value:literal))
+          for key in opt.key.entries((prefix)) { note(${key.head}, prefix); }}
+    };
+}

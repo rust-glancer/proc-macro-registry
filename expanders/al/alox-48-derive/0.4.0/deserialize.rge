@@ -1,0 +1,112 @@
+macro_rules! Deserialize {
+    derive() ($d:struct_or_enum) => {
+        ${
+          let plain = match d.impl_generics { () => { yes }; _ => {}; }
+          let [_] = plain.entries((yes))
+          let [] = d.options(marshal, (alox_crate_path = $path:literal))
+          let [] = d.options(marshal, (alox_crate_path = $path:path))
+          let shape = match d {
+              ($(#[$attrs:meta])* $vis:vis struct $name:ident { $($fields:tt)* }) => { named };
+              ($(#[$attrs:meta])* $vis:vis struct $name:ident ($field:ty $(,)?);) => { newtype };
+              _ => {
+                  ${when any {
+                      for a in d.attrs(#[marshal($($args:tt)*)])
+                      for opt in a.args.entries((from = $target:literal), (try_from = $target:literal))
+                  }
+                  { conversion }}
+              };
+          }
+          let [_] = shape.entries((named), (newtype), (conversion))
+          let class = match d.name {
+              _ => {
+                  ${let [opt] = d.options(marshal, (class = $class:literal)) { ${opt.class} }}
+                  ${let [] = d.options(marshal, (class = $class:literal)) { stringify!(${d.name}) }}
+              };
+          }
+          let expecting = match d.name {
+              _ => {
+                  ${let [opt] = d.options(marshal, (expecting = $label:literal)) { ${opt.label} }}
+                  ${let [] = d.options(marshal, (expecting = $label:literal)) { concat!("an instance of ", ${class}) }}
+              };
+          }
+          let conversions = match d.name {
+              _ => {
+                  ${for opt in d.options(marshal, (from = $target:literal)) { from_target, }}
+                  ${for opt in d.options(marshal, (try_from = $target:literal)) { try_from_target, }}
+              };
+          }
+          {
+              impl<'de> ::alox_48::Deserialize<'de> for ${d.name} {
+                  fn deserialize<D>(deserializer: D) -> Result<Self, ::alox_48::DeError>
+                  where D: ::alox_48::DeserializerTrait<'de>,
+                  {
+                      ${let [] = conversions.entries((from_target), (try_from_target)) {
+                          struct __Visitor;
+                          impl<'de> ::alox_48::Visitor<'de> for __Visitor {
+                              type Value = ${d.name};
+
+                              fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                                  formatter.write_str(${expecting})
+                              }
+
+                              ${let [_] = shape.entries((named)) {
+                                  fn visit_object<A>(self, class: &'de ::alox_48::Sym, mut fields: A) -> Result<Self::Value, ::alox_48::DeError>
+                                  where A: ::alox_48::IvarAccess<'de>,
+                                  {
+                                      ${when any { for opt in d.options(marshal, (enforce_class)) } {
+                                          if class != ::alox_48::Sym::new(${class}) {
+                                              return Err(::alox_48::DeError::invalid_type(::alox_48::de::Unexpected::Class(class), &self));
+                                          }
+                                      }}
+                                      unimplemented!()
+                                  }
+                              }}
+
+                              ${let [_] = shape.entries((newtype)) {
+                                  fn visit_user_class<D>(self, class: &'de ::alox_48::Sym, deserializer: D) -> Result<Self::Value, ::alox_48::DeError>
+                                  where D: ::alox_48::DeserializerTrait<'de>,
+                                  {
+                                      ${when any { for opt in d.options(marshal, (enforce_class)) } {
+                                          if class != ::alox_48::Sym::new(${class}) {
+                                              return Err(::alox_48::DeError::invalid_type(::alox_48::de::Unexpected::Class(class), &self));
+                                          }
+                                      }}
+                                      Ok(${d.name}(::alox_48::Deserialize::deserialize(deserializer)?))
+                                  }
+                              }}
+                          }
+                          return deserializer.deserialize(__Visitor);
+                      }}
+                      unimplemented!()
+                  }
+              }
+          }}
+    } reads {
+        ${for a in d.attrs(#[marshal($($args:tt)*)]) {
+            ${for opt in a.args.entries((alox_crate_path = $path:literal)) {
+                path_in_string(${opt.path}, module);
+                note(${opt.head}, crate);
+            }}
+            ${for opt in a.args.entries((class = $name:literal)) { note(${opt.head}, class); }}
+            ${for opt in a.args.entries((from = $path:literal), (try_from = $path:literal)) {
+                path_in_string(${opt.path}, type);
+                note(${opt.head}, convert_from);
+            }}
+        }}
+        ${for f in d.all_fields for a in f.attrs(#[marshal($($args:tt)*)]) {
+            ${for opt in a.args.entries((deserialize_with = $path:literal)) {
+                path_in_string(${opt.path}, value);
+                note(${opt.head}, hook);
+            }}
+            ${for opt in a.args.entries((with = $path:literal)) {
+                path_in_string(${opt.path}, module);
+                note(${opt.head}, with);
+            }}
+            ${for opt in a.args.entries((default = $path:literal)) {
+                path_in_string(${opt.path}, value);
+            }}
+            ${for opt in a.args.entries((rename = $name:literal)) { note(${opt.head}, rename); }}
+            ${for opt in a.args.entries((skip), (skip_deserializing)) { note(${opt.head}, skip); }}
+        }}
+    };
+}

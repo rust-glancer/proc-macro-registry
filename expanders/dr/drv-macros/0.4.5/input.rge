@@ -1,0 +1,102 @@
+macro_rules! Input {
+    derive() ($record:named_struct) => {
+        ${let supported = match record.impl_generics {
+            () => { (plain) };
+            (<$a:lifetime>) => { (plain) };
+            _ => {};
+        }
+        let [_] = supported.entries(((plain))) {
+            #[doc(hidden)]
+            #[allow(non_camel_case_types)]
+            pub struct ${concat(__Drv, ${record.name})} {
+                ${for field in record.fields
+                  when none { let marker = match field.ty.last_segment { (PhantomData<$t:ty>) => { (omit) }; _ => {}; } let [_] = marker.entries(((omit))) }
+                  let stored = match field.ty {
+                      (&$a:lifetime mut $target:ty) => { $target };
+                      (&$a:lifetime $target:ty) => { $target };
+                      (&mut $target:ty) => { $target };
+                      (&$target:ty) => { $target };
+                      _ => { ${field.ty} };
+                  } {
+                    ${field.outer_attrs}
+                    ${field.vis} ${field.name}: <$stored as ::drv::ToStatic>::Static,
+                }}
+            }
+
+            impl ${record.impl_generics} ::drv::ToStatic for ${record.name}${record.type_generics} ${record.where_clause} {
+                type Static = ${concat(__Drv, ${record.name})};
+
+                fn to_static(&self) -> Self::Static {
+                    ${concat(__Drv, ${record.name})} {
+                        ${for field in record.fields
+                          when none { let marker = match field.ty.last_segment { (PhantomData<$t:ty>) => { (omit) }; _ => {}; } let [_] = marker.entries(((omit))) } {
+                            ${field.name}: ::drv::ToStatic::to_static(&self.${field.name}),
+                        }}
+                    }
+                }
+
+                fn eq_static(&self, other: &Self::Static) -> bool {
+                    true ${for field in record.fields
+                          when none { let marker = match field.ty.last_segment { (PhantomData<$t:ty>) => { (omit) }; _ => {}; } let [_] = marker.entries(((omit))) } {
+                            && ::drv::ToStatic::eq_static(&self.${field.name}, &other.${field.name})
+                        }}
+                }
+            }
+        }}
+    };
+
+    derive() ($record:tuple_struct) => {
+        ${let supported = match record.impl_generics {
+            () => { yes };
+            (<$a:lifetime>) => { yes };
+            _ => {};
+        }
+        let [_] = supported.entries((yes))
+        let [field] = record.fields
+        let marker = match field.ty.last_segment { (PhantomData<$t:ty>) => { omit }; _ => {}; }
+        let [] = marker.entries((omit))
+        let stored = match field.ty {
+            (&$a:lifetime mut $target:ty) => { $target };
+            (&$a:lifetime $target:ty) => { $target };
+            (&mut $target:ty) => { $target };
+            (&$target:ty) => { $target };
+            _ => { ${field.ty} };
+        }
+        let snapshot = match record.name { _ => { ${concat(__Drv, ${record.name})} }; }
+        {
+            #[doc(hidden)]
+            #[allow(non_camel_case_types)]
+            pub struct $snapshot(${field.outer_attrs} ${field.vis} <$stored as ::drv::ToStatic>::Static);
+
+            impl ${record.impl_generics} ::drv::ToStatic for ${record.name}${record.type_generics} ${record.where_clause} {
+                type Static = $snapshot;
+
+                fn to_static(&self) -> Self::Static {
+                    $snapshot(::drv::ToStatic::to_static(&self.0))
+                }
+
+                fn eq_static(&self, other: &Self::Static) -> bool {
+                    ::drv::ToStatic::eq_static(&self.0, &other.0)
+                }
+            }
+        }}
+    };
+
+    derive() ($item:unit_struct) => {
+        #[doc(hidden)]
+        #[allow(non_camel_case_types)]
+        pub struct ${concat(__Drv, ${item.name})};
+
+        impl ${item.impl_generics} ::drv::ToStatic for ${item.name}${item.type_generics} ${item.where_clause} {
+            type Static = ${concat(__Drv, ${item.name})};
+
+            fn to_static(&self) -> Self::Static {
+                ${concat(__Drv, ${item.name})}
+            }
+
+            fn eq_static(&self, other: &Self::Static) -> bool {
+                true
+            }
+        }
+    };
+}

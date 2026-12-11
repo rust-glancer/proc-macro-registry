@@ -1,0 +1,66 @@
+macro_rules! NoCopy {
+    derive() (
+        #[repr(C)]
+        #[nocopy_macro(name = $name:literal $(, endian = $endian:literal)? $(,)?)]
+        $(#[$attrs:meta])* $vis:vis struct $record:ident {
+            $($field_vis:vis $field:ident : $ty:ty),* $(,)?
+        }
+    ) => {
+        #[derive(Copy, Clone)]
+        #[repr(C)]
+        pub union ${concat($name, "")} {
+            structure: $record,
+            buffer: [u8; ::std::mem::size_of::<$record>()],
+        }
+
+        impl ${concat($name, "")} {
+            pub fn new_buffer(buffer: [u8; ::std::mem::size_of::<$record>()]) -> Self {
+                Self { buffer }
+            }
+
+            pub fn as_buffer(&self) -> &[u8] { unimplemented!() }
+
+            $(
+                pub fn ${concat(get_, $field)}(&self) -> $ty { unimplemented!() }
+
+                pub fn ${concat(set_, $field)}(&mut self, value: $ty) { unimplemented!() }
+            )*
+        }
+    };
+
+    derive() ($s:named_struct) => {
+        ${let plain = match s.impl_generics { () => { yes }; _ => {}; }
+          let [_] = plain.entries((yes))
+          let [_] = s.attrs(#[repr(C)])
+          when none {
+              for attr in s.attrs(#[nocopy_macro($($opts:tt)*)])
+              for opt in attr.opts.entries((name = $value:literal))
+          }
+          let wrapper = match s.name { _ => { ${concat(${s.name}, Buffer)} }; }
+          {
+              #[derive(Copy, Clone)]
+              #[repr(C)]
+              pub union $wrapper {
+                  structure: ${s.name},
+                  buffer: [u8; ::std::mem::size_of::<${s.name}>()],
+              }
+
+              impl $wrapper {
+                  pub fn new_buffer(buffer: [u8; ::std::mem::size_of::<${s.name}>()]) -> Self {
+                      Self { buffer }
+                  }
+
+                  pub fn as_buffer(&self) -> &[u8] { unimplemented!() }
+
+                  ${for field in s.fields {
+                      pub fn ${concat(get_, ${field.name})}(&self) -> ${field.ty} { unimplemented!() }
+
+                      pub fn ${concat(set_, ${field.name})}(&mut self, value: ${field.ty}) { unimplemented!() }
+                  }}
+              }
+          }}
+    } reads {
+        ${for attr in s.attrs(#[nocopy_macro($($opts:tt)*)])
+          for opt in attr.opts.entries((endian = $value:literal)) { note(${opt.head}, endian); }}
+    };
+}

@@ -1,0 +1,132 @@
+macro_rules! GetType {
+    derive() ($d:struct_or_enum) => {
+        ${let [] = d.impl_generics.entries(($($params:tt)+))
+        let [] = d.attrs(primitive)
+        let kind = match d {
+            ($(#[$attrs:meta])* $vis:vis struct $name:ident { $($fields:tt)* }) => { named };
+            ($(#[$attrs:meta])* $vis:vis struct $name:ident ( $($fields:tt)* );) => { tuple };
+            ($(#[$attrs:meta])* $vis:vis struct $name:ident ;) => { unit };
+            ($(#[$attrs:meta])* $vis:vis enum $name:ident { $($variants:tt)* }) => { enumeration };
+            _ => {};
+        }
+        let [_] = kind.entries((named), (tuple), (unit), (enumeration))
+        let aliases = match d.name {
+            _ => {
+                ${for attr in d.attrs(#[get_type($($args:tt)*)])
+                  for option in attr.args.entries((rename = $name:literal), (ref($($fields:tt)*)))
+                  let alias = match option.head {
+                      (rename) => { ${option.name}, };
+                      _ => {};
+                  } { ${alias} }}
+            };
+        }
+        let name = match d.name {
+            _ => {
+                ${let [] = aliases.entries(($value:literal)) { stringify!(${d.name}) }}
+                ${let [alias] = aliases.entries(($value:literal)) { ${alias.value} }}
+            };
+        }
+        let [_] = name.entries(($value:expr))
+        let flattened = match kind {
+            (tuple) => {
+                ${let [field] = d.fields
+                  when any { for flag in field.options(get_type, (flatten)) } { yes }}
+            };
+            _ => {};
+        }
+        let valid = match kind {
+            (unit) => { ${let [] = aliases.entries(($value:literal)) { yes }} };
+            _ => {
+                ${let [] = aliases.entries(($value:literal)) { yes }}
+                ${let [_] = aliases.entries(($value:literal))
+                  let [] = flattened.entries((yes)) { yes }}
+            };
+        }
+        let [_] = valid.entries((yes))
+        let descriptors = match kind {
+            (unit) => {};
+            (enumeration) => {};
+            _ => {
+                ${for field in d.fields
+                  let included = match kind {
+                      (named) => { ${let [] = field.options(rapira, (skip)) { yes }} };
+                      _ => { yes };
+                  }
+                  let [_] = included.entries((yes))
+                  let schema = match d.name {
+                      _ => {
+                          ${let [] = field.options(get_type, (with_type = $path:path))
+                            let [] = field.options(get_type, (custom($name:literal, $parts:expr)))
+                            let [] = field.options(get_type, (unimplemented)) {
+                              <${field.ty} as ::armour_typ::GetType>::TYPE
+                          }}
+                          ${let [override] = field.options(get_type, (with_type = $path:path)) {
+                              <${override.path} as ::armour_typ::GetType>::TYPE
+                          }}
+                          ${let [marker] = field.options(get_type, (unimplemented)) {
+                              ::armour_typ::Typ::Custom("unimplemented", &[])
+                          }}
+                          ${let [custom] = field.options(get_type, (custom($name:literal, $parts:expr))) {
+                              ::armour_typ::Typ::Custom(${custom.name}, ${custom.parts})
+                          }}
+                      };
+                  }
+                  let field_schema = match kind {
+                      (named) => { (stringify!(${field.name}), ${schema}) };
+                      _ => { ${schema} };
+                  } { ${field_schema}, }}
+            };
+        }
+        let layout = match kind {
+            (unit) => { ::armour_typ::Typ::Scalar(::armour_typ::ScalarTyp::Void) };
+            (named) => {
+                ${when any { for field in d.fields for index in field.attrs(#[idx = $value:literal]) } {
+                    unimplemented!()
+                }}
+                ${when none { for field in d.fields for index in field.attrs(#[idx = $value:literal]) } {
+                    ::armour_typ::Typ::Struct(::armour_typ::StructType {
+                        name: ${name},
+                        fields: ::armour_typ::Fields::Named(&[${descriptors}]),
+                    })
+                }}
+            };
+            (tuple) => {
+                ${let [_] = flattened.entries((yes))
+                  let [field] = descriptors.entries(($schema:expr)) { ${field.schema} }}
+                ${let [] = flattened.entries((yes)) {
+                    ::armour_typ::Typ::Struct(::armour_typ::StructType {
+                        name: ${name},
+                        fields: ::armour_typ::Fields::Unnamed(&[${descriptors}]),
+                    })
+                }}
+            };
+            _ => { unimplemented!() };
+        }
+        {
+            impl ::armour_typ::GetType for ${d.name} {
+                const TYPE: ::armour_typ::Typ = { ${layout} };
+            }
+        }}
+    } reads {
+        ${for attr in d.attrs(#[get_type($($args:tt)*)])
+          for option in attr.args.entries((rename = $name:literal), (ref($($fields:tt)*)))
+          let description = match option.head {
+              (rename) => { note(${option.head}, rename); };
+              _ => {};
+          } { ${description} }}
+        ${for field in d.all_fields for attr in field.attrs(#[get_type($($args:tt)*)]) {
+            ${for option in attr.args.entries((with_type = $path:path)) {
+                note(${option.head}, with_type);
+                ty(${option.path});
+            }}
+            ${for option in attr.args.entries((unimplemented)) { note(${option.head}, unimplemented); }}
+            ${for option in attr.args.entries((flatten)) { note(${option.head}, flatten); }}
+            ${for option in attr.args.entries((custom($name:literal, $parts:expr))) {
+                note(${option.head}, custom);
+                expr(${option.parts});
+            }}
+        }}
+        ${for field in d.all_fields for attr in field.attrs(#[rapira($($args:tt)*)])
+          for option in attr.args.entries((skip)) { note(${option.head}, skip); }}
+    };
+}

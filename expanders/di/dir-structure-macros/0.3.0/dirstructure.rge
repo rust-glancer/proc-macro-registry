@@ -1,0 +1,45 @@
+macro_rules! DirStructure {
+    derive() ($(#[$attr:meta])* $vis:vis struct $name:ident {
+        $($(#[dir_structure(path = $path:literal)])? $field_vis:vis $field:ident : $ty:ty),* $(,)?
+    }) => {
+        #[automatically_derived]
+        impl<'vfs, Vfs: ::dir_structure::traits::vfs::Vfs<'vfs> + 'vfs>
+            ::dir_structure::traits::sync::ReadFrom<'vfs, Vfs> for $name
+            where Self: Sized, $($ty: ::dir_structure::traits::sync::ReadFrom<'vfs, Vfs>,)*
+        {
+            fn read_from(base: &Vfs::Path, vfs: ::std::pin::Pin<&'vfs Vfs>)
+                -> ::dir_structure::error::VfsResult<Self, Vfs>
+            {
+                Ok(Self {
+                    $($field: {
+                        let path = stringify!($field);
+                        $(let path = $path;)?
+                        let path = ::dir_structure::traits::vfs::PathType::join_segment_str(base, path);
+                        <$ty as ::dir_structure::traits::sync::ReadFrom<'vfs, Vfs>>::read_from(path.as_ref(), vfs)?
+                    },)*
+                })
+            }
+        }
+
+        #[automatically_derived]
+        impl<'vfs, Vfs: ::dir_structure::traits::vfs::WriteSupportingVfs<'vfs> + 'vfs>
+            ::dir_structure::traits::sync::WriteTo<'vfs, Vfs> for $name
+            where Self: Sized, $($ty: ::dir_structure::traits::sync::WriteTo<'vfs, Vfs>,)*
+        {
+            fn write_to(&self, base: &Vfs::Path, vfs: ::std::pin::Pin<&'vfs Vfs>)
+                -> ::dir_structure::error::VfsResult<(), Vfs>
+            {
+                $(
+                    let path = stringify!($field);
+                    $(let path = $path;)?
+                    let path = ::dir_structure::traits::vfs::PathType::join_segment_str(base, path);
+                    ::dir_structure::traits::sync::WriteTo::write_to(&self.$field, path.as_ref(), vfs)?;
+                )*
+                Ok(())
+            }
+        }
+
+        #[automatically_derived]
+        impl ::dir_structure::traits::sync::DirStructure for $name {}
+    };
+}

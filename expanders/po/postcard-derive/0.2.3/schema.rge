@@ -1,0 +1,82 @@
+macro_rules! Schema {
+    derive() ($d:struct_or_enum) => {
+        ${let overrides = match d.name {
+              _ => {
+                  ${for opt in d.options(postcard, (crate $($tail:tt)*))
+                    { (crate ${opt.tail}) }}
+              };
+          }
+          let runtime = match overrides {
+              () => { ::postcard_schema };
+              ((crate = $path:path)) => { $path };
+              _ => {};
+          }
+          let custom_bounds = match d.name {
+              _ => {
+                  ${for opt in d.options(postcard, (bound $($tail:tt)*))
+                    { (bound ${opt.tail}) }}
+              };
+          }
+          let bounds = match custom_bounds {
+              ((bound = "")) => { () };
+              () => {
+                  ${let defaults = match d.impl_generics {
+                      () => { () };
+                      (<$t:ident>) => { ($t: $runtime::Schema,) };
+                      (<$t:ident, $u:ident>) => { ($t: $runtime::Schema, $u: $runtime::Schema,) };
+                      _ => {};
+                  } { $defaults }}
+              };
+              _ => {};
+          }
+          let clauses = match bounds {
+              (()) => { ${d.where_clause} };
+              (($($bounds:tt)+)) => {
+                  where $bounds
+                  ${let written = match d.where_clause {
+                      (where $($predicates:tt)*) => { $predicates };
+                      _ => {};
+                  } { $written }}
+              };
+              _ => {};
+          }
+          when any { for valid in bounds.entries((($($predicates:tt)*))) }
+          let generated = match runtime {
+              ($r:path) => {
+                  impl ${d.impl_generics} $r::Schema for ${d.name}${d.type_generics} $clauses {
+                      const SCHEMA: &'static $r::schema::NamedType = unimplemented!();
+                  }
+              };
+              _ => {};
+          }
+          { $generated }}
+    } reads {
+        ${for attr in d.attrs(#[postcard($($args:tt)*)])
+          for opt in attr.args.entries((crate = $path:path), (bound = $value:literal))
+          let help = match opt.head {
+              (crate) => { note(${opt.head}, crate); };
+              (bound) => { note(${opt.head}, bound); };
+              _ => {};
+          }
+          { $help }}
+        ${for attr in d.attrs(#[serde($($args:tt)*)])
+          for opt in attr.args.entries((rename = $value:literal)) { note(${opt.head}, rename); }}
+        ${for field in d.all_fields
+          let help = match field {
+              ($(#[$attr:meta])* $vis:vis $name:ident : $ty:ty) => {
+                  ${for attr in field.attrs(#[serde($($args:tt)*)])
+                    for opt in attr.args.entries((rename = $value:literal)) { note(${opt.head}, rename); }}
+              };
+              _ => {};
+          }
+          { $help }}
+        ${let help = match d {
+            ($(#[$attr:meta])* $vis:vis enum $name:ident $($rest:tt)*) => {
+                ${for variant in d.variants
+                  for attr in variant.attrs(#[serde($($args:tt)*)])
+                  for opt in attr.args.entries((rename = $value:literal)) { note(${opt.head}, rename); }}
+            };
+            _ => {};
+        } { $help }}
+    };
+}

@@ -1,0 +1,42 @@
+macro_rules! tool_group {
+    attr(state = $state:ty, tools = [$($tool:ident),* $(,)?] $(,)?)
+    ($(#[$attr:meta])* $vis:vis struct $name:ident;) => {
+        $(#[$attr])*
+        $vis struct $name;
+
+        impl ::tmcp::ToolGroup for $name {
+            type State = $state;
+
+            const NAMES: &'static [&'static str] = &[$(stringify!($tool)),*];
+
+            fn schemas() -> Vec<::tmcp::schema::Tool> {
+                vec![$(${concat(__TmcpTool_, $tool)}::schema()),*]
+            }
+
+            fn supports_tasks() -> bool {
+                false $(|| ${concat(__TmcpTool_, $tool)}::SUPPORTS_TASKS)*
+            }
+
+            fn call<'a>(
+                state: Self::State,
+                context: &'a ::tmcp::ServerCtx,
+                name: &str,
+                arguments: Option<::tmcp::Arguments>,
+                task: Option<::tmcp::schema::TaskMetadata>,
+            ) -> ::tmcp::ToolCallFuture<'a> {
+                match name {
+                    $(stringify!($tool) => ${concat(__TmcpTool_, $tool)}::call(state, context, arguments, task),)*
+                    _ => {
+                        let name = name.to_owned();
+                        Box::pin(async move { Err(::tmcp::Error::ToolNotFound(name)) })
+                    }
+                }
+            }
+        }
+    } reads {
+        ty($state);
+        $(expr($tool);)*
+    };
+
+    attr($($args:tt)*) ($owner:item) => { $owner };
+}

@@ -1,0 +1,97 @@
+macro_rules! Decode {
+    derive() ($d:struct_or_enum) => {
+        ${let concrete = match d.type_generics { () => { concrete }; _ => {}; }
+          let [_] = concrete.entries((concrete))
+          let [] = d.options(cbor, (crate = $path:literal))
+          let [] = d.options(cbor, (context_bound = $bounds:literal))
+          when none {
+              let [] = d.options(cbor, (transparent))
+              for f in d.all_fields
+              let indexes = match f.ty {
+                  _ => {
+                      ${for marker in f.attrs(#[n($index:literal)]) { indexed, }}
+                      ${for marker in f.attrs(#[b($index:literal)]) { indexed, }}
+                      ${for marker in f.options(cbor, (n($index:literal))) { indexed, }}
+                      ${for marker in f.options(cbor, (b($index:literal))) { indexed, }}
+                      ${for skip in f.options(cbor, (skip)) { indexed, }}
+                  };
+              }
+              when none { let [_] = indexes.entries((indexed)) }
+          }
+          when none {
+              when any { for option in d.options(cbor, (transparent)) }
+              let active = match d.name {
+                  _ => {
+                      ${for f in d.fields let [] = f.options(cbor, (skip)) { active, }}
+                  };
+              }
+              when none { let [_] = active.entries((active)) }
+          }
+          let shape = match d {
+              ($(#[$attr:meta])* $vis:vis enum $($tail:tt)*) => { enum_shape };
+              _ => { struct_shape };
+          }
+          when none {
+              let [_] = shape.entries((enum_shape))
+              for option in d.options(cbor, (transparent))
+          }
+          when none {
+              let [_] = shape.entries((enum_shape))
+              for v in d.variants
+              let indexes = match v.name {
+                  _ => {
+                      ${for marker in v.attrs(#[n($index:literal)]) { indexed, }}
+                      ${for marker in v.attrs(#[b($index:literal)]) { indexed, }}
+                      ${for marker in v.options(cbor, (n($index:literal))) { indexed, }}
+                      ${for marker in v.options(cbor, (b($index:literal))) { indexed, }}
+                  };
+              }
+              when none { let [_] = indexes.entries((indexed)) }
+          }
+          {
+              impl < 'bytes, Ctx> minicbor::Decode<'bytes, Ctx> for ${d.name} ${d.where_clause} {
+                  fn decode(decoder: &mut minicbor::Decoder<'bytes>, ctx: &mut Ctx)
+                      -> ::core::result::Result<Self, minicbor::decode::Error> { unimplemented!() }
+              }
+          }}
+    } reads {
+        ${for option in d.options(cbor, ($key:ident))
+          let help = match option.key {
+              (transparent) => { note(${option.key}, transparent); };
+              (array) => { note(${option.key}, array); };
+              (map) => { note(${option.key}, map); };
+              _ => {};
+          } { $help }}
+        ${for option in d.options(cbor, ($key:ident = $value:literal))
+          let help = match option.key {
+              (context_bound) => { note(${option.key}, context_bound); };
+              (crate) => { note(${option.key}, crate); path_in_string(${option.value}, module); };
+              _ => {};
+          } { $help }}
+        ${for f in d.all_fields
+          for mark in f.attrs(#[$head:ident($index:literal)])
+          let help = match mark.head {
+              (n) => { note(${mark.head}, index); };
+              (b) => { note(${mark.head}, borrow); };
+              _ => {};
+          } { $help }}
+        ${for f in d.all_fields
+          for mark in f.options(cbor, ($head:ident($index:literal)))
+          let help = match mark.head {
+              (n) => { note(${mark.head}, index); };
+              (b) => { note(${mark.head}, borrow); };
+              _ => {};
+          } { $help }}
+        ${for f in d.all_fields
+          for opt in f.options(cbor, ($key:ident))
+          for key in opt.key.entries((skip)) { note(${key.head}, skip); }}
+        ${for f in d.all_fields
+          for opt in f.options(cbor, ($key:ident = $value:literal))
+          let effect = match opt.key {
+              (with) => { note(${opt.key}, codec); path_in_string(${opt.value}, module); };
+              (decode_with) => { note(${opt.key}, codec); path_in_string(${opt.value}, value); };
+              (nil) => { note(${opt.key}, codec); path_in_string(${opt.value}, value); };
+              _ => {};
+          } { $effect }}
+    };
+}

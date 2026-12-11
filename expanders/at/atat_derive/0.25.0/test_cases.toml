@@ -1,0 +1,92 @@
+version = "0.25.0"
+
+[[case]]
+export = "AtatCmd"
+name = "command options shape the response, timeout, serializer, and custom parser"
+input = '''
+#[at_cmd("+READ?", response::Reading, timeout_ms = 1500, attempts = 2, response_code = false, termination = "\r\n", parse = decode::reading)]
+struct GetReading {
+    #[at_arg(position = 0)]
+    channel: u8,
+}
+'''
+contains = [
+    "implatat::AtatCmdforGetReading",
+    "typeResponse=response::Reading",
+    "constMAX_TIMEOUT_MS:u32=1500",
+    "constATTEMPTS:u8=2",
+    "constEXPECTS_RESPONSE_CODE:bool=false",
+    'value_sep:true,cmd_prefix:"AT",termination:"\r\n",escape_strings:true,',
+    "decode::reading(bytes)",
+    "implatat::serde_at::serde::SerializeforGetReading",
+]
+reads = ["ty response::Reading", "expr decode::reading"]
+notes = ['command "+READ?"', "command_parse parse", "timeout_ms timeout_ms", "attempts attempts", "response_code response_code", "termination termination", "position position"]
+
+[[case]]
+export = "AtatCmd"
+name = "a simple command uses the default response parser"
+input = '''
+#[at_cmd("", Reading)]
+struct Retry;
+'''
+contains = ["typeResponse=Reading", "atat::serde_at::from_slice::<Reading>(bytes)"]
+reads = ["ty Reading"]
+notes = ['command ""']
+
+[[case]]
+export = "AtatResp"
+name = "responses implement the marker and default deserialization traits"
+input = "struct Reading { #[at_arg(position = 0)] value: u8 }"
+contains = ["implatat::AtatRespforReading", "impl<'de>atat::serde_at::serde::Deserialize<'de>forReading"]
+notes = ["position position"]
+
+[[case]]
+export = "AtatUrc"
+name = "unsolicited notices expose value and buffer parsers with optional custom recognition"
+input = '''
+enum Notice {
+    #[at_urc(b"+READY")]
+    Ready,
+    #[at_urc("+READ", parse = decode::notice)]
+    Reading(Reading),
+}
+'''
+contains = [
+    "implatat::AtatUrcforNotice",
+    "returnSome(Self::Ready)",
+    "returnSome(Self::Reading(atat::serde_at::from_slice::<Reading>(response).ok()?))",
+    "implatat::ParserforNotice",
+    'decode::notice(::core::convert::AsRef::<[u8]>::as_ref("+READ"))',
+]
+reads = ["expr decode::notice"]
+notes = ['urc b"+READY"', 'urc "+READ"', "urc_parse parse"]
+
+[[case]]
+export = "AtatEnum"
+name = "unit variants select integer conversion and a default"
+input = '''
+#[at_enum(u16)]
+enum Mode {
+    #[at_arg(default, value = 0)]
+    Idle,
+    #[at_arg(value = 4)]
+    Active,
+}
+'''
+contains = [
+    "impl::core::convert::TryFrom<u16>forMode",
+    "tagiftag==4asu16=>Self::Active",
+    "impl::core::default::DefaultforMode",
+    "fndefault()->Self{(Self::Idle)}",
+    "impl<'de>atat::serde_at::serde::Deserialize<'de>forMode",
+]
+notes = ["repr u16", "value value", "default default", "value value"]
+
+[[case]]
+export = "AtatEnum"
+name = "a data-carrying variant supplies a default without integer conversion"
+input = "enum Notice { #[at_arg(default, value = 1)] Message(u8) }"
+contains = ["impl::core::default::DefaultforNotice", "Self::Message(::core::default::Default::default(),)"]
+excludes = ["TryFrom"]
+notes = ["value value", "default default"]

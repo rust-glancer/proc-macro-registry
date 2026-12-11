@@ -1,0 +1,111 @@
+macro_rules! Getter {
+    derive() ($s:named_struct) => {
+        impl ${s.impl_generics} ${s.name}${s.type_generics} ${s.where_clause} {
+            ${for f in s.fields
+              let settings = match f {
+                  _ => {
+                      ${for a in f.attrs(#[get($($opts:tt)*)])
+                        for opt in a.opts.entries((skip), (pub $(($scope:ident))?), (private), (crate), (super), (type($($tokens:tt)*)))
+                        let item = match opt.head {
+                            (skip) => { skip, };
+                            (private) => { private, };
+                            (crate) => { crate_scope, };
+                            (super) => { super_scope, };
+                            (pub) => {
+                                ${let scope = match opt.scope {
+                                    (crate) => { crate_scope, };
+                                    (super) => { super_scope, };
+                                    _ => {};
+                                } { $scope }}
+                            };
+                            (type) => { value(${opt.tokens}), };
+                            _ => {};
+                        } { $item }}
+                  };
+              }
+              let [] = settings.entries((skip))
+              let visibility = match f {
+                  _ => {
+                      ${let [_] = settings.entries((crate_scope)) { pub(crate) }}
+                      ${let [_] = settings.entries((super_scope)) { pub(super) }}
+                      ${let [] = settings.entries((private))
+                        let [] = settings.entries((crate_scope))
+                        let [] = settings.entries((super_scope)) { pub }}
+                  };
+              }
+              let mode = match f {
+                  _ => {
+                      ${let [_] = settings.entries((value(copy))) { copy }}
+                      ${let [_] = settings.entries((value(clone))) { clone }}
+                      ${let [_] = settings.entries((value(deref))) { deref }}
+                  };
+              }
+              let shape = match f.ty.last_segment {
+                  (Option<$t:ty>) => { option($t) };
+                  (Result<$t:ty, $e:ty>) => { result($t, $e) };
+                  (Box<$t:ty>) => { box_value($t) };
+                  (Rc<$t:ty>) => { shared($t) };
+                  (Arc<$t:ty>) => { shared($t) };
+                  _ => { plain(${f.ty}) };
+              }
+              let [kind] = shape.entries(($variant:ident($inner:ty $(, $error:ty)?)))
+              let data = match mode {
+                  (copy) => {
+                      getter((${f.ty}), (self.${f.name})),
+                  };
+                  (clone) => {
+                      getter((${f.ty}), (self.${f.name}.clone())),
+                  };
+                  (deref) => {
+                      ${let body = match kind.variant {
+                            (option) => { *self.${f.name}.as_ref().unwrap() };
+                            (result) => { self.${f.name}.as_ref().unwrap().clone() };
+                            (shared) => { ::std::clone::Clone::clone(&*self.${f.name}) };
+                            _ => { *self.${f.name} };
+                        } { getter((${kind.inner}), ($body)), }}
+                  };
+                  _ => {
+                      ${let body = match kind.variant {
+                            (option) => { getter((${kind.inner}), (self.${f.name}.clone().unwrap())) };
+                            (result) => { getter((${kind.inner}), (self.${f.name}.clone().unwrap())) };
+                            _ => { getter((&${f.ty}), (&self.${f.name})) };
+                        } { $body, }}
+                  };
+              }
+              let [getter] = data.entries((getter(($out:ty), ($body:expr))))
+              {
+                $visibility fn ${concat(get_, ${f.name})}(&self) -> ${getter.out} {
+                    ${getter.body}
+                }
+
+                ${when any { for _ in shape.entries((option($t:ty)), (result($t:ty, $e:ty))) }
+                  let try_method = match mode {
+                      (copy) => { getter((${f.ty}), (self.${f.name})) };
+                      (clone) => { getter((${f.ty}), (self.${f.name}.clone())) };
+                      (deref) => {
+                          ${let [item] = shape.entries((option($t:ty))) {
+                              getter((Option<&${item.t}>), (self.${f.name}.as_ref()))
+                          }}
+                          ${let [item] = shape.entries((result($t:ty, $e:ty))) {
+                              getter((Result<&${item.t}, &${item.e}>), (self.${f.name}.as_ref()))
+                          }}
+                      };
+                      _ => { getter((&${f.ty}), (&self.${f.name})) };
+                  }
+                  let [method] = try_method.entries((getter(($out:ty), ($body:expr)))) {
+                    $visibility fn ${concat(try_get_, ${f.name})}(&self) -> ${method.out} {
+                        ${method.body}
+                    }
+                }}
+            }}
+        }
+    } reads {
+        ${for f in s.fields for a in f.attrs(#[get($($opts:tt)*)])
+          for option in a.opts.entries((skip), (type($($args:tt)*)), (pub $(($scope:ident))?), (private))
+          let help = match option.head {
+              (skip) => { note(${option.head}, skip); };
+              (type) => { note(${option.head}, accessor_type); };
+              _ => {};
+          } { $help }}
+    };
+}

@@ -1,0 +1,82 @@
+macro_rules! BorshSerialize {
+    derive() ($d:struct_or_enum) => {
+        ${
+          // Inferred trait bounds depend on the use of type parameters.
+          let generics = match d.impl_generics {
+              () => { simple };
+              (<$($l:lifetime),+ $(,)?>) => { simple };
+              (<$(const $n:ident : $ty:ty),+ $(,)?>) => { simple };
+              _ => {};
+          }
+          let supported = match generics {
+              (simple) => { yes };
+              _ => {
+                  // A wholly skipped record contributes no inferred Serialize bound.
+                  ${when none {
+                      for field in d.all_fields
+                      let [] = field.options(borsh, (skip))
+                  }
+                  when none {
+                      for field in d.all_fields
+                      for opt in field.options(borsh, bound, (serialize = $predicates:literal))
+                  } { yes }}
+              };
+          }
+          let [_] = supported.entries((yes))
+          let [] = d.options(borsh, (crate = $path:literal))
+          let kind = match d {
+              ($(#[$($attr:tt)*])* $vis:vis enum $name:ident $($rest:tt)*) => { enum_item };
+              _ => { struct_item };
+          }
+          when none {
+              let [_] = kind.entries((struct_item))
+              for opt in d.options(borsh, (use_discriminant = $value:literal))
+          }
+          when none {
+              let [_] = kind.entries((enum_item))
+              when none {
+                  for attr in d.attrs(#[borsh($($args:tt)*)])
+                  for opt in attr.args.entries((use_discriminant = true), (use_discriminant = false))
+              }
+              for v in d.variants
+              let explicit = match v.discriminant {
+                  (= $value:expr) => { yes };
+                  _ => {};
+              }
+              let [_] = explicit.entries((yes))
+          }
+          {
+              impl ${d.impl_generics} borsh::ser::BorshSerialize
+                  for ${d.name}${d.type_generics} ${d.where_clause}
+              {
+                  fn serialize<__W: borsh::io::Write>(&self, writer: &mut __W)
+                      -> ::core::result::Result<(), borsh::io::Error> { unimplemented!() }
+              }
+          }}
+    } reads {
+        ${for attr in d.attrs(#[borsh($($args:tt)*)]) {
+            ${for opt in attr.args.entries((crate = $path:literal)) {
+                path_in_string(${opt.path}, module);
+                note(${opt.head}, crate_path);
+            }}
+            ${for opt in attr.args.entries((use_discriminant = true), (use_discriminant = false)) {
+                note(${opt.head}, use_discriminant);
+            }}
+        }}
+        ${for f in d.all_fields
+          for attr in f.attrs(#[borsh($($args:tt)*)])
+          for opt in attr.args.entries((skip)) { note(${opt.head}, skip); }}
+        ${for f in d.all_fields
+          for attr in f.attrs(#[borsh($($args:tt)*)])
+          for opt in attr.args.entries((serialize_with = $path:literal)) {
+              path_in_string(${opt.path}, value);
+              note(${opt.head}, serialize_with);
+          }}
+        ${for field in d.all_fields
+          for attr in field.attrs(#[borsh($($args:tt)*)])
+          for bounds in attr.args.entries((bound($($args:tt)*)))
+          for opt in bounds.args.entries((serialize = $predicates:literal)) {
+              note(${opt.head}, serialize_bound);
+          }}
+    };
+}

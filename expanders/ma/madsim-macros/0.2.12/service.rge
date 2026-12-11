@@ -1,0 +1,28 @@
+macro_rules! service {
+    attr($($args:tt)*) (
+        $(#[$attrs:meta])* impl $service:ident {
+            $(#[rpc] $vis:vis async fn $handler:ident(&self, $request:ident: $ty:ty $(,)?) $(-> $response:ty)? { $($body:tt)* })*
+        }
+    ) => {
+        $(#[$attrs])* impl $service {
+            $($vis async fn $handler(&self, $request: $ty) $(-> $response)? { $($body)* })*
+
+            pub async fn serve(self, addr: ::std::net::SocketAddr) -> ::std::io::Result<()> {
+                let endpoint = madsim::net::Endpoint::bind(addr).await?;
+                self.serve_on(endpoint).await
+            }
+
+            pub async fn serve_on(self, endpoint: madsim::net::Endpoint) -> ::std::io::Result<()> {
+                $(
+                    let this = self.clone();
+                    endpoint.add_rpc_handler(move |request: $ty| {
+                        let this = this.clone();
+                        async move { this.$handler(request).await }
+                    });
+                )*
+                madsim::export::futures::future::pending::<()>().await;
+                Ok(())
+            }
+        }
+    };
+}

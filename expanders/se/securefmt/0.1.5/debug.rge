@@ -1,0 +1,57 @@
+macro_rules! Debug {
+    derive() ($item:named_struct) => {
+        ${let plain = match item.impl_generics { () => { supported }; _ => {}; }
+          let [_] = plain.entries((supported))
+          {
+              impl core::fmt::Debug for ${item.name} {
+                  fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                      ${let [] = item.fields {
+                          f.write_str(stringify!(${item.name}))
+                      }}
+                      ${when any { for field in item.fields } {
+                          f.write_str(concat!(stringify!(${item.name}), " { "))?;
+                          let mut separator = "";
+                          ${for field in item.fields {
+                              ${let [] = field.attrs(sensitive) {
+                                  write!(f, "{}{}: {:?}", separator, stringify!(${field.name}), self.${field.name})?;
+                              }}
+                              ${when any { for marker in field.attrs(sensitive) } {
+                                  write!(f, "{}{}: <redacted>", separator, stringify!(${field.name}))?;
+                              }}
+                              separator = ", ";
+                          }}
+                          f.write_str(" }")
+                      }}
+                  }
+              }
+          }}
+    } reads {
+        ${for field in item.fields
+          for marker in field.attrs(#[$key:ident])
+          for flag in marker.key.entries((sensitive)) {
+              note(${flag.head}, sensitive);
+          }}
+    };
+
+    derive() ($item:unit_struct) => {
+        impl core::fmt::Debug for ${item.name} {
+            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str(stringify!(${item.name}))
+            }
+        }
+    };
+
+    derive() (
+        $(#[$outer:meta])* $vis:vis enum $name:ident {
+            $($(#[$attrs:meta])* $variant:ident $(= $discriminant:expr)?),+ $(,)?
+        }
+    ) => {
+        impl core::fmt::Debug for $name {
+            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                match self {
+                    $($name::$variant => f.write_str(concat!(stringify!($name), "::", stringify!($variant))),)+
+                }
+            }
+        }
+    };
+}

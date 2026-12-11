@@ -1,0 +1,137 @@
+macro_rules! AsnType {
+    derive() ($owner:struct_or_enum) => {
+        ${let [] = owner.options(rasn, (crate_root = $path:literal))
+          let kind = match owner {
+              ($(#[$attr:meta])* $vis:vis enum $name:ident $($rest:tt)*) => {
+                  ${let [] = owner.options(rasn, (enumerated)) let [_] = owner.options(rasn, (choice)) { choice }}
+                  ${let [] = owner.options(rasn, (choice)) let [_] = owner.options(rasn, (enumerated)) { enumerated }}
+              };
+              ($(#[$attr:meta])* $vis:vis struct $name:ident;) => { unit };
+              _ => { structure };
+          }
+          let header = match owner.impl_generics {
+              () => { plain };
+              (<$lt:lifetime>) => { plain };
+              (<$ty:ident>) => { bound($ty) };
+              (<$ty:ident: $bound:path>) => { bound($ty) };
+              _ => {};
+          }
+          let predicates = match owner.where_clause {
+              (where $($predicates:tt)*) => { $predicates };
+              _ => {};
+          }
+          let where_clause = match header {
+              (bound($ty:ident)) => { where $ty: rasn::AsnType, $predicates };
+              _ => { ${owner.where_clause} };
+          }
+          let supported = match header {
+              () => {};
+              _ => { $kind };
+          }
+          let default_tag = match kind {
+              (unit) => { rasn::types::Tag::NULL };
+              (choice) => { rasn::types::Tag::EOC };
+              (enumerated) => { rasn::types::Tag::ENUMERATED };
+              _ => {
+                  ${let [_] = owner.options(rasn, (delegate))
+                    let [field] = owner.fields { <${field.ty} as rasn::AsnType>::TAG }}
+                  ${let [] = owner.options(rasn, (delegate))
+                    let [_] = owner.options(rasn, (set)) { rasn::types::Tag::SET }}
+                  ${let [] = owner.options(rasn, (delegate))
+                    let [] = owner.options(rasn, (set)) { rasn::types::Tag::SEQUENCE }}
+              };
+          }
+          let tag_options = match owner.name {
+              _ => { ${for option in owner.options(rasn, (tag($($args:tt)*))) { ${option.args} }} };
+          }
+          let tag_args = match tag_options {
+              (explicit($($args:tt)*)) => { $args };
+              _ => { $tag_options };
+          }
+          let tag = match tag_args {
+              () => {
+                  ${let effective = match default_tag {
+                      () => { panic!() };
+                      _ => { $default_tag };
+                  } { $effective }}
+              };
+              ($number:literal) => { rasn::types::Tag::new_context($number) };
+              (universal, $number:literal) => { rasn::types::Tag::new(rasn::types::Class::Universal, $number) };
+              (application, $number:literal) => { rasn::types::Tag::new_application($number) };
+              (context, $number:literal) => { rasn::types::Tag::new_context($number) };
+              (private, $number:literal) => { rasn::types::Tag::new_private($number) };
+              _ => { panic!() };
+          }
+          let explicit_identifier = match owner.name {
+              _ => { ${for option in owner.options(rasn, (identifier = $name:literal)) { ${option.name} }} };
+          }
+          let identifier = match explicit_identifier {
+              ($name:literal) => { $name };
+              _ => { stringify!(${owner.name}) };
+          }
+          let generated = match supported {
+              () => {};
+              _ => {
+                  impl ${owner.impl_generics} rasn::AsnType for ${owner.name}${owner.type_generics} $where_clause {
+                      const TAG: rasn::types::Tag = $tag;
+                      const IDENTIFIER: rasn::types::Identifier = rasn::types::Identifier(Some($identifier));
+                      ${let choice = match kind {
+                          (choice) => {
+                              const IS_CHOICE: bool = true;
+                              const TAG_TREE: rasn::types::TagTree = panic!();
+                          };
+                          _ => {};
+                      } { $choice }}
+                  }
+                  ${let specific = match kind {
+                      (choice) => {
+                          impl ${owner.impl_generics} rasn::types::Choice for ${owner.name}${owner.type_generics} $where_clause {
+                              const VARIANTS: &'static [rasn::types::TagTree] = panic!();
+                              const VARIANCE_CONSTRAINT: rasn::types::Constraints = panic!();
+                              const IDENTIFIERS: &'static [&'static str] = panic!();
+                          }
+                      };
+                      (enumerated) => {
+                          impl ${owner.impl_generics} rasn::types::Enumerated for ${owner.name}${owner.type_generics} $where_clause {
+                              const VARIANTS: &'static [Self] = &[ ${for variant in owner.variants
+                                  let [] = variant.options(rasn, (extension_addition))
+                                  { Self::${variant.name}, }} ];
+                              const EXTENDED_VARIANTS: Option<&'static [Self]> = panic!();
+                              const DISCRIMINANTS: &'static [(Self, isize)] = panic!();
+                              const EXTENDED_DISCRIMINANTS: Option<&'static [(Self, isize)]> = panic!();
+                              const IDENTIFIERS: &'static [&'static str] = panic!();
+                          }
+                      };
+                      _ => {};
+                  } { $specific }}
+              };
+          } { $generated }}
+    } reads {
+        ${for attr in owner.attrs(#[rasn($($args:tt)*)])
+          for option in attr.args.entries(($key:ident $(= $value:literal)?), ($key:ident($($args:tt)*)))
+          let read = match option.key {
+              (crate_root) => { note(${option.key}, crate_root); path_in_string(${option.value}, module); };
+              (automatic_tags) => { note(${option.key}, automatic_tags); };
+              (choice) => { note(${option.key}, choice); };
+              (delegate) => { note(${option.key}, delegate); };
+              (enumerated) => { note(${option.key}, enumerated); };
+              (identifier) => { note(${option.key}, identifier); };
+              (set) => { note(${option.key}, set); };
+              (size) => { note(${option.key}, size); };
+              (tag) => { note(${option.key}, tag); };
+              (value) => { note(${option.key}, value); };
+              _ => {};
+          } { $read }}
+        ${for field in owner.all_fields
+          for attr in field.attrs(#[rasn($($args:tt)*)])
+          for option in attr.args.entries(($key:ident $(= $value:literal)?), ($key:ident($($args:tt)*)))
+          let read = match option.key {
+              (extension_addition) => { note(${option.key}, extension_addition); };
+              (identifier) => { note(${option.key}, identifier); };
+              (size) => { note(${option.key}, size); };
+              (tag) => { note(${option.key}, tag); };
+              (value) => { note(${option.key}, value); };
+              _ => {};
+          } { $read }}
+    };
+}

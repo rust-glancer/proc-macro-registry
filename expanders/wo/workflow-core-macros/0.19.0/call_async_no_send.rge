@@ -1,0 +1,37 @@
+macro_rules! call_async_no_send {
+    (async $body:block) => {{
+        let (sender, receiver) = workflow_core::channel::oneshot();
+        workflow_core::task::dispatch(async move {
+            let _ = sender.send(workflow_core::sendable::Sendable((async $body).await)).await;
+        });
+
+        receiver.recv().await.map_err(|error| error.to_string())?.unwrap()
+    }};
+
+    (async move $body:block) => {{
+        let (sender, receiver) = workflow_core::channel::oneshot();
+        workflow_core::task::dispatch(async move {
+            let _ = sender.send(workflow_core::sendable::Sendable((async move $body).await)).await;
+        });
+
+        receiver.recv().await.map_err(|error| error.to_string())?.unwrap()
+    }};
+
+    ($future:ident .await) => {{
+        let (sender, receiver) = workflow_core::channel::oneshot();
+        workflow_core::task::dispatch(async move {
+            let _ = sender.send(workflow_core::sendable::Sendable($future.await)).await;
+        });
+
+        receiver.recv().await.map_err(|error| error.to_string())?.unwrap()
+    }};
+
+    ($($path:ident)::+ ($($args:expr),* $(,)?) .await) => {{
+        let (sender, receiver) = workflow_core::channel::oneshot();
+        workflow_core::task::dispatch(async move {
+            let _ = sender.send(workflow_core::sendable::Sendable($($path)::+($($args),*).await)).await;
+        });
+
+        receiver.recv().await.map_err(|error| error.to_string())?.unwrap()
+    }};
+}

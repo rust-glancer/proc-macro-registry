@@ -1,0 +1,40 @@
+macro_rules! Configuration {
+    derive() ($item:named_struct) => {
+        ${let shape = match item.impl_generics { () => { (supported) }; _ => {}; }
+          let [_] = shape.entries(((supported))) {
+            impl ${item.name} {
+                pub fn config() -> &'static Self {
+                    static CONFIG: ::std::sync::LazyLock<${item.name}> = ::std::sync::LazyLock::new(|| {
+                        ::config_plus::Config::builder()
+                            ${for file in item.options(config, (file($($args:tt)*)))
+                              let source = match file.args {
+                                  (path = $path:literal, require = $required:literal) => {
+                                      .add_source(::config_plus::File::with_name($path).required($required))
+                                  };
+                                  (path = $path:literal) => {
+                                      .add_source(::config_plus::File::with_name($path).required(false))
+                                  };
+                                  _ => {};
+                              }
+                              { $source }}
+                            ${let [] = item.options(config, (environment = false)) {
+                                .add_source(::config_plus::Environment::with_prefix("")
+                                    .separator(".").prefix_separator("").list_separator(","))
+                            }}
+                            .build()
+                            .unwrap()
+                            ${let [] = item.options(config, (prefix = $prefix:literal)) {
+                                .try_deserialize()
+                                .unwrap()
+                            }}
+                            ${for setting in item.options(config, (prefix = $prefix:literal)) {
+                                .get::<${item.name}>(${setting.prefix})
+                                .unwrap()
+                            }}
+                    });
+                    &CONFIG
+                }
+            }
+        }}
+    };
+}

@@ -1,0 +1,39 @@
+macro_rules! record {
+    attr($($args:tt)*) ($f:fn_item) => {
+        ${
+          let header = match f {
+              ($(#[$attrs:meta])* $vis:vis $(async)? fn $name:ident ($($params:tt)*) -> $out:ty $body:block) => {
+                  (-> $out) ($body)
+              };
+              ($(#[$attrs:meta])* $vis:vis $(async)? fn $name:ident ($($params:tt)*) $body:block) => {
+                  () ($body)
+              };
+              _ => {};
+          }
+          let [sig] = header.entries((($($ret:tt)*) ($body:block)))
+          let port = match args.entry(value, (port = $value:literal)) {
+              ($n:literal) => { Some($n) };
+              _ => { None };
+          }
+          {
+              #[::core::prelude::v1::test]
+              ${for a in f.attrs(#[$meta:meta])
+                let kept = match a.meta {
+                    (test) => {};
+                    _ => { #[${a.meta}] };
+                }
+                { ${kept} }}
+              ${f.vis} fn ${f.name}() ${sig.ret} {
+                  tokio::runtime::Builder::new_multi_thread().enable_all().build().unwrap().block_on(async {
+                      let recorder = stubr::Stubr::record_with(stubr::RecordConfig {
+                          port: ${port},
+                          ..Default::default()
+                      });
+                      ${sig.body}
+                  })
+              }
+          }}
+    } reads {
+        ${for opt in args.entries((port = $value:literal)) { note(${opt.head}, port); }}
+    };
+}

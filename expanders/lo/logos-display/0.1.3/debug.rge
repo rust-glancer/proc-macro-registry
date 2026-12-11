@@ -1,0 +1,112 @@
+macro_rules! Debug {
+    derive() ($e:enum_item) => {
+        ${let separator = match e {
+              _ => {
+                  ${let [a] = e.attrs(#[display_concat($($args:tt)*)]) {
+                      ${let value = match a.args {
+                          (None) => { last };
+                          ("None") => { last };
+                          ($sep:literal) => { join($sep) };
+                          _ => {};
+                      } { $value }}
+                  }}
+                  ${let [] = e.attrs(display_concat) { join("/") }}
+              };
+          } {
+            impl ${e.impl_generics} ::core::fmt::Debug for ${e.name}${e.type_generics} ${e.where_clause} {
+                fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+                    match self {
+                        ${for v in e.variants
+                          let text = match v {
+                              _ => {
+                                  ${for a in v.attrs(#[$key:ident($text:literal $(, $($opts:tt)*)?)])
+                                    let token = match a.key {
+                                        (token) => { label(${a.text}), };
+                                        (regex) => { label(${a.text}), };
+                                        _ => {};
+                                    } { $token }}
+                              };
+                          }
+                          let mode = match v {
+                              _ => {
+                                  ${let [a] = v.attrs(#[display_override($name:literal)]) { replacement(${a.name}) }}
+                                  ${let [] = v.attrs(display_override)
+                                    when any { for _ in text.entries((label($text:literal))) } { $separator }}
+                                  ${let [] = v.attrs(display_override)
+                                    when none { for _ in text.entries((label($text:literal))) } { fallback }}
+                              };
+                          }
+                          let writing = match mode {
+                              (replacement($text:literal)) => { f.write_str($text)?; };
+                              (join($sep:literal)) => {
+                                  let mut names = ::core::iter::IntoIterator::into_iter([${for t in text.entries((label($text:literal))) { ${t.text}, }}]);
+                                  if let Some(first) = names.next() {
+                                      f.write_str(first)?;
+                                      for name in names {
+                                          f.write_str($sep)?;
+                                          f.write_str(name)?;
+                                      }
+                                  }
+                              };
+                              (last) => {
+                                  let names: &[&str] = &[${for t in text.entries((label($text:literal))) { ${t.text}, }}];
+                                  if let Some(last) = names.last() { f.write_str(last)?; }
+                              };
+                              _ => { f.write_str(stringify!(${v.name}))?; };
+                          }
+                          let pattern = match v {
+                              ($(#[$a:meta])* $name:ident { $($fields:tt)* } $(= $value:expr)?) => {
+                                  binding(({ ${for field in v.fields { ${field.name}, }} }), (named))
+                              };
+                              ($(#[$a:meta])* $name:ident ($($fields:tt)*) $(= $value:expr)?) => {
+                                  ${let inline = match v {
+                                            _ => {
+                                                ${let [] = v.fields { bound((), ()) }}
+                                                ${let [_] = v.fields { bound((_arg1), (_arg1)) }}
+                                                ${let [_, _] = v.fields { bound((_arg1, _arg2), (_arg1, _arg2)) }}
+                                                ${let [_, _, _] = v.fields { bound((_arg1, _arg2, _arg3), (_arg1, _arg2, _arg3)) }}
+                                                ${let [_, _, _, _] = v.fields { bound((_arg1, _arg2, _arg3, _arg4), (_arg1, _arg2, _arg3, _arg4)) }}
+                                            };
+                                        } {
+                                          ${let [b] = inline.entries((bound(($($pat:tt)*), ($($value:tt)*)))) {
+                                              binding(((${b.pat})), (tuple(${b.value})))
+                                          }}
+                                          ${let [] = inline.entries((bound(($($pat:tt)*), ($($value:tt)*)))) {
+                                              binding(((..)), (plain))
+                                          }}
+                                      }}
+                              };
+                              _ => { binding((), (plain)) };
+                          }
+                          let [b] = pattern.entries((binding(($($pat:tt)*), ($($kind:tt)*)))) {
+                            Self::${v.name}${b.pat} => {
+                                $writing
+                                ${let details = match b.kind {
+                                      (named) => {
+                                          let mut debug = f.debug_list();
+                                          ${for field in v.fields { debug.entry(${field.name}); }}
+                                          debug.finish()
+                                      };
+                                      (tuple($($value:tt)*)) => {
+                                          let mut debug = f.debug_list();
+                                          ${for arg in b.kind.entries((tuple($($args:tt)*))) for val in arg.args.entries(($name:ident)) {
+                                              debug.entry(${val.name});
+                                          }}
+                                          debug.finish()
+                                      };
+                                      _ => { Ok(()) };
+                                  } { $details }}
+                            },
+                        }}
+                        _ => unimplemented!(),
+                    }
+                }
+            }
+        }}
+    } reads {
+        ${for a in e.attrs(#[$key:ident($($args:tt)*)])
+          let help = match a.key { (display_concat) => { note(${a.key}, concat); }; _ => {}; } { $help }}
+        ${for v in e.variants for a in v.attrs(#[$key:ident($($args:tt)*)])
+          let help = match a.key { (display_override) => { note(${a.key}, override); }; _ => {}; } { $help }}
+    };
+}

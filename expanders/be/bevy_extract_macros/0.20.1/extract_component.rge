@@ -1,0 +1,71 @@
+macro_rules! ExtractComponent {
+    derive() ($d:struct_or_enum) => {
+        ${let [_] = d.attrs(extract_app)
+          let [_] = d.attrs(#[extract_app($($label:path),+ $(,)?)])
+          let [app] = d.attrs(#[extract_app($($args:tt)*)])
+          when none {
+              for attr in d.attrs(extract_component_filter)
+              let [] = d.attrs(#[extract_component_filter($filter:ty)])
+          }
+          when none {
+              for attr in d.attrs(extract_component_sync_target)
+              let [] = d.attrs(#[extract_component_sync_target($target:ty)])
+          }
+          let bounds = match d.where_clause {
+              (where $($predicates:tt)+) => { where Self: ::core::clone::Clone, $predicates };
+              _ => { where Self: ::core::clone::Clone };
+          }
+          let filter = match d.name {
+              _ => {
+                  ${let [] = d.attrs(extract_component_filter) { () }}
+                  ${let [filter] = d.attrs(#[extract_component_filter($filter:ty)]) { ${filter.filter} }}
+              };
+          }
+          let target = match d.name {
+              _ => {
+                  ${let [] = d.attrs(extract_component_sync_target) { Self }}
+                  ${let [target] = d.attrs(#[extract_component_sync_target($target:ty)]) { ${target.target} }}
+              };
+          }
+          for subapp in app.args.entries(($label:path))
+          {
+              impl ${d.impl_generics} bevy_extract::sync_component::SyncComponent<${subapp.label}>
+                  for ${d.name}${d.type_generics} ${bounds}
+              {
+                  type Target = ${target};
+              }
+
+              impl ${d.impl_generics} bevy_extract::extract_component::ExtractComponent<${subapp.label}>
+                  for ${d.name}${d.type_generics} ${bounds}
+              {
+                  type QueryData = &'static Self;
+                  type QueryFilter = ${filter};
+                  type Out = Self;
+
+                  fn extract_component(
+                      item: bevy_ecs::query::QueryItem<'_, '_, Self::QueryData>,
+                  ) -> ::core::option::Option<Self::Out> {
+                      ::core::option::Option::Some(item.clone())
+                  }
+              }
+          }}
+    } reads {
+        ${for attr in d.attrs(#[$name:ident($($args:tt)*)])
+          let read = match attr.name {
+              (extract_app) => {
+                  note(${attr.name}, app, bevy_app::AppLabel);
+                  ${for opt in attr.args.entries(($label:path)) { ty(${opt.label}); }}
+              };
+              (extract_component_filter) => {
+                  note(${attr.name}, filter, bevy_ecs::query::QueryFilter);
+                  ${for opt in attr.args.entries(($filter:ty)) { ty(${opt.filter}); }}
+              };
+              (extract_component_sync_target) => {
+                  note(${attr.name}, target, bevy_extract::sync_component::SyncComponent::Target);
+                  ${for opt in attr.args.entries(($target:ty)) { ty(${opt.target}); }}
+              };
+              _ => {};
+          }
+          { ${read} }}
+    };
+}

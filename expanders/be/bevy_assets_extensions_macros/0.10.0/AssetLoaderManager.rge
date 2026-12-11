@@ -1,0 +1,59 @@
+macro_rules! AssetLoaderManager {
+    derive() ($d:named_struct) => {
+        ${let [field] = d.fields
+          let usable = match field.name { (assets_monitor) => { yes }; _ => {}; }
+          let [_] = usable.entries((yes))
+          let [opts] = d.attrs(#[asset_loader_manager($state:ident : from $from:ident to $to:ident)])
+          {
+              impl ${d.impl_generics} AssetLoaderManager for ${d.name}${d.type_generics} ${d.where_clause} {
+                  type States = ${opts.state};
+
+                  fn monitor(
+                      &mut self,
+                      handle: UntypedHandle,
+                      next_state: &mut bevy::prelude::NextState<Self::States>,
+                  ) {
+                      next_state.set(${opts.state}::${opts.from});
+                      self.assets_monitor.monitor_asset(handle);
+                  }
+
+                  fn load<'a, T: ::bevy_assets_extensions::prelude::assets_loader::AssetsLoader>(
+                      &mut self,
+                      t: impl ::bevy_assets_extensions::prelude::assets_loader::IntoArgs<T::Args<'a>>,
+                      asset_server: &AssetServer,
+                      next_state: &mut bevy::prelude::NextState<${opts.state}>,
+                  ) -> T {
+                      next_state.set(${opts.state}::${opts.from});
+                      T::load(t.into(), asset_server, &mut self.assets_monitor)
+                  }
+              }
+
+              impl ${d.impl_generics} FromWorld for ${d.name}${d.type_generics} ${d.where_clause} {
+                  fn from_world(world: &mut World) -> Self {
+                      world.resource_mut::<Schedules>().add_systems(
+                          Update,
+                          (|asset_server: Res<AssetServer>,
+                            mut loader: ResMut<Self>,
+                            mut next_state: ResMut<bevy::prelude::NextState<${opts.state}>>| {
+                              if !loader.assets_monitor.assets.is_empty() {
+                                  loader.assets_monitor.assets.retain(|asset| {
+                                      matches!(asset_server.get_load_state(asset), Some(bevy::asset::LoadState::Loading))
+                                  });
+                                  if loader.assets_monitor.assets.is_empty() {
+                                      next_state.set(${opts.state}::${opts.to});
+                                  }
+                              }
+                          },).run_if(in_state(${opts.state}::${opts.from})),
+                      );
+                      Self { assets_monitor: Default::default() }
+                  }
+              }
+          }}
+    } reads {
+        ${for opts in d.attrs(#[asset_loader_manager($state:ident : from $from:ident to $to:ident)]) {
+            ty(${opts.state});
+            expr(${opts.state}::${opts.from});
+            expr(${opts.state}::${opts.to});
+        }}
+    };
+}

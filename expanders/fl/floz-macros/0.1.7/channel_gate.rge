@@ -1,0 +1,53 @@
+macro_rules! channel_gate {
+    attr($($args:tt)*) ($f:fn_item) => {
+        ${let params = match f {
+              ($(#[$attrs:meta])* $vis:vis async fn $name:ident($($params:tt)*) -> bool $body:block) => { $params };
+              _ => {};
+          }
+          let shape = match f {
+              ($(#[$attrs:meta])* $vis:vis async fn $name:ident($($name_arg:ident: $type_arg:ty),* $(,)?) -> bool $body:block) => { yes };
+              _ => {};
+          }
+          let [_] = shape.entries((yes))
+          let [pattern] = args.entries(($value:literal))
+          let invoke = match f.name { _ => { ${concat(__floz_call_gate_, ${f.name})} }; }
+          {
+              $f
+
+              #[allow(non_snake_case)]
+              fn $invoke(
+                  __ctx: ::floz::prelude::Context,
+                  __vars: ::std::collections::HashMap<String, String>,
+              ) -> ::std::pin::Pin<Box<dyn ::std::future::Future<Output = bool> + Send + 'static>> {
+                  ${for param in params.entries(($ident:ident: $ty:ty))
+                    let value = match param.ty {
+                        (String) => { __vars.get(::core::stringify!(${param.ident})).cloned().unwrap_or_default() };
+                        _ => { __vars.get(::core::stringify!(${param.ident})).and_then(|value| value.parse().ok()).unwrap_or_default() };
+                    }
+                    let extract = match param.ident {
+                        (ctx) => {};
+                        (_ctx) => {};
+                        _ => { let ${param.ident} = $value; };
+                    }
+                    { $extract }}
+                  ::std::boxed::Box::pin(async move {
+                      ${f.name}(
+                          ${for param in params.entries(($ident:ident: $ty:ty))
+                            let argument = match param.ident {
+                                (ctx) => { __ctx };
+                                (_ctx) => { __ctx };
+                                _ => { ${param.ident} };
+                            }
+                            { $argument, }}
+                      ).await
+                  })
+              }
+
+              ::floz::inventory::submit! {
+                  ::floz::web::channels::ChannelGateEntry::new(${pattern.value}, $invoke)
+              }
+          }}
+    } reads {
+        ${for pattern in args.entries(($value:literal)) { note(${pattern.head}, channel); }}
+    };
+}

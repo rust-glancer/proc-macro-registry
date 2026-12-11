@@ -1,0 +1,89 @@
+macro_rules! FilterParameters {
+    derive() ($d:named_struct) => {
+        ${let output = match d.type_generics {
+            () => {
+                ${when any { for f in d.fields }
+                  when none {
+                      for f in d.fields
+                      let [] = f.options(parameter, (description = $description:literal))
+                  }
+                  let evaluated = match d.name {
+                      ($name:ident) => {
+                          ${let [] = d.attrs(#[evaluated($alias:ident)]) { ${concat(Evaluated, ${d.name})} }}
+                          ${let [helper] = d.attrs(#[evaluated($alias:ident)]) { ${helper.alias} }}
+                      };
+                      _ => {};
+                  }
+                  {
+                      ${d.vis} struct $evaluated<'a> {
+                          ${for f in d.fields
+                            let value_ty = match f.name {
+                                ($name:ident) => {
+                                    ${let [] = f.options(parameter, (arg_type = $value:literal)) {
+                                        ::liquid_core::model::ValueCow<'a>
+                                    }}
+                                    ${let [kind] = f.options(parameter, (arg_type = $value:literal))
+                                      let chosen = match kind.value {
+                                          ("any") => { ::liquid_core::model::ValueCow<'a> };
+                                          ("scalar") => { ::liquid_core::model::ScalarCow<'a> };
+                                          ("integer") => { i64 };
+                                          ("float") => { f64 };
+                                          ("bool") => { bool };
+                                          ("date_time") => { ::liquid_core::model::DateTime };
+                                          ("date") => { ::liquid_core::model::Date };
+                                          ("str") => { ::liquid_core::model::KStringCow<'a> };
+                                          _ => { _ };
+                                      }
+                                      { $chosen }}
+                                };
+                                _ => {};
+                            }
+                            let field_type = match f.ty.last_segment {
+                                (Option<$t:ty $(,)?>) => { ::std::option::Option<$value_ty> };
+                                _ => { $value_ty };
+                            }
+                            { ${f.name}: $field_type, }}
+                          __phantom_data: ::std::marker::PhantomData<&'a ()>,
+                      }
+
+                      impl<'a> ::liquid_core::parser::FilterParameters<'a> for ${d.name} {
+                          type EvaluatedFilterParameters = $evaluated<'a>;
+
+                          fn from_args(args: ::liquid_core::parser::FilterArguments) -> ::liquid_core::error::Result<Self> {
+                              unimplemented!()
+                          }
+
+                          fn evaluate(&'a self, runtime: &'a dyn ::liquid_core::runtime::Runtime)
+                              -> ::liquid_core::error::Result<Self::EvaluatedFilterParameters>
+                          {
+                              unimplemented!()
+                          }
+                      }
+
+                      impl ::liquid_core::parser::FilterParametersReflection for ${d.name} {
+                          fn positional_parameters() -> &'static [::liquid_core::parser::ParameterReflection] { unimplemented!() }
+                          fn keyword_parameters() -> &'static [::liquid_core::parser::ParameterReflection] { unimplemented!() }
+                      }
+
+                      impl ::std::fmt::Display for ${d.name} {
+                          fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { unimplemented!() }
+                      }
+                  }}
+            };
+            _ => {};
+        } { $output }}
+    } reads {
+        ${for helper in d.attrs(#[evaluated($alias:ident)]) { note(${helper.alias}, evaluated); }}
+        ${for f in d.fields
+          for attr in f.attrs(#[parameter($($options:tt)*)])
+          for opt in attr.options.entries(($key:ident = $value:literal))
+          let help = match opt.head {
+              (rename) => { note(${opt.head}, rename); };
+              (description) => { note(${opt.head}, description); };
+              (mode) => { note(${opt.head}, mode); };
+              (arg_type) => { note(${opt.head}, arg_type); };
+              _ => {};
+          }
+          { $help }}
+    };
+}

@@ -1,0 +1,62 @@
+macro_rules! IntoIterator {
+    derive() ($s:struct_or_enum) => {
+        ${let [f] = s.fields
+          let [] = f.attrs(into_iterator)
+          let mode = match s {
+              _ => {
+                  ${let [] = s.attrs(into_iterator) { owned, }}
+                  ${let [_] = s.attrs(#[into_iterator]) { owned, }}
+                  ${for attr in s.attrs(#[into_iterator($($opts:tt)*)])
+                    for opt in attr.opts.entries((owned), (ref), (ref_mut))
+                    let choice = match opt.head {
+                        (owned) => { owned };
+                        (ref) => { shared };
+                        _ => { mutable };
+                    } { $choice, }}
+              };
+          }
+          let remaining = match s.where_clause {
+              (where $($rest:tt)*) => { $rest };
+              _ => {};
+          }
+          let simple = match s.type_generics { () => { yes }; _ => {}; } {
+            ${let [_] = mode.entries((owned)) {
+                impl ${s.impl_generics} ::core::iter::IntoIterator for ${s.name}${s.type_generics}
+                    where ${f.ty}: ::core::iter::IntoIterator, $remaining
+                {
+                    type Item = <${f.ty} as ::core::iter::IntoIterator>::Item;
+                    type IntoIter = <${f.ty} as ::core::iter::IntoIterator>::IntoIter;
+                    fn into_iter(self) -> Self::IntoIter { unimplemented!() }
+                }
+            }}
+            ${let [_] = simple.entries((yes))
+              let [_] = mode.entries((shared)) {
+                impl<'__iter> ::core::iter::IntoIterator for &'__iter ${s.name}
+                    where &'__iter ${f.ty}: ::core::iter::IntoIterator, $remaining
+                {
+                    type Item = <&'__iter ${f.ty} as ::core::iter::IntoIterator>::Item;
+                    type IntoIter = <&'__iter ${f.ty} as ::core::iter::IntoIterator>::IntoIter;
+                    fn into_iter(self) -> Self::IntoIter { unimplemented!() }
+                }
+            }}
+            ${let [_] = simple.entries((yes))
+              let [_] = mode.entries((mutable)) {
+                impl<'__iter> ::core::iter::IntoIterator for &'__iter mut ${s.name}
+                    where &'__iter mut ${f.ty}: ::core::iter::IntoIterator, $remaining
+                {
+                    type Item = <&'__iter mut ${f.ty} as ::core::iter::IntoIterator>::Item;
+                    type IntoIter = <&'__iter mut ${f.ty} as ::core::iter::IntoIterator>::IntoIter;
+                    fn into_iter(self) -> Self::IntoIter { unimplemented!() }
+                }
+            }}
+        }}
+    } reads {
+        ${for a in s.attrs(#[into_iterator($($opts:tt)*)])
+          for opt in a.opts.entries((owned), (ref), (ref_mut))
+          let help = match opt.head {
+              (owned) => { note(${opt.head}, iterator_owned); };
+              (ref) => { note(${opt.head}, iterator_ref); };
+              _ => { note(${opt.head}, iterator_ref_mut); };
+          } { $help }}
+    };
+}

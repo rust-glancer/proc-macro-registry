@@ -1,0 +1,94 @@
+macro_rules! FromJson {
+    derive() ($item:named_struct) => {
+        ${when any { for field in item.fields } {
+            impl ${item.impl_generics} ::humphrey_json::traits::FromJson for ${item.name}${item.type_generics} ${item.where_clause} {
+                fn from_json(value: &::humphrey_json::Value) -> Result<Self, ::humphrey_json::error::ParseError> {
+                Ok(Self {
+                    ${for field in item.fields
+                      let key = match field.name {
+                          ($ident:ident) => {
+                              ${for attr in field.attrs(#[rename = $name:literal]) { ${attr.name} }}
+                              ${let [] = field.attrs(rename) { stringify!($ident) }}
+                          };
+                          _ => {};
+                      } {
+                          ${field.name}: ::humphrey_json::traits::FromJson::from_json(
+                              value.get($key).unwrap_or(&::humphrey_json::Value::Null)
+                          )?,
+                    }}
+                })
+                }
+            }
+        }}
+    } reads {
+        ${for owner in item.fields
+          for attr in owner.attrs(#[ $key:ident = $value:literal ])
+          let detail = match attr.key {
+              (rename) => { note(${attr.key}, rename); };
+              _ => {};
+          } { $detail }}
+    };
+
+    derive() ($item:tuple_struct) => {
+        ${let positions = match item.name {
+              _ => {
+                  ${let [_] = item.fields { (1; 0) }}
+                  ${let [_, _] = item.fields { (2; 0, 1) }}
+              };
+          }
+          when any { for field in item.fields }
+          {
+              impl ${item.impl_generics} ::humphrey_json::traits::FromJson
+                  for ${item.name}${item.type_generics} ${item.where_clause}
+              {
+                  fn from_json(value: &::humphrey_json::Value) -> Result<Self, ::humphrey_json::error::ParseError> {
+                      ${let result = match positions {
+                          (($len:literal; $($indices:tt)*)) => {
+                              if value.as_array().map(|values| values.len()).unwrap_or(0) != $len {
+                                  return Err(::humphrey_json::error::ParseError::TypeError);
+                              }
+                              Ok(Self(
+                                  ${for index in indices.entries(($number:literal)) {
+                                      ::humphrey_json::traits::FromJson::from_json(
+                                          value.get(${index.number}).unwrap_or(&::humphrey_json::Value::Null)
+                                      )?,
+                                  }}
+                              ))
+                          };
+                          _ => { unimplemented!() };
+                      } { $result }}
+                  }
+              }
+          }}
+    };
+
+    derive() ($item:enum_item) => {
+        ${when none { for variant in item.variants for field in variant.fields } {
+            impl ${item.impl_generics} ::humphrey_json::traits::FromJson for ${item.name}${item.type_generics} ${item.where_clause} {
+                fn from_json(value: &::humphrey_json::Value) -> Result<Self, ::humphrey_json::error::ParseError> {
+                match value.as_str() {
+                    Some(string) => match string {
+                        ${for variant in item.variants
+                          let key = match variant.name {
+                              ($ident:ident) => {
+                                  ${for attr in variant.attrs(#[rename = $name:literal]) { ${attr.name} }}
+                                  ${let [] = variant.attrs(rename) { stringify!($ident) }}
+                              };
+                              _ => {};
+                          } { $key => Ok(Self::${variant.name}), }}
+                        _ => Err(::humphrey_json::error::ParseError::TypeError),
+                    },
+                    None => Err(::humphrey_json::error::ParseError::TypeError),
+                }
+                }
+            }
+        }}
+    } reads {
+        ${for owner in item.variants
+          for attr in owner.attrs(#[ $key:ident = $value:literal ])
+          let detail = match attr.key {
+              (rename) => { note(${attr.key}, rename); };
+              _ => {};
+          } { $detail }}
+    };
+}

@@ -1,0 +1,65 @@
+macro_rules! Unwrap {
+    derive() ($owner:named_struct) => {
+        ${let [field] = owner.fields {
+            impl ${owner.impl_generics} ::std::convert::From<${owner.name}${owner.type_generics}>
+                for ${field.ty} ${owner.where_clause}
+            {
+                fn from(f: ${owner.name}${owner.type_generics}) -> Self { f.${field.name} }
+            }
+        }}
+    };
+
+    derive() ($owner:tuple_struct) => {
+        ${let [field] = owner.fields {
+            impl ${owner.impl_generics} ::std::convert::From<${owner.name}${owner.type_generics}>
+                for ${field.ty} ${owner.where_clause}
+            {
+                fn from(f: ${owner.name}${owner.type_generics}) -> Self { f.0 }
+            }
+        }}
+    };
+
+    derive() ($owner:enum_item) => {
+        ${let active = match owner.name {
+              _ => {
+                  ${for variant in owner.variants
+                    when none {
+                        for attr in variant.attrs(#[giftwrap($($args:tt)*)])
+                        for flag in attr.args.entries((noUnwrap = true), (no_unwrap = true))
+                    } { ${variant.name}, }}
+              };
+          }
+          let [_] = active.entries(($variant:ident))
+          for variant in owner.variants
+          when none {
+              for attr in variant.attrs(#[giftwrap($($args:tt)*)])
+              for flag in attr.args.entries((noUnwrap = true), (no_unwrap = true))
+          }
+          let [field] = variant.fields
+          let pattern = match field {
+              ($(#[$attr:meta])* $vis:vis $member:ident : $t:ty) => { { $member: value } };
+              _ => { (value) };
+          } {
+            impl ${owner.impl_generics} ::std::convert::TryFrom<${owner.name}${owner.type_generics}>
+                for ${field.ty} ${owner.where_clause}
+            {
+                type Error = &'static str;
+
+                fn try_from(f: ${owner.name}${owner.type_generics})
+                    -> ::std::result::Result<Self, Self::Error>
+                {
+                    match f {
+                        ${owner.name}::${variant.name}$pattern => Ok(value),
+                        _ => unimplemented!(),
+                    }
+                }
+            }
+        }}
+    } reads {
+        ${for variant in owner.variants
+          for attr in variant.attrs(#[giftwrap($($args:tt)*)])
+          for flag in attr.args.entries((noUnwrap = $flag:literal), (no_unwrap = $flag:literal)) {
+            note(${flag.head}, no_unwrap);
+        }}
+    };
+}

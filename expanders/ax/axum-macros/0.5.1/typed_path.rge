@@ -1,0 +1,56 @@
+macro_rules! TypedPath {
+    derive() ($d:struct_or_enum) => {
+        ${let [helper] = d.attrs(#[typed_path($($opts:tt)*)])
+          let [path] = helper.opts.entries(($path:literal))
+          let shape = match d {
+              ($(#[$attr:meta])* $vis:vis struct $name:ident ;) => { unit };
+              ($(#[$attr:meta])* $vis:vis struct $name:ident { $($fields:tt)* }) => { fields };
+              ($(#[$attr:meta])* $vis:vis struct $name:ident ($($fields:tt)*);) => { fields };
+              _ => {};
+          }
+          let default_rejection = match shape {
+              (unit) => { ::axum::http::StatusCode };
+              (fields) => {
+                  <::axum::extract::Path<Self> as ::axum::extract::FromRequestParts<S>>::Rejection
+              };
+              _ => {};
+          }
+          for struct_shape in shape.entries((unit), (fields))
+          let rejection = match helper.opts {
+              ($path:literal $(,)?) => { $default_rejection };
+              ($path:literal, rejection($r:path) $(,)?) => { $r };
+              (rejection($r:path), $path:literal $(,)?) => { $r };
+              _ => {};
+          }
+          for known_rejection in rejection.entries(($ty:ty))
+          {
+              impl ::axum_extra::routing::TypedPath for ${d.name} {
+                  const PATH: &'static str = ${path.path};
+              }
+
+              impl ::std::fmt::Display for ${d.name} {
+                  fn fmt(&self, _: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+                      unimplemented!()
+                  }
+              }
+
+              impl<S> ::axum::extract::FromRequestParts<S> for ${d.name}
+              where S: ::core::marker::Send + ::core::marker::Sync
+              {
+                  type Rejection = ${known_rejection.ty};
+
+                  async fn from_request_parts(_: &mut ::axum::http::request::Parts, _: &S)
+                      -> ::core::result::Result<Self, Self::Rejection> { unimplemented!() }
+              }
+          }}
+    } reads {
+        ${for helper in d.attrs(#[typed_path($($opts:tt)*)])
+          for opt in helper.opts.entries((rejection($r:path)), ($path:literal))
+          let help = match opt.head {
+              (rejection) => { note(${opt.head}, rejection); ty(${opt.r}); };
+              ($path:literal) => { note(${opt.path}, typed_path); };
+              _ => {};
+          }
+          { $help }}
+    };
+}

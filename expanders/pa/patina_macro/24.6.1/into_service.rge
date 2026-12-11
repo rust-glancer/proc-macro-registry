@@ -1,0 +1,41 @@
+macro_rules! IntoService {
+    derive() ($s:struct_or_enum) => {
+        ${let allocation = match s.name {
+              _ => { ${concat(__alloc_service_, ${s.name})} };
+          }
+          let register = match s.name {
+              _ => {
+                  ${for attr in s.attrs(#[service($($args:tt)*)])
+                    for service in attr.args.entries(($target:ty))
+                    {
+                        let ref_service: &'static ${service.target} = leaked;
+                        let any: &'static dyn core::any::Any = $allocation::boxed::Box::leak(
+                            $allocation::boxed::Box::new(ref_service)
+                        );
+                        Self::register_service::<${service.target}>(storage, any);
+                    }}
+              };
+          }
+          {
+              extern crate alloc as $allocation;
+
+              impl ${s.impl_generics} patina::component::service::IntoService
+                  for ${s.name}${s.type_generics} ${s.where_clause}
+              {
+                  fn register(self, storage: &mut patina::component::Storage) {
+                      let leaked: &'static Self = $allocation::boxed::Box::leak($allocation::boxed::Box::new(self));
+                      $register
+                  }
+              }
+
+              impl ${s.impl_generics} patina::component::service::IntoService
+                  for &'static ${s.name}${s.type_generics} ${s.where_clause}
+              {
+                  fn register(self, storage: &mut patina::component::Storage) {
+                      let leaked: Self = self;
+                      $register
+                  }
+              }
+          }}
+    };
+}

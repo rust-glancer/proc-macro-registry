@@ -1,0 +1,67 @@
+macro_rules! LiteralEnum {
+    derive() ($e:enum_item) => {
+        ${let available = match e.impl_generics { () => { yes }; _ => {}; }
+          let [_] = available.entries((yes))
+          when any { for v in e.variants }
+          when none {
+              for v in e.variants
+              let shape = match v {
+                  ($(#[$attr:meta])* $name:ident $(= $disc:expr)?) => {};
+                  _ => { invalid };
+              }
+              let [_] = shape.entries((invalid))
+          }
+          let values = match e {
+              _ => {
+                  ${for v in e.variants
+                    let assigned = match v {
+                        _ => {
+                            ${for a in v.attrs(#[lit = $lit:literal]) { ${a.lit} }}
+                        };
+                    }
+                    let label = match assigned {
+                        () => { (default, ${v.name}, (stringify!(${v.name}))), };
+                        (true) => { (boolean, ${v.name}, (true)), };
+                        (false) => { (boolean, ${v.name}, (false)), };
+                        ($lit:literal) => { (explicit, ${v.name}, ($lit)), };
+                        _ => {};
+                    } { $label }}
+              };
+          }
+          let target = match values.entry(kind, (($kind:ident, $name:ident, ($($label:tt)*)))) {
+              (default) => { (('a) (&'a str)) };
+              (boolean) => {
+                  ${when none {
+                      for v in values.entries((($kind:ident, $name:ident, ($($label:tt)*))))
+                      let invalid = match v.kind { (boolean) => {}; _ => { invalid }; }
+                      let [_] = invalid.entries((invalid))
+                  } { (() (bool)) }}
+              };
+              _ => {};
+          }
+          for t in target.entries(((($($lifetime:tt)*) ($ty:ty)))) {
+            impl<${t.lifetime}> TryFrom<${t.ty}> for ${e.name} {
+                type Error = ${t.ty};
+
+                fn try_from(value: ${t.ty}) -> Result<Self, Self::Error> {
+                    ${for v in values.entries((($kind:ident, $name:ident, ($($label:tt)*)))) {
+                        if ${v.label} == value {
+                            return Ok(Self::${v.name});
+                        }
+                    }}
+                    Err(value)
+                }
+            }
+
+            impl<${t.lifetime}> Into<${t.ty}> for ${e.name} {
+                fn into(self) -> ${t.ty} {
+                    match self {
+                        ${for v in values.entries((($kind:ident, $name:ident, ($($label:tt)*)))) {
+                            Self::${v.name} => ${v.label},
+                        }}
+                    }
+                }
+            }
+        }}
+    };
+}

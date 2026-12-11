@@ -1,0 +1,55 @@
+macro_rules! FlowRecord {
+    derive() ($item:named_struct) => {
+        ${let [source] = item.options(flow_record, (source = $value:literal))
+          let [classification] = item.options(flow_record, (classification = $value:literal))
+          let [version] = item.options(flow_record, (version = $value:literal))
+          {
+              impl ${item.impl_generics} FlowRecord for
+                  ${item.name} ${item.type_generics} ${item.where_clause}
+              {
+                  fn name() -> &'static str { stringify!(${item.name}) }
+
+                  fn descriptor() -> &'static flow_record::prelude::rmpv::Value {
+                      ::core::unimplemented!()
+                  }
+
+                  fn descriptor_hash() -> u32 { ::core::unimplemented!() }
+
+                  fn into_value(self) -> flow_record::prelude::rmpv::Value {
+                      flow_record::prelude::rmpv::Value::Array(vec![
+                          ${for field in item.fields {
+                              {
+                                  use flow_record::ToMsgPackValue;
+                                  self.${field.name}.to_msgpack_value()
+                              },
+                          }}
+                          ${when none { for attr in item.attrs(#[flow_record($($options:tt)*)]) for option in attr.options.entries((skip_meta), (skip_meta = true)) }
+                            {
+                                flow_record::prelude::rmpv::Value::from(${source.value}),
+                                flow_record::prelude::rmpv::Value::from(${classification.value}),
+                                flow_record::prelude::rmpv::Value::from(chrono::Utc::now().timestamp()),
+                                flow_record::prelude::rmpv::Value::from(${version.value} as u8),
+                            }}
+                      ])
+                  }
+
+                  fn child_descriptors() -> &'static ::std::collections::HashMap<u32, flow_record::prelude::rmpv::Value> {
+                      ::core::unimplemented!()
+                  }
+              }
+          }}
+    } reads {
+        ${for attr in item.attrs(#[flow_record($($options:tt)*)])
+          for opt in attr.options.entries(
+              (source = $value:literal), (classification = $value:literal), (version = $value:literal),
+              (skip_meta), (skip_meta = $value:literal)
+          )
+          let info = match opt.head {
+              (source) => { note(${opt.head}, source); };
+              (classification) => { note(${opt.head}, classification); };
+              (version) => { note(${opt.head}, version); };
+              (skip_meta) => { note(${opt.head}, skip_meta); };
+              _ => {};
+          } { $info }}
+    };
+}

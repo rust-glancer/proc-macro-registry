@@ -1,0 +1,70 @@
+macro_rules! stack_error {
+    attr($($args:tt)*) ($s:struct_or_enum) => {
+        ${let metadata = match args {
+              _ => { ${when any { for _ in args.entries((add_meta)) } { yes }} };
+          }
+          let replacement = match metadata {
+              (yes) => {
+                  ${let item = match s {
+                      ($(#[$a:meta])* $vis:vis struct $name:ident { $($fields:tt)* }) => {
+                          $vis struct $name { ${for f in s.fields { ${f}, }} meta: ::n0_error::Meta }
+                      };
+                      ($(#[$a:meta])* $vis:vis struct $name:ident($($fields:tt)*);) => {
+                          $vis struct $name(${for f in s.fields { ${f}, }} #[error(meta)] ::n0_error::Meta);
+                      };
+                      ($(#[$a:meta])* $vis:vis struct $name:ident;) => {
+                          $vis struct $name { meta: ::n0_error::Meta }
+                      };
+                      ($(#[$a:meta])* $vis:vis enum $name:ident { $($variants:tt)* }) => {
+                          $vis enum $name {
+                              ${for v in s.variants
+                                let body = match v {
+                                    ($(#[$a:meta])* $name:ident { $($fields:tt)* } $(= $value:expr)?) => {
+                                        { ${for f in v.fields { ${f}, }} meta: ::n0_error::Meta }
+                                    };
+                                    ($(#[$a:meta])* $name:ident($($fields:tt)*) $(= $value:expr)?) => {
+                                        (${for f in v.fields { ${f}, }} #[error(meta)] ::n0_error::Meta)
+                                    };
+                                    _ => { { meta: ::n0_error::Meta } };
+                                } {
+                                    ${v.outer_attrs} ${v.name} $body ${v.discriminant},
+                                }}
+                          }
+                      };
+                      _ => {};
+                  }
+                  let action = match item {
+                      () => { $s };
+                      _ => {
+                          ${for a in s.attrs(#[$key:ident $($tail:tt)*])
+                            let attr = match a.key {
+                                (stackerr) => {};
+                                _ => { #[${a.key} ${a.tail}] };
+                            } { $attr }}
+                          $item
+                      };
+                  } { $action }}
+              };
+              _ => { $s };
+          }
+          let error_args = match args {
+              _ => {
+                  ${when any { for _ in args.entries((from_sources)) } { from_sources, }}
+                  ${when any { for _ in args.entries((std_sources)) } { std_sources, }}
+              };
+          } {
+            ${when any { for _ in args.entries((derive)) } { #[derive(::n0_error::StackError)] }}
+            ${let extra = match error_args { () => {}; _ => { #[error($error_args)] }; } { $extra }}
+            $replacement
+        }}
+    } reads {
+        ${for opt in args.entries(($key:ident))
+          let note = match opt.key {
+              (derive) => { note(${opt.key}, derive); };
+              (add_meta) => { note(${opt.key}, add_meta); };
+              (from_sources) => { note(${opt.key}, from_sources); };
+              (std_sources) => { note(${opt.key}, std_sources); };
+              _ => {};
+          } { $note }}
+    };
+}

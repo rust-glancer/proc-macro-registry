@@ -1,0 +1,85 @@
+macro_rules! Error {
+    derive() ($s:struct_or_enum) => {
+        ${let owner = match s.impl_generics { () => { plain }; _ => {}; }
+          let [_] = owner.entries((plain))
+          let shape = match s {
+              ($(#[$($attrs:tt)*])* $vis:vis enum $name:ident $($rest:tt)*) => { enumeration };
+              _ => {};
+          }
+          let named = match s {
+              ($(#[$($attrs:tt)*])* $vis:vis struct $name:ident { $($fields:tt)* }) => { record };
+              _ => {};
+          }
+          let display = match s.name {
+              _ => {
+                  ${when any { for attr in s.attrs(error) } { display, }}
+                  ${let [_] = shape.entries((enumeration))
+                    when any { for v in s.variants for attr in v.attrs(error) } { display, }}
+              };
+          }
+          {
+              impl ::core::error::Error for ${s.name} {}
+              ${when any { for mode in display.entries((display)) } {
+                  impl ::core::fmt::Display for ${s.name} {
+                      fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+                          unimplemented!()
+                      }
+                  }
+              }}
+              ${let [_] = shape.entries((enumeration))
+                for v in s.variants
+                let [source] = v.fields
+                let [_] = source.attrs(#[from])
+                let constructor = match source {
+                    ($(#[$($attrs:tt)*])* $vis:vis $name:ident: $ty:ty) => { Self::${v.name} { $name: source } };
+                    _ => { Self::${v.name}(source) };
+                }
+                {
+                    impl ::core::convert::From<${source.ty}> for ${s.name} {
+                        fn from(source: ${source.ty}) -> Self { $constructor }
+                    }
+                }}
+              ${let [] = shape.entries((enumeration))
+                let [source] = s.fields
+                let [_] = source.attrs(#[from])
+                let constructor = match source {
+                    ($(#[$($attrs:tt)*])* $vis:vis $name:ident: $ty:ty) => { Self { $name: source } };
+                    _ => { Self(source) };
+                }
+                {
+                    impl ::core::convert::From<${source.ty}> for ${s.name} {
+                        fn from(source: ${source.ty}) -> Self { $constructor }
+                    }
+                }}
+              ${let [_] = named.entries((record))
+                let [_, _] = s.fields
+                for source in s.fields
+                let [_] = source.attrs(#[from])
+                for backtrace in s.fields
+                let [] = backtrace.attrs(#[from])
+                let is_backtrace = match backtrace.ty.last_segment {
+                    (Backtrace) => { yes };
+                    (Option<Backtrace>) => { yes };
+                    _ => { ${let [_] = backtrace.attrs(#[backtrace]) { yes }} };
+                }
+                let [_] = is_backtrace.entries((yes)) {
+                    impl ::core::convert::From<${source.ty}> for ${s.name} {
+                        fn from(source: ${source.ty}) -> Self {
+                            Self {
+                                ${source.name}: source,
+                                ${backtrace.name}: ::core::convert::From::from(::std::backtrace::Backtrace::capture()),
+                            }
+                        }
+                    }
+                }}
+          }}
+    } reads {
+        ${for f in s.all_fields for attr in f.attrs(#[$key:ident])
+          let help = match attr.key {
+              (from) => { note(${attr.key}, from); };
+              (source) => { note(${attr.key}, source); };
+              (backtrace) => { note(${attr.key}, backtrace); };
+              _ => {};
+          } { $help }}
+    };
+}

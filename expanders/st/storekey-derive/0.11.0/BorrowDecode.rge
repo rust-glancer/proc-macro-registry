@@ -1,0 +1,50 @@
+macro_rules! BorrowDecode {
+    derive() ($d:struct_or_enum) => {
+        ${
+            let formats = match d.name {
+                _ => {
+                    ${for opt in d.attrs(#[storekey(format = $type:literal)]) { ${opt.type}, }}
+                };
+            }
+            let config = match formats {
+                () => { (FormatGen,)(FormatGen) };
+                ("()",) => { ()(()) };
+                _ => {};
+            }
+            let [fmt] = config.entries((($($param:tt)*)($($arg:tt)*)))
+            let lifetime = match d.type_generics {
+                (<$lt:lifetime>) => { ($lt) };
+                (<$lt:lifetime, $name:ident>) => { ($lt) };
+                _ => { ('de) };
+            }
+            let [life] = lifetime.entries((($name:lifetime)))
+            let arguments = match d.impl_generics {
+                () => { (<${life.name}, ${fmt.param}>) };
+                (<$lt:lifetime>) => { (<${life.name}, ${fmt.param}>) };
+                (<$name:ident>) => { (<${life.name}, ${fmt.param} $name: ::storekey::BorrowDecode<${life.name}, ${fmt.arg}>,>) };
+                (<$name:ident : $bound:path>) => { (<${life.name}, ${fmt.param} $name: $bound + ::storekey::BorrowDecode<${life.name}, ${fmt.arg}>,>) };
+                (<$lt:lifetime, $name:ident>) => { (<${life.name}, ${fmt.param} $name: ::storekey::BorrowDecode<${life.name}, ${fmt.arg}>,>) };
+                _ => {};
+            }
+            let [params] = arguments.entries((($($parts:tt)*)))
+            {
+                impl ${params.parts} ::storekey::BorrowDecode<${life.name}, ${fmt.arg}> for ${d.name}${d.type_generics} ${d.where_clause} {
+                    fn borrow_decode(reader: &mut ::storekey::BorrowReader<${life.name}>) -> ::std::result::Result<Self, ::storekey::DecodeError> {
+                        unimplemented!()
+                    }
+                }
+            }
+        }
+    } reads {
+        ${for a in d.attrs(#[storekey($($args:tt)*)]) {
+            ${for opt in a.args.entries((format = $path:literal)) {
+                ${let read = match opt.path {
+                    ("()") => {};
+                    _ => { path_in_string(${opt.path}, type); };
+                }
+                { $read }}
+                note(${opt.head}, format);
+            }}
+        }}
+    };
+}

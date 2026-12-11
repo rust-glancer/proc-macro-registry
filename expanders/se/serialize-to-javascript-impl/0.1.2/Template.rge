@@ -1,0 +1,60 @@
+macro_rules! Template {
+    derive() ($d:named_struct) => {
+        ${
+            let supported = match d.impl_generics {
+                () => { yes };
+                (<$($l:lifetime),+ $(,)?>) => { yes };
+                _ => {};
+            }
+            let [_] = supported.entries((yes))
+            {
+                impl ${d.impl_generics} ::serialize_to_javascript::private::Sealed for ${d.name}${d.type_generics} {}
+
+                impl ${d.impl_generics} ::serialize_to_javascript::Template for ${d.name}${d.type_generics} {
+                    fn render(
+                        &self,
+                        template: &str,
+                        options: &::serialize_to_javascript::Options,
+                    ) -> ::serialize_to_javascript::Result<::serialize_to_javascript::Serialized> {
+                        ${for field in d.fields {
+                            ${when any { for marker in field.attrs(raw) } {
+                                let data = ::std::string::ToString::to_string(&self.${field.name});
+                                let template = template.replace(
+                                    ::core::stringify!(${concat(__RAW_, ${field.name}, __)}),
+                                    &data,
+                                );
+                            }}
+                            ${let [] = field.attrs(raw) {
+                                let data: ::serialize_to_javascript::private::SerializedOnce =
+                                    ::core::convert::TryInto::try_into(::serialize_to_javascript::private::NotYetSerialized(&self.${field.name}))?;
+                                let data = data.into_javascript_string_literal(options).into_string();
+                                let template = template.replace(
+                                    ::core::stringify!(${concat(__TEMPLATE_, ${field.name}, __)}),
+                                    &data,
+                                );
+                            }}
+                        }}
+                        unimplemented!()
+                    }
+                }
+            }
+        }
+    } reads {
+        ${for f in d.fields for a in f.attrs(#[$name:ident])
+          for name in a.name.entries((raw)) {
+              note(${name.head}, raw);
+          }}
+    };
+    derive() ($d:unit_struct) => {
+        impl ::serialize_to_javascript::private::Sealed for ${d.name} {}
+        impl ::serialize_to_javascript::Template for ${d.name} {
+            fn render(
+                &self,
+                template: &str,
+                options: &::serialize_to_javascript::Options,
+            ) -> ::serialize_to_javascript::Result<::serialize_to_javascript::Serialized> {
+                unimplemented!()
+            }
+        }
+    };
+}

@@ -1,0 +1,177 @@
+macro_rules! ZeroCopyMut {
+    derive() ($d:named_struct) => {
+        ${
+          let generics = match d.impl_generics { () => { concrete }; _ => {}; }
+          let [_] = generics.entries((concrete))
+          when any { for attr in d.options(repr, (C)) }
+          when any { for field in d.fields }
+          let layout = match d.name {
+              _ => {
+                  ${for field in d.fields
+                    let kind = match field.ty.last_segment {
+                        (Vec<u8>) => { bytes };
+                        (bool) => { fixed };
+                        (u8) => { fixed }; (i8) => { fixed };
+                        (u16) => { fixed }; (i16) => { fixed };
+                        (u32) => { fixed }; (i32) => { fixed };
+                        (u64) => { fixed }; (i64) => { fixed };
+                        _ => { unsupported };
+                    }
+                    { $kind, }}
+              };
+          }
+          let ordered = match layout {
+              ($(fixed,)* $(bytes,)*) => { valid };
+              _ => {};
+          }
+          let [_] = ordered.entries((valid))
+          let view = match d.name { _ => { ${concat(Z, ${d.name}, Mut)} }; }
+          let meta = match d.name { _ => { ${concat(Z, ${d.name}, MetaMut)} }; }
+          let stored_fields = match d.name {
+              _ => {
+                  ${for f in d.fields
+                    let ty = match f.ty.last_segment {
+                        (bool) => { u8 };
+                        (u8) => { u8 }; (i8) => { i8 };
+                        (u16) => { ::light_zero_copy::little_endian::U16 };
+                        (i16) => { ::light_zero_copy::little_endian::I16 };
+                        (u32) => { ::light_zero_copy::little_endian::U32 };
+                        (i32) => { ::light_zero_copy::little_endian::I32 };
+                        (u64) => { ::light_zero_copy::little_endian::U64 };
+                        (i64) => { ::light_zero_copy::little_endian::I64 };
+                        _ => {};
+                    }
+                    let [stored] = ty.entries(($t:ty))
+                    { pub ${f.name}: ${stored.t}, }}
+              };
+          }
+          let has_meta = match stored_fields { () => {}; _ => { yes }; }
+          {
+              ${let [_] = has_meta.entries((yes)) {
+                  #[repr(C)]
+                  #[derive(Debug, PartialEq, ::light_zero_copy::KnownLayout, ::light_zero_copy::Immutable, ::light_zero_copy::Unaligned, ::light_zero_copy::FromBytes, ::light_zero_copy::IntoBytes)]
+                  pub struct $meta {
+                      $stored_fields
+                  }
+              }}
+
+              #[derive(Debug)]
+              pub struct $view<'a> {
+                  ${let [_] = has_meta.entries((yes)) {
+                      __meta: ::light_zero_copy::Ref<&'a mut [u8], $meta>,
+                  }}
+                  ${for field in d.fields
+                    let vector = match field.ty.last_segment { (Vec<u8>) => { yes }; _ => {}; }
+                    let [_] = vector.entries((yes))
+                    { pub ${field.name}: &'a mut [u8], }}
+              }
+
+              ${let [_] = has_meta.entries((yes)) {
+                  impl<'a> ::core::ops::Deref for $view<'a> {
+                      type Target = ::light_zero_copy::Ref<&'a mut [u8], $meta>;
+
+                      fn deref(&self) -> &Self::Target { &self.__meta }
+                  }
+                  impl<'a> ::core::ops::DerefMut for $view<'a> {
+                      fn deref_mut(&mut self) -> &mut Self::Target { &mut self.__meta }
+                  }
+              }}
+
+              ${when any {
+                  for f in d.fields
+                  let boolean = match f.ty.last_segment { (bool) => { yes }; _ => {}; }
+                  let [_] = boolean.entries((yes))
+              } {
+                  impl<'a> $view<'a> {
+                      ${for f in d.fields
+                        let boolean = match f.ty.last_segment { (bool) => { yes }; _ => {}; }
+                        let [_] = boolean.entries((yes))
+                        { pub fn ${f.name}(&self) -> bool { self.__meta.${f.name} > 0 } }}
+                  }
+              }}
+
+              ${when any { for field in d.fields
+                  let vector = match field.ty.last_segment { (Vec<u8>) => { yes }; _ => {}; }
+                  let [_] = vector.entries((yes))
+              } {
+                  #[derive(Debug, Clone, PartialEq)]
+                  pub struct ${concat(${d.name}, Config)} {
+                      ${for field in d.fields
+                        let vector = match field.ty.last_segment { (Vec<u8>) => { yes }; _ => {}; }
+                        let [_] = vector.entries((yes))
+                        { pub ${field.name}: u32, }}
+                  }
+              }}
+              ${when none { for field in d.fields
+                  let vector = match field.ty.last_segment { (Vec<u8>) => { yes }; _ => {}; }
+                  let [_] = vector.entries((yes))
+              } { pub type ${concat(${d.name}, Config)} = (); }}
+
+              impl ::light_zero_copy::traits::ZeroCopyStructInnerMut for ${d.name} {
+                  type ZeroCopyInnerMut = $view<'static>;
+              }
+
+              impl<'a> ::light_zero_copy::traits::ZeroCopyAtMut<'a> for ${d.name} {
+                  type ZeroCopyAtMut = $view<'a>;
+
+                  fn zero_copy_at_mut(bytes: &'a mut [u8]) -> Result<(Self::ZeroCopyAtMut, &'a mut [u8]), ::light_zero_copy::errors::ZeroCopyError> {
+                      unimplemented!()
+                  }
+              }
+
+              impl<'a> ::light_zero_copy::traits::ZeroCopyNew<'a> for ${d.name} {
+                  type ZeroCopyConfig = ${concat(${d.name}, Config)};
+                  type Output = $view<'a>;
+
+                  fn byte_len(config: &Self::ZeroCopyConfig) -> Result<usize, ::light_zero_copy::errors::ZeroCopyError> {
+                      unimplemented!()
+                  }
+
+                  fn new_zero_copy(
+                      bytes: &'a mut [u8], config: Self::ZeroCopyConfig,
+                  ) -> Result<(Self::Output, &'a mut [u8]), ::light_zero_copy::errors::ZeroCopyError> {
+                      unimplemented!()
+                  }
+              }
+          }}
+    };
+
+    derive() ($d:unit_struct) => {
+        ${
+          let generics = match d.impl_generics { () => { concrete }; _ => {}; }
+          let [_] = generics.entries((concrete))
+          when any { for attr in d.options(repr, (C)) }
+          let view = match d.name { _ => { ${concat(Z, ${d.name}, Mut)} }; }
+          {
+              pub type $view<'a> = &'a mut ${d.name};
+              pub type ${concat(${d.name}, Config)} = ();
+
+              impl ::light_zero_copy::traits::ZeroCopyStructInnerMut for ${d.name} {
+                  type ZeroCopyInnerMut = $view<'static>;
+              }
+
+              impl<'a> ::light_zero_copy::traits::ZeroCopyAtMut<'a> for ${d.name} {
+                  type ZeroCopyAtMut = $view<'a>;
+
+                  fn zero_copy_at_mut(bytes: &'a mut [u8]) -> Result<(Self::ZeroCopyAtMut, &'a mut [u8]), ::light_zero_copy::errors::ZeroCopyError> {
+                      unimplemented!()
+                  }
+              }
+
+              impl<'a> ::light_zero_copy::traits::ZeroCopyNew<'a> for ${d.name} {
+                  type ZeroCopyConfig = ${concat(${d.name}, Config)};
+                  type Output = $view<'a>;
+
+                  fn byte_len(config: &Self::ZeroCopyConfig) -> Result<usize, ::light_zero_copy::errors::ZeroCopyError> {
+                      unimplemented!()
+                  }
+
+                  fn new_zero_copy(
+                      bytes: &'a mut [u8], config: Self::ZeroCopyConfig,
+                  ) -> Result<(Self::Output, &'a mut [u8]), ::light_zero_copy::errors::ZeroCopyError> {
+                      unimplemented!()
+                  }
+              }
+          }}
+    };
+}

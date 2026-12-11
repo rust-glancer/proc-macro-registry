@@ -1,0 +1,48 @@
+macro_rules! Message {
+    derive() ($d:named_struct) => {
+        ${let [] = d.type_generics.entries(($($generics:tt)+)) {
+            impl ::web_message::Message for ${d.name} {
+                fn from_message(message: ::web_sys::js_sys::wasm_bindgen::JsValue) -> Result<Self, ::web_message::Error> {
+                    let obj = ::web_sys::js_sys::Object::try_from(&message).ok_or(::web_message::Error::UnexpectedType)?;
+                    Ok(Self {
+                        ${for field in d.fields {
+                            ${field.name}: ::web_message::Message::from_message(
+                                ::web_sys::js_sys::Reflect::get(&obj, &stringify!(${field.name}).into())
+                                    .map_err(|_| ::web_message::Error::MissingField(stringify!(${field.name})))?
+                            ).map_err(|_| ::web_message::Error::InvalidField(stringify!(${field.name})))?,
+                        }}
+                    })
+                }
+
+                fn into_message(self, _transferable: &mut ::web_sys::js_sys::Array) -> ::web_sys::js_sys::wasm_bindgen::JsValue {
+                    let obj = ::web_sys::js_sys::Object::new();
+                    ${for field in d.fields {
+                        ::web_sys::js_sys::Reflect::set(&obj, &stringify!(${field.name}).into(), &self.${field.name}.into()).unwrap();
+                    }}
+                    obj.into()
+                }
+            }
+        }}
+    };
+    derive() ($d:enum_item) => {
+        ${let [] = d.type_generics.entries(($($generics:tt)+))
+          when none { for v in d.variants for f in v.fields }
+          {
+              impl ::web_message::Message for ${d.name} {
+                  fn from_message(message: ::web_sys::js_sys::wasm_bindgen::JsValue) -> ::std::result::Result<Self, ::web_message::Error> {
+                      let value = message.as_string().ok_or(::web_message::Error::UnexpectedType)?;
+                      match value.as_str() {
+                          ${for v in d.variants { stringify!(${v.name}) => Ok(Self::${v.name}), }}
+                          _ => Err(::web_message::Error::UnknownTag),
+                      }
+                  }
+
+                  fn into_message(self, _transferable: &mut ::web_sys::js_sys::Array) -> ::web_sys::js_sys::wasm_bindgen::JsValue {
+                      match self {
+                          ${for v in d.variants { Self::${v.name} => stringify!(${v.name}).into(), }}
+                      }
+                  }
+              }
+          }}
+    };
+}

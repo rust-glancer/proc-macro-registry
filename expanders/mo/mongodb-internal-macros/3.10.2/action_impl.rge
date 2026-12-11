@@ -1,0 +1,72 @@
+macro_rules! action_impl {
+
+    attr() (impl  Action for $action:ty {
+        type Future = $future:ident;
+        async fn execute($($receiver:tt)*) -> $output:ty $body:block
+    }) => {
+        impl  crate::action::private::Sealed for $action {}
+        impl  crate::action::Action for $action {}
+
+        impl  ::std::future::IntoFuture for $action {
+            type Output = $output;
+            type IntoFuture = $future;
+
+            fn into_future($($receiver)*) -> Self::IntoFuture {
+                $future(Box::pin(async move $body))
+            }
+        }
+
+        pub struct $future(crate::BoxFuture<'static, $output>);
+
+        impl  ::std::future::Future for $future {
+            type Output = $output;
+
+            fn poll(mut self: ::std::pin::Pin<&mut Self>, context: &mut ::std::task::Context<'_>) -> ::std::task::Poll<Self::Output> {
+                self.0.as_mut().poll(context)
+            }
+        }
+
+        #[cfg(feature = "sync")]
+        impl  $action {
+            pub fn run(self) -> $output {
+                crate::sync::TOKIO_RUNTIME.block_on(::std::future::IntoFuture::into_future(self))
+            }
+        }
+    };
+
+
+    attr() (impl <$lt:lifetime> Action for $action:ty {
+        type Future = $future:ident;
+        async fn execute($($receiver:tt)*) -> $output:ty $body:block
+    }) => {
+        impl <$lt> crate::action::private::Sealed for $action {}
+        impl <$lt> crate::action::Action for $action {}
+
+        impl <$lt> ::std::future::IntoFuture for $action {
+            type Output = $output;
+            type IntoFuture = $future<$lt>;
+
+            fn into_future($($receiver)*) -> Self::IntoFuture {
+                $future(Box::pin(async move $body))
+            }
+        }
+
+        pub struct $future<$lt>(crate::BoxFuture<$lt, $output>);
+
+        impl <$lt> ::std::future::Future for $future<$lt> {
+            type Output = $output;
+
+            fn poll(mut self: ::std::pin::Pin<&mut Self>, context: &mut ::std::task::Context<'_>) -> ::std::task::Poll<Self::Output> {
+                self.0.as_mut().poll(context)
+            }
+        }
+
+        #[cfg(feature = "sync")]
+        impl <$lt> $action {
+            pub fn run(self) -> $output {
+                crate::sync::TOKIO_RUNTIME.block_on(::std::future::IntoFuture::into_future(self))
+            }
+        }
+    };
+
+}

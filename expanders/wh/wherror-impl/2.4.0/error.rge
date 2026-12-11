@@ -1,0 +1,176 @@
+macro_rules! Error {
+    derive() ($d:struct_or_enum) => {
+        ${let kind = match d {
+              ($(#[$a:meta])* $vis:vis enum $name:ident $($rest:tt)*) => { enum_kind };
+              _ => { struct_kind };
+          }
+          let predicates = match d.where_clause {
+              (where $($predicates:tt)*) => { $predicates };
+              _ => {};
+          }
+          let sources = match d {
+              _ => {
+                  ${for f in d.all_fields {
+                      ${for _ in f.attrs(from) { source, }}
+                      ${for _ in f.attrs(source) { source, }}
+                      ${for _ in f.parent.attrs(#[error(transparent)]) { source, }}
+                      ${let named = match f {
+                            ($(#[$attrs:meta])* $vis:vis source : $ty:ty) => { source };
+                            _ => {};
+                        }
+                        let [_] = named.entries((source)) { source, }}
+                  }}
+              };
+          } {
+            impl ${d.impl_generics} ::wherror::__private_2_4_0::Error for ${d.name}${d.type_generics}
+            where Self: ::core::fmt::Debug + ::core::fmt::Display, $predicates
+            {
+                ${when any { for _ in sources.entries((source)) } {
+                    fn source(&self) -> Option<&(dyn ::wherror::__private_2_4_0::Error + 'static)> {
+                        unimplemented!()
+                    }
+                }}
+            }
+
+            ${let formatted = match kind {
+                  (enum_kind) => {
+                      ${when any { for _ in d.attrs(error) } { yes, }}
+                      ${let [] = d.attrs(error) when any { for v in d.variants for _ in v.attrs(error) } { yes, }}
+                  };
+                  _ => { ${when any { for _ in d.attrs(error) } { yes, }} };
+              }
+              let [_] = formatted.entries((yes)) {
+                impl ${d.impl_generics} ::core::fmt::Display for ${d.name}${d.type_generics} ${d.where_clause} {
+                    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+                        unimplemented!()
+                    }
+                }
+            }}
+
+            ${let locations = match d {
+                  _ => {
+                      ${for f in d.all_fields
+                        let selected = match f.ty {
+                      (&'static Location<'static>) => { location };
+                      (&'static std::panic::Location<'static>) => { location };
+                      (&'static ::std::panic::Location<'static>) => { location };
+                      (&'static core::panic::Location<'static>) => { location };
+                      (&'static ::core::panic::Location<'static>) => { location };
+                      _ => {};
+                  }
+                        let [_] = selected.entries((location))
+                        let name = match f {
+                            ($(#[$a:meta])* $vis:vis $name:ident : $ty:ty) => { $name };
+                            _ => {};
+                        }
+                        for n in name.entries(($name:ident)) {
+                            location(${f.parent.name}, ${n.name}),
+                        }}
+                  };
+              }
+              when any { for _ in locations.entries((location($variant:ident, $field:ident))) } {
+                impl ${d.impl_generics} ${d.name}${d.type_generics} ${d.where_clause} {
+                    pub fn location(&self) -> Option<&'static ::core::panic::Location<'static>> {
+                        ${let [_] = kind.entries((enum_kind)) {
+                            match self {
+                                ${for p in locations.entries((location($variant:ident, $field:ident))) {
+                                    Self::${p.variant} { ${p.field}: location, .. } => Some(*location),
+                                }}
+                                _ => None,
+                            }
+                        }}
+                        ${let [_] = kind.entries((struct_kind))
+                          let [p] = locations.entries((location($variant:ident, $field:ident))) {
+                              Some(self.${p.field})
+                        }}
+                    }
+                }
+            }}
+
+            ${for f in d.all_fields let [_] = f.attrs(#[from])
+              let locations = match f.parent {
+                  _ => {
+                      ${for field in f.parent.fields
+                        let selected = match field.ty {
+                      (&'static Location<'static>) => { location };
+                      (&'static std::panic::Location<'static>) => { location };
+                      (&'static ::std::panic::Location<'static>) => { location };
+                      (&'static core::panic::Location<'static>) => { location };
+                      (&'static ::core::panic::Location<'static>) => { location };
+                      _ => {};
+                  }
+                        let [_] = selected.entries((location))
+                        let name = match field {
+                            ($(#[$meta:meta])* $vis:vis $name:ident : $ty:ty) => { $name };
+                            _ => {};
+                        } { $name }}
+                  };
+              }
+              let shape = match f.parent {
+                  _ => {
+                      ${let [_] = f.parent.fields { supported }}
+                      ${let [_, _] = f.parent.fields let [_] = locations.entries(($name:ident)) { supported }}
+                  };
+              }
+              let [_] = shape.entries((supported))
+              let source = match f.ty.last_segment {
+                  (Option $(::)? <$inner:ty $(,)?>) => { from_type($inner, Some(source)) };
+                  _ => { from_type(${f.ty}, source) };
+              }
+              let [conversion] = source.entries((from_type($ty:ty, $value:expr)))
+              let ctor = match kind {
+                  (enum_kind) => { Self::${f.parent.name} };
+                  _ => { Self };
+              }
+              let body = match f {
+                  ($(#[$meta:meta])* $vis:vis $name:ident : $ty:ty) => {
+                      $ctor {
+                          $name: ${conversion.value},
+                          ${for loc in locations.entries(($name:ident)) {
+                              ${loc.name}: ::core::panic::Location::caller(),
+                          }}
+                      }
+                  };
+                  _ => { $ctor(${conversion.value}) };
+              } {
+                impl ${d.impl_generics} ::core::convert::From<${conversion.ty}> for ${d.name}${d.type_generics} ${d.where_clause} {
+                    ${when any { for _ in locations.entries(($name:ident)) } { #[track_caller] }}
+                    fn from(source: ${conversion.ty}) -> Self { $body }
+                }
+            }}
+        }}
+    } reads {
+        ${for f in d.all_fields
+          let selected = match f.ty {
+                      (&'static Location<'static>) => { location };
+                      (&'static std::panic::Location<'static>) => { location };
+                      (&'static ::std::panic::Location<'static>) => { location };
+                      (&'static core::panic::Location<'static>) => { location };
+                      (&'static ::core::panic::Location<'static>) => { location };
+                      _ => {};
+                  }
+          let [_] = selected.entries((location))
+          let name = match f {
+              ($(#[$a:meta])* $vis:vis $name:ident : $ty:ty) => { $name };
+              _ => {};
+          }
+          for n in name.entries(($name:ident)) { note(${n.name}, location); }}
+        ${for f in d.all_fields for a in f.attrs(#[$key:ident])
+          let help = match a.key {
+              (from) => { note(${a.key}, from); };
+              (source) => { note(${a.key}, source); };
+              _ => {};
+          } { $help }}
+        ${let helpers = match d {
+              ($(#[$a:meta])* $vis:vis enum $name:ident $($rest:tt)*) => {
+                  ${for v in d.variants for a in v.attrs(#[error($key:ident)]) { ${a.key}, }}
+              };
+              _ => { ${for a in d.attrs(#[error($key:ident)]) { ${a.key}, }} };
+          }
+          for a in helpers.entries(($key:ident))
+          let help = match a.key {
+              (transparent) => { note(${a.key}, transparent); };
+              _ => {};
+          } { $help }}
+    };
+}

@@ -1,0 +1,153 @@
+macro_rules! indexing_transformer {
+    attr($($args:tt)*) ($item:named_struct) => {
+        ${let simple = match item.impl_generics { () => { yes }; _ => {}; }
+        {
+            ${let [] = simple.entries((yes)) { $item }}
+            ${let [_] = simple.entries((yes)) {
+                ${let [opt] = args.entries((metadata_field_name = $name:literal)) {
+                    pub const NAME: &str = ${opt.name};
+                }}
+
+                ${item.outer_attrs}
+                ${when none { for list in args.entries((derive($($opts:tt)*)))
+                               for flag in list.opts.entries((skip_debug), (skip_debug = true)) } { #[derive(Debug)] }}
+                ${when none { for list in args.entries((derive($($opts:tt)*)))
+                               for flag in list.opts.entries((skip_clone), (skip_clone = true)) } { #[derive(Clone)] }}
+                ${item.vis} struct ${item.name} {
+                    ${for field in item.fields
+                      let original = match field {
+                          ($(#[$attr:meta])* $vis:vis $name:ident : $ty:ty) => {
+                              ${for original in field.attrs(#[ $attr:meta ])
+                                let preserved = match original.attr {
+                                    (builder($($tt:tt)*)) => {};
+                                    _ => { #[${original.attr}] };
+                                } { $preserved }}
+                              $vis ${field.name}: ${field.ty},
+                          };
+                          _ => {};
+                      } { $original }}
+                    client: Option<::std::sync::Arc<dyn ::swiftide_core::SimplePrompt>>,
+                    concurrency: Option<usize>,
+                    indexing_defaults: Option<::swiftide_core::indexing::IndexingDefaults>,
+                    ${let [_] = args.entries((default_prompt_file = $path:literal)) {
+                        prompt_template: ::swiftide_core::prompt::Prompt,
+                    }}
+                }
+
+                #[derive(Default)]
+                ${item.vis} struct ${concat(${item.name}, Builder)} {
+                    ${for field in item.fields { ${field.name}: Option<${field.ty}>, }}
+                    client: Option<::std::sync::Arc<dyn ::swiftide_core::SimplePrompt>>,
+                    concurrency: Option<usize>,
+                    ${let [_] = args.entries((default_prompt_file = $path:literal)) {
+                        prompt_template: Option<::swiftide_core::prompt::Prompt>,
+                    }}
+                }
+
+                impl ${concat(${item.name}, Builder)} {
+                    ${for field in item.fields
+                      let setter_type = match field.ty.last_segment {
+                          (Option<$inner:ty $(,)?>) => { $inner };
+                          _ => { ${field.ty} };
+                      }
+                      let value = match field.ty.last_segment {
+                          (Option<$inner:ty $(,)?>) => { Some(value.into()) };
+                          _ => { value.into() };
+                      } {
+                          pub fn ${field.name}(&mut self, value: impl Into<$setter_type>) -> &mut Self {
+                              self.${field.name} = Some($value);
+                              self
+                          }
+                      }}
+
+                    pub fn client(&mut self, client: impl ::swiftide_core::SimplePrompt + 'static) -> &mut Self {
+                        self.client = Some(::std::sync::Arc::new(client));
+                        self
+                    }
+
+                    pub fn concurrency(&mut self, concurrency: impl Into<usize>) -> &mut Self {
+                        self.concurrency = Some(concurrency.into());
+                        self
+                    }
+
+                    ${let [_] = args.entries((default_prompt_file = $path:literal)) {
+                        pub fn prompt_template(&mut self, value: impl Into<::swiftide_core::prompt::Prompt>) -> &mut Self {
+                            self.prompt_template = Some(value.into());
+                            self
+                        }
+                    }}
+
+                    pub fn build(&self) -> ::anyhow::Result<${item.name}> {
+                        ::core::unimplemented!()
+                    }
+                }
+
+                impl ${item.name} {
+                    pub fn builder() -> ${concat(${item.name}, Builder)} {
+                        ${concat(${item.name}, Builder)}::default()
+                    }
+
+                    pub fn from_client(client: impl ::swiftide_core::SimplePrompt + 'static) -> ${concat(${item.name}, Builder)} {
+                        let mut builder = Self::builder();
+                        builder.client(client);
+                        builder
+                    }
+
+                    pub fn new(client: impl ::swiftide_core::SimplePrompt + 'static) -> Self {
+                        Self::from_client(client).build().unwrap()
+                    }
+
+                    #[must_use]
+                    pub fn with_concurrency(mut self, concurrency: usize) -> Self {
+                        self.concurrency = Some(concurrency);
+                        self
+                    }
+
+                    async fn prompt(&self, prompt: ::swiftide_core::prompt::Prompt) -> ::anyhow::Result<
+                        String, ::swiftide_core::chat_completion::errors::LanguageModelError
+                    > {
+                        if let Some(client) = &self.client {
+                            return client.prompt(prompt).await;
+                        }
+
+                        let Some(defaults) = self.indexing_defaults.as_ref() else {
+                            return Err(::swiftide_core::chat_completion::errors::LanguageModelError::PermanentError(
+                                "No client provided".into()
+                            ));
+                        };
+                        let Some(client) = defaults.simple_prompt() else {
+                            return Err(::swiftide_core::chat_completion::errors::LanguageModelError::PermanentError(
+                                "No client provided".into()
+                            ));
+                        };
+                        client.prompt(prompt).await
+                    }
+                }
+
+                ${when none { for list in args.entries((derive($($opts:tt)*)))
+                               for flag in list.opts.entries((skip_default), (skip_default = true)) } {
+                    impl Default for ${item.name} {
+                        fn default() -> Self {
+                            Self::builder().build().unwrap()
+                        }
+                    }
+                }}
+
+                impl ::swiftide_core::WithIndexingDefaults for ${item.name} {
+                    fn with_indexing_defaults(&mut self, defaults: ::swiftide_core::indexing::IndexingDefaults) {
+                        self.indexing_defaults = Some(defaults);
+                    }
+                }
+
+                ${let [opt] = args.entries((default_prompt_file = $path:literal)) {
+                    fn default_prompt() -> ::swiftide_core::prompt::Prompt {
+                        ::core::include_str!(${opt.path}).into()
+                    }
+                }}
+            }}
+        }}
+    } reads {
+        ${for opt in args.entries((metadata_field_name = $name:literal)) { note(${opt.head}, metadata_field_name); }}
+        ${for opt in args.entries((default_prompt_file = $path:literal)) { note(${opt.head}, default_prompt_file); }}
+    };
+}

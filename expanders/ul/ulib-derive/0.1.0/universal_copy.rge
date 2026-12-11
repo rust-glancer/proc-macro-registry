@@ -1,0 +1,40 @@
+macro_rules! UniversalCopy {
+    derive() ($d:struct_or_enum) => {
+        ${
+          let types = match d.impl_generics {
+              () => { () };
+              (<$($lifetime:lifetime),+ $(,)?>) => { () };
+              (<$(const $param:ident : $ty:ty),+ $(,)?>) => { () };
+              (<$a:ident $(: $bound:path)? $(,)?>) => { ($a,) };
+              (<$a:ident $(: $bound_a:path)?, $b:ident $(: $bound_b:path)? $(,)?>) => { ($a, $b,) };
+              (<$lifetime:lifetime, $a:ident $(: $bound:path)? $(,)?>) => { ($a,) };
+              (<$lifetime:lifetime, $a:ident $(: $bound_a:path)?, $b:ident $(: $bound_b:path)? $(,)?>) => {
+                  ($a, $b,)
+              };
+              _ => {};
+          }
+          let [parameters] = types.entries((($($args:tt)*)))
+          let written = match d.where_clause {
+              (where $($predicates:tt)*) => { $predicates };
+              _ => {};
+          }
+          let constraints = match parameters.args {
+              () => { ${d.where_clause} };
+              _ => {
+                  where ${for t in parameters.args.entries(($name:ident)) { ${t.name}: ::std::marker::Copy, }}
+                  ${written}
+              };
+          }
+          {
+              impl ${d.impl_generics} ::std::marker::Copy
+                  for ${d.name}${d.type_generics} ${constraints} {}
+
+              const _: () = {
+                  fn check_fields ${d.impl_generics}(value: &${d.name}${d.type_generics}) ${constraints} {
+                      fn requires_copy<T: ::std::marker::Copy>() {}
+                      ${for f in d.all_fields { requires_copy::<${f.ty}>(); }}
+                  }
+              };
+          }}
+    };
+}

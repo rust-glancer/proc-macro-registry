@@ -1,0 +1,106 @@
+macro_rules! component {
+    attr() (
+        $(#[derive($($derives:tt)*)])?
+        $vis:vis struct $name:ident {
+            $($field_vis:vis $field:ident : $ty:ty),* $(,)?
+        }
+    ) => {
+        $(#[derive($($derives)*)])?
+        $vis struct $name {
+            $($field_vis $field: $ty,)*
+        }
+
+        pub unsafe extern "C" fn ${concat(wxr_destroy_, $name)}(
+            ptr: *mut ::std::ffi::c_void,
+        ) {
+            unimplemented!()
+        }
+
+        pub unsafe extern "C" fn ${concat(wxr_schema_, $name)}(
+            schema: *mut ::wasserxr::scene::component::Schema,
+        ) {
+            unimplemented!()
+        }
+
+        $(
+            pub unsafe extern "C" fn ${concat(wxr_get_, $name, _, $field)}(
+                ptr: *mut ::std::ffi::c_void,
+            ) -> *mut ::std::ffi::c_void {
+                unimplemented!()
+            }
+
+            pub unsafe extern "C" fn ${concat(wxr_serialize_, $name, _, $field)}(
+                ptr: *const ::std::ffi::c_void,
+            ) -> ::wasserxr::scene::component::SerializedBytes {
+                unimplemented!()
+            }
+
+            pub unsafe extern "C" fn ${concat(wxr_deserialize_, $name, _, $field)}(
+                ptr: *mut ::std::ffi::c_void,
+                data: ::wasserxr::scene::component::SerializedBytes,
+            ) {
+                unimplemented!()
+            }
+        )*
+    };
+
+    attr($($args:tt)*) ($owner:named_struct) => {
+        ${for attr in owner.attrs(#[$key:ident $($tail:tt)*])
+          let visible = match attr.key {
+              (virtual_field) => {};
+              _ => { #[${attr.key} ${attr.tail}] };
+          } { $visible }}
+        ${owner.vis} struct ${owner.name} ${owner.impl_generics} ${owner.where_clause} {
+            ${for field in owner.fields {
+                ${for attr in field.attrs(#[$key:ident $($tail:tt)*])
+                  let visible = match attr.key {
+                      (getter) => {};
+                      (mutable) => {};
+                      (serializer) => {};
+                      (deserializer) => {};
+                      (none) => {};
+                      _ => { #[${attr.key} ${attr.tail}] };
+                  } { $visible }}
+                ${field.vis} ${field.name}: ${field.ty},
+            }}
+        }
+
+        pub unsafe extern "C" fn ${concat(wxr_destroy_, ${owner.name})}(ptr: *mut ::std::ffi::c_void) {
+            unimplemented!()
+        }
+
+        ${let [] = args.entries((no_schema)) {
+            pub unsafe extern "C" fn ${concat(wxr_schema_, ${owner.name})}(
+                schema: *mut ::wasserxr::scene::component::Schema,
+            ) {
+                unimplemented!()
+            }
+        }}
+    } reads {
+        ${for opt in args.entries((no_schema)) {
+            note(${opt.head}, no_schema);
+        }}
+        ${for field in owner.fields
+          for attr in field.attrs(#[$key:ident $($tail:tt)*])
+          let notes = match attr.key {
+              (getter) => { note(${attr.key}, getter); };
+              (mutable) => { note(${attr.key}, mutable); };
+              (serializer) => { note(${attr.key}, serializer); };
+              (deserializer) => { note(${attr.key}, deserializer); };
+              (none) => { note(${attr.key}, none); };
+              _ => {};
+          } { $notes }}
+        ${for field in owner.fields
+          for attr in field.attrs(#[getter($handler:path)]) {
+            expr(${attr.handler});
+        }}
+        ${for field in owner.fields
+          for attr in field.attrs(#[serializer($handler:path)]) {
+            expr(${attr.handler});
+        }}
+        ${for field in owner.fields
+          for attr in field.attrs(#[deserializer($handler:path)]) {
+            expr(${attr.handler});
+        }}
+    };
+}

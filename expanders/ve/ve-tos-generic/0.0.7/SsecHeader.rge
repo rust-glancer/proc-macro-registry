@@ -1,0 +1,70 @@
+// Adapted for the editor from ve-tos-generic 0.0.7.
+// Copyright (2024) Volcengine. SPDX-License-Identifier: Apache-2.0
+macro_rules! SsecHeader {
+    derive() ($item:named_struct) => {
+        ${let receiver = match item.name {
+            _ => {
+                ${when none { for attr in item.attrs(use_inner) } { self }}
+                ${when any { for attr in item.attrs(use_inner) } { self.inner }}
+            };
+        }
+        let modes = match item.name {
+            _ => {
+                ${for attr in item.attrs(#[$($arguments:tt)*])
+                  for mode in attr.arguments.entries((handle_stream), (handle_async), (handle_content))
+                  { ${mode.head}, }}
+            };
+        }
+        let kind = match modes {
+            () => { plain };
+            (handle_stream,) => { handle_stream };
+            (handle_async,) => { handle_async };
+            (handle_content,) => { handle_content };
+            _ => {};
+        }
+        for selected in kind.entries((plain), (handle_stream), (handle_async), (handle_content))
+        let implementation = match selected.head {
+            (plain) => { impl };
+            _ => { impl<B> };
+        }
+        let constraints = match selected.head {
+            (handle_stream) => { <B> where B: std::io::Read + Send + 'static };
+            (handle_async) => { <B> where B: Stream<Item = Result<bytes::Bytes, crate::error::CommonError>> + Send };
+            (handle_content) => { <B> };
+            _ => {};
+        } {
+            $implementation ${item.name} $constraints {
+                pub fn ssec_algorithm(&self) -> &str {
+                    &$receiver.ssec_algorithm
+                }
+                pub fn ssec_key(&self) -> &str {
+                    &$receiver.ssec_key
+                }
+                pub fn ssec_key_md5(&self) -> &str {
+                    &$receiver.ssec_key_md5
+                }
+                pub fn set_ssec_algorithm(&mut self, ssec_algorithm: impl Into<String>){
+                    $receiver.ssec_algorithm = ssec_algorithm.into();
+                }
+                pub fn set_ssec_key(&mut self, ssec_key: impl Into<String>){
+                    $receiver.ssec_key = ssec_key.into();
+                }
+                pub fn set_ssec_key_md5(&mut self, ssec_key_md5: impl Into<String>){
+                    $receiver.ssec_key_md5 = ssec_key_md5.into();
+                }
+            }
+
+            $implementation crate::internal::SsecHeader for ${item.name} $constraints {
+                fn ssec_algorithm(&self) -> &str {
+                    &$receiver.ssec_algorithm
+                }
+                fn ssec_key(&self) -> &str {
+                    &$receiver.ssec_key
+                }
+                fn ssec_key_md5(&self) -> &str {
+                    &$receiver.ssec_key_md5
+                }
+            }
+        }}
+    };
+}

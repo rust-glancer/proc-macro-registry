@@ -1,0 +1,50 @@
+macro_rules! HksHandle {
+    derive() ($item:tuple_struct) => {
+        ${let [field] = item.fields
+          let supported = match field.ty { (u64) => { (ok) }; _ => {}; }
+          let [_] = supported.entries(((ok)))
+          let generics = match item.impl_generics { () => { (plain) }; _ => {}; }
+          let [_] = generics.entries(((plain)))
+          let [kind] = item.options(hks, (handle_type = $value:expr))
+          let names = match item.name {
+              _ => {
+                  ${for opt in item.options(hks, (name = $value:literal)) sep(,) { (${opt.value}) }}
+              };
+          }
+          let name = match names.entry(value, (($value:literal))) {
+              ($value:literal) => { $value };
+              _ => { stringify!(${item.name}) };
+          }
+          {
+              impl ::hiraku_script::native::FromHksValue for ${item.name} {
+                  fn from_hks_value(value: &::hiraku_script::Value) -> Result<Self, ::hiraku_script::native::NativeError> {
+                      match value {
+                          ::hiraku_script::Value::Handle { type_id, id }
+                              if *type_id == (${kind.value}) as u32 => Ok(Self(*id)),
+                          _ => Err(::hiraku_script::native::NativeError::TypeMismatch($name)),
+                      }
+                  }
+              }
+
+              impl ::hiraku_script::native::IntoHksValue for ${item.name} {
+                  fn into_hks_value(self) -> ::hiraku_script::Value {
+                      ::hiraku_script::Value::Handle { type_id: (${kind.value}) as u32, id: self.0 }
+                  }
+              }
+
+              impl ::hiraku_script::native::HksScriptType for ${item.name} {
+                  fn hks_script_type<C>(registry: &mut ::hiraku_script::native::NativeRegistry<C>) -> ::hiraku_script::ScriptType {
+                      ::hiraku_script::ScriptType::Named(registry.define_type($name))
+                  }
+              }
+          }}
+    } reads {
+        ${for attr in item.attrs(#[hks($($options:tt)*)])
+          for opt in attr.options.entries((handle_type = $value:expr), (name = $value:literal))
+          let hint = match opt.head {
+              (handle_type) => { note(${opt.head}, handle_type); expr(${opt.value}); };
+              (name) => { note(${opt.head}, name); };
+              _ => {};
+          } { $hint }}
+    };
+}

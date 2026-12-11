@@ -1,0 +1,68 @@
+macro_rules! Params {
+    derive() ($s:named_struct) => {
+        unsafe impl ${s.impl_generics} Params for ${s.name}${s.type_generics} ${s.where_clause} {
+            fn param_map(&self) -> Vec<(String, nice_plug::prelude::ParamPtr, String)> {
+                use ::nice_plug::params::Param;
+                let mut map = Vec::new();
+                ${for f in s.fields {
+                    ${let [id] = f.attrs(#[id = $value:literal])
+                      { map.push((String::from(${id.value}), self.${f.name}.as_ptr(), String::new())); }}
+                    ${let [_] = f.attrs(#[nested]) { map.extend(self.${f.name}.param_map()); }}
+                }}
+                map
+            }
+
+            fn serialize_fields(&self) -> ::std::collections::BTreeMap<String, String> {
+                let mut serialized = ::std::collections::BTreeMap::new();
+                ${for f in s.fields
+                  let [persist] = f.attrs(#[persist = $key:literal])
+                  {
+                      if let Ok(data) = ::nice_plug::params::persist::PersistentField::map(
+                          &self.${f.name}, ::nice_plug::params::persist::serialize_field,
+                      ) {
+                          serialized.insert(String::from(${persist.key}), data);
+                      }
+                  }}
+                ${for f in s.fields
+                  let [_] = f.attrs(#[nested])
+                  { serialized.extend(self.${f.name}.serialize_fields()); }}
+                serialized
+            }
+
+            fn deserialize_fields(&self, serialized: &::std::collections::BTreeMap<String, String>) {
+                ${for f in s.fields
+                  let [persist] = f.attrs(#[persist = $key:literal])
+                  {
+                      if let Some(data) = serialized.get(${persist.key}) {
+                          if let Ok(value) = ::nice_plug::params::persist::deserialize_field(data) {
+                              ::nice_plug::params::persist::PersistentField::set(&self.${f.name}, value);
+                          }
+                      }
+                  }}
+                ${for f in s.fields
+                  let [_] = f.attrs(#[nested])
+                  { self.${f.name}.deserialize_fields(serialized); }}
+            }
+        }
+    } reads {
+        ${for f in s.fields for a in f.attrs(#[$key:ident = $value:literal])
+          let help = match a.key {
+              (id) => { note(${a.key}, param_id); };
+              (persist) => { note(${a.key}, persist); };
+              _ => {};
+          }
+          { $help }}
+        ${for f in s.fields for a in f.attrs(#[$key:ident])
+          let help = match a.key {
+              (nested) => { note(${a.key}, nested); };
+              _ => {};
+          }
+          { $help }}
+        ${for f in s.fields for a in f.attrs(#[$key:ident($($options:tt)*)])
+          let help = match a.key {
+              (nested) => { note(${a.key}, nested); };
+              _ => {};
+          }
+          { $help }}
+    };
+}

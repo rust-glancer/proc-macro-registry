@@ -1,0 +1,31 @@
+macro_rules! tokio_test {
+    attr($($arguments:tt)*) ($(#[$attr:meta])* $vis:vis async fn $name:ident () -> $ret:ty $body:block) => {
+        $vis fn $name() -> ::std::pin::Pin<::std::boxed::Box<dyn ::std::future::Future<Output = ::pyo3::PyResult<()>> + Send>> {
+            async fn $name() -> $ret $body
+            ::std::boxed::Box::pin($name())
+        }
+    };
+
+    attr($($arguments:tt)*) ($(#[$attr:meta])* $vis:vis fn $name:ident () -> $ret:ty $body:block) => {
+        $vis fn $name() -> ::std::pin::Pin<::std::boxed::Box<dyn ::std::future::Future<Output = ::pyo3::PyResult<()>> + Send>> {
+            fn $name() -> $ret $body
+            ::std::boxed::Box::pin(async move {
+                ::pyo3_asyncio::tokio::get_runtime().spawn_blocking(move || $name()).await
+                    .map_err(|err| ::pyo3_asyncio::err::RustPanic::new_err(err.to_string()))?
+            })
+        }
+    };
+
+    attr($($arguments:tt)*) ($(#[$attr:meta])* $vis:vis fn $name:ident ($param:ident: $ty:ty $(,)?) -> $ret:ty $body:block) => {
+        $vis fn $name() -> ::std::pin::Pin<::std::boxed::Box<dyn ::std::future::Future<Output = ::pyo3::PyResult<()>> + Send>> {
+            fn $name($param: $ty) -> $ret $body
+            let event_loop = ::pyo3::Python::with_gil(|py| {
+                ::pyo3_asyncio::tokio::get_current_loop(py).unwrap().into()
+            });
+            ::std::boxed::Box::pin(async move {
+                ::pyo3_asyncio::tokio::get_runtime().spawn_blocking(move || $name(event_loop)).await
+                    .map_err(|err| ::pyo3_asyncio::err::RustPanic::new_err(err.to_string()))?
+            })
+        }
+    };
+}

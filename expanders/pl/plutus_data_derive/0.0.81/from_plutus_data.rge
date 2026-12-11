@@ -1,0 +1,46 @@
+macro_rules! FromPlutusDataDerive {
+    derive() ($s:named_struct) => {
+        ${let [] = s.type_generics.entries(($($generics:tt)+))
+          let [] = s.attrs(debug_re_encoding)
+          when any { for field in s.fields }
+          when none { for field in s.fields for helper in field.attrs(debug_re_encoding) }
+          {
+              impl plutus_data::FromPlutusData<${s.name}> for ${s.name} {
+                  fn from_plutus_data(x: plutus_data::PlutusData, _: &[String]) -> Result<Self, String> {
+                      let name = ::core::stringify!(${s.name});
+                      match x {
+                          plutus_data::PlutusData::Constr(value) => {
+                              let items = value.fields;
+                              let len = [ ${for field in s.fields { ::core::stringify!(${field.name}), }} ].len();
+                              if items.len() < len {
+                                  return Err(format!("Invalid number of items in the plutus data. Found: {} , Expected: {}.. expected struct type name: {}", items.len(), len, name));
+                              }
+                              let mut items = items.iter();
+                              Ok(Self {
+                                  ${for field in s.fields {
+                                      ${field.name}: <${field.ty} as plutus_data::FromPlutusData<${field.ty}>>::from_plutus_data(
+                                          items.next().expect("field count checked").clone(),
+                                          &[
+                                  ${let [_] = field.attrs(#[base_16]) { String::from("base_16"), }}
+                                  ${let [_] = field.attrs(#[repr_bool_as_num]) { String::from("repr_bool_as_num"), }}
+                                  ${let [_] = field.attrs(#[ignore_option_container]) { String::from("ignore_option_container"), }}
+                                  ${let [_] = field.attrs(#[force_variant]) { String::from("force_variant"), }}
+                                  ${let [_] = s.attrs(#[base_16]) { String::from("base_16"), }}
+                                  ${let [_] = s.attrs(#[repr_bool_as_num]) { String::from("repr_bool_as_num"), }}
+                                  ${let [_] = s.attrs(#[ignore_option_container]) { String::from("ignore_option_container"), }}
+                                  ${let [_] = s.attrs(#[force_variant]) { String::from("force_variant"), }}
+                              ],
+                                      )?,
+                                  }}
+                              })
+                          },
+                          _ => Err(format!(
+                              "plutus_data macro ran in to an error while attempting to decode a struct of type {}: Not valid struct data. Expected constr data but found: {:?} --> {:?}",
+                              name, x, plutus_data::to_hex(&x),
+                          )),
+                      }
+                  }
+              }
+          }}
+    };
+}

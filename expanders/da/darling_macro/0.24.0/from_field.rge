@@ -1,0 +1,80 @@
+macro_rules! FromField {
+    derive() ($s:named_struct) => {
+        ${let overrides = match s.name {
+              _ => {
+                  ${for option in s.options(darling, (crate $($tail:tt)*))
+                    { (crate ${option.tail}) }}
+              };
+          }
+          let runtime = match overrides {
+              () => { ::darling };
+              ((crate = $path:path)) => { $path };
+              _ => {};
+          }
+          // Generic receivers can acquire inferred bounds from the fields that Darling reads.
+          let receiver = match s.type_generics {
+              () => { ${runtime} };
+              _ => {};
+          }
+          let generated = match receiver {
+              ($r:path) => {
+                  impl $r::FromField for ${s.name} ${s.where_clause} {
+                      fn from_field(input: &$r::export::syn::Field) -> $r::Result<Self> {
+                          unimplemented!()
+                      }
+                  }
+              };
+              _ => {};
+          }
+          { $generated }}
+    } reads {
+        ${for attr in s.attrs(#[darling($($args:tt)*)])
+          for opt in attr.args.entries((map = $value:expr), (and_then = $value:expr))
+          let reference = match opt.value {
+              ($path:literal) => { path_in_string($path, value); };
+              _ => { expr(${opt.value}); };
+          }
+          let help = match opt.head {
+              (map) => { note(${opt.head}, map); };
+              (and_then) => { note(${opt.head}, and_then); };
+              _ => {};
+          }
+          { $help $reference }}
+        ${for attr in s.attrs(#[darling($($args:tt)*)])
+          for opt in attr.args.entries(
+              (crate = $value:expr), ($key:ident ($($args:tt)*)), ($key:ident)
+          )
+          let help = match opt.head {
+              (crate) => {
+                  note(${opt.head}, crate);
+                  ${let reference = match opt.value {
+                      ($path:literal) => { path_in_string($path, module); };
+                      _ => {};
+                  } { $reference }}
+              };
+              (attributes) => { note(${opt.head}, attributes); };
+              (forward_attrs) => { note(${opt.head}, forward_attrs); };
+              (from_ident) => { note(${opt.head}, from_ident); };
+              _ => {};
+          }
+          { $help }}
+        ${for field in s.fields
+          for attr in field.attrs(#[darling($($args:tt)*)])
+          for opt in attr.args.entries(($key:ident $(= $value:expr)?))
+          let reference = match opt.value {
+              () => {};
+              ($path:literal) => { path_in_string($path, value); };
+              _ => { expr(${opt.value}); };
+          }
+          let help = match opt.key {
+              (rename) => { note(${opt.head}, rename); };
+              (skip) => { note(${opt.head}, skip); };
+              (with) => { note(${opt.head}, with); $reference };
+              (map) => { note(${opt.head}, map); $reference };
+              (and_then) => { note(${opt.head}, and_then); $reference };
+              (default) => { note(${opt.head}, default); $reference };
+              _ => {};
+          }
+          { $help }}
+    };
+}

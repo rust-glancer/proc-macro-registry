@@ -1,0 +1,113 @@
+macro_rules! TypeDef {
+    derive() ($item:struct_or_enum) => {
+        ${let generic = match item.impl_generics { () => {}; _ => { yes }; }
+          let [] = generic.entries((yes)) {
+              impl ::typescript_type_def::TypeDef for ${item.name} {
+                  const INFO: ::typescript_type_def::type_expr::TypeInfo = {
+                      use ::typescript_type_def::type_expr::{
+                          DefinedTypeInfo, Ident, ObjectField, TypeDefinition,
+                          TypeExpr, TypeInfo, TypeObject, TypeString,
+                      };
+
+                      ${let definition = match item {
+                          ($(#[$attr:meta])* $vis:vis struct $name:ident { $($fields:tt)* }) => { fields };
+                          ($(#[$attr:meta])* $vis:vis struct $name:ident;) => { unit };
+                          _ => { partial };
+                      }
+                      let changed_shape = match item.name {
+                          _ => {
+                              ${when any {
+                                  for opt in item.options(type_def, (namespace = $name:literal))
+                              } { unsupported, }}
+                              ${when any {
+                                  for opt in item.options(serde, (rename_all = $name:literal))
+                              } { unsupported, }}
+                              ${for field in item.all_fields
+                                when any { for opt in field.options(serde, (flatten)) } { unsupported, }}
+                              ${for field in item.all_fields
+                                when any { for opt in field.options(type_def, (type_of = $name:literal)) } { unsupported, }}
+                          };
+                      }
+                      let type_expr = match definition {
+                          (unit) => { TypeExpr::ident(Ident("null")) };
+                          (fields) => {
+                              TypeExpr::Object(TypeObject {
+                                  docs: None,
+                                  index_signature: None,
+                                  fields: &[
+                                      ${for field in item.fields
+                                        when none { for flag in field.options(serde, (skip)) }
+                                        let field_type = match field.ty {
+                                            (Option<$inner:ty>) => {
+                                                ${let [_] = field.options(serde, (skip_serializing_if = "Option::is_none")) { $inner }}
+                                                ${let [] = field.options(serde, (skip_serializing_if = "Option::is_none")) { ${field.ty} }}
+                                            };
+                                            _ => { ${field.ty} };
+                                        } {
+                                            ObjectField {
+                                                docs: None,
+                                                name: TypeString {
+                                                    docs: None,
+                                                    value: ${let [opt] = field.options(serde, (rename = $name:literal)) { ${opt.name} }}
+                                                        ${let [] = field.options(serde, (rename = $name:literal)) { ::core::stringify!(${field.name}) }},
+                                                },
+                                                optional: ${when any {
+                                                        for attr in field.attrs(#[serde($($options:tt)*)])
+                                                        for opt in attr.options.entries((default), (default = $path:literal), (skip_serializing_if = $test:literal))
+                                                    } { true }}
+                                                    ${when none {
+                                                        for attr in field.attrs(#[serde($($options:tt)*)])
+                                                        for opt in attr.options.entries((default), (default = $path:literal), (skip_serializing_if = $test:literal))
+                                                    } { false }},
+                                                r#type: TypeExpr::Ref(&<$field_type as ::typescript_type_def::TypeDef>::INFO),
+                                            },
+                                        }}
+                                  ],
+                              })
+                          };
+                          _ => {};
+                      }
+                      {
+                          ${when any {
+                              when any { for reason in changed_shape.entries((unsupported)) }
+                          } { ::core::unimplemented!() }}
+                          ${let [] = changed_shape.entries((unsupported)) {
+                              ${let [_] = definition.entries((partial)) { ::core::unimplemented!() }}
+                              ${let [] = definition.entries((partial)) {
+                                  TypeInfo::Defined(DefinedTypeInfo {
+                                      def: TypeDefinition {
+                                          docs: None,
+                                          path: &[],
+                                          name: Ident(
+                                              ${let [opt] = item.options(serde, (rename = $name:literal)) { ${opt.name} }}
+                                              ${let [] = item.options(serde, (rename = $name:literal)) { ::core::stringify!(${item.name}) }}
+                                          ),
+                                          generic_vars: &[],
+                                          def: $type_expr,
+                                      },
+                                      generic_args: &[],
+                                  })
+                              }}
+                          }}
+                      }}
+                  };
+              }
+          }}
+    } reads {
+        ${for attr in item.attrs(#[type_def($($options:tt)*)])
+          for opt in attr.options.entries((namespace = $name:literal)) { note(${opt.head}, namespace); }}
+        ${for attr in item.attrs(#[serde($($options:tt)*)])
+          for opt in attr.options.entries((rename = $name:literal)) { note(${opt.head}, rename); }}
+        ${for field in item.all_fields {
+            ${for attr in field.attrs(#[type_def($($options:tt)*)])
+              for opt in attr.options.entries((type_of = $name:literal)) {
+                  note(${opt.head}, type_of);
+                  path_in_string(${opt.name}, type);
+              }}
+            ${for attr in field.attrs(#[serde($($options:tt)*)]) {
+                ${for opt in attr.options.entries((rename = $name:literal)) { note(${opt.head}, rename); }}
+                ${for opt in attr.options.entries((default), (default = $path:literal)) { note(${opt.head}, default); }}
+            }}
+        }}
+    };
+}

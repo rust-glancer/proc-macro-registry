@@ -1,0 +1,74 @@
+macro_rules! automock {
+    attr() ($vis:vis trait $name:ident {
+        $(fn $method:ident(&self $(, $arg:ident : $arg_ty:ident)* $(,)?) -> $ret:ident;)+
+    }) => {
+        $vis trait $name {
+            $(fn $method(&self $(, $arg: $arg_ty)*) -> $ret;)+
+        }
+
+        $vis struct ${concat(Mock, $name)} {}
+
+        impl ::std::default::Default for ${concat(Mock, $name)} {
+            fn default() -> Self { Self {} }
+        }
+
+        impl ${concat(Mock, $name)} {
+            pub fn new() -> Self { Self::default() }
+            pub fn checkpoint(&mut self) {}
+
+            $(
+                pub fn ${concat(expect_, $method)}(&mut self)
+                    -> &mut ${concat(__mock_Mock, $name, _, $name)}::${concat(__, $method)}::Expectation {
+                    unimplemented!()
+                }
+            )+
+        }
+
+        impl $name for ${concat(Mock, $name)} {
+            $(
+                fn $method(&self $(, $arg: $arg_ty)*) -> $ret {
+                    unimplemented!()
+                }
+            )+
+        }
+
+        #[doc(hidden)]
+        pub mod ${concat(__mock_Mock, $name, _, $name)} {
+            use super::*;
+
+            $(
+                pub mod ${concat(__, $method)} {
+                    use super::*;
+
+                    pub struct Expectation {}
+
+                    impl Expectation {
+                        pub fn once(&mut self) -> &mut Self { self }
+
+                        pub fn returning<F>(&mut self, f: F) -> &mut Self
+                        where F: FnMut($($arg_ty),*) -> $ret + ::std::marker::Send + 'static {
+                            self
+                        }
+
+                        pub fn return_const<T>(&mut self, value: T) -> &mut Self
+                        where T: Clone + Into<$ret> + ::std::marker::Send + 'static {
+                            self
+                        }
+                    }
+                }
+            )+
+        }
+    };
+
+    attr($(type $name:ident = $value:ty;)+) ($owner:item) => { $owner } reads {
+        $(note($name, associated_type); ty($value);)+
+    };
+
+    attr($(type $before:ident = $left:ty;)* target = $trait_name:ident $(type $after:ident = $right:ty;)*)
+        ($owner:item) => { $owner } reads {
+            $(note($before, associated_type); ty($left);)*
+            note($trait_name, target);
+            ty($trait_name);
+            $(note($after, associated_type); ty($right);)*
+        };
+}

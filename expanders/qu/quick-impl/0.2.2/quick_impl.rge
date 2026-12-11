@@ -1,0 +1,66 @@
+macro_rules! quick_impl {
+    attr($($args:tt)*) ($d:named_struct) => {
+
+        ${d.outer_attrs}
+        ${d.vis} struct ${d.name}${d.impl_generics} ${d.where_clause} {
+            ${for f in d.fields {
+                ${for a in f.attrs(#[doc = $name:literal]) { #[doc = ${a.name}] }}
+                ${for a in f.attrs(#[cfg($($cfg:tt)*)]) { #[cfg(${a.cfg})] }}
+                ${for a in f.attrs(#[serde($($opts:tt)*)]) { #[serde(${a.opts})] }}
+                ${f.vis} ${f.name}: ${f.ty},
+            }}
+        }
+
+        impl ${d.impl_generics} ${d.name}${d.type_generics} ${d.where_clause} {
+            ${let constructor = match args {
+                ($vis:vis const new) => { (($vis) const) };
+                ($vis:vis new) => { (($vis)) };
+                _ => {};
+            }
+            let [maker] = constructor.entries(((($vis:vis) $($qualifier:tt)*))) {
+                ${maker.vis} ${maker.qualifier} fn new(${for f in d.fields sep(,) { ${f.name}: ${f.ty} }}) -> Self {
+                    Self { ${for f in d.fields { ${f.name}, }} }
+                }
+            }}
+            ${for f in d.fields {
+                ${for method in f.attrs(#[quick_impl($vis:vis $method:ident)])
+                  let selected = match method.method { (get) => { selected }; _ => {}; }
+                  let [_] = selected.entries((selected)) {
+                    ${method.vis} fn ${concat(get_, ${f.name})}(&self) -> &${f.ty} {
+                        &self.${f.name}
+                    }
+                }}
+                ${for method in f.attrs(#[quick_impl($vis:vis $method:ident)])
+                  let selected = match method.method { (get_mut) => { selected }; _ => {}; }
+                  let [_] = selected.entries((selected)) {
+                    ${method.vis} fn ${concat(get_, ${f.name}, _mut)}(&mut self) -> &mut ${f.ty} {
+                        &mut self.${f.name}
+                    }
+                }}
+                ${for method in f.attrs(#[quick_impl($vis:vis $method:ident)])
+                  let selected = match method.method { (set) => { selected }; _ => {}; }
+                  let [_] = selected.entries((selected)) {
+                    ${method.vis} fn ${concat(set_, ${f.name})}(&mut self, value: ${f.ty}) -> &mut Self {
+                        self.${f.name} = value;
+                        self
+                    }
+                }}
+                ${for method in f.attrs(#[quick_impl($vis:vis $method:ident)])
+                  let selected = match method.method { (with) => { selected }; _ => {}; }
+                  let [_] = selected.entries((selected)) {
+                    ${method.vis} fn ${concat(with_, ${f.name})}(mut self, value: ${f.ty}) -> Self {
+                        self.${f.name} = value;
+                        self
+                    }
+                }}
+                ${for method in f.attrs(#[quick_impl($vis:vis $method:ident)])
+                  let selected = match method.method { (into) => { selected }; _ => {}; }
+                  let [_] = selected.entries((selected)) {
+                    ${method.vis} fn ${concat(into_, ${f.name})}(self) -> ${f.ty} {
+                        self.${f.name}
+                    }
+                }}
+            }}
+        }
+    };
+}

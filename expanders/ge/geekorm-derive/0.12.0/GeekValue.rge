@@ -1,0 +1,77 @@
+macro_rules! GeekValue {
+    derive() ($item:enum_item) => {
+        ${when none {
+            for variant in item.variants
+            let shape = match variant { ($(#[$attr:meta])* $name:ident) => {}; _ => { invalid }; }
+            let [_] = shape.entries((invalid))
+          }
+          let [] = item.attrs(geekorm)
+          let [] = item.attrs(gorm) {
+            impl ::std::fmt::Display for ${item.name} {
+                fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+                    f.write_str(match self {
+                        ${for variant in item.variants {
+                            Self::${variant.name} =>
+                                ${let [key] = variant.options(geekorm, (key = $value:literal)) {
+                                    ${key.value}
+                                }}
+                                ${let [] = variant.options(geekorm, (key = $value:literal)) {
+                                    stringify!(${variant.name})
+                                }},
+                        }}
+                    })
+                }
+            }
+
+            impl ::std::str::FromStr for ${item.name} {
+                type Err = ::geekorm::Error;
+
+                fn from_str(s: &str) -> Result<Self, Self::Err> {
+                    Ok(match s {
+                        ${for variant in item.variants {
+                            ${let [key] = variant.options(geekorm, (key = $value:literal)) { ${key.value} }}
+                            ${let [] = variant.options(geekorm, (key = $value:literal)) { stringify!(${variant.name}) }}
+                                => Self::${variant.name},
+                        }}
+                        _ => return Err(::geekorm::Error::UnknownVariant(s.to_string())),
+                    })
+                }
+            }
+
+            impl From<${item.name}> for ::geekorm::Value {
+                fn from(value: ${item.name}) -> Self {
+                    ::geekorm::Value::Text(value.to_string())
+                }
+            }
+
+            impl From<&${item.name}> for ::geekorm::Value {
+                fn from(value: &${item.name}) -> Self {
+                    ::geekorm::Value::Text(value.to_string())
+                }
+            }
+
+            impl From<::geekorm::Value> for ${item.name} {
+                fn from(value: ::geekorm::Value) -> Self {
+                    match value {
+                        ::geekorm::Value::Text(text) => text.parse().expect("Unknown value"),
+                        _ => panic!("Unknown value"),
+                    }
+                }
+            }
+
+            impl ::serde::Serialize for ${item.name} {
+                fn serialize<S: ::serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+                    ::serde::Serialize::serialize(&::geekorm::Value::from(self), serializer)
+                }
+            }
+
+            impl<'de> ::serde::Deserialize<'de> for ${item.name} {
+                fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+                    <String as ::serde::Deserialize>::deserialize(deserializer)?
+                        .parse()
+                        .map_err(::serde::de::Error::custom)
+                }
+            }
+        }}
+    };
+}

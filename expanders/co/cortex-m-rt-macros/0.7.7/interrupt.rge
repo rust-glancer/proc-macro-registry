@@ -1,0 +1,92 @@
+macro_rules! interrupt {
+    attr() (#[naked] $f:item) => { #[naked] $f };
+    attr() (#[unsafe(naked)] $f:item) => { #[unsafe(naked)] $f };
+    attr() ($f:fn_item) => {
+        ${let declaration = match f {
+              ($(#[$attr:meta])* fn $name:ident() $body:tt) => { ($name plain implicit $body) };
+              ($(#[$attr:meta])* fn $name:ident() -> () $body:tt) => { ($name plain unit $body) };
+              ($(#[$attr:meta])* fn $name:ident() -> ! $body:tt) => { ($name plain never $body) };
+              ($(#[$attr:meta])* unsafe fn $name:ident() $body:tt) => { ($name marked implicit $body) };
+              ($(#[$attr:meta])* unsafe fn $name:ident() -> () $body:tt) => { ($name marked unit $body) };
+              ($(#[$attr:meta])* unsafe fn $name:ident() -> ! $body:tt) => { ($name marked never $body) };
+              _ => {};
+          }
+          {
+              ${let [] = declaration.entries((($name:ident $safety:ident $ret:ident $body:tt))) { $f }}
+              ${let [decl] = declaration.entries((($name:ident $safety:ident $ret:ident $body:tt)))
+                  let safety = match decl.safety {
+                      (marked) => { unsafe };
+                      _ => {};
+                  }
+                  let result = match decl.ret {
+                      (never) => { -> ! };
+                      (unit) => { -> () };
+                      _ => {};
+                  }
+                  let resource = match decl.body {
+                      ({ static mut $name:ident : $ty:ty = $init:expr; $($tail:tt)* }) => {
+                          ($name ($ty) ($init) { $tail })
+                      };
+                      _ => {};
+                  }
+                  let leading_static = match decl.body {
+                      ({ $(#[$attribute:meta])* static $($rest:tt)* }) => { yes };
+                      _ => {};
+                  }
+                  let has_single_resource = match decl.name {
+                      ($name:ident) => {
+                          ${let [r] = resource.entries((($name:ident ($ty:ty) ($init:expr) $tail:tt)))
+                            let next = match r.tail {
+                                ({ $(#[$attribute:meta])* static $($rest:tt)* }) => { yes };
+                                _ => {};
+                            }
+                            let [] = next.entries((yes))
+                            { yes }}
+                      };
+                      _ => {};
+                  }
+                  {
+                      ${let [_] = leading_static.entries((yes))
+                        let [] = has_single_resource.entries((yes))
+                        { $f }}
+                      ${let [] = leading_static.entries((yes)) {
+                          ${f.outer_attrs}
+                          #[doc(hidden)]
+                          #[export_name = stringify!(${decl.name})]
+                          pub unsafe extern "C" fn ${concat(__cortex_m_rt_, ${decl.name}, _trampoline)}() {
+                              unsafe { ${concat(__cortex_m_rt_, ${decl.name})}(); }
+                          }
+
+                          ${f.outer_attrs}
+                          ${safety} fn ${concat(__cortex_m_rt_, ${decl.name})}() ${result} {
+                              let _ = interrupt::${decl.name};
+                              ${decl.body}
+                          }
+                      }}
+                      ${let [r] = resource.entries((($name:ident ($ty:ty) ($init:expr) $tail:tt)))
+                        let [_] = has_single_resource.entries((yes))
+                        {
+                            ${f.outer_attrs}
+                            #[doc(hidden)]
+                            #[export_name = stringify!(${decl.name})]
+                            pub unsafe extern "C" fn ${concat(__cortex_m_rt_, ${decl.name}, _trampoline)}() {
+                                #[allow(static_mut_refs)]
+                                unsafe {
+                                    static mut ${r.name}: ${r.ty} = ${r.init};
+                                    ${concat(__cortex_m_rt_, ${decl.name})}(&mut ${r.name});
+                                }
+                            }
+
+                            ${f.outer_attrs}
+                            ${safety} fn ${concat(__cortex_m_rt_, ${decl.name})}(
+                                #[allow(non_snake_case)] ${r.name}: &mut ${r.ty}
+                            ) ${result} {
+                                let _ = interrupt::${decl.name};
+                                ${r.tail}
+                            }
+                        }}
+                  }}
+          }}
+    };
+    attr($($args:tt)*) ($f:item) => { $f };
+}

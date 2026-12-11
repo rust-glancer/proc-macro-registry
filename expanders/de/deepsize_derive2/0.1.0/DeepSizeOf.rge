@@ -1,0 +1,78 @@
+macro_rules! DeepSizeOf {
+    derive() ($item:named_struct) => {
+        ${let impl_params = match item.impl_generics {
+            () => {};
+            (<$type:ident>) => { <$type: ::deepsize2::DeepSizeOf> };
+            (<$type:ident : $bound:path>) => { <$type: $bound + ::deepsize2::DeepSizeOf> };
+            (<$left:ident, $right:ident>) => {
+                <$left: ::deepsize2::DeepSizeOf, $right: ::deepsize2::DeepSizeOf>
+            };
+            _ => { unsupported };
+        }
+        let implementation = match impl_params {
+            (unsupported) => {};
+            _ => {
+                impl $impl_params ::deepsize2::DeepSizeOf for ${item.name}${item.type_generics} ${item.where_clause} {
+                    fn deep_size_of_children(&self, context: &mut ::deepsize2::Context) -> usize {
+                        0 ${for field in item.fields {
+                            + ::deepsize2::DeepSizeOf::deep_size_of_children(&self.${field.name}, context)
+                        }}
+                    }
+                }
+            };
+        } { $implementation }}
+    };
+
+    derive() ($item:struct_or_enum) => {
+        ${let impl_params = match item.impl_generics {
+            () => {};
+            (<$type:ident>) => { <$type: ::deepsize2::DeepSizeOf> };
+            (<$type:ident : $bound:path>) => { <$type: $bound + ::deepsize2::DeepSizeOf> };
+            (<$left:ident, $right:ident>) => {
+                <$left: ::deepsize2::DeepSizeOf, $right: ::deepsize2::DeepSizeOf>
+            };
+            _ => { unsupported };
+        }
+        let implementation = match impl_params {
+            (unsupported) => {};
+            _ => {
+                impl $impl_params ::deepsize2::DeepSizeOf for ${item.name}${item.type_generics} ${item.where_clause} {
+                    fn deep_size_of_children(&self, context: &mut ::deepsize2::Context) -> usize {
+                        ${let body = match item {
+                            ($(#[$attr:meta])* $vis:vis enum $name:ident $($tail:tt)*) => {
+                                match self {
+                                    ${for variant in item.variants
+                                      let arm = match variant {
+                                          ($(#[$attr:meta])* $name:ident { $($payload:tt)* } $(= $value:expr)?) => {
+                                              Self::${variant.name} {
+                                                  ${for field in variant.fields { ${field.name}, }}
+                                              } => {
+                                                  0 ${for field in variant.fields {
+                                                      + ::deepsize2::DeepSizeOf::deep_size_of_children(${field.name}, context)
+                                                  }}
+                                              },
+                                          };
+                                          ($(#[$attr:meta])* $name:ident($ty:ty $(,)?) $(= $value:expr)?) => {
+                                              Self::${variant.name}(_0) => {
+                                                  0 + ::deepsize2::DeepSizeOf::deep_size_of_children(_0, context)
+                                              },
+                                          };
+                                          ($(#[$attr:meta])* $name:ident($($payload:tt)*) $(= $value:expr)?) => {
+                                              Self::${variant.name}(..) => ::core::unimplemented!(),
+                                          };
+                                          _ => { Self::${variant.name} => 0, };
+                                      } { $arm }}
+                                }
+                            };
+                            ($(#[$attr:meta])* $vis:vis struct $name:ident($ty:ty $(,)?) ;) => {
+                                0 + ::deepsize2::DeepSizeOf::deep_size_of_children(&self.0, context)
+                            };
+                            ($(#[$attr:meta])* $vis:vis struct $name:ident;) => { 0 };
+                            _ => { ::core::unimplemented!() };
+                        } { $body }}
+                    }
+                }
+            };
+        } { $implementation }}
+    };
+}

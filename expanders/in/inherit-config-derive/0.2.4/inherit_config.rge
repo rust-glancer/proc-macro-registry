@@ -1,0 +1,86 @@
+macro_rules! InheritConfig {
+    derive() ($item:named_struct) => {
+        ${let shape = match item.impl_generics { () => { (supported) }; _ => {}; }
+          let [_] = shape.entries(((supported)))
+          when none {
+              for field in item.fields
+              for option in field.options(config, (nest))
+          }
+          when none {
+              for field in item.fields
+              for literal in field.options(config, (default = $value:expr))
+              for computed in field.options(config, (default_t = $value:expr))
+          } {
+            impl Default for ${item.name} {
+                fn default() -> Self {
+                    Self {
+                        ${for field in item.fields { ${field.name}: ${let [attr] = field.options(config, (default = $value:expr)) { ${attr.value} }}
+                            ${let [attr] = field.options(config, (default_t = $value:expr)) { ${attr.value} }}
+                            ${let [] = field.options(config, (default = $value:expr))
+                              let [] = field.options(config, (default_t = $value:expr)) { Default::default() }}, }}
+                    }
+                }
+            }
+
+            #[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+            ${for attr in item.options(config, (partial_attr($($tokens:tt)*))) { #[${attr.tokens}] }}
+            ${item.vis} struct ${concat(Partial, ${item.name})} {
+                ${for field in item.fields {
+                    ${for doc in field.attrs(#[doc = $text:literal]) { #[doc = ${doc.text}] }}
+                    ${for attr in field.options(config, (partial_attr($($tokens:tt)*))) { #[${attr.tokens}] }}
+                    #[serde(skip_serializing_if = "Option::is_none")]
+                    pub ${field.name}: Option<${field.ty}>,
+                }}
+            }
+
+            impl ::inherit_config::ConfigLayer for ${concat(Partial, ${item.name})} {
+                type Full = ${item.name};
+
+                fn inherit_from(&mut self, parent: &Self) {
+                    ${for field in item.fields {
+                        if self.${field.name}.is_none() {
+                            self.${field.name} = parent.${field.name}.clone();
+                        }
+                    }}
+                }
+
+                fn simplify_from(&mut self, parent: &Self) {
+                    ${for field in item.fields {
+                        if self.${field.name} == parent.${field.name}
+                            || (parent.${field.name}.is_none() && self.${field.name} == Some(${let [attr] = field.options(config, (default = $value:expr)) { ${attr.value} }}
+                            ${let [attr] = field.options(config, (default_t = $value:expr)) { ${attr.value} }}
+                            ${let [] = field.options(config, (default = $value:expr))
+                              let [] = field.options(config, (default_t = $value:expr)) { Default::default() }}))
+                        {
+                            self.${field.name} = None;
+                        }
+                    }}
+                }
+
+                fn build(self) -> Self::Full {
+                    ${item.name} {
+                        ${for field in item.fields {
+                            ${field.name}: self.${field.name}
+                                ${let [attr] = field.options(config, (default = $value:expr)) { .unwrap_or(${attr.value}) }}
+                                ${let [attr] = field.options(config, (default_t = $value:expr)) { .unwrap_or_else(|| ${attr.value}) }}
+                                ${let [] = field.options(config, (default = $value:expr))
+                                  let [] = field.options(config, (default_t = $value:expr)) { .unwrap_or_default() }},
+                        }}
+                    }
+                }
+
+                fn from_full(full: Self::Full) -> Self {
+                    Self {
+                        ${for field in item.fields { ${field.name}: Some(full.${field.name}), }}
+                    }
+                }
+            }
+
+            impl From<${item.name}> for ${concat(Partial, ${item.name})} {
+                fn from(full: ${item.name}) -> Self {
+                    <Self as ::inherit_config::ConfigLayer>::from_full(full)
+                }
+            }
+        }}
+    };
+}

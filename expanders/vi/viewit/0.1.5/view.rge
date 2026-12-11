@@ -1,0 +1,119 @@
+macro_rules! View {
+    derive() ($item:named_struct) => {
+        ${let config = match item.name {
+            _ => { ${for attr in item.attrs(#[view($($opts:tt)*)]) { ${attr.opts} }} };
+          }
+          let default_vis = match item.vis { _ => { ${item.vis} }; }
+          let getters = match config {
+              _ => { ${for opt in config.entries((getters($($settings:tt)*))) { ${opt.settings} }} };
+          }
+          let setters = match config {
+              _ => { ${for opt in config.entries((setters($($settings:tt)*))) { ${opt.settings} }} };
+          }
+          {
+              impl ${item.impl_generics} ${item.name}${item.type_generics} ${item.where_clause} {
+                  ${when none { for option in getters.entries((skip), (skip = true)) }
+                    for field in item.fields
+                    let field_settings = match field.name {
+                        _ => {
+                            ${for attr in field.attrs(#[viewit($($settings:tt)*)])
+                              for option in attr.settings.entries((getter($($params:tt)*))) { ${option.params} }}
+                        };
+                    }
+                    when none { for opt in field_settings.entries((skip), (skip = true), (rename = $n:literal), (result($($rest:tt)*))) }
+                    let name = match getters.entry(n, (prefix = $n:literal)) {
+                        ("get") => { ${concat(get_, ${field.name})} };
+                        () => { ${field.name} };
+                        _ => {};
+                    }
+                    let [_] = name.entries(($name:ident))
+                    let borrowed = match field_settings.entry(s, (style = $s:literal)) {
+                        ("ref") => { & };
+                        ("move") => {};
+                        _ => {
+                            ${let style = match getters.entry(s, (style = $s:literal)) {
+                                ("ref") => { & };
+                                ("move") => {};
+                                _ => { ${when none { for opt in config.entries((getters($($settings:tt)*))) } { & }} };
+                            } { $style }}
+                        };
+                    }
+                    let visibility = match field_settings.entry(v, (vis = $v:literal)) {
+                        ("pub") => { pub };
+                        ("pub(crate)") => { pub(crate) };
+                        _ => {
+                            ${let vis = match getters.entry(v, (vis_all = $v:literal)) {
+                                ("pub") => { pub };
+                                ("pub(crate)") => { pub(crate) };
+                                _ => { $default_vis };
+                            } { $vis }}
+                        };
+                    } {
+                        #[inline]
+                        $visibility ${when any { for opt in field_settings.entries((const), (const = true)) } { const }}
+                        fn $name(&self) -> $borrowed ${field.ty} { $borrowed self.${field.name} }
+                    }}
+                  ${when none { for option in setters.entries((skip), (skip = true)) }
+                    for field in item.fields
+                    let field_settings = match field.name {
+                        _ => {
+                            ${for attr in field.attrs(#[viewit($($settings:tt)*)])
+                              for option in attr.settings.entries((setter($($params:tt)*))) { ${option.params} }}
+                        };
+                    }
+                    when none { for opt in field_settings.entries((skip), (skip = true), (rename = $n:literal), (bound = $b:literal)) }
+                    let name = match setters.entry(n, (prefix = $n:literal)) {
+                        ("with") => { ${concat(with_, ${field.name})} };
+                        ("set") => { ${concat(set_, ${field.name})} };
+                        () => { ${concat(set_, ${field.name})} };
+                        _ => {};
+                    }
+                    let [_] = name.entries(($name:ident))
+                    let style = match field_settings.entry(s, (style = $s:literal)) {
+                        ($s:literal) => { $s };
+                        _ => {
+                            ${let selected = match setters.entry(s, (style = $s:literal)) {
+                                ($s:literal) => { $s };
+                                _ => { "move" };
+                            } { $selected }}
+                        };
+                    }
+                    let visibility = match field_settings.entry(v, (vis = $v:literal)) {
+                        ("pub") => { pub };
+                        ("pub(crate)") => { pub(crate) };
+                        _ => {
+                            ${let vis = match setters.entry(v, (vis_all = $v:literal)) {
+                                ("pub") => { pub };
+                                ("pub(crate)") => { pub(crate) };
+                                _ => { $default_vis };
+                            } { $vis }}
+                        };
+                    }
+                    let constant = match field.name {
+                        _ => { ${when any { for opt in field_settings.entries((const), (const = true)) } { const }} };
+                    }
+                    let method = match style {
+                        ("ref") => {
+                            #[inline]
+                            $visibility $constant fn $name(&mut self, value: ${field.ty}) { self.${field.name} = value; }
+                        };
+                        ("move") => {
+                            #[inline]
+                            $visibility $constant fn $name(mut self, value: ${field.ty}) -> Self {
+                                self.${field.name} = value;
+                                self
+                            }
+                        };
+                        ("into") => {
+                            #[inline]
+                            $visibility fn $name(mut self, value: impl ::core::convert::Into<${field.ty}>) -> Self {
+                                self.${field.name} = ::core::convert::Into::into(value);
+                                self
+                            }
+                        };
+                        _ => {};
+                    } { $method }}
+              }
+          }}
+    };
+}

@@ -1,0 +1,79 @@
+macro_rules! DecodeValue {
+    derive() ($e:enum_item) => {};
+    derive() ($d:struct_or_enum) => {
+        ${
+          when none {
+              for f in d.fields
+              let named = match f {
+                  ($(#[$($attr:tt)*])* $vis:vis $name:ident : $ty:ty) => { yes };
+                  _ => {};
+              }
+              let [] = named.entries((yes))
+          }
+          when none {
+              for f in d.fields
+              for default_attr in f.attrs(#[asn1($($args:tt)*)])
+              for default in default_attr.args.entries((default = $path:literal), (type = $name:literal))
+              let key = match default.head { (default) => { yes }; _ => {}; }
+              let [_] = key.entries((yes))
+              when any {
+                  for attr in f.attrs(#[asn1($($args:tt)*)])
+                  for opt in attr.args.entries((type = $value:literal), (optional = "true"))
+              }
+          }
+          let decoding = match d.impl_generics {
+              () => { ('__der_lifetime, (<'__der_lifetime>)) };
+              (<$l:lifetime>) => { ($l, (<$l>)) };
+              (<$t:ident>) => { ('__der_lifetime, (<'__der_lifetime, $t>)) };
+              (<$a:lifetime, $b:lifetime>) => { ($a, (<$a, $b>)) };
+              (<$l:lifetime, $t:ident>) => { ($l, (<$l, $t>)) };
+              (<$a:ident, $b:ident>) => { ('__der_lifetime, (<'__der_lifetime, $a, $b>)) };
+              _ => {};
+          }
+          let [l] = decoding.entries((($lifetime:lifetime, ($($decl:tt)+))))
+          let error_types = match d.name {
+              _ => { ${for attr in d.attrs(#[asn1($($args:tt)*)])
+                    for opt in attr.args.entries((error = $ty:path), (type = $name:literal))
+                    let is_error = match opt.head { (error) => { yes }; _ => {}; }
+                    let [_] = is_error.entries((yes)) { (${opt.ty}), }} };
+          }
+          let error = match error_types {
+              () => { (::der::Error) };
+              (($ty:path),) => { ($ty) };
+              _ => {};
+          }
+          let [err] = error.entries((($ty:path)))
+          {
+              impl ${l.decl} ::der::DecodeValue<${l.lifetime}>
+                  for ${d.name}${d.type_generics} ${d.where_clause} {
+                  type Error = ${err.ty};
+
+                  fn decode_value<R: ::der::Reader<${l.lifetime}>>(
+                      reader: &mut R, header: ::der::Header,
+                  ) -> ::core::result::Result<Self, Self::Error> { unimplemented!() }
+              }
+          }}
+    } reads {
+        ${for attr in d.attrs(#[asn1($($args:tt)*)])
+          for opt in attr.args.entries((error = $ty:path)) {
+              ty(${opt.ty});
+              note(${opt.head}, error_type);
+          }}
+        ${for attr in d.attrs(#[asn1($($args:tt)*)])
+          for opt in attr.args.entries((tag_mode = $mode:literal)) {
+              note(${opt.head}, tag_mode);
+          }}
+        ${for f in d.fields
+          for attr in f.attrs(#[asn1($($args:tt)*)]) {
+              ${for opt in attr.args.entries((type = $value:literal)) { note(${opt.head}, encoding); }}
+              ${for opt in attr.args.entries((optional = $value:literal)) { note(${opt.head}, optional); }}
+              ${for opt in attr.args.entries((context_specific = $number:literal)) {
+                  note(${opt.head}, context_specific);
+              }}
+              ${for opt in attr.args.entries((default = $function:literal)) {
+                  path_in_string(${opt.function}, value);
+                  note(${opt.head}, default_value);
+              }}
+          }}
+    };
+}

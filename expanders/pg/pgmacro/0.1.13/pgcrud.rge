@@ -1,0 +1,86 @@
+macro_rules! PGCRUD {
+    derive() ($d:named_struct) => {
+        ${let concrete = match d.impl_generics { () => { yes }; _ => {}; }
+          let [_] = concrete.entries((yes))
+          when none {
+              for f in d.fields
+              let valid = match f.ty.last_segment { (Option<$ty:ty>) => { yes }; _ => {}; }
+              let [] = valid.entries((yes))
+          }
+          {
+              impl Parameters for ${d.name} {
+                  fn get_table_name(prefix: Option<String>, suffix: Option<String>) -> String {
+                      let source = ::core::stringify!(${d.name});
+                      let mut table = String::new();
+                      if let Some(prefix) = prefix {
+                          table.push_str(&prefix);
+                          table.push('_');
+                      }
+                      for (index, character) in source.chars().enumerate() {
+                          if character.is_uppercase() && index > 0 && index + 1 != source.len() {
+                              table.push('_');
+                          }
+                          table.extend(character.to_lowercase());
+                      }
+                      if let Some(suffix) = suffix {
+                          table.push('_');
+                          table.push_str(&suffix);
+                      }
+                      table
+                  }
+
+                  fn get_field_list() -> String {
+                      let fields: &[&str] = &[ ${for f in d.fields {
+                          ::core::concat!("\"", ::core::stringify!(${f.name}), "\""),
+                      }} ];
+                      fields.join(",")
+                  }
+
+                  fn gen_save(&self, prefix: Option<String>, suffix: Option<String>)
+                      -> Result<(String, Vec<&(dyn ToSql + Sync)>), String>
+                  {
+                      let table = Self::get_table_name(prefix, suffix);
+                      let mut columns = Vec::new();
+                      let mut args: Vec<&(dyn ToSql + Sync)> = Vec::new();
+                      ${for f in d.fields {
+                          if self.${f.name}.is_some() {
+                              columns.push(::core::concat!("\"", ::core::stringify!(${f.name}), "\""));
+                              args.push(&self.${f.name});
+                          }
+                      }}
+                      if args.is_empty() {
+                          return Err("未传入任何有效值".to_string());
+                      }
+                      let binds: Vec<_> = (1..=args.len()).map(|index| format!("${}", index)).collect();
+                      Ok((format!("INSERT INTO {} ( {} ) VALUES( {} )", table, columns.join(","), binds.join(",")), args))
+                  }
+
+                  fn gen_update(&self, prefix: Option<String>, suffix: Option<String>)
+                      -> Result<(String, Vec<&(dyn ToSql + Sync)>, u32), String>
+                  {
+                      let table = Self::get_table_name(prefix, suffix);
+                      let mut columns = Vec::new();
+                      let mut args: Vec<&(dyn ToSql + Sync)> = Vec::new();
+                      let mut bind = 1;
+                      ${for f in d.fields {
+                          if self.${f.name}.is_some() {
+                              let column = ::core::concat!("\"", ::core::stringify!(${f.name}), "\"");
+                              columns.push(format!("{}=${}", column, bind));
+                              args.push(&self.${f.name});
+                              bind += 1;
+                          }
+                      }}
+                      Ok((format!("UPDATE {}  SET  {}  ", table, columns.join(",")), args, bind))
+                  }
+
+                  fn return_one(row: Row) -> Self {
+                      Self {
+                          ${for f in d.fields {
+                              ${f.name}: row.try_get(::core::stringify!(${f.name})).unwrap_or_default(),
+                          }}
+                      }
+                  }
+              }
+          }}
+    };
+}

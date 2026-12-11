@@ -1,0 +1,66 @@
+macro_rules! api_error {
+    attr() ($e:enum_item) => {
+        ${when none { for v in e.variants for f in v.fields }
+          when none { for v in e.variants let [] = v.attrs(#[status($value:literal)]) }
+          when none { for v in e.variants let [] = v.attrs(#[code($value:literal)]) } {
+            ${e.outer_attrs}
+            ${e.vis} enum ${e.name} {
+                ${for v in e.variants {
+                    ${for a in v.attrs(#[$key:ident $($attrs:tt)*])
+                      let [] = a.key.entries((status), (code), (message), (header)) {
+                        #[${a.key} ${a.attrs}]
+                    }}
+                    ${v.name},
+                }}
+            }
+
+            impl ::blazingly::ApiError for ${e.name} {
+                fn response_descriptors() -> ::std::vec::Vec<::blazingly::ResponseDescriptor> {
+                    ::std::vec![
+                        ${for v in e.variants
+                          let [status] = v.attrs(#[status($value:literal)])
+                          let [code] = v.attrs(#[code($value:literal)])
+                          let message = match v {
+                              _ => {
+                                  ${for m in v.attrs(#[message($text:literal)]) { ${m.text} }}
+                                  ${let [] = v.attrs(message) { ${code.value} }}
+                              };
+                          } {
+                            ::blazingly::ResponseDescriptor::error(
+                                ${status.value}, ${code.value}, $message, ::core::option::Option::None,
+                            ).with_headers(::std::vec![
+                                ${for h in v.attrs(#[header($name:literal, $value:literal)]) {
+                                    ::blazingly::ResponseHeader::new(${h.name}, ${h.value}),
+                                }}
+                            ]),
+                        }}
+                    ]
+                }
+
+                fn into_failure(self) -> ::core::result::Result<
+                    ::blazingly::OperationFailure,
+                    ::blazingly::ResponseBuildError,
+                > {
+                    match self {
+                        ${for v in e.variants
+                          let [status] = v.attrs(#[status($value:literal)])
+                          let [code] = v.attrs(#[code($value:literal)])
+                          let message = match v {
+                              _ => {
+                                  ${for m in v.attrs(#[message($text:literal)]) { ${m.text} }}
+                                  ${let [] = v.attrs(message) { ${code.value} }}
+                              };
+                          } {
+                            Self::${v.name} => ::core::result::Result::Ok(
+                                ::blazingly::OperationFailure::new(${status.value}, ${code.value}, $message)
+                                    ${for h in v.attrs(#[header($name:literal, $value:literal)]) {
+                                        .with_header(${h.name}, ${h.value})
+                                    }}
+                            ),
+                        }}
+                    }
+                }
+            }
+        }}
+    };
+}

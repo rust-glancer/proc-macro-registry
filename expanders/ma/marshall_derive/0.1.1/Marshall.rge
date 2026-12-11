@@ -1,0 +1,41 @@
+macro_rules! Marshall {
+    derive() ($item:named_struct) => {
+        ${let shape = match item.impl_generics { () => { plain }; _ => {}; }
+          for owner in shape.entries((plain))
+        {
+            impl bytebuff::Marshall<${item.name}> for ${item.name} {
+                fn marshall(&self, buff: &mut bytebuff::ByteBuff) {
+                    ${for field in item.fields
+                      when none { for attr in field.attrs(#[marshall(ignore)]) }
+                    {
+                        ${when any { for attr in field.attrs(#[marshall(nested)]) } {
+                            bytebuff::Marshall::marshall(&self.${field.name}, buff);
+                        }}
+                        ${when none { for attr in field.attrs(#[marshall(nested)]) } {
+                            bytebuff::Interface::write(buff, self.${field.name}.clone());
+                        }}
+                    }}
+                }
+
+                fn unmarshall(buff: &mut bytebuff::ByteBuff) -> Result<${item.name}, bytebuff::ReadError> {
+                    Ok(Self {
+                        ${for field in item.fields {
+                            ${field.name}:
+                            ${when any { for attr in field.attrs(#[marshall(ignore)]) } {
+                                Default::default()
+                            }}
+                            ${when none { for attr in field.attrs(#[marshall(ignore)]) } {
+                                ${when any { for nested in field.attrs(#[marshall(nested)]) } {
+                                    <${field.ty} as bytebuff::Marshall<${field.ty}>>::unmarshall(buff)?
+                                }}
+                                ${when none { for nested in field.attrs(#[marshall(nested)]) } {
+                                    bytebuff::Interface::read(buff)?
+                                }}
+                            }},
+                        }}
+                    })
+                }
+            }
+        }}
+    };
+}

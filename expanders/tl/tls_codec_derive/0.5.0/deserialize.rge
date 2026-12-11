@@ -1,0 +1,76 @@
+macro_rules! TlsDeserialize {
+    derive() ($d:struct_or_enum) => {
+        ${let kind = match d {
+              ($(#[$attr:meta])* $vis:vis enum $name:ident $($fields:tt)*) => { enum_item };
+              _ => { struct_item };
+          }
+          let payload = match kind {
+              (enum_item) => {
+                  ${when any {
+                      for v in d.variants
+                      let shape = match v {
+                          ($(#[$attr:meta])* $name:ident $(= $value:expr)?) => { unit };
+                          _ => { has_fields };
+                      }
+                      let [_] = shape.entries((has_fields))
+                  } { distributed }}
+              };
+              _ => {};
+          }
+          let valid = match kind {
+              (enum_item) => {
+                  ${let [a] = d.attrs(#[repr($repr:ident)])
+                    let representation = match a.repr {
+                        (u8) => { integer }; (u16) => { integer }; (u32) => { integer }; (u64) => { integer };
+                        (i8) => { integer }; (i16) => { integer }; (i32) => { integer }; (i64) => { integer };
+                        _ => {};
+                    }
+                    let [_] = representation.entries((integer))
+                    let tagged = match payload {
+                        (distributed) => { yes };
+                        _ => {
+                            ${when none {
+                                for v in d.variants
+                                for opt in v.options(tls_codec, (discriminant = $value:literal))
+                            } { yes }}
+                        };
+                    }
+                    let [_] = tagged.entries((yes))
+                    { yes }}
+              };
+              _ => { yes };
+          }
+          let [_] = valid.entries((yes))
+          {
+              impl ${d.impl_generics} tls_codec::Deserialize for ${d.name}${d.type_generics} ${d.where_clause} {
+                  fn tls_deserialize<R: ::std::io::Read>(bytes: &mut R) -> ::core::result::Result<Self, tls_codec::Error> { unimplemented!() }
+              }
+          }}
+    } reads {
+        ${for f in d.all_fields for a in f.attrs(#[tls_codec($($args:tt)*)]) {
+            ${for opt in a.args.entries((with = $path:literal)) {
+                path_in_string(${opt.path}, module);
+                note(${opt.head}, field_codec);
+            }}
+        }}
+        ${let kind = match d {
+              ($(#[$attr:meta])* $vis:vis enum $name:ident $($fields:tt)*) => { enum_item };
+              _ => { struct_item };
+          }
+          let [_] = kind.entries((struct_item))
+          for f in d.fields
+          for a in f.attrs(#[tls_codec($($args:tt)*)])
+          for opt in a.args.entries((skip)) { note(${opt.head}, field_skip); }}
+        ${let kind = match d {
+              ($(#[$attr:meta])* $vis:vis enum $name:ident $($fields:tt)*) => { enum_item };
+              _ => {};
+          }
+          let [_] = kind.entries((enum_item))
+          for v in d.variants
+          for a in v.attrs(#[tls_codec($($args:tt)*)])
+          for opt in a.args.entries((discriminant = $value:literal)) {
+              path_in_string(${opt.value}, value);
+              note(${opt.head}, discriminant);
+          }}
+    };
+}

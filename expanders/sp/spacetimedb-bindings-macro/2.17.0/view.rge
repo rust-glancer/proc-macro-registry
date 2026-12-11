@@ -1,0 +1,87 @@
+macro_rules! view {
+    attr($($args:tt)*) ($f:fn_item) => {
+        $f
+        ${
+          let signature = match f {
+              ($(#[$attr:meta])* $vis:vis fn $name:ident ($($params:tt)+) -> $ret:ty $body:block) => {
+                  (($params), ($ret))
+              };
+              ($(#[$attr:meta])* $vis:vis fn $name:ident ($($params:tt)+) $body:block) => {
+                  (($params), (()))
+              };
+              _ => {};
+          }
+          let [details] = signature.entries(((($($params:tt)+), ($ret:ty))))
+          let parameters = match details.params { _ => { ${details.params} }; }
+          let ret = match details.ret { _ => { ${details.ret} }; }
+          let [accessor] = args.entries((accessor = $name:ident))
+          let [_] = args.entries((public))
+          let context = match parameters {
+              ($ctx:ident : &$ty:ty $(, $($rest:tt)*)?) => { $ty };
+              _ => {};
+          }
+          let standardized = match context {
+              (ViewContext) => { yes };
+              (AnonymousViewContext) => { yes };
+              (spacetimedb::ViewContext) => { yes };
+              (spacetimedb::AnonymousViewContext) => { yes };
+              _ => {};
+          }
+          let [_] = standardized.entries((yes))
+          let supported = match ret {
+              (Vec<$r:ty>) => { yes };
+              (Option<$r:ty>) => { yes };
+              _ => {};
+          }
+          let [_] = supported.entries((yes))
+          {
+              #[allow(non_camel_case_types)]
+              ${f.vis} struct ${f.name} { _never: ::core::convert::Infallible }
+
+              impl spacetimedb::rt::ExplicitNames for ${f.name} {
+                  fn explicit_names() -> spacetimedb::spacetimedb_lib::ExplicitNames {
+                      let mut names = spacetimedb::spacetimedb_lib::ExplicitNames::default();
+                      ${for opt in args.entries((name = $value:literal)) {
+                          names.insert_function(stringify!(${accessor.name}), ${opt.value});
+                      }}
+                      names
+                  }
+              }
+
+              impl ${f.name} {
+                  fn invoke(ctx: $context, args: &[u8]) -> Vec<u8> {
+                      unimplemented!()
+                  }
+              }
+
+              impl spacetimedb::rt::FnInfo for ${f.name} {
+                  type Invoke = <spacetimedb::rt::ViewKind<$context> as spacetimedb::rt::ViewKindTrait>::InvokeFn;
+                  type FnKind = spacetimedb::rt::FnKindView;
+                  const NAME: &'static str = stringify!(${accessor.name});
+                  const ARG_NAMES: &'static [Option<&'static str>] = &[
+                      ${for arg in parameters.entries(($name:ident : $ty:ty)) {
+                          Some(stringify!(${arg.name})),
+                      }}
+                  ];
+                  const INVOKE: Self::Invoke = ${f.name}::invoke;
+
+                  ${for opt in args.entries((primary_key = $key:ident)) {
+                      const VIEW_PRIMARY_KEY_COLUMNS: &'static [&'static str] = &[stringify!(${opt.key})];
+                  }}
+                  ${for opt in args.entries((primary_key = $key:literal)) {
+                      const VIEW_PRIMARY_KEY_COLUMNS: &'static [&'static str] = &[${opt.key}];
+                  }}
+
+                  fn return_type(
+                      ts: &mut impl spacetimedb::sats::typespace::TypespaceBuilder,
+                  ) -> Option<spacetimedb::sats::AlgebraicType> {
+                      Some(<$ret as spacetimedb::SpacetimeType>::make_type(ts))
+                  }
+              }
+          }}
+    } reads {
+        ${for opt in args.entries((name = $name:literal)) { note(${opt.head}, export_name); }}
+        ${for opt in args.entries((accessor = $name:ident)) { note(${opt.head}, accessor); }}
+        ${for opt in args.entries((primary_key = $key:ident), (primary_key = $key:literal)) { note(${opt.head}, primary_key); }}
+    };
+}

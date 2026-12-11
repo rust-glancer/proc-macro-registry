@@ -1,0 +1,76 @@
+macro_rules! Encode {
+    derive() ($record:named_struct) => {
+        ${let params = match record.impl_generics {
+            () => { () };
+            (<$t:ident>) => { (<$t: ::matrix_pickle::Encode>) };
+            (<$t:ident, $u:ident>) => { (<$t: ::matrix_pickle::Encode, $u: ::matrix_pickle::Encode>) };
+            _ => {};
+        }
+        let [p] = params.entries((($($params:tt)*)))
+        {
+            impl ${p.params} ::matrix_pickle::Encode for ${record.name}${record.type_generics} ${record.where_clause} {
+                fn encode(&self, writer: &mut impl std::io::Write) -> Result<usize, ::matrix_pickle::EncodeError> {
+                    let mut ret = 0;
+                    ${for field in record.fields { ret += self.${field.name}.encode(writer)?; }}
+                    Ok(ret)
+                }
+            }
+        }}
+    };
+
+    derive() ($record:tuple_struct) => {
+        ${let params = match record.impl_generics {
+            () => { () };
+            (<$t:ident>) => { (<$t: ::matrix_pickle::Encode>) };
+            (<$t:ident, $u:ident>) => { (<$t: ::matrix_pickle::Encode, $u: ::matrix_pickle::Encode>) };
+            _ => {};
+        }
+        let [p] = params.entries((($($params:tt)*)))
+        {
+            impl ${p.params} ::matrix_pickle::Encode for ${record.name}${record.type_generics} ${record.where_clause} {
+                fn encode(&self, writer: &mut impl std::io::Write) -> Result<usize, ::matrix_pickle::EncodeError> {
+                    ${let [] = record.fields { Ok(0) }}
+                    ${let [_] = record.fields { self.0.encode(writer) }}
+                    ${let [_, _] = record.fields {
+                        let first = self.0.encode(writer)?;
+                        Ok(first + self.1.encode(writer)?)
+                    }}
+                    ${let [_, _, _] = record.fields {
+                        let first = self.0.encode(writer)?;
+                        let second = self.1.encode(writer)?;
+                        Ok(first + second + self.2.encode(writer)?)
+                    }}
+                    ${when none { let [] = record.fields }
+                      when none { let [_] = record.fields }
+                      when none { let [_, _] = record.fields }
+                      when none { let [_, _, _] = record.fields } { unimplemented!() }}
+                }
+            }
+        }}
+    };
+
+    derive() ($record:enum_item) => {
+        ${let params = match record.impl_generics {
+            () => { () };
+            (<$t:ident>) => { (<$t: ::matrix_pickle::Encode>) };
+            (<$t:ident, $u:ident>) => { (<$t: ::matrix_pickle::Encode, $u: ::matrix_pickle::Encode>) };
+            _ => {};
+        }
+        let [p] = params.entries((($($params:tt)*)))
+        when none {
+            for variant in record.variants
+            let shape = match variant {
+                ($(#[$attr:meta])* $variant:ident($value:ty $(,)?)) => { tuple };
+                _ => {};
+            }
+            let [] = shape.entries((tuple))
+        }
+        {
+            impl ${p.params} ::matrix_pickle::Encode for ${record.name}${record.type_generics} ${record.where_clause} {
+                fn encode(&self, writer: &mut impl std::io::Write) -> Result<usize, ::matrix_pickle::EncodeError> {
+                    unimplemented!()
+                }
+            }
+        }}
+    };
+}

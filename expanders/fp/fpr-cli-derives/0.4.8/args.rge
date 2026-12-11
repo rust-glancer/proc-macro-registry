@@ -1,0 +1,95 @@
+macro_rules! Args {
+    derive() ($owner:named_struct) => {
+        ${let supported = match owner.impl_generics { () => { yes }; _ => {}; }
+          let [_] = supported.entries((yes))
+          let [description] = owner.options(args, (desc = $text:literal))
+          let callback = match owner.name {
+              _ => {
+                  ${for option in owner.options(args, (f = $name:ident)) { ${option.name}, }}
+              };
+          }
+          {
+            impl Args<C> for ${owner.name} {
+                fn new<'a, 'b>(c: &C, args: &mut ParsedArgs<'b>) -> Result<Self, ErrArgs> {
+                    unimplemented!()
+                }
+
+                fn desc_act() -> &'static str { ${description.text} }
+
+                fn add_usage(c: &C, rows: &mut Vec<[String; 4]>) { unimplemented!() }
+
+                fn add_paths<'a>(prefix: &Vec<Arg<'a>>, paths: &mut Vec<Vec<Arg<'a>>>) {
+                    unimplemented!()
+                }
+
+                fn default(c: &C) -> Self {
+                    Self {
+                        ${for field in owner.fields
+                          let named = match field.name {
+                              _ => { ${for option in field.options(arg, (desc = $text:literal)) { yes }} };
+                          }
+                          let default = match named {
+                              (yes) => {
+                                  ${let options = match field.name {
+                                        _ => {
+                                            ${for attr in field.attrs(#[arg($($args:tt)*)])
+                                              for option in attr.args.entries((s = $value:expr), (d = $value:expr))
+                                              { [${option.head} ${option.value}], }}
+                                        };
+                                    }
+                                    let init = match options {
+                                        ([s $value:literal],) => { unimplemented!() };
+                                        ([s $value:expr],) => { Init::Const(($value).into()) };
+                                        ([d $value:literal],) => { unimplemented!() };
+                                        ([d $value:expr],) => { Init::Dyn(|c| ($value)(c).into()) };
+                                        () => { Init::None };
+                                        _ => { unimplemented!() };
+                                    }
+                                    { <${field.ty}>::default2(c, $init) }}
+                              };
+                              _ => { <${field.ty}>::default(c) };
+                          }
+                          { ${field.name}: $default, }}
+                    }
+                }
+
+                fn run(self, c: &C, arguments: Vec<&str>) -> Result<(), String> {
+                    ${let call = match callback {
+                        ($name:ident,) => {
+                            let _ = $name(c, self
+                                ${when any { for setting in owner.options(args, (pos = $text:literal)) }
+                                  { , arguments }}
+                            )?;
+                            Ok(())
+                        };
+                        _ => { unimplemented!() };
+                    } { $call }}
+                }
+            }
+        }}
+    } reads {
+        ${for attr in owner.attrs(#[args($($args:tt)*)])
+          for option in attr.args.entries(
+              (desc = $value:literal), (f = $value:ident), (f = $value:literal), (pos = $value:literal)
+          )
+          let note = match option.head {
+              (desc) => { note(${option.head}, desc); };
+              (pos) => { note(${option.head}, pos); };
+              _ => {
+                  note(${option.head}, callback);
+                  ${let read = match option.value {
+                      ($path:literal) => { path_in_string($path, value); };
+                      _ => { expr(${option.value}); };
+                  } { $read }}
+              };
+          } { $note }}
+        ${for field in owner.fields
+          for attr in field.attrs(#[arg($($args:tt)*)])
+          for option in attr.args.entries((desc = $value:literal), (s = $value:expr), (d = $value:expr))
+          let note = match option.head {
+              (desc) => { note(${option.head}, desc); };
+              (s) => { note(${option.head}, static_default); };
+              _ => { note(${option.head}, dynamic_default); };
+          } { $note }}
+    };
+}

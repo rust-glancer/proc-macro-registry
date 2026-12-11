@@ -1,0 +1,97 @@
+macro_rules! StreamEvent {
+    derive() ($event:enum_item) => {
+        ${let [kind] = event.options(stream_event, (content_type = $value:literal))
+          let [] = event.options(stream_event, (crate_path = $value:literal))
+          let plain = match event.type_generics { () => { yes }; _ => {}; }
+          let [_] = plain.entries((yes))
+          let terminals = match event.name {
+              _ => {
+                  ${for variant in event.variants
+                    let [_] = variant.attrs(#[terminal])
+                    let pattern = match variant {
+                        ($(#[$attr:meta])* $name:ident { $($fields:tt)* }) => { Self::${variant.name} { .. } };
+                        ($(#[$attr:meta])* $name:ident ($($fields:tt)*)) => { Self::${variant.name}(..) };
+                        _ => { Self::${variant.name} };
+                    }
+                    { $pattern => true, }}
+              };
+          }
+          {
+              impl crate::plugin_system::types::ActivationStreamItem for ${event.name} {
+                  fn content_type() -> &'static str where Self: Sized {
+                      ${kind.value}
+                  }
+
+                  fn into_plexus_item(
+                      self,
+                      provenance: crate::plexus::Provenance,
+                      plexus_hash: &str,
+                  ) -> crate::plexus::PlexusStreamItem {
+                      crate::plexus::PlexusStreamItem::data(
+                          plexus_hash.to_string(),
+                          provenance,
+                          Self::content_type().to_string(),
+                          serde_json::to_value(&self).unwrap(),
+                      )
+                  }
+
+                  fn is_terminal(&self) -> bool {
+                      match self { $terminals _ => false, }
+                  }
+              }
+          }}
+    } reads {
+        ${for option in event.options(stream_event, ($key:ident = $value:literal))
+          let help = match option.key {
+              (content_type) => { note(${option.value}, content_type); };
+              (crate_path) => { path_in_string(${option.value}, module); };
+              _ => {};
+          }
+          { $help }}
+        ${for variant in event.variants for marker in variant.attrs(#[$key:ident])
+          let help = match marker.key {
+              (terminal) => { note(${marker.key}, terminal); };
+              _ => {};
+          }
+          { $help }}
+    };
+
+    derive() ($event:named_struct) => {
+        ${let [kind] = event.options(stream_event, (content_type = $value:literal))
+          let [] = event.options(stream_event, (crate_path = $value:literal))
+          let plain = match event.type_generics { () => { yes }; _ => {}; }
+          let [_] = plain.entries((yes))
+          {
+              impl crate::plugin_system::types::ActivationStreamItem for ${event.name} {
+                  fn content_type() -> &'static str where Self: Sized {
+                      ${kind.value}
+                  }
+
+                  fn into_plexus_item(
+                      self,
+                      provenance: crate::plexus::Provenance,
+                      plexus_hash: &str,
+                  ) -> crate::plexus::PlexusStreamItem {
+                      crate::plexus::PlexusStreamItem::data(
+                          plexus_hash.to_string(),
+                          provenance,
+                          Self::content_type().to_string(),
+                          serde_json::to_value(&self).unwrap(),
+                      )
+                  }
+
+                  fn is_terminal(&self) -> bool {
+                      true
+                  }
+              }
+          }}
+    } reads {
+        ${for option in event.options(stream_event, ($key:ident = $value:literal))
+          let help = match option.key {
+              (content_type) => { note(${option.value}, content_type); };
+              (crate_path) => { path_in_string(${option.value}, module); };
+              _ => {};
+          }
+          { $help }}
+    };
+}

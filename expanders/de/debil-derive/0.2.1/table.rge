@@ -1,0 +1,51 @@
+macro_rules! Table {
+    derive() (
+        #[sql(table_name = $table:literal, sql_type = $value:literal, primary_key = $keys:literal $(,)?)]
+        $vis:vis struct $name:ident {
+            $($(#[sql(size = $size:literal, unique = $unique:literal, not_null = $not_null:literal $(,)? )])?
+              $field_vis:vis $field:ident : $ty:ty),* $(,)?
+        }
+    ) => {
+        impl SQLMapper for $name {
+            type ValueType = ${concat($value, "")};
+
+            fn map_from_sql(values: ::std::collections::HashMap<String, Self::ValueType>) -> Self {
+                Self {
+                    $($field: <Self::ValueType as SQLValue<$ty>>::deserialize(
+                        values[::core::stringify!($field)].clone(),
+                    )),*
+                }
+            }
+        }
+
+        impl SQLTable for $name {
+            fn table_name(_: ::std::marker::PhantomData<Self>) -> String {
+                $table.to_string()
+            }
+
+            fn schema_of(_: ::std::marker::PhantomData<Self>) -> Vec<(String, String, FieldAttribute)> {
+                vec![$({
+                    let size = None$(.or(Some($size)))?;
+                    let unique = None$(.or(Some($unique)))?;
+                    let not_null = None$(.or(Some($not_null)))?;
+                    (
+                        ::core::stringify!($field).to_string(),
+                        <Self::ValueType as SQLValue<$ty>>::column_type(
+                            ::std::marker::PhantomData::<$ty>,
+                            size.unwrap_or(0),
+                        ),
+                        FieldAttribute { size, unique, not_null },
+                    )
+                }),*]
+            }
+
+            fn primary_key_columns(_: ::std::marker::PhantomData<Self>) -> Vec<String> {
+                $keys.split(',').map(|key| key.trim().to_string()).collect()
+            }
+
+            fn map_to_sql(self) -> Vec<(String, Self::ValueType)> {
+                vec![$((::core::stringify!($field).to_string(), SQLValue::serialize(self.$field))),*]
+            }
+        }
+    } reads { path_in_string($value, type); };
+}

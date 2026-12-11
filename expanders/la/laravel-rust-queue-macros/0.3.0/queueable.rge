@@ -1,0 +1,41 @@
+macro_rules! Queueable {
+    derive() ($d:struct_or_enum) => {
+        ${let layout = match d {
+              ($(#[$attrs:meta])* $vis:vis struct $name:ident ;) => { unit };
+              ($(#[$attrs:meta])* $vis:vis struct $name:ident { $($rest:tt)* }) => { named };
+              ($(#[$attrs:meta])* $vis:vis struct $name:ident ($($rest:tt)*);) => { tuple };
+              _ => {};
+          }
+          let [_] = layout.entries((unit), (named), (tuple))
+          let [] = d.attrs(serde)
+          when none {
+              for tuple in layout.entries((tuple))
+              for field in d.fields
+              for attr in field.attrs(serde)
+          }
+          when none {
+              for field in d.fields
+              for opt in field.options(serde, ($written:meta))
+              let [] = opt.written.entries((default $(= $value:literal)?), (rename = $value:literal), (alias = $value:literal))
+          }
+          {
+              impl ::laravel::queue::Queueable for ${d.name} {
+                  fn __store(&self, rows: &mut ::laravel::queue::__queueable::ModelRows)
+                      -> ::laravel::Result<::laravel::queue::__queueable::Value> { ::core::unimplemented!() }
+
+                  fn __assemble(value: ::laravel::queue::__queueable::Value, rows: &::laravel::queue::__queueable::ModelRows)
+                      -> ::laravel::Result<Self> { ::core::unimplemented!() }
+
+                  async fn __restore(value: ::laravel::queue::__queueable::Value)
+                      -> ::laravel::Result<Self> { ::core::unimplemented!() }
+              }
+          }}
+    } reads {
+        ${for field in d.all_fields for attr in field.attrs(#[serde($($args:tt)*)]) {
+            ${for opt in attr.args.entries((default), (default = $value:literal)) { note(${opt.head}, queue_default); }}
+            ${for opt in attr.args.entries((default = $value:literal)) { path_in_string(${opt.value}, value); }}
+            ${for opt in attr.args.entries((rename = $value:literal)) { note(${opt.head}, queue_rename); }}
+            ${for opt in attr.args.entries((alias = $value:literal)) { note(${opt.head}, queue_alias); }}
+        }}
+    };
+}
