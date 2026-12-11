@@ -36,7 +36,7 @@ derive() ($d:struct_or_enum) => {
 2. `f.parent.fields` selects the fields of that particular variant. `let [_]` keeps the row only if the list has exactly one element. The underscore discards the value.
 3. `f.attrs(#[from])` tries the complete attribute pattern on the field. There is one match for the I/O field and zero for the text field. Only the first row reaches the template.
 4. `${f.ty}` copies the original type tokens. The three generic projections build a legal impl header for declarations with lifetimes, type parameters, defaults, const parameters or a where clause. For this enum they are empty.
-5. The generated function needs a signature for editor queries. `unimplemented!()` is an expression of the diverging type and can occupy the body. A bare `!` is a type in this position’s surrounding type grammar. It cannot be written as a function body expression.
+5. The editor gets the return type from the generated function’s signature. `unimplemented!()` can fill the body when the rule only needs to describe that signature. See [Describe a result by its type](#describe-a-result-by-its-type) for function-like rules.
 
 The registry rule also recognizes a source wrapped in `Option`. It matches `f.ty.last_segment` against the token pattern for `Option<Inner>` and binds `Inner` as the conversion source. A differently spelled type alias keeps its written type. [Type match and fallback](../expanders/th/thiserror-impl/1.0.69/error.rge)
 
@@ -47,11 +47,36 @@ One `.rge` rule file contains `macro_rules! Export { ... }`, with the exact expo
 | Arm | What it receives | What it can produce |
 | --- | --- | --- |
 | `(pattern) => { tokens };` | Arguments of a function-like macro | Rust in the position of the call |
+| `(pattern) => opaque(Type);` | The same arguments | A value described by its type |
 | `(pattern) => unknown reads { ... };` | The same arguments | References inside the call, with an unknown result type |
 | `derive() (owner) => { items };` | The declaration and its visible attributes | Additional items, such as an impl |
 | `attr(arguments) (owner) => { items };` | Arguments and the declaration after consuming this active attribute | A replacement declaration, several items, or an empty output that removes it |
 
 Ordinary arms use Rust captures, fragment kinds and repetitions. A rule such as `(value = $v:expr) => { $v };` preserves its argument expression. An attribute arm that captures one `$owner:item` and returns exactly `$owner` keeps the written declaration and body. It can still describe reads in its arguments. The compiler for these arms uses the vendored Rust matcher.
+
+## Describe a result by its type
+
+Prefer `opaque(Type)` when a function-like rule only needs to tell the editor the result type.
+
+```rust
+macro_rules! raw_sql {
+    (Sqlite, $sql:literal) => opaque(::sea_orm::Statement)
+        reads { note($sql, raw_sql); };
+}
+```
+
+With this rule, `let statement = raw_sql!(Sqlite, "SELECT id FROM notes");` infers `Statement`
+without an annotation on the binding. The `reads` clause still attaches the bundle's
+`raw_sql` description to the query string. [Cargo caller](../upstream/se/sea-orm-macros/2.0.4/lib.rs)
+
+An `unimplemented!()` stub can make the caller infer `!`. For example, the block
+`{ let value: Statement = unimplemented!(); value }` never reaches its final expression.
+
+The type can use captures, as in `($t:ty) => opaque(Vec<$t>);`. Use `opaque(_)` when the
+surrounding Rust should infer the type. Without a type constraint, the result stays unknown.
+
+`opaque(Type)` is the whole result of a function-like arm. Inside a template such as
+`() => { opaque() };`, `opaque()` is an ordinary Rust call.
 
 ## Select parts of a declaration
 
