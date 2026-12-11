@@ -10,6 +10,7 @@ Rust Glancer ships a verified snapshot of the registry for offline use.
 
 - [Create and use a registry](docs/registries.md) for a workspace or editor.
 - [Write and test an expander](docs/expanders.md) and add it to a registry.
+- [Coverage tiers](docs/tiers.md) and the list of Tier 1 crates.
 - [Expander language guide](docs/language.md) for writing `.rge` rules.
 - [Update the central registry](docs/central-registry.md) shipped with Rust Glancer.
 
