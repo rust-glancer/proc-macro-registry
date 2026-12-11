@@ -48,12 +48,12 @@ mod tests {
     }
 }
 
-#[fixture]
+#[rstest::fixture]
 pub fn quantity() -> usize {
     4
 }
 
-#[fixture]
+#[rstest::fixture]
 pub fn increased(#[default(quantity())] units: usize) -> usize {
     units + 1
 }
@@ -66,7 +66,7 @@ pub fn fixture_helpers() -> (usize, usize, usize) {
     )
 }
 
-#[rstest]
+#[rstest::rstest]
 fn modern_value_parameters(#[values(1, 2)] units: usize) {
     assert!(units > 0);
 }

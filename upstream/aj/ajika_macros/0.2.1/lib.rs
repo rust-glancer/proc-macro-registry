@@ -36,3 +36,14 @@ pub struct Overrides {
     #[input(durability = Policies::choose)]
     counter: u8,
 }
+
+pub type InputPayload = u32;
+
+#[ajika::input(key = u32, durability = Low)]
+pub struct DocumentInput {
+    payload: InputPayload,
+}
+
+pub fn read_payload(input: &DocumentInput, db: &ajika::Db<'_>) -> ajika::Result<InputPayload> {
+    input.payload(db)
+}

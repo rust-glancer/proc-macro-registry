@@ -96,7 +96,8 @@ mod tests {
         assert_eq!(&mapping["a"], "one");
         assert_eq!(&mapping["b2"], "two");
 
-        let values: BTreeSet<String> = make_set!["first", format!("second-{}", 2),];
+        let first_value = "first";
+        let values: BTreeSet<String> = make_set![first_value, format!("second-{}", 2),];
         assert!(values.contains("first"));
         assert!(values.contains("second-2"));
         let empty: BTreeSet<String> = make_set![];

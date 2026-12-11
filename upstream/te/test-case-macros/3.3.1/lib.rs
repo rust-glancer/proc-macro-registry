@@ -4,6 +4,7 @@ mod examples {
 
     const INPUT: u8 = 2;
     const EXPECTED: u8 = 4;
+    const MIN_SUM: u8 = 10;
 
     #[case(INPUT => EXPECTED; "small input")]
     #[case(3 => using assert_positive)]
@@ -21,7 +22,7 @@ mod examples {
         (value > 0).then_some(value)
     }
 
-    #[test_matrix([2, 3], 11..=12 => with |sum| assert!(sum > 10))]
+    #[test_matrix([2, 3], 11..=12 => with |sum| assert!(sum > MIN_SUM))]
     fn sum(left: u8, right: u8) -> u8 {
         left + right
     }

@@ -67,12 +67,76 @@ review and isolate the native caller before running it.
 
 `python3 tools/verify.py --all` checks all the recorded Cargo callers.
 `python3 tools/verify.py --latest --bundles th/thiserror-impl/1.0.69` tries newer dependencies in a temporary
-copy. To query real callers through LSP with the rules from this checkout, run the smoke check
-with a Rust Glancer checkout and its built binary.
+copy.
+
+## Test editor behavior
+
+Add `editor_cases.toml` to a bundle when an editor query checks something the token tests
+cannot show. Good cases include navigation from a macro argument, hover on a field rewritten
+by an attribute, and completion while the user is typing inside a macro call.
+
+Editor tests are heavier than token tests because Rust Glancer indexes a Cargo workspace for
+each bundle tested. That is a cost per crate, and per release bundle when a crate has more than
+one suite. The queries share the indexed workspace and are usually quick. Add editor tests
+primarily for Tier 1 crates. A focused case for another crate can also be useful when it
+reproduces a distinct editor regression. [Coverage tiers](tiers.md)
+
+The runner indexes a temporary copy of the bundle's locked Cargo caller under `upstream/`.
+It checks which bundle Rust Glancer selected, then sends all queries for the caller over the
+same LSP session. It uses Cargo metadata to load the caller and leaves build diagnostics
+disabled. The native procedural macros do not run.
+
+### Run editor tests for one crate
+
+From the registry root, pass `--package` with the name of the crate that defines the macro.
+For `tracing::instrument`, that is `tracing-attributes`. Use a Rust Glancer checkout and a binary
+built from it.
 
 ```sh
-python3 tools/lsp_smoke.py --engine /path/to/rust-glancer /path/to/rust-glancer/target/debug/rust-glancer
+rust_glancer=/path/to/rust-glancer
+python3 tools/lsp_smoke.py --engine "$rust_glancer" "$rust_glancer/target/debug/rust-glancer" \
+  --package tracing-attributes
 ```
+
+This runs every release bundle for `tracing-attributes` that has editor cases. To run a single
+release bundle, use `--bundles expanders/tr/tracing-attributes/0.1.31` in place of `--package`.
+Omit the selector to run every editor suite in the registry. The runner reports how long each
+workspace took to become ready for queries.
+
+### Add an editor case
+
+Put `editor_cases.toml` next to `bundle.toml`. Write queries against the matching Cargo caller
+under `upstream/`. Use the public spelling of the macro that a caller would use.
+
+```toml
+exports = ["instrument"]
+
+[[case]]
+name = "Skip entry goes to the parameter declaration"
+kind = "definition"
+marker = "skip(request)"
+delta = 6
+target_marker = "request: &Request"
+```
+
+The top-level `exports` list names the macro exports the suite depends on. The runner requires
+the checkout to supply those exports. The top-level `file` defaults to `lib.rs` and applies
+to all cases. Optional `append` text is added only to the editor buffer. Use it for incomplete
+code that would make the caller invalid on disk.
+
+Each `[[case]]` has a `name`, a `kind`, and a unique source `marker`. Set `delta` to move the
+cursor from the start of the marker. In the Tracing case, `6` places the cursor inside
+`request`. The default is zero. The query kind determines the expectation.
+
+| Kind | Expectation |
+| --- | --- |
+| `hover` | `contains` matches a signature or a short documentation fragment. `absent = true` expects no hover. |
+| `definition` | `target_marker` starts at the expected destination. Use `target_delta` to move within that marker, or `target_file` to name a different file in the caller. |
+| `completion` | `label` is the expected item. Set `trigger` when reproducing a trigger character such as `.`. |
+
+See the [Tracing suite](../expanders/tr/tracing-attributes/0.1.31/editor_cases.toml) for cases
+covering arguments and the function body, and the [SQLx suite](../expanders/sq/sqlx-macros/0.8.6/editor_cases.toml)
+for completion in an unsaved buffer.
 
 ## Existing bundles
 
