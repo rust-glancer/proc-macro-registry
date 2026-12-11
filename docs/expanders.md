@@ -47,6 +47,10 @@ Explicit targets are independent of the machine running the test.
 A function-like case defaults to an expression. Set `position` to `"items"`, `"statements"`,
 `"type"`, or `"pattern"` to test another Rust position.
 
+For an `opaque(Type)` result, set `opaque = true`. The `contains` and `excludes` checks then
+apply to the type, with whitespace removed as usual. Reads and notes use the same checks
+as generated Rust.
+
 For behavior of the real macro, use a Cargo caller with locked dependencies under
 [upstream/](../upstream/), with the same relative path as the bundle under `expanders/`. If a
 bundle provides only editor-specific behavior, give its `test_cases.toml` an `editor_only_reason`.
