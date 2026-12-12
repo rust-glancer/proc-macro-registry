@@ -1,5 +1,5 @@
 macro_rules! nutype {
-    attr($($args:tt)*) ($d:tuple_struct) => {
+    attr($args:tokens) ($d:tuple_struct) => {
         ${let [f] = d.fields
           let module = match d.name {
               ($name:ident) => { ${concat(__nutype_, $name, __)} };
@@ -36,7 +36,7 @@ macro_rules! nutype {
               mod $module {
                   use super::*;
 
-                  ${for derive in args.entries((derive($($traits:tt)*)))
+                  ${for derive in args.entries((derive($traits:tokens)))
                     for item in derive.traits.entries(($trait:ident))
                     let attr = match item.trait {
                         (Debug) => { #[derive(Debug)] };
@@ -57,8 +57,10 @@ macro_rules! nutype {
                       ${let [validation] = args.entries((validate($($options:tt)+)))
                         let error_ty = match d.name {
                             ($name:ident) => {
-                                ${let [] = validation.options.entries((error = $error:path)) { $generated_error }}
-                                ${let [custom] = validation.options.entries((error = $error:path)) { ${custom.error} }}
+                                ${let validation_options = { $(${validation.options})+ }
+                                  let [] = validation_options.entries((error = $error:path)) { $generated_error }}
+                                ${let validation_options = { $(${validation.options})+ }
+                                  let [custom] = validation_options.entries((error = $error:path)) { ${custom.error} }}
                             };
                             _ => {};
                         }
@@ -74,11 +76,12 @@ macro_rules! nutype {
                   }
 
                   ${let [validation] = args.entries((validate($($options:tt)+)))
-                    let [] = validation.options.entries((error = $error:path))
+                    let validation_options = { $(${validation.options})+ }
+                    let [] = validation_options.entries((error = $error:path))
                     {
                         #[derive(Debug, Clone, PartialEq, Eq)]
                         pub enum $generated_error {
-                            ${for option in validation.options.entries(($key:ident = $value:expr), ($key:ident))
+                            ${for option in validation_options.entries(($key:ident = $value:expr), ($key:ident))
                               let variant = match option.head {
                                   (predicate) => { PredicateViolated, };
                                   (greater) => { GreaterViolated, };
@@ -105,7 +108,7 @@ macro_rules! nutype {
                     }}
 
                   ${when any {
-                      for derive in args.entries((derive($($traits:tt)*)))
+                      for derive in args.entries((derive($traits:tokens)))
                       for option in derive.traits.entries((AsRef))
                   } {
                       impl ${d.impl_generics} ::core::convert::AsRef<$as_ref_ty>
@@ -115,7 +118,7 @@ macro_rules! nutype {
                       }
                   }}
                   ${when any {
-                      for derive in args.entries((derive($($traits:tt)*)))
+                      for derive in args.entries((derive($traits:tokens)))
                       for option in derive.traits.entries((Deref))
                   } {
                       impl ${d.impl_generics} ::core::ops::Deref
@@ -129,18 +132,19 @@ macro_rules! nutype {
 
               ${d.vis} use $module::${d.name};
               ${let [validation] = args.entries((validate($($options:tt)+)))
-                let [] = validation.options.entries((error = $error:path))
+                let validation_options = { $(${validation.options})+ }
+                let [] = validation_options.entries((error = $error:path))
                 { ${d.vis} use $module::$generated_error; }}
           }}
     } reads {
-        ${for opt in args.entries((sanitize($($options:tt)*))) {
+        ${for opt in args.entries((sanitize($options:tokens))) {
             note(${opt.head}, sanitize);
             ${for sanitizer in opt.options.entries((with = $value:expr)) {
                 expr(${sanitizer.value});
                 note(${sanitizer.head}, sanitize_with);
             }}
         }}
-        ${for opt in args.entries((validate($($options:tt)*))) {
+        ${for opt in args.entries((validate($options:tokens))) {
             note(${opt.head}, validate);
             ${for validator in opt.options.entries((error = $error:path)) {
                 ty(${validator.error});
@@ -167,7 +171,7 @@ macro_rules! nutype {
             expr(${opt.value});
             note(${opt.head}, default);
         }}
-        ${for opt in args.entries((constructor($($options:tt)*))) { note(${opt.head}, constructor); }}
+        ${for opt in args.entries((constructor($options:tokens))) { note(${opt.head}, constructor); }}
         ${for opt in args.entries((const_fn)) { note(${opt.head}, const_fn); }}
     };
 }

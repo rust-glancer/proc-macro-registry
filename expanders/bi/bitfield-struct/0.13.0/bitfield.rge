@@ -1,5 +1,5 @@
 macro_rules! bitfield {
-    attr($base:ident $(, $($options:tt)*)?) ($s:named_struct) => {
+    attr($base:ident $(, $options:tokens)?) ($s:named_struct) => {
         ${let rendered = match s.name {
               _ => {
                   ${let [_] = base.entries((u8), (u16), (u32), (u64), (u128))
@@ -9,6 +9,7 @@ macro_rules! bitfield {
                         _ => {};
                     }
                     let [_] = generic.entries((supported))
+                    let options = { $($options)? }
                     let repr = match options.entry(ty, (repr = $ty:ty)) {
                         () => { $base };
                         ($ty:ty) => {
@@ -20,14 +21,14 @@ macro_rules! bitfield {
                     let [repr] = repr.entries(($ty:ty))
                     let clone_attr = match options.entry(flag, (clone = $flag:expr)) {
                         (false) => {};
-                        (cfg($($condition:tt)*)) => { #[cfg_attr($condition, derive(Copy, Clone))] };
+                        (cfg($condition:tokens)) => { #[cfg_attr($condition, derive(Copy, Clone))] };
                         () => { #[derive(Copy, Clone)] };
                         (true) => { #[derive(Copy, Clone)] };
                         _ => {};
                     }
                     let constructor = match options.entry(flag, (new = $flag:expr)) {
                         (false) => {};
-                        (cfg($($condition:tt)*)) => { #[cfg($condition)] ${s.vis} const fn new() -> Self { unimplemented!() } };
+                        (cfg($condition:tokens)) => { #[cfg($condition)] ${s.vis} const fn new() -> Self { unimplemented!() } };
                         () => { ${s.vis} const fn new() -> Self { unimplemented!() } };
                         (true) => { ${s.vis} const fn new() -> Self { unimplemented!() } };
                         _ => {};
@@ -41,7 +42,7 @@ macro_rules! bitfield {
                     }
                     let default = match options.entry(flag, (default = $flag:expr)) {
                         (false) => {};
-                        (cfg($($condition:tt)*)) => { #[cfg($condition)] impl ${s.impl_generics} ::core::default::Default for ${s.name}${s.type_generics} ${s.where_clause} { fn default() -> Self { unimplemented!() } } };
+                        (cfg($condition:tokens)) => { #[cfg($condition)] impl ${s.impl_generics} ::core::default::Default for ${s.name}${s.type_generics} ${s.where_clause} { fn default() -> Self { unimplemented!() } } };
                         () => { impl ${s.impl_generics} ::core::default::Default for ${s.name}${s.type_generics} ${s.where_clause} { fn default() -> Self { unimplemented!() } } };
                         (true) => { impl ${s.impl_generics} ::core::default::Default for ${s.name}${s.type_generics} ${s.where_clause} { fn default() -> Self { unimplemented!() } } };
                         _ => {};
@@ -50,7 +51,7 @@ macro_rules! bitfield {
                         () => { yes };
                         (true) => { yes };
                         _ => {
-                            ${for opt in options.entries((debug = cfg($($condition:tt)*))) {
+                            ${for opt in options.entries((debug = cfg($condition:tokens))) {
                                 yes #[cfg(${opt.condition})]
                             }}
                         };
@@ -59,7 +60,7 @@ macro_rules! bitfield {
                         () => { no };
                         (true) => { yes };
                         _ => {
-                            ${for opt in options.entries((hash = cfg($($condition:tt)*))) {
+                            ${for opt in options.entries((hash = cfg($condition:tokens))) {
                                 yes #[cfg(${opt.condition})]
                             }}
                         };
@@ -74,9 +75,9 @@ macro_rules! bitfield {
 
                             // A written access mode identifies a non-padding field.
                             ${for f in s.fields
-                              let [bits] = f.attrs(#[bits($($values:tt)*)])
+                              let [bits] = f.attrs(#[bits($values:tokens)])
                               let arguments = match bits.values {
-                                  ($width:literal, $($rest:tt)*) => { $rest };
+                                  ($width:literal, $rest:tokens) => { $rest };
                                   ($width:literal) => {};
                                   _ => { ${bits.values} };
                               }
@@ -98,10 +99,10 @@ macro_rules! bitfield {
                         $default
 
                         ${let enabled = match hash {
-                            (yes $($cfg:tt)*) => { enabled ($cfg) };
+                            (yes $cfg:tokens) => { enabled ($cfg) };
                             _ => {};
                         }
-                        let [mode] = enabled.entries((enabled ($($attr:tt)*)))
+                        let [mode] = enabled.entries((enabled ($attr:tokens)))
                         {
                             ${mode.attr}
                             impl ${s.impl_generics} ::core::hash::Hash for ${s.name}${s.type_generics} ${s.where_clause} {
@@ -112,10 +113,10 @@ macro_rules! bitfield {
                         }}
 
                         ${let enabled = match debug {
-                            (yes $($cfg:tt)*) => { enabled ($cfg) };
+                            (yes $cfg:tokens) => { enabled ($cfg) };
                             _ => {};
                         }
-                        let [mode] = enabled.entries((enabled ($($attr:tt)*)))
+                        let [mode] = enabled.entries((enabled ($attr:tokens)))
                         {
                             ${mode.attr}
                             impl ${s.impl_generics} ::core::fmt::Debug for ${s.name}${s.type_generics} ${s.where_clause} {
@@ -137,18 +138,22 @@ macro_rules! bitfield {
           let output = match rendered { () => { $s }; _ => { $rendered }; }
           { $output }}
     } reads {
-        ${for opt in options.entries(($key:ident = $expr:expr))
+        ${let options = { $($options)? }
+          for opt in options.entries(($key:ident = $expr:expr))
           for key in opt.key.entries((new), (default), (clone), (debug), (defmt), (hash), (binread), (binwrite), (binrw)) {
             note(${key.head}, enable);
           }}
-        ${for opt in options.entries(($key:ident = $path:path))
+        ${let options = { $($options)? }
+          for opt in options.entries(($key:ident = $path:path))
           for key in opt.key.entries((from), (into)) { expr(${opt.path}); }}
-        ${for opt in options.entries((repr = $ty:ty)) { note(${opt.head}, representation); }}
-        ${for opt in options.entries((conversion = $flag:literal)) { note(${opt.head}, conversion); }}
+        ${let options = { $($options)? }
+          for opt in options.entries((repr = $ty:ty)) { note(${opt.head}, representation); }}
+        ${let options = { $($options)? }
+          for opt in options.entries((conversion = $flag:literal)) { note(${opt.head}, conversion); }}
         ${for f in s.fields
-          for bits in f.attrs(#[bits($($values:tt)*)])
+          for bits in f.attrs(#[bits($values:tokens)])
           let fields = match bits.values {
-              ($width:literal, $($rest:tt)*) => { $rest };
+              ($width:literal, $rest:tokens) => { $rest };
               ($width:literal) => {};
               _ => { ${bits.values} };
           } {

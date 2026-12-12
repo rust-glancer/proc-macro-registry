@@ -1,23 +1,23 @@
 macro_rules! context {
-    attr($($input:tt)*) ($f:fn_item) => {
+    attr($input:tokens) ($f:fn_item) => {
         ${let function = match f {
-              ($(#[$attrs:meta])* $vis:vis fn $name:ident($($params:tt)*) -> $ret:ty $body:block) => {
+              ($(#[$attrs:meta])* $vis:vis fn $name:ident($params:tokens) -> $ret:ty $body:block) => {
                   ([] [$params] [$ret] [$body])
               };
-              ($(#[$attrs:meta])* $vis:vis async fn $name:ident($($params:tt)*) -> $ret:ty $body:block) => {
+              ($(#[$attrs:meta])* $vis:vis async fn $name:ident($params:tokens) -> $ret:ty $body:block) => {
                   ([async] [$params] [$ret] [$body])
               };
               _ => {};
           }
-          let [sig] = function.entries((( [$($asyncness:tt)*] [$($params:tt)*] [$ret:ty] [$body:block] )))
+          let [sig] = function.entries((( [$asyncness:tokens] [$params:tokens] [$ret:ty] [$body:block] )))
           let parameters = match sig.params {
-              (&self $(, $($values:tt)*)?) => { ([&self,] [$values]) };
-              (&mut self $(, $($values:tt)*)?) => { ([&mut self,] [$values]) };
-              (self $(, $($values:tt)*)?) => { ([self,] [$values]) };
-              (mut self $(, $($values:tt)*)?) => { ([mut self,] [$values]) };
+              (&self $(, $values:tokens)?) => { ([&self,] [$($values)?]) };
+              (&mut self $(, $values:tokens)?) => { ([&mut self,] [$($values)?]) };
+              (self $(, $values:tokens)?) => { ([self,] [$($values)?]) };
+              (mut self $(, $values:tokens)?) => { ([mut self,] [$($values)?]) };
               _ => { ([] [${sig.params}]) };
           }
-          let [args] = parameters.entries((( [$($receiver:tt)*] [$($values:tt)*] )))
+          let [args] = parameters.entries((( [$receiver:tokens] [$values:tokens] )))
           let inner = match f.name { _ => { ${concat(__, ${f.name}, _internal)} }; }
           let raw = match args.receiver {
               () => { $inner(${for param in args.values.entries(($(#[fmt($format:literal)])? $name:ident: $ty:ty)) { ${param.name}, }}) };
@@ -25,13 +25,14 @@ macro_rules! context {
           }
           let call = match sig.asyncness { (async) => { $raw.await }; _ => { $raw }; }
           let formatted = match input {
-              ($format:literal $(, $($format_args:tt)*)?) => {
-                  ::eros::__private::format!($format, $format_args)
+              ($format:literal $(, $format_args:tokens)?) => {
+                  ::eros::__private::format!($format, $($format_args)?)
               };
               _ => {
                       let mut context = ::eros::__private::format!("");
                       ${for param in args.values.entries(($(#[fmt($format:literal)])? $name:ident: $ty:ty))
-                        let formatted = match param.format {
+                        let param_format = { $(${param.format})? }
+                        let formatted = match param_format {
                             ($specifier:literal) => {
                                 context.push_str(&::eros::__private::format!(
                                     concat!(stringify!(${param.name}), ": ", $specifier, "\n"),

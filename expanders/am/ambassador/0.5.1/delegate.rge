@@ -1,10 +1,11 @@
 macro_rules! Delegate {
     derive() ($s:struct_or_enum) => {
-        ${for a in s.attrs(#[delegate($trait:path $(, $($opts:tt)*)?)])
-          let [] = a.opts.entries((where = $bounds:literal), (generics = $params:literal))
-          let target = match a.opts {
+        ${for a in s.attrs(#[delegate($trait:path $(, $opts:tokens)?)])
+          let a_opts = { $(${a.opts})? }
+          let [] = a_opts.entries((where = $bounds:literal), (generics = $params:literal))
+          let target = match a_opts {
               _ => {
-                  ${let [chosen] = a.opts.entries((target = $member:literal)) {
+                  ${let [chosen] = a_opts.entries((target = $member:literal)) {
                     ${let name = match chosen.member {
                           ("self") => { direct };
                           ("0") => {
@@ -18,9 +19,9 @@ macro_rules! Delegate {
                           _ => {};
                       } { $name }}
                   }}
-                  ${let [] = a.opts.entries((target = $member:literal)) {
+                  ${let [] = a_opts.entries((target = $member:literal)) {
                     ${let shape = match s {
-                          ($(#[$attr:meta])* $vis:vis enum $name:ident $($rest:tt)*) => {
+                          ($(#[$attr:meta])* $vis:vis enum $name:ident $rest:tokens) => {
                               ${let [v] = s.variants
                                 let [f] = v.fields { bind(${f.ty}) }}
                           };
@@ -36,24 +37,26 @@ macro_rules! Delegate {
           when any { for _ in target.entries((bind($ty:ty)), (direct)) }
           let bound = match target {
               (bind($ty:ty)) => {
-                  ${let [] = a.opts.entries((automatic_where_clause = "false")) {
+                  ${let [] = a_opts.entries((automatic_where_clause = "false")) {
                     where $ty: ${a.trait},
                     ${let rest = match s.where_clause {
-                          (where $($tail:tt)*) => { $tail };
+                          (where $tail:tokens) => { $tail };
                           _ => {};
                       } { $rest }}
                   }}
-                  ${let [_] = a.opts.entries((automatic_where_clause = "false")) { ${s.where_clause} }}
+                  ${let [_] = a_opts.entries((automatic_where_clause = "false")) { ${s.where_clause} }}
               };
               _ => { ${s.where_clause} };
           } {
             impl ${s.impl_generics} ${a.trait} for ${s.name}${s.type_generics} $bound {}
         }}
     } reads {
-        ${for a in s.attrs(#[delegate($trait:path $(, $($opts:tt)*)?)]) {
+        ${for a in s.attrs(#[delegate($trait:path $(, $opts:tokens)?)]) {
             ty(${a.trait});
-            ${for opt in a.opts.entries((target = $member:literal)) { note(${opt.head}, target); }}
-            ${for opt in a.opts.entries((automatic_where_clause = $flag:literal)) {
+            ${let a_opts = { $(${a.opts})? }
+              for opt in a_opts.entries((target = $member:literal)) { note(${opt.head}, target); }}
+            ${let a_opts = { $(${a.opts})? }
+              for opt in a_opts.entries((automatic_where_clause = $flag:literal)) {
                 note(${opt.head}, automatic_where_clause);
             }}
         }}

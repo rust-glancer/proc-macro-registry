@@ -1,13 +1,14 @@
 macro_rules! Derivative {
     derive() ($s:struct_or_enum) => {
-        ${for attr in s.attrs(#[derivative($($opts:tt)*)])
-          for flag in attr.opts.entries(($trait:ident $(($($args:tt)*))?))
+        ${for attr in s.attrs(#[derivative($opts:tokens)])
+          for flag in attr.opts.entries(($trait:ident $(($args:tokens))?))
           // The macro infers trait bounds for generic inputs. An explicit empty
           // bound is the one override we can apply without parsing a string.
-          let requested = match flag.args {
+          let flag_args = { $(${flag.args})? }
+          let requested = match flag_args {
               _ => {
-                  ${let [_] = flag.args.entries((bound = "")) { yes }}
-                  ${let [] = flag.args.entries((bound = $bound:literal))
+                  ${let [_] = flag_args.entries((bound = "")) { yes }}
+                  ${let [] = flag_args.entries((bound = $bound:literal))
                     let ordinary = match s.type_generics { () => { yes }; _ => {}; }
                     { $ordinary }}
               };
@@ -17,7 +18,7 @@ macro_rules! Derivative {
               (Clone) => {
                   impl ${s.impl_generics} ::core::clone::Clone for ${s.name}${s.type_generics} ${s.where_clause} {
                       fn clone(&self) -> Self { unimplemented!() }
-                      ${when any { for _ in flag.args.entries((clone_from), (clone_from = "true"))
+                      ${when any { for _ in flag_args.entries((clone_from), (clone_from = "true"))
                             when none {
                                 let ordinary = match s.type_generics { () => { yes }; _ => {}; }
                                 let [_] = ordinary.entries((yes))
@@ -52,9 +53,9 @@ macro_rules! Derivative {
               (PartialOrd) => {
                   ${when any {
                       let eligible = match s {
-                          ($(#[$a:meta])* $vis:vis enum $name:ident $($rest:tt)*) => {
+                          ($(#[$a:meta])* $vis:vis enum $name:ident $rest:tokens) => {
                               ${when any {
-                                  for _ in flag.args.entries((feature_allow_slow_enum), (feature_allow_slow_enum = "true"))
+                                  for _ in flag_args.entries((feature_allow_slow_enum), (feature_allow_slow_enum = "true"))
                               } { yes }}
                           };
                           _ => { yes };
@@ -69,9 +70,9 @@ macro_rules! Derivative {
               (Ord) => {
                   ${when any {
                       let eligible = match s {
-                          ($(#[$a:meta])* $vis:vis enum $name:ident $($rest:tt)*) => {
+                          ($(#[$a:meta])* $vis:vis enum $name:ident $rest:tokens) => {
                               ${when any {
-                                  for _ in flag.args.entries((feature_allow_slow_enum), (feature_allow_slow_enum = "true"))
+                                  for _ in flag_args.entries((feature_allow_slow_enum), (feature_allow_slow_enum = "true"))
                               } { yes }}
                           };
                           _ => { yes };
@@ -86,7 +87,7 @@ macro_rules! Derivative {
               (Default) => {
                   ${when any {
                       let eligible = match s {
-                          ($(#[$a:meta])* $vis:vis enum $name:ident $($rest:tt)*) => {
+                          ($(#[$a:meta])* $vis:vis enum $name:ident $rest:tokens) => {
                               ${let variants = match s {
                                   _ => { ${for v in s.variants let [_] = v.options(derivative, (Default)) { selected, }} };
                               }
@@ -99,7 +100,7 @@ macro_rules! Derivative {
                       impl ${s.impl_generics} ::core::default::Default for ${s.name}${s.type_generics} ${s.where_clause} {
                           fn default() -> Self { unimplemented!() }
                       }
-                      ${when any { for _ in flag.args.entries((new), (new = "true")) } {
+                      ${when any { for _ in flag_args.entries((new), (new = "true")) } {
                           impl ${s.impl_generics} ${s.name}${s.type_generics} ${s.where_clause} {
                               pub fn new() -> Self { <Self as ::core::default::Default>::default() }
                           }
@@ -111,23 +112,24 @@ macro_rules! Derivative {
     } reads {
         ${let attrs = match s {
             _ => {
-                ${for a in s.attrs(#[$head:ident($($opts:tt)*)]) {
+                ${for a in s.attrs(#[$head:ident($opts:tokens)]) {
                     ${let attr = match a.head {
                         (derivative) => { (${a.head} (${a.opts})), };
                         _ => {};
                     } { $attr }}
                 }}
-                ${for f in s.all_fields for a in f.attrs(#[derivative($($opts:tt)*)]) { (field (${a.opts})), }}
+                ${for f in s.all_fields for a in f.attrs(#[derivative($opts:tokens)]) { (field (${a.opts})), }}
             };
         }
-        for a in attrs.entries((($key:ident ($($opts:tt)*))))
+        for a in attrs.entries((($key:ident ($opts:tokens))))
         let intro = match a.key {
             (derivative) => { note(${a.key}, derive_traits); };
             _ => {};
         } {
             $intro
-            ${for trait_ in a.opts.entries(($trait:ident $(($($args:tt)*))?)) {
-                ${for opt in trait_.args.entries(($key:ident $(= $value:literal)?))
+            ${for trait_ in a.opts.entries(($trait:ident $(($args:tokens))?)) {
+                ${let trait__args = { $(${trait_.args})? }
+                  for opt in trait__args.entries(($key:ident $(= $value:literal)?))
                   let description = match opt.key {
                       (bound) => { note(${opt.head}, bound); };
                       (new) => { note(${opt.head}, new); };
@@ -142,10 +144,14 @@ macro_rules! Derivative {
                       (value) => { note(${opt.head}, default_value); };
                       _ => {};
                   } { $description }}
-                ${for opt in trait_.args.entries((clone_with = $p:literal)) { path_in_string(${opt.p}, value); }}
-                ${for opt in trait_.args.entries((format_with = $p:literal)) { path_in_string(${opt.p}, value); }}
-                ${for opt in trait_.args.entries((hash_with = $p:literal)) { path_in_string(${opt.p}, value); }}
-                ${for opt in trait_.args.entries((compare_with = $p:literal)) { path_in_string(${opt.p}, value); }}
+                ${let trait__args = { $(${trait_.args})? }
+                  for opt in trait__args.entries((clone_with = $p:literal)) { path_in_string(${opt.p}, value); }}
+                ${let trait__args = { $(${trait_.args})? }
+                  for opt in trait__args.entries((format_with = $p:literal)) { path_in_string(${opt.p}, value); }}
+                ${let trait__args = { $(${trait_.args})? }
+                  for opt in trait__args.entries((hash_with = $p:literal)) { path_in_string(${opt.p}, value); }}
+                ${let trait__args = { $(${trait_.args})? }
+                  for opt in trait__args.entries((compare_with = $p:literal)) { path_in_string(${opt.p}, value); }}
             }}
         }}
     };

@@ -1,13 +1,13 @@
 macro_rules! Educe {
     derive() ($s:struct_or_enum) => {
-        ${for attr in s.attrs(#[educe($($opts:tt)*)])
-          for flag in attr.opts.entries(($trait:ident $(($($args:tt)*))?))
+        ${for attr in s.attrs(#[educe($opts:tokens)])
+          for flag in attr.opts.entries(($trait:ident $(($args:tokens))?))
           let eligible = match flag.trait {
               (Deref) => { yes };
               (DerefMut) => { yes };
               _ => {
-                  ${when any { for _ in flag.args.entries((bound(false)), (bound = false)) } { yes, }}
-                  ${when none { for _ in flag.args.entries((bound($($args:tt)*)), (bound = $v:expr)) }
+                  ${when any { let flag_args = { $(${flag.args})? } for _ in flag_args.entries((bound(false)), (bound = false)) } { yes, }}
+                  ${when none { let flag_args = { $(${flag.args})? } for _ in flag_args.entries((bound($args:tokens)), (bound = $v:expr)) }
                     let shape = match s.type_generics { () => { yes, }; _ => {}; }
                     { $shape }}
               };
@@ -53,14 +53,14 @@ macro_rules! Educe {
               (Default) => {
                   ${when any {
                       let selected = match s {
-                          ($(#[$attr:meta])* $vis:vis enum $name:ident $($rest:tt)*) => {
+                          ($(#[$attr:meta])* $vis:vis enum $name:ident $rest:tokens) => {
                               ${let [v] = s.variants { selected, }}
                               ${when none { let [_] = s.variants }
                                 let variants = match s {
                                     _ => { ${for v in s.variants let [_] = v.options(educe, (Default)) { selected, }} };
                                 }
                                 let [_] = variants.entries((selected)) { selected, }}
-                              ${when any { for _ in flag.args.entries((expression = $e:expr), (expression($e:expr)), (expr = $e:expr), (expr($e:expr))) } { selected, }}
+                              ${when any { let flag_args = { $(${flag.args})? } for _ in flag_args.entries((expression = $e:expr), (expression($e:expr)), (expr = $e:expr), (expr($e:expr))) } { selected, }}
                           };
                           _ => { selected, };
                       }
@@ -68,20 +68,21 @@ macro_rules! Educe {
                   } {
                       impl ${s.impl_generics} ::core::default::Default for ${s.name}${s.type_generics} ${s.where_clause} {
                           fn default() -> Self {
-                              ${let value = match flag.args {
+                              ${let flag_args = { $(${flag.args})? }
+                                let value = match flag_args {
                                   _ => {
-                                      ${let [opt] = flag.args.entries((expression = $e:expr), (expression($e:expr)), (expr = $e:expr), (expr($e:expr)))
+                                      ${let [opt] = flag_args.entries((expression = $e:expr), (expression($e:expr)), (expr = $e:expr), (expr($e:expr)))
                                         let body = match opt.e {
                                             ($literal:literal) => { ::core::convert::Into::into($literal) };
                                             _ => { ${opt.e} };
                                         }
                                         { $body }}
-                                      ${let [] = flag.args.entries((expression = $e:expr), (expression($e:expr)), (expr = $e:expr), (expr($e:expr))) { unimplemented!() }}
+                                      ${let [] = flag_args.entries((expression = $e:expr), (expression($e:expr)), (expr = $e:expr), (expr($e:expr))) { unimplemented!() }}
                                   };
                               } { $value }}
                           }
                       }
-                      ${when any { for _ in flag.args.entries((new), (new = true), (new(true))) } {
+                      ${when any { let flag_args = { $(${flag.args})? } for _ in flag_args.entries((new), (new = true), (new(true))) } {
                           impl ${s.impl_generics} ${s.name}${s.type_generics} ${s.where_clause} {
                               pub fn new() -> Self { <Self as ::core::default::Default>::default() }
                           }
@@ -90,7 +91,8 @@ macro_rules! Educe {
               };
               (Into) => {
                   ${let [field] = s.fields
-                    let selection = match flag.args {
+                    let flag_args = { $(${flag.args})? }
+                    let selection = match flag_args {
                         ($target:ty) => { (from ($target)) };
                         ($target:ty, into $(,)?) => { (into ($target)) };
                         _ => {};
@@ -127,7 +129,7 @@ macro_rules! Educe {
                       _ => { (${f.ty}) };
                   }
                   let [target] = target.entries((($ty:ty)))
-                  let shape = match target.ty { (& $($rest:tt)*) => {}; _ => { yes }; }
+                  let shape = match target.ty { (& $rest:tokens) => {}; _ => { yes }; }
                   let [_] = shape.entries((yes)) {
                       impl ${s.impl_generics} ::core::ops::Deref for ${s.name}${s.type_generics} ${s.where_clause} {
                           type Target = ${target.ty};
@@ -152,7 +154,7 @@ macro_rules! Educe {
                       _ => { (${f.ty}) };
                   }
                   let [target] = target.entries((($ty:ty)))
-                  let shape = match target.ty { (& $($rest:tt)*) => {}; _ => { yes }; }
+                  let shape = match target.ty { (& $rest:tokens) => {}; _ => { yes }; }
                   let [_] = shape.entries((yes)) {
                       impl ${s.impl_generics} ::core::ops::DerefMut for ${s.name}${s.type_generics} ${s.where_clause} {
                           fn deref_mut(&mut self) -> &mut Self::Target { unimplemented!() }
@@ -164,23 +166,26 @@ macro_rules! Educe {
     } reads {
         ${let helpers = match s {
             _ => {
-                ${for a in s.attrs(#[educe($($opts:tt)*)]) { (${a.opts}), }}
-                ${for f in s.all_fields for a in f.attrs(#[educe($($opts:tt)*)]) { (${a.opts}), }}
+                ${for a in s.attrs(#[educe($opts:tokens)]) { (${a.opts}), }}
+                ${for f in s.all_fields for a in f.attrs(#[educe($opts:tokens)]) { (${a.opts}), }}
             };
         }
-        for a in helpers.entries((($($opts:tt)*)))
-        for flag in a.opts.entries(($name:ident $(($($args:tt)*))?)) {
-            ${for opt in flag.args.entries((ignore), (new), (new = true), (new(true)), (bound($($args:tt)*)), (bound = $v:expr))
+        for a in helpers.entries((($opts:tokens)))
+        for flag in a.opts.entries(($name:ident $(($args:tokens))?)) {
+            ${let flag_args = { $(${flag.args})? }
+              for opt in flag_args.entries((ignore), (new), (new = true), (new(true)), (bound($args:tokens)), (bound = $v:expr))
               let help = match opt.head {
                   (ignore) => { note(${opt.head}, ignore); };
                   (new) => { note(${opt.head}, new); };
                   _ => { note(${opt.head}, bound); };
               } { $help }}
-            ${for opt in flag.args.entries((method($p:path)), (method = $p:path)) {
+            ${let flag_args = { $(${flag.args})? }
+              for opt in flag_args.entries((method($p:path)), (method = $p:path)) {
                 note(${opt.head}, method);
                 expr(${opt.p});
             }}
-            ${for opt in flag.args.entries((expression = $value:expr), (expression($value:expr)), (expr = $value:expr), (expr($value:expr))) {
+            ${let flag_args = { $(${flag.args})? }
+              for opt in flag_args.entries((expression = $value:expr), (expression($value:expr)), (expr = $value:expr), (expr($value:expr))) {
                 note(${opt.head}, expression);
                 expr(${opt.value});
             }}
