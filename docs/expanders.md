@@ -2,7 +2,8 @@
 
 An expander describes the editor-visible result of one procedural macro export. Find the Cargo
 package that defines the macro, even if callers import it through another crate or rename it.
-Use the [expander language guide](language.md) for the rules themselves.
+Start with the [expander language guide](language.md) or look up a particular operation
+in the [language reference](language-reference.md).
 
 ## Add a bundle
 
@@ -36,6 +37,24 @@ The rule language defaults to `1.0`. To set it explicitly, put `expander-languag
 the top level in `bundle.toml`, before any table header. The optional `id` and `release` fields
 are labels. Rust Glancer selects rules by the package and export requirements.
 
+## Updating older rules
+
+The manifest still uses `expander-language = "1.0"`. There is no switch for the older
+syntax. Use the same Rust Glancer build for checking a local rule and trying it in the editor.
+
+| If the rule meant to… | Write |
+| --- | --- |
+| Leave an attributed function and its body intact | `=> keep` in place of `=> { $f }` |
+| Leave the item and add declarations | `=> keep { … }` with only the extra declarations in the template |
+| Delete the item | `=> remove` in place of `=> {}` on an attribute |
+| Inspect the whole argument list with `args.entries(…)` | Capture `$args:tokens` in place of `$($args:tt)*` |
+| Process each captured element separately | Keep the repetition and use its operators at the corresponding levels in the template |
+
+Check the intent before editing a replacement. A rule that adds an attribute to
+`$f` and emits the result really does replace the function. Likewise, repeated
+captures such as arguments paired with their types need to stay together.
+See [captures and repetitions](language-reference.md#captures-and-repetitions).
+
 ## Write test cases
 
 `test_cases.toml` records what the expander should generate and which reads and hover notes it
@@ -44,12 +63,48 @@ The top-level `version`, `source`, and `features` are defaults that individual c
 A case can supply a target such as `target = { target_os = "none", target_arch = "arm" }`.
 Explicit targets are independent of the machine running the test.
 
-A function-like case defaults to an expression. Set `position` to `"items"`, `"statements"`,
-`"type"`, or `"pattern"` to test another Rust position.
+In a function-like case, `input` is the contents of the call's delimiters. In a derive
+or attribute case it is the annotated item. Supply the active attribute's arguments
+separately in `args`. Here is a case from the
+[tracing bundle](../expanders/tr/tracing-attributes/0.1.31/test_cases.toml).
 
-For an `opaque(Type)` result, set `opaque = true`. The `contains` and `excludes` checks then
-apply to the type, with whitespace removed as usual. Reads and notes use the same checks
-as generated Rust.
+```toml
+version = "0.1.31"
+
+[[case]]
+export = "instrument"
+name = "skip names parameters"
+input = "fn run(id: u32, size: usize) {}"
+args = "skip(id, size)"
+forward = true
+reads = ["parameter id", "parameter size"]
+notes = ["skip skip"]
+```
+
+`forward = true` checks that the expander keeps the written item. It is the test for
+both `keep` and `keep { … }`. In the second form, use `contains` for the extra
+items. The original function is absent from the generated text in both cases.
+Use `forward = false` to check that the expander requests replacement or removal.
+Omitting `forward` skips this check. A check for missing text alone cannot
+distinguish `keep` from `remove`. The [Announce cases](../expanders/an/announce-macros/0.3.1/test_cases.toml)
+exercise different outcomes on the same export.
+
+| Field | What it checks |
+| --- | --- |
+| `contains`, `excludes` | Substrings of the generated Rust after whitespace is removed. Write the expected strings without spaces. |
+| `reads` | The ordered list of read kinds and caller spellings. For string paths the kinds are `module`, `type_path` and `value`. |
+| `notes` | The ordered list of description names and written tokens. In `"skip skip"` the description and token have the same spelling. |
+| `miss = true` | No arm matches. The case ends here. |
+| `unknown = true` | An arm matched with `unknown`. Reads and notes are still checked. |
+| `opaque = true` | The result is an opaque type. Text checks apply to that type. |
+
+Omitted `reads` and `notes` each mean an empty list. A function-like case defaults
+to `position = "expression"`. Use `"items"`, `"statements"`, `"type"` or `"pattern"`
+for other positions. Derives and attributes default to `"items"`.
+
+Use [editor cases](#test-editor-behavior) to check the result after several attributes
+run, or to verify where an input reference resolves. The token checker exercises
+one invocation at a time.
 
 For behavior of the real macro, use a Cargo caller with locked dependencies under
 [upstream/](../upstream/), with the same relative path as the bundle under `expanders/`. If a
@@ -57,7 +112,9 @@ bundle provides only editor-specific behavior, give its `test_cases.toml` an `ed
 
 ## Run the tests
 
-From the registry root, use Python 3.11 or later to check the bundle and its caller.
+From the registry root, use Python 3.11 or later. The first command checks the bundle.
+The second builds the native caller. Review and isolate the caller before running it
+as described in the [write-expander skill](../.agents/skills/write-expander/SKILL.md).
 
 ```sh
 python3 tools/check.py expanders/th/thiserror-impl/1.0.69
@@ -66,8 +123,8 @@ python3 tools/verify.py --bundles th/thiserror-impl/1.0.69
 
 `tools/check.py` validates the directory layout and version sequence for the whole registry.
 With bundle paths, it runs only the selected bundles' expander tests. Omit the paths to run
-every case. See the [write-expander skill](../.agents/skills/write-expander/SKILL.md) for how to
-review and isolate the native caller before running it.
+every case. If you are developing the language locally, pass
+`--rust-glancer /path/to/rust-glancer` to `tools/check.py` to use your build.
 
 `python3 tools/verify.py --all` checks all the recorded Cargo callers.
 `python3 tools/verify.py --latest --bundles th/thiserror-impl/1.0.69` tries newer dependencies in a temporary
@@ -150,7 +207,7 @@ for completion in an unsaved buffer.
 | thiserror-impl | Single-source conversions, including `Option` and the difference between `from` and `source` |
 | ajika_macros | Keyed input handles, getters, setters, and interned ID methods |
 | tracing-attributes | Written functions and methods, skip lists, explicit field expressions, and option help |
-| serde_derive | Module references in field-level `with` options |
+| serde_derive | Module references in field-level `with` options and predicates in `bound` strings |
 | clap_derive | Rust expressions in `value_parser` |
 | futures-macro | Join tuple types and fallible join input expressions |
 | sqlx-macros | Row types and bind expressions from SQLx query wrappers |

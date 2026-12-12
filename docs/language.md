@@ -1,5 +1,9 @@
 # Writing a declarative proc-macro expander
 
+This guide follows a few calls from the user's Rust code to the facts the editor can use.
+For individual operations, see the [language reference](language-reference.md).
+If you maintain an existing bundle, see [Updating older rules](expanders.md#updating-older-rules).
+
 Start with a question someone can ask in an editor. For `#[derive(thiserror::Error)]`, one such question is whether an I/O error can convert to the caller’s error. The macro author has put the answer on a field.
 
 ```rust
@@ -16,7 +20,7 @@ An expander can emit an ordinary `impl From<std::io::Error> for LoadError`. The 
 
 ## Follow the field through a rule
 
-The following arm covers the single-field case above.
+The following arm covers the single-field case above. It goes inside `macro_rules! Error { … }`.
 
 ```rust
 derive() ($d:struct_or_enum) => {
@@ -42,17 +46,57 @@ The registry rule also recognizes a source wrapped in `Option`. It matches `f.ty
 
 ## Choose what the expansion changes
 
-One `.rge` rule file contains `macro_rules! Export { ... }`, with the exact export name from the manifest. Arms are tried in order. Each matcher must consume its entire input. The first matched arm supplies the result. A malformed result, an unsupported shape or an exhausted limit leaves the invocation without an expansion. An attribute whose expander produces no result keeps the written declaration.
+A `.rge` file contains one `macro_rules! Export { ... }`. Use the export name from
+`bundle.toml`, even if the caller imports it under an alias. Every arm must compile.
+At a call, the first arm that matches the whole input wins. An empty template or a failed
+operation in that arm never sends the call to the next arm.
 
-| Arm | What it receives | What it can produce |
+| Arm | Input | Result |
 | --- | --- | --- |
-| `(pattern) => { tokens };` | Arguments of a function-like macro | Rust in the position of the call |
-| `(pattern) => opaque(Type);` | The same arguments | A value described by its type |
-| `(pattern) => unknown reads { ... };` | The same arguments | References inside the call, with an unknown result type |
-| `derive() (owner) => { items };` | The declaration and its visible attributes | Additional items, such as an impl |
-| `attr(arguments) (owner) => { items };` | Arguments and the declaration after consuming this active attribute | A replacement declaration, several items, or an empty output that removes it |
+| `(pattern) => { tokens };` | Arguments of a function-like macro | Rust in the call's position |
+| `(pattern) => opaque(Type);` | The same arguments | An expression or statement described by its type |
+| `(pattern) => unknown;` | The same arguments | A recognized call with no result type |
+| `derive() (owner) => { items };` | The declaration with its visible attributes | Additional items alongside the declaration |
+| `attr(arguments) (owner) => …;` | The arguments and the item after consuming this attribute | A decision about the written item |
 
-Ordinary arms use Rust captures, fragment kinds and repetitions. A rule such as `(value = $v:expr) => { $v };` preserves its argument expression. An attribute arm that captures one `$owner:item` and returns exactly `$owner` keeps the written declaration and body. It can still describe reads in its arguments. The compiler for these arms uses the vendored Rust matcher.
+Any of these arms can include `reads { … }` before the final semicolon.
+
+### Decide what happens to an annotated item
+
+Suppose `#[observe(add Trace)]` on a function introduces a helper type. The function
+should still have its original body, and the next attribute still needs to see it.
+
+```rust
+macro_rules! observe {
+    attr($mode:tokens) ($f:fn_item) => match mode {
+        (add $name:ident) => keep { struct $name; };
+        (disabled) => remove;
+        _ => keep;
+    };
+}
+```
+
+The `match` chooses once for the whole call. For `add Trace` the editor gets both the
+function and `struct Trace;`. A later attribute can still replace or remove the function.
+The extra type remains in either case. For a rule that chooses between replacement,
+removal and adding an impl based on named options, see
+[Announce](../expanders/an/announce-macros/0.3.1/announce.rge).
+
+| Write | Effect on the written item | What the template emits |
+| --- | --- | --- |
+| `keep` | Keep it and continue with later attributes | Nothing |
+| `keep { … }` | Keep it and continue | Siblings only |
+| `{ … }` | Replace it if the output is accepted | The replacement items |
+| `remove` | Delete it and stop | Nothing |
+
+Use `keep` to preserve the body and its local scope. Even `=> { $f }` is a replacement.
+Putting `$f` inside a `keep` template would produce a second copy. A replacement can
+copy remaining attributes with `${f.outer_attrs}` if the generated item needs them.
+
+An empty attribute replacement written as `=> {}` is a rule error. If a nonempty
+template computes no tokens, the written item survives. The same applies when a
+replacement is rejected, for example if it generates a struct in an impl. Later
+attributes can still run. Only `remove` requests deletion.
 
 ## Describe a result by its type
 
@@ -67,7 +111,7 @@ macro_rules! raw_sql {
 
 With this rule, `let statement = raw_sql!(Sqlite, "SELECT id FROM notes");` infers `Statement`
 without an annotation on the binding. The `reads` clause still attaches the bundle's
-`raw_sql` description to the query string. [Cargo caller](../upstream/se/sea-orm-macros/2.0.4/lib.rs)
+`raw_sql` description to the query string. [Complete rule](../expanders/se/sea-orm-macros/2.0.4/raw_sql.rge) · [Cargo caller](../upstream/se/sea-orm-macros/2.0.4/lib.rs)
 
 An `unimplemented!()` stub can make the caller infer `!`. For example, the block
 `{ let value: Statement = unimplemented!(); value }` never reaches its final expression.
@@ -80,50 +124,80 @@ surrounding Rust should infer the type. Without a type constraint, the result st
 
 ## Select parts of a declaration
 
-Use `named_struct`, `tuple_struct`, `unit_struct`, `enum_item` or `struct_or_enum` when the rule needs parsed parts of its owner. Selections preserve written order. The caller's target cfg determines the visible fields, variants and conditional attributes. A derive may see a container helper after the derive that introduces it, and the helpers on its variants and fields. Several derives may read the same helper.
+The owner pattern decides which details the rule can inspect. `$f:item` captures an item
+as Rust tokens. `$f:fn_item` also exposes its name, parameters and body. A parsed owner
+occupies the whole owner pattern. See the [list of owner patterns and properties](language-reference.md#rust-declarations).
 
-| Selection | Value |
-| --- | --- |
-| `d.name`, `d.vis`, `d.outer_attrs` | Name, visibility and remaining outer attributes. Copy outer attributes when a replacement should preserve other derives. |
-| `d.impl_generics`, `d.type_generics`, `d.where_clause` | Parameters with defaults removed, arguments for the type, and the complete where clause |
-| `d.variants`, `d.fields`, `d.all_fields` | Variants, direct fields, or all fields of the declaration |
-| `v.name`, `v.fields`, `v.discriminant` | Variant name, fields and optional written `= expression` |
-| `f.name`, `f.ty`, `f.parent` | Named field's name, complete field type, or its struct or variant |
-| `f.attrs(from)` | One record for each attribute with this simple name, regardless of its arguments |
-| `f.attrs(#[from($t:ty)])` | One record per complete pattern match. Each record contains the capture `t`. |
-| `f.options(serde, (with = $p:literal))` | Matches among complete comma-separated options in each `#[serde(...)]` |
-| `f.options(serde, bound, (serialize = $b:literal))` | Options inside nested `bound(...)` lists |
+Suppose a derive generates a constructor that accepts every field except those marked
+`#[init(skip)]`. Both the parameter list and the initializer need the same fields.
 
-A structured substitution starts with `${` and ends with `}`. Use `${for f in s.fields sep(,) { ${f.name}: ${f.ty} }}` for a parameter list. Each row produces its body once. Separators appear only between nonempty results. A `let [one] = ...` clause requires exactly one match and names it. `let []` requires none. `when any { clauses }` or `when none { clauses }` tests a selection while keeping the outer row. This lets a derive change the default for all variants when a sibling opts in. [Sibling selection in From](../expanders/de/derive_more-impl/2.1.1/from.rge)
+```rust
+macro_rules! Init {
+    derive() ($s:named_struct) => {
+        ${let inputs = select {
+              for f in s.fields
+              when none f.options(init, (skip))
+              yield f
+          } {
+              impl ${s.impl_generics} ${s.name}${s.type_generics} ${s.where_clause} {
+                  pub fn new(${for f in inputs sep(,) { ${f.name}: ${f.ty} }}) -> Self {
+                      Self {
+                          ${for f in inputs { ${f.name}, }}
+                          ..Self::default()
+                      }
+                  }
+              }
+          }}
+    };
+}
+```
 
-Use `let source = match f.ty.last_segment { (Option<$t:ty>) => { $t }; _ => { ${f.ty} }; }` to bind output tokens. The last arm is an explicit fallback. `${concat(set_, ${f.name})}` creates an identifier from its pieces. A name built this way belongs to the generated code. It does not give the editor an editable spelling for the whole name. [Generated input setters](../expanders/aj/ajika_macros/0.2.1/input.rge)
+For `#[derive(Default, Init)] struct Job { id: u32, #[init(skip)] ready: bool }`
+the method takes one parameter, `id: u32`. The example assumes the macro fills
+omitted fields from `Self::default()`.
+
+- `for f in s.fields` visits active fields in source order. The caller's configuration
+  determines which fields and conditional attributes are visible.
+- `when none` keeps a field if the selector finds no `skip` option. `yield f`
+  keeps the field itself, so later loops can still ask for its name and type.
+- `sep(,)` inserts a comma between nonempty results. The second loop writes
+  a trailing comma on each field so the struct update can follow it.
+
+Use `let [key] = select { … }` when the derive requires exactly one selected field.
+If the count differs, the block skips that input. To decide whether to generate a whole impl, put
+the count outside the impl template. A filter inside a method loop would only
+suppress individual methods.
 
 ## Read an argument that disappears
 
 The Rust returned by a macro can leave out a meaningful name from its input. An optional `reads { ... }` describes such names. For instance, a tracing option can refer to a parameter even though the macro leaves the function signature as written.
 
 ```rust
-attr(skip($($p:ident),* $(,)?) $(, $($rest:tt)*)?) ($f:item) => { $f }
+attr(skip($($p:ident),* $(,)?) $(, $rest:tokens)?) ($f:fn_item) => keep
     reads { $(parameter($p);)* };
 ```
 
-| Role | Editor meaning |
-| --- | --- |
-| `parameter($p)` | A binding in the annotated function's parameter list |
-| `expr($e)` | A Rust expression. In a function-like call it uses the caller's lexical scope. |
-| `ty($t)` | A Rust type in the caller's scope |
-| `path_in_string($p, module)` | A path encoded in a string. The namespace can also be `type` or `value`. Each written segment can have its own target. |
+For `#[instrument(skip(id, size))]`, the repeat emits `parameter(id);` and
+`parameter(size);`. `keep` leaves the function available for parameter lookup.
+The [tracing rule](../expanders/tr/tracing-attributes/0.1.31/instrument.rge) also
+accepts `skip` among other options and adds help to the option name.
+
+A read runs with the original arm captures. A binding created inside the output
+or inside one branch stays local to it. The [read statements](language-reference.md#reads-and-notes)
+cover parameters, expressions, types, paths in strings and where predicates in strings.
 
 For `#[serde(rename = "codec", with = "codec")]`, only the second string names a Rust module. A rule selects `with = $p:literal` and emits a single module-path read. Plain and raw strings with direct byte ranges are supported. Escaped strings requiring a decoded-to-source map are left alone. [Serde rule](../expanders/se/serde_derive/1.0.228/serialize.rge)
 
 For an expression call, `($v:expr) => unknown reads { expr($v); };` exposes a bind argument without a promised result type. While typing `bind!(request.)`, the server can test one temporary member name to recognize the argument. It removes that name before asking for completions and keeps the call’s result unknown. This applies inside a selected expression and cannot publish declarations.
 
-The editor can use an expander’s output for navigation without offering a rename. Rename additionally needs evidence that every affected occurrence has an editable source spelling. Rules cannot promise this for omitted inputs or manufactured names.
+When an attribute keeps a function, an expression read can use its parameters,
+`self` and generics. Locals introduced in the body are visible inside the body only.
+If a later attribute removes the function, the editor drops reads that need its body.
 
 ## Explain an option at the cursor
 
 A bundle can define named Markdown descriptions in its manifest. A rule chooses which written
-token receives a description. Here is an expander for an attribute that observes a function.
+token receives a description. Here is a different `observe` rule that explains a level option.
 
 ```toml
 [descriptions]
@@ -132,7 +206,7 @@ level = "Selects the level used to record this operation."
 
 ```rust
 macro_rules! observe {
-    attr($($args:tt)*) ($f:fn_item) => { $f } reads {
+    attr($args:tokens) ($f:fn_item) => keep reads {
         ${for opt in args.entries((level = $v:ident)) {
             note(${opt.head}, level, ::example::Level);
             expr(::example::Level::${opt.v});
@@ -141,25 +215,22 @@ macro_rules! observe {
 }
 ```
 
-`entries((pattern), ...)` tries the patterns in order at each comma-separated entry. Each
-match gives you its captures and `head`, the first written token of the entry. For example,
-`opt.head` above points to the word `level` in the user's file. Rust fragments consume their
-own internal commas. The selector can skip Rust meta options, type-valued options and empty dotted field names.
-If the selector cannot establish the next boundary, its list is incomplete. A read or note
-can still use a match found before that point. One match proves `when any` and disproves
-`when none`. Proving absence or an exact count requires reaching the end. For example,
-in `@custom, skip`, a rule looking for `skip` cannot assume it is absent.
-If such a decision would change the generated Rust, the expander withholds its output.
-Use `entry(name, (pattern))` to select the named capture from the first match. It returns
-empty tokens only if the scan finishes without a match. You can use this to select a runtime crate override.
+For `#[observe(level = Debug)]`, `$args:tokens` captures the whole argument list.
+`entries` gives the rule a record with two useful parts. `opt.head` points to the
+written `level` token. `opt.v` points to `Debug`.
 
-`note(token, description)` displays Markdown. An optional third argument is a Rust path for
-Go to Definition. An unresolved path still leaves the description visible. This link gives
-no permission to rename the option spelling. A captured enum variant can have both a real
-Rust reference and a usage note. The token receiving a note must be a single token copied from the input.
+The note supplies hover text on `level` and a Go to Definition target. The
+expression read gives `Debug` the context of a Rust path. Only the final segment
+was written by the caller. If the path cannot be resolved, the hover text on
+`level` still works.
 
-A forwarding attribute that returns its captured `fn_item` can expose `expr($value)` in the
-written function's parameter scope. Parameters, `self`, and generics are available. Locals
-introduced inside the body are visible only inside that body. Other attributes and derives
-can expose module-scope references, including enum variants. See the Ajika and tracing bundles
-for complete rules.
+In `test_cases.toml`, that call has `reads = ["expr Debug"]` and `notes = ["level level"]`.
+The checker compares the caller's spelling. The generated prefix `::example::Level::`
+helps resolve the name but has no written occurrence in the input.
+
+While the user types `level = Debug, @`, the rule can already describe `level` and
+`Debug`. It cannot know whether the unfinished part contains another option.
+See [incomplete input](language-reference.md#incomplete-input) for how that affects
+choices and generated Rust.
+
+To run this rule against a caller, add a [bundle and test cases](expanders.md#write-test-cases).
