@@ -12,29 +12,22 @@ macro_rules! GcCompat {
         let shape = match d {
             ($(#[$attr:meta])* $vis:vis enum $name:ident $($tail:tt)*) => { (enumeration) };
             _ => {
-                ${let tuples = match d.name {
-                    _ => {
-                        ${for f in d.fields
-                          let marker = match f {
-                              ($(#[$attr:meta])* $vis:vis $ty:ty) => { () };
-                              _ => {};
-                          }
-                          { $marker }}
-                    };
+                ${let tuples = {
+                    ${for f in d.fields
+                      let ($(#[$attr:meta])* $vis:vis $ty:ty) = f { () }}
                 }
-                let class = match tuples { () => { (record) }; _ => { (tuple $tuples) }; }
-                { $class }}
+                match tuples { () => { (record) }; _ => { (tuple $tuples) }; }}
             };
         }
         {
             impl ${g.decl} libspecr::hidden::GcCompat for ${d.name}${d.type_generics} {
                 fn points_to(&self, s: &mut std::collections::HashSet<usize>) {
-                    ${let body = match shape {
+                    ${match shape {
                         ((record)) => {
                             ${for field in d.fields { self.${field.name}.points_to(s); }}
                         };
                         ((tuple $positions:tokens)) => {
-                            ${let traversals = match positions {
+                            ${match positions {
                         (()) => {
                             self.0.points_to(s);
                         };
@@ -54,23 +47,21 @@ macro_rules! GcCompat {
                             self.3.points_to(s);
                         };
                                 _ => { unimplemented!() };
-                            } { $traversals }}
+                            }}
                         };
                         ((enumeration)) => {
                             let _ = s;
                             match self {
                                 ${for variant in d.variants
-                                  let arm = match variant {
+                                  match variant {
                                       ($(#[$attr:meta])* $name:ident { $fields:tokens } $rest:tokens) => {
                                           Self::${variant.name} { ${for f in variant.fields sep(,) { ${f.name} }} } => {
                                               ${for f in variant.fields { ${f.name}.points_to(s); }}
                                           }
                                       };
                                       ($(#[$attr:meta])* $name:ident ($fields:tokens) $rest:tokens) => {
-                                          ${let members = match variant.name {
-                                              _ => { ${for f in variant.fields { () }} };
-                                          }
-                                          let arm = match members {
+                                          ${let members = { ${for f in variant.fields { () }} }
+                                          match members {
                                               () => { Self::${variant.name}() => {} };
                                 (()) => {
                                     Self::${variant.name}(a0) => {
@@ -99,15 +90,14 @@ macro_rules! GcCompat {
                                     }
                                 };
                                               _ => { Self::${variant.name}(..) => { unimplemented!() } };
-                                          } { $arm }}
+                                          }}
                                       };
                                       _ => { Self::${variant.name} => {} };
-                                  }
-                                  { $arm }}
+                                  }}
                             }
                         };
                         _ => {};
-                    } { $body }}
+                    }}
                 }
             }
         }}

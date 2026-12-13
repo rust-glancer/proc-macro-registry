@@ -1,43 +1,35 @@
 macro_rules! ForyUnion {
     derive() ($d:enum_item) => {
-        ${let payloads = match d.name {
-              _ => {
-                  ${for v in d.variants
-                    let [] = v.options(fory, (unknown))
-                    let shape = match v {
-                        ($(#[$a:meta])* $name:ident $(= $value:expr)?) => {};
-                        ($(#[$a:meta])* $name:ident ($ty:ty $(,)?)) => { single, };
-                        ($(#[$a:meta])* $name:ident { $(#[$f:meta])* $field:ident : $ty:ty $(,)? }) => { single, };
-                        _ => { other, };
-                    }
-                    { $shape }}
-              };
+        ${let payloads = {
+              ${for v in d.variants
+                let [] = v.options(fory, (unknown))
+                match v {
+                    ($(#[$a:meta])* $name:ident $(= $value:expr)?) => {};
+                    ($(#[$a:meta])* $name:ident ($ty:ty $(,)?)) => { single, };
+                    ($(#[$a:meta])* $name:ident { $(#[$f:meta])* $field:ident : $ty:ty $(,)? }) => { single, };
+                    _ => { other, };
+                }}
           }
-          when any { for item in payloads.entries((single), (other)) }
-          let defaults = match d.name {
-              _ => {
-                  ${for v in d.variants
-                    let [] = v.options(fory, (unknown))
-                    for option in v.options(fory, (default)) { default_variant, }}
-              };
+          when any payloads.entries((single), (other))
+          let [_] = select {
+              for v in d.variants
+              let [] = v.options(fory, (unknown))
+              for option in v.options(fory, (default))
+              yield v
           }
-          let [_] = defaults.entries((default_variant))
-          let unknowns = match d.name {
-              _ => { ${for v in d.variants for option in v.options(fory, (unknown)) { unknown_variant, }} };
+          let unknowns = select {
+              for v in d.variants for option in v.options(fory, (unknown))
+              yield v
           }
-          let type_id = match d.name {
-              _ => {
-                  ${when any { for item in payloads.entries((other)) } { ENUM }}
-                  ${let [] = payloads.entries((other))
-                    let [_] = unknowns.entries((unknown_variant)) { UNION }}
-              };
+          let type_id = {
+              ${when any payloads.entries((other)) { ENUM }}
+              ${let [] = payloads.entries((other))
+                let [_] = unknowns { UNION }}
           }
           let [_] = type_id.entries((ENUM), (UNION))
-          let target = match d.name {
-              _ => {
-                  ${let [selected] = d.options(fory, (target = $ty:ty)) { ${selected.ty} }}
-                  ${let [] = d.options(fory, (target = $ty:ty)) { Self }}
-              };
+          let target = {
+              ${let [selected] = d.options(fory, (target = $ty:ty)) { ${selected.ty} }}
+              ${let [] = d.options(fory, (target = $ty:ty)) { Self }}
           }
           {
               impl ${d.impl_generics} ::fory::StructSerializer for ${d.name}${d.type_generics} ${d.where_clause} {
@@ -72,8 +64,8 @@ macro_rules! ForyUnion {
                     for a in d.attrs(#[fory($args:tokens)])
                     for opt in a.args.entries((generate_default), (generate_default = true))
                 }
-                when none { for opt in d.options(fory, (target = $ty:ty)) }
-                when none { for opt in d.options(derive, (Default)) }
+                when none d.options(fory, (target = $ty:ty))
+                when none d.options(derive, (Default))
                 {
                     impl ${d.impl_generics} ::core::default::Default for ${d.name}${d.type_generics} ${d.where_clause} {
                         fn default() -> Self { unimplemented!() }

@@ -13,7 +13,7 @@ macro_rules! Error {
               };
           }
           {
-              ${when any { for marker in formatted.entries((supported)) } {
+              ${when any formatted.entries((supported)) {
                   impl ${d.impl_generics} ::core::fmt::Display for ${d.name}${d.type_generics} ${d.where_clause} {
                       fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
                           unimplemented!()
@@ -29,18 +29,16 @@ macro_rules! Error {
                   ${for f in d.all_fields
                     let [_] = f.parent.fields
                     let [] = f.options(error, (no_from))
-                    let eligible = match f.ty {
-                        _ => {
-                            ${when any { for explicit in f.options(error, (from)) } { enabled, }}
-                            ${let [] = d.options(error, (no_from)) {
-                                ${when any { for attr in f.attrs(source) } { enabled, }}
-                                ${when any { for attr in f.attrs(cause) } { enabled, }}
-                                ${when any { for entry in f.options(error, (source)) } { enabled, }}
-                                ${when any { for entry in f.options(error, (cause)) } { enabled, }}
-                            }}
-                        };
+                    let eligible = {
+                        ${when any f.options(error, (from)) { enabled, }}
+                        ${let [] = d.options(error, (no_from)) {
+                            ${when any f.attrs(source) { enabled, }}
+                            ${when any f.attrs(cause) { enabled, }}
+                            ${when any f.options(error, (source)) { enabled, }}
+                            ${when any f.options(error, (cause)) { enabled, }}
+                        }}
                     }
-                    when any { for marker in eligible.entries((enabled)) }
+                    when any eligible.entries((enabled))
                     {
                         impl ${d.impl_generics} ::core::convert::From<${f.ty}>
                             for ${d.name}${d.type_generics} ${d.where_clause} {
@@ -69,28 +67,23 @@ macro_rules! Error {
           for option in attr.args.entries((display = $message:literal)) {
               note(${option.head}, display, ::core::fmt::Display::fmt);
           }}
-        ${let variants = match d {
-              ($(#[$outer:meta])* $vis:vis enum $name:ident $rest:tokens) => {
-                  ${for variant in d.variants
-                    for attr in variant.attrs(#[error($args:tokens)])
-                    for option in attr.args.entries((display = $message:literal)) {
-                        note(${option.head}, display, ::core::fmt::Display::fmt);
-                    }}
-              };
-              _ => {};
-          }
-          { ${variants} }}
+        ${let ($(#[$outer:meta])* $vis:vis enum $name:ident $rest:tokens) = d {
+              ${for variant in d.variants
+                for attr in variant.attrs(#[error($args:tokens)])
+                for option in attr.args.entries((display = $message:literal)) {
+                    note(${option.head}, display, ::core::fmt::Display::fmt);
+                }}
+          }}
         ${for field in d.all_fields
           for attr in field.attrs(#[error($args:tokens)])
           for option in attr.args.entries((source), (cause), (from), (no_from)) {
-              ${let note = match option.head {
+              ${match option.head {
                     (source) => { note(${option.head}, source, ::std::error::Error::source); };
                     (cause) => { note(${option.head}, source, ::std::error::Error::source); };
                     (from) => { note(${option.head}, from, ::core::convert::From::from); };
                     (no_from) => { note(${option.head}, no_from); };
                     _ => {};
-                }
-                { ${note} }}
+                }}
           }}
     };
 }

@@ -1,35 +1,27 @@
 macro_rules! EnumDiscriminants {
     derive() ($e:enum_item) => {
-        ${let disc_name = match e {
-            _ => {
-                ${let [name] = e.options(strum_discriminants, (name($n:ident))) { ${name.n} }}
-                ${let [] = e.options(strum_discriminants, (name($n:ident))) { ${concat(${e.name}, Discriminants)} }}
-            };
-        }
-        for disc in disc_name.entries(($n:ident))
-        let visibility = match e {
-            _ => {
-                ${let [vis] = e.options(strum_discriminants, (vis($v:vis))) { ${vis.v} }}
-                ${let [] = e.options(strum_discriminants, (vis($v:vis))) { ${e.vis} }}
-            };
-        }
-        let trait_visibility = match e {
-            _ => {
-                ${let [] = e.options(strum_discriminants, (vis($v:vis))) { expose }}
-                ${let [_] = e.options(strum_discriminants, (vis(pub))) { expose }}
-            };
-        } {
+        ${let names = e.options(strum_discriminants, (name($n:ident)))
+          let name = {
+              ${let [custom] = names { ${custom.n} }}
+              ${when none names { ${concat(${e.name}, Discriminants)} }}
+          }
+          let ($disc:ident) = name
+          let overrides = e.options(strum_discriminants, (vis($v:vis)))
+          let visibility = {
+              ${let [custom] = overrides { ${custom.v} }}
+              ${when none overrides { ${e.vis} }}
+          } {
             #[derive(Clone, Copy, Debug, PartialEq, Eq)]
             ${when any { for v in e.variants let [_] = v.attrs(#[default]) } { #[derive(Default)] }}
             ${for attr in e.attrs(#[repr($tokens:tokens)]) { #[repr(${attr.tokens})] }}
             ${for attr in e.attrs(#[strum_discriminants($opts:tokens)])
               for opt in attr.opts.entries((name($n:ident)), (vis($v:vis)), ($meta:meta))
-              let attr = match opt.head {
+              match opt.head {
                   (name) => {};
                   (vis) => {};
                   _ => { #[${opt.meta}] };
-              } { $attr }}
-            $visibility enum ${disc.n} {
+              }}
+            $visibility enum $disc {
                 ${for v in e.variants sep(,) {
                     ${for attr in v.attrs(#[doc $tokens:tokens]) { #[doc ${attr.tokens}] }}
                     ${for attr in v.attrs(#[strum_discriminants($meta:meta)]) { #[${attr.meta}] }}
@@ -37,18 +29,19 @@ macro_rules! EnumDiscriminants {
                     ${v.name} ${v.discriminant}
                 }}
             }
-            impl ${e.impl_generics} ::core::convert::From<${e.name}${e.type_generics}> for ${disc.n} ${e.where_clause} {
+            impl ${e.impl_generics} ::core::convert::From<${e.name}${e.type_generics}> for $disc ${e.where_clause} {
                 fn from(x: ${e.name}${e.type_generics}) -> Self { unimplemented!() }
             }
-            impl ${e.impl_generics} ::core::convert::From<&${e.name}${e.type_generics}> for ${disc.n} ${e.where_clause} {
+            impl ${e.impl_generics} ::core::convert::From<&${e.name}${e.type_generics}> for $disc ${e.where_clause} {
                 fn from(x: &${e.name}${e.type_generics}) -> Self { unimplemented!() }
             }
-            ${when any { for _ in trait_visibility.entries((expose)) }
-              let [] = e.options(strum, (crate = $p:literal)) {
+            // Only an explicit, restricted visibility suppresses IntoDiscriminant.
+            ${when none e.options(strum, (crate = $p:literal))
+              when none { for custom in overrides when none { let (pub) = custom.v } } {
                 impl ${e.impl_generics} ::strum::IntoDiscriminant for ${e.name}${e.type_generics} ${e.where_clause} {
-                type Discriminant = ${disc.n};
-                fn discriminant(&self) -> Self::Discriminant { unimplemented!() }
-            }
+                    type Discriminant = $disc;
+                    fn discriminant(&self) -> Self::Discriminant { unimplemented!() }
+                }
             }}
         }}
     } reads {
@@ -59,9 +52,9 @@ macro_rules! EnumDiscriminants {
         }}
         ${for attr in e.attrs(#[strum_discriminants($opts:tokens)])
           for opt in attr.opts.entries((name($n:ident)), (vis($v:vis)))
-          let help = match opt.head {
+          match opt.head {
               (name) => { note(${opt.head}, discriminant_name); };
               _ => { note(${opt.head}, discriminant_vis); };
-          } { $help }}
+          }}
     };
 }

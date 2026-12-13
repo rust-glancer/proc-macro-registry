@@ -31,3 +31,11 @@ pub fn fixed_lengths() -> (usize, usize) {
         <Transparent as Decode>::ssz_fixed_len(),
     )
 }
+
+ssz::four_byte_option_impl!(codec, u64);
+
+#[derive(ssz_derive::Encode)]
+pub struct Legacy {
+    #[ssz(with = codec)]
+    pub number: Option<u64>,
+}

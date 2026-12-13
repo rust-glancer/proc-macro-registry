@@ -35,6 +35,39 @@ mod tests {
         hidden: bool,
     }
 
+    #[derive(DeriveBuilder)]
+    #[builder(
+        name = "Options",
+        pattern = "owned",
+        create_empty = "empty",
+        build_fn(name = "finish")
+    )]
+    struct Payload<T> {
+        value: T,
+    }
+
+    #[derive(DeriveBuilder)]
+    #[builder(setter(prefix = "with"))]
+    pub struct Packet<'a, T = u16>
+    where
+        T: Copy,
+    {
+        label: &'a str,
+        #[builder(setter(prefix = "set", each = "push"))]
+        items: Vec<T>,
+        #[builder(setter(name = "tag", each(name = "add", into)))]
+        labels: Vec<String>,
+    }
+
+    #[derive(DeriveBuilder)]
+    #[builder(setter(strip_option))]
+    struct Config {
+        #[builder(setter(strip_option = false))]
+        count: Option<u8>,
+        #[builder(field(ty = "String", build = self.value.len()))]
+        value: usize,
+    }
+
     fn validate(_request: &RequestBuilder) -> Result<(), String> {
         Ok(())
     }
@@ -87,5 +120,33 @@ mod tests {
         let mut builder = ManualBuilder::new();
         builder.enabled(true);
         assert!(builder.finish().enabled);
+    }
+
+    #[test]
+    fn generics_and_custom_names() {
+        struct Unique(u8);
+        let payload: Result<Payload<Unique>, OptionsError> =
+            Options::empty().value(Unique(3)).finish();
+        assert_eq!(payload.unwrap().value.0, 3);
+
+        let packet: Packet = PacketBuilder::default()
+            .with_label("tagged")
+            .set_items(vec![1_u16])
+            .push(2_u16)
+            .tag(vec![String::from("first")])
+            .add("second")
+            .build()
+            .unwrap();
+        assert_eq!(packet.label, "tagged");
+        assert_eq!(packet.items, [1, 2]);
+        assert_eq!(packet.labels, ["first", "second"]);
+
+        let config = ConfigBuilder::default()
+            .count(Some(7))
+            .value(String::from("abc"))
+            .build()
+            .unwrap();
+        assert_eq!(config.count, Some(7));
+        assert_eq!(config.value, 3);
     }
 }

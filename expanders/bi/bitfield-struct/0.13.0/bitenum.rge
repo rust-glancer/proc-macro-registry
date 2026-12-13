@@ -1,59 +1,46 @@
 macro_rules! bitenum {
     attr($args:tokens) ($d:enum_item) => {
-        ${let expanded = match d.name {
-              _ => {
-                  ${let generics = match d.type_generics { () => { concrete }; _ => {}; }
-                    let [_] = generics.entries((concrete))
-                    let [repr] = d.attrs(#[repr($ty:ident)])
-                    let [_] = repr.ty.entries((u8), (u16), (u32), (u64), (u128), (usize), (i8), (i16), (i32), (i64), (i128), (isize))
-                    let fallbacks = match d.name {
-                        _ => {
-                            ${for v in d.variants
-                              when any { for marker in v.attrs(fallback) } { marked, }}
-                        };
+        ${let expanded = {
+              ${let () = d.type_generics
+                let [repr] = d.attrs(#[repr($ty:ident)])
+                let [_] = repr.ty.entries((u8), (u16), (u32), (u64), (u128), (usize), (i8), (i16), (i32), (i64), (i128), (isize))
+                let [_] = select {
+                    for v in d.variants
+                    when any v.attrs(fallback)
+                    yield v
+                }
+                when none {
+                    for v in d.variants
+                    when none { let ($(#[$attr:meta])* $name:ident $(= $disc:expr)?) = v }
+                }
+                let from = match args.entry(flag, (from = $flag:expr)) {
+                    (false) => {};
+                    () => { ${d.vis} const fn from_bits(bits: ${repr.ty}) -> Self { unimplemented!() } };
+                    (true) => { ${d.vis} const fn from_bits(bits: ${repr.ty}) -> Self { unimplemented!() } };
+                    _ => {};
+                }
+                let into = match args.entry(flag, (into = $flag:expr)) {
+                    (false) => {};
+                    () => { ${d.vis} const fn into_bits(self) -> ${repr.ty} { unimplemented!() } };
+                    (true) => { ${d.vis} const fn into_bits(self) -> ${repr.ty} { unimplemented!() } };
+                    _ => {};
+                }
+                let all = match args.entry(flag, (all = $flag:expr)) {
+                    (true) => { ${d.vis} const fn all() -> [Self; [${for v in d.variants { stringify!(${v.name}), }}].len()] { unimplemented!() } };
+                    _ => {};
+                } {
+                    ${d.outer_attrs} ${d.vis} enum ${d.name} {
+                        ${for v in d.variants {
+                            ${for attr in v.attrs(#[$head:ident $rest:tokens])
+                              when none { let (fallback) = attr.head } { #[${attr.head} ${attr.rest}] }}
+                            ${v.name} ${v.discriminant},
+                        }}
                     }
-                    let [_] = fallbacks.entries((marked))
-                    when none {
-                        for v in d.variants
-                        let unsupported = match v {
-                            ($(#[$attr:meta])* $name:ident $(= $disc:expr)?) => {};
-                            _ => { data_variant };
-                        }
-                        let [_] = unsupported.entries((data_variant))
-                    }
-                    let from = match args.entry(flag, (from = $flag:expr)) {
-                        (false) => {};
-                        () => { ${d.vis} const fn from_bits(bits: ${repr.ty}) -> Self { unimplemented!() } };
-                        (true) => { ${d.vis} const fn from_bits(bits: ${repr.ty}) -> Self { unimplemented!() } };
-                        _ => {};
-                    }
-                    let into = match args.entry(flag, (into = $flag:expr)) {
-                        (false) => {};
-                        () => { ${d.vis} const fn into_bits(self) -> ${repr.ty} { unimplemented!() } };
-                        (true) => { ${d.vis} const fn into_bits(self) -> ${repr.ty} { unimplemented!() } };
-                        _ => {};
-                    }
-                    let all = match args.entry(flag, (all = $flag:expr)) {
-                        (true) => { ${d.vis} const fn all() -> [Self; [${for v in d.variants { stringify!(${v.name}), }}].len()] { unimplemented!() } };
-                        _ => {};
-                    } {
-                        ${d.outer_attrs} ${d.vis} enum ${d.name} {
-                            ${for v in d.variants {
-                                ${for attr in v.attrs(#[$head:ident $rest:tokens])
-                                  let kept = match attr.head {
-                                      (fallback) => {};
-                                      _ => { #[${attr.head} ${attr.rest}] };
-                                  } { $kept }}
-                                ${v.name} ${v.discriminant},
-                            }}
-                        }
 
-                        impl ${d.name} { $from $into $all }
-                    }}
-              };
+                    impl ${d.name} { $from $into $all }
+                }}
           }
-          let output = match expanded { () => { $d }; _ => { $expanded }; }
-          { $output }}
+          match expanded { () => { $d }; _ => { $expanded }; }}
     } reads {
         ${for option in args.entries(($key:ident = $value:expr))
           for key in option.key.entries((from), (into), (all)) { note(${key.head}, enable); }}

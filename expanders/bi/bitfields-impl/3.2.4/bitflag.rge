@@ -1,66 +1,53 @@
 macro_rules! bitflag {
     attr($args:tokens) ($d:enum_item) => {
-        ${let expansion = match d.name {
-              _ => {
-                  ${let explicit = match args {
-                        ($raw:ident $(, $($tail:tt)*)?) => { $raw };
-                        _ => {};
+        ${let expansion = {
+              ${let explicit = match args {
+                    ($raw:ident $(, $($tail:tt)*)?) => { $raw };
+                    _ => {};
+                }
+                let declared = { ${for opt in d.options(repr, ($repr:ident))
+                for supported in opt.repr.entries((u8), (u16), (u32), (u64), (u128))
+                { ${supported.head}, }} }
+                let raw = match declared { ($repr:ident,) => { $repr }; () => { $explicit }; _ => {}; }
+                let [_] = raw.entries((u8), (u16), (u32), (u64), (u128))
+                let () = d.type_generics
+                when none { for v in d.variants for f in v.fields }
+                let fallbacks = {
+                    ${for v in d.variants for marker in v.attrs(base) { base, }}
+                    ${for v in d.variants for marker in v.attrs(default) { default, }}
+                }
+                when any fallbacks.entries((base), (default))
+                when none { let (base, base, $($rest:tt)*) = fallbacks }
+                when none {
+                    for v in d.variants
+                    when none { let (= $value:expr) = v.discriminant }
+                }
+                {
+                    ${let [] = declared.entries(($base:ident)) { #[repr($raw)] }}
+                    ${let [] = args.entries((copy = false)) { #[derive(core::marker::Copy, core::clone::Clone)] }}
+                    ${d.outer_attrs}
+                    ${d.vis} enum ${d.name} {
+                        ${for v in d.variants {
+                            ${for attr in v.attrs(#[$body:tokens])
+                              let [] = attr.body.entries((base), (default)) { #[${attr.body}] }}
+                            ${v.name}${v.discriminant},
+                        }}
                     }
-                    let declared = match d.name {
-                        _ => { ${for opt in d.options(repr, ($repr:ident))
-                          for supported in opt.repr.entries((u8), (u16), (u32), (u64), (u128))
-                          { ${supported.head}, }} };
+                    impl ${d.name} {
+                        ${d.vis} const fn from_bits(bits: $raw) -> Self { unimplemented!() }
+                        ${d.vis} const fn into_bits(self) -> $raw { unimplemented!() }
                     }
-                    let raw = match declared { ($repr:ident,) => { $repr }; () => { $explicit }; _ => {}; }
-                    let [_] = raw.entries((u8), (u16), (u32), (u64), (u128))
-                    let concrete = match d.type_generics { () => { yes }; _ => {}; }
-                    let [_] = concrete.entries((yes))
-                    when none { for v in d.variants for f in v.fields }
-                    let fallbacks = match d.name {
-                        _ => {
-                            ${for v in d.variants for marker in v.attrs(base) { base, }}
-                            ${for v in d.variants for marker in v.attrs(default) { default, }}
-                        };
-                    }
-                    when any { for marker in fallbacks.entries((base), (default)) }
-                    let many_bases = match fallbacks {
-                        (base, base, $($rest:tt)*) => { invalid };
-                        _ => {};
-                    }
-                    let [] = many_bases.entries((invalid))
-                    when none {
-                        for v in d.variants
-                        let assigned = match v.discriminant { (= $value:expr) => { yes }; _ => {}; }
-                        let [] = assigned.entries((yes))
-                    }
-                    {
-                        ${let [] = declared.entries(($base:ident)) { #[repr($raw)] }}
-                        ${let [] = args.entries((copy = false)) { #[derive(core::marker::Copy, core::clone::Clone)] }}
-                        ${d.outer_attrs}
-                        ${d.vis} enum ${d.name} {
-                            ${for v in d.variants {
-                                ${for attr in v.attrs(#[$body:tokens])
-                                  let [] = attr.body.entries((base), (default)) { #[${attr.body}] }}
-                                ${v.name}${v.discriminant},
-                            }}
-                        }
-                        impl ${d.name} {
-                            ${d.vis} const fn from_bits(bits: $raw) -> Self { unimplemented!() }
-                            ${d.vis} const fn into_bits(self) -> $raw { unimplemented!() }
-                        }
-                    }}
-              };
+                }}
           }
-          let rendered = match expansion { () => { $d }; _ => { $expansion }; }
-          { $rendered }}
+          match expansion { () => { $d }; _ => { $expansion }; }}
     } reads {
         ${for option in args.entries((copy = $value:literal)) { note(${option.head}, copy); }}
         ${for v in d.variants
           for attr in v.attrs(#[$key:ident])
-          let help = match attr.key {
+          match attr.key {
               (base) => { note(${attr.key}, base); };
               (default) => { note(${attr.key}, flag_default); };
               _ => {};
-          } { $help }}
+          }}
     };
 }

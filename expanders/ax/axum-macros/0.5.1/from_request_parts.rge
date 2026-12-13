@@ -24,10 +24,8 @@ macro_rules! FromRequestParts {
               for f in d.fields
               for helper in f.attrs(from_request)
           }
-          let via = match d.name {
-              _ => {
-                  ${for opt in d.options(from_request, (via($extractor:path))) { (${opt.extractor}) }}
-              };
+          let via = {
+              ${for opt in d.options(from_request, (via($extractor:path))) { (${opt.extractor}) }}
           }
           // State delegates infer a state and, for FromRequest, use a marker
           // parameter. Keep this rule on the ordinary delegation path.
@@ -72,7 +70,7 @@ macro_rules! FromRequestParts {
           let default_rejection = match via {
               () => {
                   ${let [] = d.fields { ::core::convert::Infallible }}
-                  ${when any { for f in d.fields } { ::axum::response::Response }}
+                  ${when any d.fields { ::axum::response::Response }}
               };
               _ => { ::axum::response::Response };
           }
@@ -84,36 +82,32 @@ macro_rules! FromRequestParts {
               _ => {};
           }
           for defined_rejection in rejection.entries(($r:ty))
-          let impl_tokens = match header {
-              (($generics:tokens) ($state:ty) ($bounds:tokens)) => {
-                  ${let delegation_bounds = match via {
-                        (($path:path)) => {
-                            $path<Self>: ::axum::extract::FromRequestParts<$state>,
-                            ${let [error] = d.options(from_request, (rejection($ty:path))) {
-                                ${error.ty}: ::core::convert::From<
-                                    <$path<Self> as ::axum::extract::FromRequestParts<$state>>::Rejection
-                                >,
-                            }}
-                        };
-                        _ => {};
-                    }
-                    let bounds = match d.name { _ => { $delegation_bounds $bounds }; }
-                    let where_clause = match bounds {
-                        () => {};
-                        ($($items:tt)+) => { where $($items)+ };
-                        _ => {};
-                    }
-                    {
-                      impl $generics ::axum::extract::FromRequestParts<$state> for ${owner.name} $where_clause {
-                          type Rejection = ${defined_rejection.r};
-                          async fn from_request_parts(_: &mut ::axum::http::request::Parts, _: &$state)
-                              -> ::core::result::Result<Self, Self::Rejection> { unimplemented!() }
-                      }
-                    }}
-              };
-              _ => {};
-          }
-          { $impl_tokens }}
+          let (($generics:tokens) ($state:ty) ($bounds:tokens)) = header {
+              ${let delegation_bounds = match via {
+                    (($path:path)) => {
+                        $path<Self>: ::axum::extract::FromRequestParts<$state>,
+                        ${let [error] = d.options(from_request, (rejection($ty:path))) {
+                            ${error.ty}: ::core::convert::From<
+                                <$path<Self> as ::axum::extract::FromRequestParts<$state>>::Rejection
+                            >,
+                        }}
+                    };
+                    _ => {};
+                }
+                let bounds = { $delegation_bounds $bounds }
+                let where_clause = match bounds {
+                    () => {};
+                    ($($items:tt)+) => { where $($items)+ };
+                    _ => {};
+                }
+                {
+                  impl $generics ::axum::extract::FromRequestParts<$state> for ${owner.name} $where_clause {
+                      type Rejection = ${defined_rejection.r};
+                      async fn from_request_parts(_: &mut ::axum::http::request::Parts, _: &$state)
+                          -> ::core::result::Result<Self, Self::Rejection> { unimplemented!() }
+                  }
+                }}
+          }}
     } reads {
         ${for helper in d.attrs(#[from_request($opts:tokens)])
           for opt in helper.opts.entries((state($t:ty)), (rejection($t:path)), (via($t:path)))

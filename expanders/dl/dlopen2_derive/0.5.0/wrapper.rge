@@ -2,8 +2,7 @@ macro_rules! WrapperApi {
     derive() ($api:named_struct) => {
         ${when none {
             for field in api.fields
-            let visible = match field.vis { () => {}; _ => { public }; }
-            let [_] = visible.entries((public))
+            when none { let () = field.vis }
         } {
             impl ${api.impl_generics} WrapperApi for ${api.name}${api.type_generics} ${api.where_clause} {
                 unsafe fn load(lib: &::dlopen2::raw::Library) -> ::std::result::Result<Self, ::dlopen2::Error> {
@@ -21,15 +20,13 @@ macro_rules! WrapperApi {
                       (Option<$ty:ty>) => { $ty };
                       _ => { ${field.ty} };
                   }
-                  let attrs = match field.name {
-                      _ => {
-                          ${for attr in field.attrs(#[$key:ident $args:tokens])
-                            let kept = match attr.key {
-                                (dlopen2_allow_null) => {};
-                                (dlopen2_name) => {};
-                                _ => { #[${attr.key} ${attr.args}] };
-                            } { $kept }}
-                      };
+                  let attrs = {
+                      ${for attr in field.attrs(#[$key:ident $args:tokens])
+                        match attr.key {
+                            (dlopen2_allow_null) => {};
+                            (dlopen2_name) => {};
+                            _ => { #[${attr.key} ${attr.args}] };
+                        }}
                   }
                   let safety = match inner {
                       (unsafe $rest:tokens) => { unsafe };
@@ -44,7 +41,7 @@ macro_rules! WrapperApi {
                       (extern $rest:tokens) => { $rest };
                       _ => { $safe_type };
                   }
-                  let wrapper = match signature {
+                  match signature {
                       (fn($args:tokens) $(-> $out:ty)?) => {
                           ${let out = { $($out)? }
                             let ret = match out {
@@ -55,21 +52,15 @@ macro_rules! WrapperApi {
                               (yes) => { ::core::option::Option<$ret> };
                               _ => { $ret };
                           }
-                          let expansion = match args {
-                              ($($param:ident: $ty:ty),* $(,)?) => {
-                                  $attrs pub $safety fn ${field.name}(&self, $args) -> $result { unimplemented!() }
-                                  ${let has = match optional {
-                                      (yes) => {
-                                          $attrs pub fn ${concat(has_, ${field.name})}(&self) -> bool { unimplemented!() }
-                                      };
-                                      _ => {};
-                                  } { $has }}
-                              };
-                              _ => {};
-                          } { $expansion }}
+                          let ($($param:ident: $ty:ty),* $(,)?) = args {
+                              $attrs pub $safety fn ${field.name}(&self, $args) -> $result { unimplemented!() }
+                              ${let (yes) = optional {
+                                  $attrs pub fn ${concat(has_, ${field.name})}(&self) -> bool { unimplemented!() }
+                              }}
+                          }}
                       };
                       (& $($lifetime:lifetime)? mut $ty:ty) => {
-                          ${let methods = match optional {
+                          ${match optional {
                               (yes) => {
                                   $attrs pub fn ${field.name}(&mut self) -> ::core::option::Option<&mut $ty> { unimplemented!() }
                               };
@@ -77,7 +68,7 @@ macro_rules! WrapperApi {
                                   $attrs pub fn ${field.name}(&self) -> &$ty { unimplemented!() }
                                   $attrs pub fn ${concat(${field.name}, _mut)}(&mut self) -> &mut $ty { unimplemented!() }
                               };
-                          } { $methods }}
+                          }}
                       };
                       (& $($lifetime:lifetime)? $ty:ty) => {
                           ${let ret = match optional {
@@ -88,21 +79,15 @@ macro_rules! WrapperApi {
                           }}
                       };
                       _ => {};
-                  } { $wrapper }}
+                  }}
             }
         }}
     } reads {
         ${for field in api.fields
           for attr in field.attrs(#[$key:ident = $symbol:literal])
-          let read = match attr.key {
-              (dlopen2_name) => { note(${attr.key}, symbol_name); };
-              _ => {};
-          } { $read }}
+          let (dlopen2_name) = attr.key { note(${attr.key}, symbol_name); }}
         ${for field in api.fields
           for attr in field.attrs(#[$key:ident])
-          let read = match attr.key {
-              (dlopen2_allow_null) => { note(${attr.key}, allow_null); };
-              _ => {};
-          } { $read }}
+          let (dlopen2_allow_null) = attr.key { note(${attr.key}, allow_null); }}
     };
 }

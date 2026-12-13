@@ -1,35 +1,32 @@
 macro_rules! ClapSerde {
     derive() ($d:struct_or_enum) => {
-        ${let non_generic = match d.type_generics { () => { yes }; _ => {}; }
-          let [_] = non_generic.entries((yes))
+        ${let () = d.type_generics
           let shape = match d {
               ($(#[$attr:meta])* $vis:vis struct $name:ident { $fields:tokens }) => { named };
               ($(#[$attr:meta])* $vis:vis struct $name:ident ;) => { unit };
               _ => {};
           }
           let [_] = shape.entries((named), (unit))
-          let optional = match d.name { _ => { ${concat(ClapSerdeOptional, ${d.name})} }; }
+          let optional = { ${concat(ClapSerdeOptional, ${d.name})} }
           let fields = match shape {
               (unit) => { ; };
               _ => {
                   {
                       ${for field in d.fields
-                        let ty = match field {
-                            _ => {
-                                ${when any { for nested in field.attrs(clap_serde) } {
-                                    <${field.ty} as ::clap_serde_derive::ClapSerde>::Opt
-                                }}
-                                ${when none { for nested in field.attrs(clap_serde) } {
-                                    ::core::option::Option<${field.ty}>
-                                }}
-                            };
+                        let ty = {
+                            ${when any field.attrs(clap_serde) {
+                                <${field.ty} as ::clap_serde_derive::ClapSerde>::Opt
+                            }}
+                            ${when none field.attrs(clap_serde) {
+                                ::core::option::Option<${field.ty}>
+                            }}
                         } {
                             ${for attr in field.attrs(#[$name:ident $args:tokens])
-                              let kept = match attr.name {
+                              match attr.name {
                                   (default) => {};
                                   (clap_serde) => { #[serde(default)] };
                                   _ => { #[${attr.name} ${attr.args}] };
-                              } { $kept }}
+                              }}
                             ${field.vis} ${field.name}: $ty,
                         }}
                   }
@@ -47,13 +44,13 @@ macro_rules! ClapSerde {
                   fn update(&mut self, mut other: impl ::core::borrow::BorrowMut<Self::Opt>) {
                       let other = other.borrow_mut();
                       ${for field in d.fields
-                        when none { for nested in field.attrs(clap_serde) } {
+                        when none field.attrs(clap_serde) {
                             if let ::core::option::Option::Some(value) = other.${field.name}.take() {
                                 self.${field.name} = value;
                             }
                         }}
                       ${for field in d.fields
-                        when any { for nested in field.attrs(clap_serde) } {
+                        when any field.attrs(clap_serde) {
                             self.${field.name}.update(&mut other.${field.name});
                         }}
                   }
@@ -63,13 +60,11 @@ macro_rules! ClapSerde {
                   fn default() -> Self {
                       Self {
                           ${for field in d.fields
-                            let value = match field {
-                                _ => {
-                                    ${let [default] = field.attrs(#[default($value:expr)]) { ${default.value} }}
-                                    ${let [] = field.attrs(#[default($value:expr)]) {
-                                        <${field.ty} as ::core::default::Default>::default()
-                                    }}
-                                };
+                            let value = {
+                                ${let [default] = field.attrs(#[default($value:expr)]) { ${default.value} }}
+                                ${let [] = field.attrs(#[default($value:expr)]) {
+                                    <${field.ty} as ::core::default::Default>::default()
+                                }}
                             } { ${field.name}: $value, }}
                       }
                   }
@@ -94,10 +89,10 @@ macro_rules! ClapSerde {
           }}
         ${for field in d.all_fields
           for attr in field.attrs(#[$key:ident $args:tokens])
-          let read = match attr.key {
+          match attr.key {
               (clap_serde) => { note(${attr.key}, nested); };
               (default) => { note(${attr.key}, default); };
               _ => {};
-          } { $read }}
+          }}
     };
 }

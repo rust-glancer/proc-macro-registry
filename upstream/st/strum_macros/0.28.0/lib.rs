@@ -1,9 +1,9 @@
 #![allow(dead_code, deprecated)]
 
 use strum::{
-    AsRefStr, AsStaticStr, Display, EnumCount, EnumDiscriminants, EnumIter, EnumMessage,
-    EnumProperty, EnumString, EnumTable, EnumVariantNames, FromRepr, IntoStaticStr, ToString,
-    VariantArray, VariantNames,
+    AsRefStr, AsStaticStr, Display, EnumCount, EnumDiscriminants, EnumIs, EnumIter, EnumMessage,
+    EnumProperty, EnumString, EnumTable, EnumTryAs, EnumVariantNames, FromRepr, IntoStaticStr,
+    ToString, VariantArray, VariantNames,
 };
 
 #[derive(AsRefStr, Display, EnumMessage, EnumProperty, EnumVariantNames, IntoStaticStr)]
@@ -23,7 +23,7 @@ enum Season {
 enum Slot {
     First,
     #[strum(disabled)]
-    Reserved(u8),
+    Reserved,
     Last,
 }
 
@@ -64,6 +64,14 @@ fn bad_input(_: &str) -> BadInput {
 }
 
 #[derive(EnumString)]
+#[strum(parse_err_ty = BadInput)]
+enum Choice {
+    A,
+    #[strum(default)]
+    Other(String),
+}
+
+#[derive(EnumString)]
 #[strum(parse_err_ty = BadInput, parse_err_fn = bad_input)]
 enum Valid {
     Yes,
@@ -91,6 +99,7 @@ fn generated(shade: &Shade, season: &Season, slot: Slot, payload: &Payload<u8>) 
     let _: SlotTable<String> = table.transform(|_, value| value.to_string());
     let _: Result<Shape, strum::ParseError> = Shape::try_from("Circle");
     let _: Setting = "other".into();
+    let _: Result<Choice, BadInput> = Choice::try_from("other");
     let _: Result<Valid, BadInput> = "yes".parse();
 }
 
@@ -108,4 +117,31 @@ fn typed_slot() {
 
     let _: TypedSlotIter<u8> = TypedSlot::iter();
     let _: Option<TypedSlot<u8>> = TypedSlot::from_repr(1);
+}
+
+#[derive(EnumIs, EnumTryAs)]
+enum Reply<T>
+where
+    T: Clone,
+{
+    Done,
+    #[strum(serialize = "payload")]
+    HTTPResponse(T),
+    StatusCode(u16, String),
+    BadInput {
+        reason: String,
+    },
+    #[strum(disabled)]
+    Hidden(T),
+}
+
+const IS_DONE: bool = Reply::<u8>::Done.is_done();
+
+fn reply(mut value: Reply<u8>) {
+    let _: bool = value.is_http_response();
+    let _: bool = value.is_bad_input();
+    let _: Option<(&u16, &String)> = value.try_as_status_code_ref();
+    let _: Option<(&mut u16, &mut String)> = value.try_as_status_code_mut();
+    let response = value.try_as_http_response();
+    let _: Option<u8> = response;
 }

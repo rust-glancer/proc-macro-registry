@@ -1,16 +1,14 @@
 macro_rules! Getters {
     derive() ($s:named_struct) => {
-        ${let defaults = match s {
-              _ => {
-                  ${for a in s.attrs(#[getters($args:tokens)])
-                    for option in a.args.entries((vis = $visibility:vis), (trait_impl = $path:path), (copy))
-                    let value = match option.head {
-                        (vis) => { access(${option.visibility}), };
-                        (trait_impl) => { on_trait(${option.path}), };
-                        (copy) => { copy, };
-                        _ => {};
-                    } { $value }}
-              };
+        ${let defaults = {
+              ${for a in s.attrs(#[getters($args:tokens)])
+                for option in a.args.entries((vis = $visibility:vis), (trait_impl = $path:path), (copy))
+                match option.head {
+                    (vis) => { access(${option.visibility}), };
+                    (trait_impl) => { on_trait(${option.path}), };
+                    (copy) => { copy, };
+                    _ => {};
+                }}
           } {
             #[automatically_derived]
             impl ${s.impl_generics}
@@ -18,25 +16,21 @@ macro_rules! Getters {
                 ${s.name}${s.type_generics} ${s.where_clause}
             {
                 ${for f in s.fields
-                  let local = match f {
-                      _ => {
-                          ${for a in f.attrs(#[getters($args:tokens)])
-                            for option in a.args.entries((vis = $visibility:vis), (copy), (skip))
-                            let value = match option.head {
-                                (vis) => { access(${option.visibility}), };
-                                (copy) => { copy, };
-                                (skip) => { skip, };
-                                _ => {};
-                            } { $value }}
-                      };
+                  let local = {
+                      ${for a in f.attrs(#[getters($args:tokens)])
+                        for option in a.args.entries((vis = $visibility:vis), (copy), (skip))
+                        match option.head {
+                            (vis) => { access(${option.visibility}), };
+                            (copy) => { copy, };
+                            (skip) => { skip, };
+                            _ => {};
+                        }}
                   }
                   let [] = local.entries((skip))
-                  let copy = match f {
-                      _ => {
-                          ${when any { for _ in local.entries((copy)) } { copy }}
-                          ${let [] = local.entries((copy))
-                            when any { for _ in defaults.entries((copy)) } { copy }}
-                      };
+                  let copy = {
+                      ${when any local.entries((copy)) { copy }}
+                      ${let [] = local.entries((copy))
+                        when any defaults.entries((copy)) { copy }}
                   }
                   let accessor = match f.ty.last_segment {
                       (i8) => { getter((${f.ty}), (self.${f.name}), ordinary) };
@@ -68,7 +62,7 @@ macro_rules! Getters {
                       (Rc<$ty:ty>) => { getter((::std::rc::Rc<$ty>), (::std::rc::Rc::clone(&self.${f.name})), smart_pointer) };
                       (Arc<$ty:ty>) => { getter((::std::sync::Arc<$ty>), (::std::sync::Arc::clone(&self.${f.name})), smart_pointer) };
                       _ => {
-                          ${let code = match f.ty {
+                          ${match f.ty {
                               (& $rest:tokens) => { getter((${f.ty}), (self.${f.name}), ordinary) };
                               (* $rest:tokens) => { getter((${f.ty}), (self.${f.name}), ordinary) };
                               ($path:path) => {
@@ -80,7 +74,7 @@ macro_rules! Getters {
                                   }}
                               };
                               _ => { getter((&${f.ty}), (&self.${f.name}), ordinary) };
-                          } { $code }}
+                          }}
                       };
                   }
                   let [g] = accessor.entries((getter(($ty:ty), ($expr:expr), $kind:ident))) {
@@ -103,7 +97,6 @@ macro_rules! Getters {
     } reads {
         ${for a in s.attrs(#[getters($args:tokens)])
           for t in a.args.entries((vis = $visibility:vis), (trait_impl = $path:path), (copy))
-          let wanted = match t.head { (trait_impl) => { yes }; _ => {}; }
-          let [_] = wanted.entries((yes)) { ty(${t.path}); }}
+          let (trait_impl) = t.head { ty(${t.path}); }}
     };
 }

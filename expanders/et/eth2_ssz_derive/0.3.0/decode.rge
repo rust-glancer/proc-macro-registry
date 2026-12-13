@@ -1,20 +1,13 @@
 macro_rules! Decode {
     derive() ($d:enum_item) => {
         ${
-          let behaviour = match d.name {
-              _ => {
-                  ${for opt in d.options(ssz, (enum_behaviour = $mode:literal)) { ${opt.mode} }}
-              };
+          let behaviour = {
+              ${for opt in d.options(ssz, (enum_behaviour = $mode:literal)) { ${opt.mode} }}
           }
-          let kind = match behaviour { ("union") => { union }; _ => {}; }
-          let [_] = kind.entries((union))
+          let ("union") = behaviour
           when none {
               for v in d.variants
-              let tuple_payload = match v {
-                  ($(#[$attr:meta])* $name:ident ($ty:ty $(,)?) $(= $discriminant:expr)?) => { valid };
-                  _ => {};
-              }
-              let [] = tuple_payload.entries((valid))
+              when none { let ($(#[$attr:meta])* $name:ident ($ty:ty $(,)?) $(= $discriminant:expr)?) = v }
           }
           {
               impl ${d.impl_generics} ssz::Decode for ${d.name}${d.type_generics} ${d.where_clause} {
@@ -37,28 +30,22 @@ macro_rules! Decode {
           let [] = d.options(ssz, (enum_behaviour = $mode:literal))
           when none {
               for f in d.fields
-              let named = match f {
-                  ($(#[$attr:meta])* $vis:vis $name:ident : $ty:ty) => { allowed };
-                  _ => {};
-              }
-              let [] = named.entries((allowed))
+              when none { let ($(#[$attr:meta])* $vis:vis $name:ident : $ty:ty) = f }
           }
-          let with = match d.name {
-              _ => { ${for f in d.fields let [] = f.options(ssz, (skip_deserializing)) let [] = f.options(ssz, (skip_deserializing = true)) for opt in f.options(ssz, (with = $codec:literal)) { custom }} };
-          }
+          let with = { ${for f in d.fields let [] = f.options(ssz, (skip_deserializing)) let [] = f.options(ssz, (skip_deserializing = true)) for opt in f.options(ssz, (with = $codec:literal)) { custom }} }
           {
               impl ${d.impl_generics} ssz::Decode for ${d.name}${d.type_generics} ${d.where_clause} {
                   fn is_ssz_fixed_len() -> bool {
-                      ${when any { for choice in with.entries((custom)) } { unimplemented!() }}
-                      ${when none { for choice in with.entries((custom)) } {
+                      ${when any with.entries((custom)) { unimplemented!() }}
+                      ${when none with.entries((custom)) {
                           ${for f in d.fields let [] = f.options(ssz, (skip_deserializing)) let [] = f.options(ssz, (skip_deserializing = true)) { <${f.ty} as ssz::Decode>::is_ssz_fixed_len() && }}
                           true
                       }}
                   }
 
                   fn ssz_fixed_len() -> usize {
-                      ${when any { for choice in with.entries((custom)) } { unimplemented!() }}
-                      ${when none { for choice in with.entries((custom)) } {
+                      ${when any with.entries((custom)) { unimplemented!() }}
+                      ${when none with.entries((custom)) {
                           if <Self as ssz::Decode>::is_ssz_fixed_len() {
                               let mut size: usize = 0;
                               ${for f in d.fields let [] = f.options(ssz, (skip_deserializing)) let [] = f.options(ssz, (skip_deserializing = true)) {
@@ -73,8 +60,8 @@ macro_rules! Decode {
                   }
 
                   fn from_ssz_bytes(bytes: &[u8]) -> Result<Self, ssz::DecodeError> {
-                      ${when any { for choice in with.entries((custom)) } { unimplemented!() }}
-                      ${when none { for choice in with.entries((custom)) } {
+                      ${when any with.entries((custom)) { unimplemented!() }}
+                      ${when none with.entries((custom)) {
                           if <Self as ssz::Decode>::is_ssz_fixed_len() {
                               let expected = <Self as ssz::Decode>::ssz_fixed_len();
                               if bytes.len() != expected {
@@ -87,12 +74,8 @@ macro_rules! Decode {
                               let mut offset = 0usize;
                               Ok(Self {
                                   ${for field in d.fields {
-                                      ${when any {
-                                          for opt in field.options(ssz, (skip_deserializing))
-                                      } { ${field.name}: ::core::default::Default::default(), }}
-                                      ${when any {
-                                          for opt in field.options(ssz, (skip_deserializing = true))
-                                      } { ${field.name}: ::core::default::Default::default(), }}
+                                      ${when any field.options(ssz, (skip_deserializing)) { ${field.name}: ::core::default::Default::default(), }}
+                                      ${when any field.options(ssz, (skip_deserializing = true)) { ${field.name}: ::core::default::Default::default(), }}
                                       ${let [] = field.options(ssz, (skip_deserializing))
                                         let [] = field.options(ssz, (skip_deserializing = true)) {
                                             ${field.name}: {
@@ -116,11 +99,9 @@ macro_rules! Decode {
                               let mut decoder = builder.build()?;
                               Ok(Self {
                                   ${for field in d.fields
-                                    let omitted = match field.name {
-                                        _ => {
-                                            ${for opt in field.options(ssz, (skip_deserializing)) { yes, }}
-                                            ${for opt in field.options(ssz, (skip_deserializing = true)) { yes, }}
-                                        };
+                                    let omitted = {
+                                        ${for opt in field.options(ssz, (skip_deserializing)) { yes, }}
+                                        ${for opt in field.options(ssz, (skip_deserializing = true)) { yes, }}
                                     }
                                     let value = match omitted {
                                         () => { decoder.decode_next()? };

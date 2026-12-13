@@ -1,21 +1,18 @@
 macro_rules! Mutate {
     derive() ($item:named_struct) => {
-        ${let plain = match item.impl_generics { () => { yes }; _ => {}; }
-        for marker in plain.entries((yes)) {
+        ${let () = item.impl_generics {
             ${when none {
                 for field in item.fields
                 let [] = field.attrs(#[mutatis(ignore)])
                 let [] = field.attrs(#[mutatis(default_mutate)])
             }
-            let name = match item.name {
-                _ => {
-                    ${let [] = item.options(mutatis, (mutator_name = $alias:ident)) {
-                        ${concat(${item.name}, Mutator)}
-                    }}
-                    ${let [option] = item.options(mutatis, (mutator_name = $alias:ident)) {
-                        ${option.alias}
-                    }}
-                };
+            let name = {
+                ${let [] = item.options(mutatis, (mutator_name = $alias:ident)) {
+                    ${concat(${item.name}, Mutator)}
+                }}
+                ${let [option] = item.options(mutatis, (mutator_name = $alias:ident)) {
+                    ${option.alias}
+                }}
             } {
                 ${item.vis} struct $name {
                     ${for field in item.fields let [option] = field.attrs(#[mutatis(default_mutate)]) {
@@ -76,56 +73,53 @@ macro_rules! Mutate {
                 }}
             }}
 
-            ${when none { for option in item.attrs(mutatis) }
-            let output = match item {
-                ($(#[$attrs:meta])* $vis:vis struct $name:ident { $field_vis:vis $field:ident: $ty:ty $(,)? }) => {
-                    $vis struct ${concat($name, Mutator)}
-                        <MutatorT0 = <$ty as ::mutatis::DefaultMutate>::DefaultMutate>
-                    {
-                        $field: MutatorT0,
-                        _private: (),
+            ${when none item.attrs(mutatis)
+            let ($(#[$attrs:meta])* $vis:vis struct $name:ident { $field_vis:vis $field:ident: $ty:ty $(,)? }) = item {
+                $vis struct ${concat($name, Mutator)}
+                    <MutatorT0 = <$ty as ::mutatis::DefaultMutate>::DefaultMutate>
+                {
+                    $field: MutatorT0,
+                    _private: (),
+                }
+
+                impl<MutatorT0> ${concat($name, Mutator)}<MutatorT0> {
+                    pub fn new($field: MutatorT0) -> Self {
+                        Self { $field, _private: () }
+                    }
+                }
+
+                impl<MutatorT0: ::core::default::Default> ::core::default::Default
+                    for ${concat($name, Mutator)}<MutatorT0>
+                {
+                    fn default() -> Self {
+                        Self::new(::core::default::Default::default())
+                    }
+                }
+
+                impl<MutatorT0> ::mutatis::Mutate<$name> for ${concat($name, Mutator)}<MutatorT0>
+                where MutatorT0: ::mutatis::Mutate<$ty>
+                {
+                    fn mutate(&mut self, mutations: &mut ::mutatis::Candidates, value: &mut $name) -> ::mutatis::Result<()> {
+                        ::mutatis::Mutate::mutate(&mut self.$field, mutations, &mut value.$field)
                     }
 
-                    impl<MutatorT0> ${concat($name, Mutator)}<MutatorT0> {
-                        pub fn new($field: MutatorT0) -> Self {
-                            Self { $field, _private: () }
-                        }
+                    fn mutation_count(&self, value: &$name, shrink: bool) -> Option<u32> {
+                        ::mutatis::Mutate::mutation_count(&self.$field, &value.$field, shrink)
                     }
+                }
 
-                    impl<MutatorT0: ::core::default::Default> ::core::default::Default
-                        for ${concat($name, Mutator)}<MutatorT0>
-                    {
-                        fn default() -> Self {
-                            Self::new(::core::default::Default::default())
-                        }
+                impl ::mutatis::DefaultMutate for $name {
+                    type DefaultMutate = ${concat($name, Mutator)};
+                }
+
+                impl<MutatorT0> ::mutatis::Generate<$name> for ${concat($name, Mutator)}<MutatorT0>
+                where MutatorT0: ::mutatis::Generate<$ty>
+                {
+                    fn generate(&mut self, context: &mut ::mutatis::Context) -> ::mutatis::Result<$name> {
+                        Ok($name { $field: ::mutatis::Generate::generate(&mut self.$field, context)? })
                     }
-
-                    impl<MutatorT0> ::mutatis::Mutate<$name> for ${concat($name, Mutator)}<MutatorT0>
-                    where MutatorT0: ::mutatis::Mutate<$ty>
-                    {
-                        fn mutate(&mut self, mutations: &mut ::mutatis::Candidates, value: &mut $name) -> ::mutatis::Result<()> {
-                            ::mutatis::Mutate::mutate(&mut self.$field, mutations, &mut value.$field)
-                        }
-
-                        fn mutation_count(&self, value: &$name, shrink: bool) -> Option<u32> {
-                            ::mutatis::Mutate::mutation_count(&self.$field, &value.$field, shrink)
-                        }
-                    }
-
-                    impl ::mutatis::DefaultMutate for $name {
-                        type DefaultMutate = ${concat($name, Mutator)};
-                    }
-
-                    impl<MutatorT0> ::mutatis::Generate<$name> for ${concat($name, Mutator)}<MutatorT0>
-                    where MutatorT0: ::mutatis::Generate<$ty>
-                    {
-                        fn generate(&mut self, context: &mut ::mutatis::Context) -> ::mutatis::Result<$name> {
-                            Ok($name { $field: ::mutatis::Generate::generate(&mut self.$field, context)? })
-                        }
-                    }
-                };
-                _ => {};
-            } { $output }}
+                }
+            }}
         }}
     };
 }

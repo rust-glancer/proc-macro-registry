@@ -1,75 +1,61 @@
 macro_rules! open_enum {
     attr($args:tokens) ($e:enum_item) => {
-        ${let plain = match e.impl_generics { () => { yes }; _ => {}; }
-          let [_] = plain.entries((yes))
+        ${let () = e.impl_generics
           let [] = e.attrs(non_exhaustive)
-          let invalid = match e {
-              _ => {
-                  ${for v in e.variants let shape = match v {
-                      ($(#[$a:meta])* $name:ident $(= $value:expr)?) => {};
-                      _ => { invalid, };
-                  } { $shape }}
-              };
+          let invalid = {
+              ${for v in e.variants when none { let ($(#[$a:meta])* $name:ident $(= $value:expr)?) = v } { invalid, }}
           }
           let [] = invalid.entries((invalid))
-          let repr = match e {
-              _ => {
-                  ${let [] = e.attrs(repr) { isize }}
-                  ${let [a] = e.attrs(#[repr($ty:ident)])
-                    let ty = match a.ty {
-                        (C) => { ::open_enum::__private::c_int };
-                        (u8) => { u8 };
-                        (u16) => { u16 };
-                        (u32) => { u32 };
-                        (u64) => { u64 };
-                        (usize) => { usize };
-                        (i8) => { i8 };
-                        (i16) => { i16 };
-                        (i32) => { i32 };
-                        (i64) => { i64 };
-                        (isize) => { isize };
-                        _ => {};
-                    } { $ty }}
-              };
+          let repr = {
+              ${let [] = e.attrs(repr) { isize }}
+              ${let [a] = e.attrs(#[repr($ty:ident)])
+                match a.ty {
+                    (C) => { ::open_enum::__private::c_int };
+                    (u8) => { u8 };
+                    (u16) => { u16 };
+                    (u32) => { u32 };
+                    (u64) => { u64 };
+                    (usize) => { usize };
+                    (i8) => { i8 };
+                    (i16) => { i16 };
+                    (i32) => { i32 };
+                    (i64) => { i64 };
+                    (isize) => { isize };
+                    _ => {};
+                }}
           }
           let [repr] = repr.entries(($ty:ty))
-          let aliasing = match args {
-              _ => { ${when any { for _ in args.entries((allow_alias), (allow_alias = true)) } { allow }} };
+          let aliasing = { ${when any args.entries((allow_alias), (allow_alias = true)) { allow }} }
+          let visibility = {
+              ${let [opt] = args.entries((inner_vis = $vis:vis)) { ${opt.vis} }}
+              ${let [] = args.entries((inner_vis = $vis:vis)) { pub }}
           }
-          let visibility = match args {
-              _ => {
-                  ${let [opt] = args.entries((inner_vis = $vis:vis)) { ${opt.vis} }}
-                  ${let [] = args.entries((inner_vis = $vis:vis)) { pub }}
-              };
+          let derives = {
+              ${for a in e.attrs(#[derive($traits:tokens)]) for t in a.traits.entries(($path:path)) {
+                  ${let mode = match t.path {
+                      (PartialEq) => { eq };
+                      (Eq) => { eq };
+                      (Debug) => { debug };
+                      ($(::)? $lib:ident :: fmt :: Debug) => { debug };
+                      ($(::)? $lib:ident :: cmp :: PartialEq) => { eq };
+                      ($(::)? $lib:ident :: cmp :: Eq) => { eq };
+                      _ => { retain };
+                  } { derive($mode, ${t.path}), }}
+              }}
           }
-          let derives = match e {
-              _ => {
-                  ${for a in e.attrs(#[derive($traits:tokens)]) for t in a.traits.entries(($path:path)) {
-                      ${let mode = match t.path {
-                          (PartialEq) => { eq };
-                          (Eq) => { eq };
-                          (Debug) => { debug };
-                          ($(::)? $lib:ident :: fmt :: Debug) => { debug };
-                          ($(::)? $lib:ident :: cmp :: PartialEq) => { eq };
-                          ($(::)? $lib:ident :: cmp :: Eq) => { eq };
-                          _ => { retain };
-                      } { derive($mode, ${t.path}), }}
-                  }}
-              };
-          }
-          let index = match e.name { _ => { ${concat(__OpenEnumIndex, ${e.name})} }; }
-          let values = match e.name { _ => { ${concat(__OPEN_ENUM_VALUES_, ${e.name})} }; }
+          let index = { ${concat(__OpenEnumIndex, ${e.name})} }
+          let values = { ${concat(__OPEN_ENUM_VALUES_, ${e.name})} }
           {
             ${for a in e.attrs(#[$name:ident $rest:tokens])
-              let copy = match a.name {
+              match a.name {
                   (derive) => {};
                   (repr) => {};
                   _ => { #[${a.name} ${a.rest}] };
-              } { $copy }}
-            ${when any { for _ in e.attrs(repr) } { #[repr(transparent)] }}
+              }}
+            ${when any e.attrs(repr) { #[repr(transparent)] }}
             #[derive(::core::cmp::PartialEq, ::core::cmp::Eq
                 ${for t in derives.entries((derive(retain, $path:path))) { , ${t.path} }}
-                ${when any { for _ in aliasing.entries((allow)) }
+                ${when any aliasing.entries((allow))
                   for t in derives.entries((derive(debug, $path:path))) { , ${t.path} }}
             )]
             ${e.vis} struct ${e.name}($visibility ${repr.ty});
@@ -125,7 +111,7 @@ macro_rules! open_enum {
             }
 
             ${let [] = aliasing.entries((allow))
-              when any { for _ in derives.entries((derive(debug, $path:path))) } {
+              when any derives.entries((derive(debug, $path:path))) {
                 impl ::core::fmt::Debug for ${e.name} {
                     fn fmt(&self, fmt: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
                         match self {
@@ -140,10 +126,10 @@ macro_rules! open_enum {
         }}
     } reads {
         ${for opt in args.entries((allow_alias), (allow_alias = $flag:literal), (inner_vis = $vis:vis))
-          let help = match opt.head {
+          match opt.head {
               (allow_alias) => { note(${opt.head}, allow_alias); };
               (inner_vis) => { note(${opt.head}, inner_vis); };
               _ => {};
-          } { $help }}
+          }}
     };
 }

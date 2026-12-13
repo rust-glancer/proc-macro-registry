@@ -1,17 +1,15 @@
 macro_rules! SchemaRead {
     derive() ($d:struct_or_enum) => {
-        ${let overrides = match d.name {
-            _ => {
-                ${for opt in d.options(wincode, (crate $rest:tokens)) { (crate ${opt.rest}) }}
-            };
+        ${let overrides = {
+            ${for opt in d.options(wincode, (crate $rest:tokens)) { (crate ${opt.rest}) }}
         }
         let runtime = match overrides {
             () => {
                 ${let [] = d.options(wincode, (internal))
                   let [] = d.options(wincode, (internal = true))
                   { ::wincode }}
-                ${when any { for opt in d.options(wincode, (internal)) } { crate }}
-                ${when any { for opt in d.options(wincode, (internal = true)) }
+                ${when any d.options(wincode, (internal)) { crate }}
+                ${when any d.options(wincode, (internal = true))
                   let [] = d.options(wincode, (internal))
                   { crate }}
             };
@@ -19,34 +17,24 @@ macro_rules! SchemaRead {
             _ => {};
         }
         let owner = match d.type_generics { () => { $runtime }; _ => {}; }
-        let generated = match owner {
-            ($r:path) => {
-                ${let contexts = match d.name {
-                    _ => {
-                        ${for opt in d.options(wincode, (context $rest:tokens)) { (context ${opt.rest}) }}
-                    };
+        let ($r:path) = owner {
+            ${let contexts = {
+                ${for opt in d.options(wincode, (context $rest:tokens)) { (context ${opt.rest}) }}
+            }
+            let signature = match contexts {
+                () => { ($r::SchemaRead<'de, Config>) (read) () };
+                ((context = $ty:path)) => { ($r::SchemaReadContext<'de, Config, $ty>) (read_with_context) (context: $ty,) };
+                _ => {};
+            }
+            let (($trait:path) ($method:ident) ($args:tokens)) = signature {
+                unsafe impl<'de, Config: $r::config::Config> $trait for ${d.name} ${d.where_clause} {
+                    type Dst = Self;
+                    const TYPE_META: $r::TypeMeta = $r::TypeMeta::Dynamic;
+                    fn $method($args reader: impl $r::io::Reader<'de>, dst: &mut ::core::mem::MaybeUninit<Self::Dst>)
+                        -> $r::ReadResult<()> { unimplemented!() }
                 }
-                let signature = match contexts {
-                    () => { ($r::SchemaRead<'de, Config>) (read) () };
-                    ((context = $ty:path)) => { ($r::SchemaReadContext<'de, Config, $ty>) (read_with_context) (context: $ty,) };
-                    _ => {};
-                }
-                let generated = match signature {
-                    (($trait:path) ($method:ident) ($args:tokens)) => {
-                        unsafe impl<'de, Config: $r::config::Config> $trait for ${d.name} ${d.where_clause} {
-                            type Dst = Self;
-                            const TYPE_META: $r::TypeMeta = $r::TypeMeta::Dynamic;
-                            fn $method($args reader: impl $r::io::Reader<'de>, dst: &mut ::core::mem::MaybeUninit<Self::Dst>)
-                                -> $r::ReadResult<()> { unimplemented!() }
-                        }
-                    };
-                    _ => {};
-                }
-                { $generated }}
-            };
-            _ => {};
-        }
-        { $generated }}
+            }}
+        }}
     } reads {
         ${for attr in d.attrs(#[wincode($args:tokens)])
           for opt in attr.args.entries(
@@ -54,35 +42,30 @@ macro_rules! SchemaRead {
               ($key:ident = $value:literal), ($key:ident = $ty:ty),
               (assert_zero_copy($config:path)), (assert_zero_copy)
           )
-          let help = match opt.head {
+          match opt.head {
               (crate) => {
                   note(${opt.head}, crate);
-                  ${let reference = match opt.value {
-                      ($path:literal) => { path_in_string($path, module); };
-                      _ => {};
-                  } { $reference }}
+                  ${let ($path:literal) = opt.value { path_in_string($path, module); }}
               };
               (context) => { note(${opt.head}, context); };
               (tag_encoding) => { note(${opt.head}, tag_encoding); };
               (assert_zero_copy) => { note(${opt.head}, assert_zero_copy); };
               _ => {};
-          }
-          { $help }}
+          }}
         ${for field in d.all_fields
           for attr in field.attrs(#[wincode($args:tokens)])
           for opt in attr.args.entries((with = $value:literal), (with = $value:ty), ($key:ident))
-          let help = match opt.head {
+          match opt.head {
               (with) => {
                   note(${opt.head}, with);
-                  ${let reference = match opt.value {
+                  ${match opt.value {
                       ($path:literal) => { path_in_string($path, type); };
                       _ => { ty(${opt.value}); };
-                  } { $reference }}
+                  }}
               };
               (skip) => { note(${opt.head}, skip); };
               (context) => { note(${opt.head}, context); };
               _ => {};
-          }
-          { $help }}
+          }}
     };
 }

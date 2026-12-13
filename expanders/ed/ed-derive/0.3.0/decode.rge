@@ -23,23 +23,20 @@ macro_rules! Decode {
             }
             let [_] = shape.entries(((unsupported)))
         }
-        let codec_bounds = match d.name {
-            _ => {
-                ${for group in groups.entries((($fields:tokens)))
-                  let predicates = match group.fields {
-                      (($a:ty)) => { $a: ::ed::Decode, };
-                      (($a:ty), ($b:ty)) => { $a: ::ed::Terminated + ::ed::Decode, $b: ::ed::Decode, };
-                      (($a:ty), ($b:ty), ($c:ty)) => {
-                          $a: ::ed::Terminated + ::ed::Decode, $b: ::ed::Terminated + ::ed::Decode, $c: ::ed::Decode,
-                      };
-                      (($a:ty), ($b:ty), ($c:ty), ($e:ty)) => {
-                          $a: ::ed::Terminated + ::ed::Decode, $b: ::ed::Terminated + ::ed::Decode,
-                          $c: ::ed::Terminated + ::ed::Decode, $e: ::ed::Decode,
-                      };
-                      _ => {};
-                  }
-                  { $predicates }}
-            };
+        let codec_bounds = {
+            ${for group in groups.entries((($fields:tokens)))
+              match group.fields {
+                  (($a:ty)) => { $a: ::ed::Decode, };
+                  (($a:ty), ($b:ty)) => { $a: ::ed::Terminated + ::ed::Decode, $b: ::ed::Decode, };
+                  (($a:ty), ($b:ty), ($c:ty)) => {
+                      $a: ::ed::Terminated + ::ed::Decode, $b: ::ed::Terminated + ::ed::Decode, $c: ::ed::Decode,
+                  };
+                  (($a:ty), ($b:ty), ($c:ty), ($e:ty)) => {
+                      $a: ::ed::Terminated + ::ed::Decode, $b: ::ed::Terminated + ::ed::Decode,
+                      $c: ::ed::Terminated + ::ed::Decode, $e: ::ed::Decode,
+                  };
+                  _ => {};
+              }}
         }
         let clause = match codec_bounds {
             () => { ${d.where_clause} };
@@ -49,51 +46,41 @@ macro_rules! Decode {
             ($(#[$attr:meta])* $vis:vis enum $name:ident $item:tokens) => { (enumeration) };
             _ => {
                 ${for field in d.fields
-                  let kind = match field {
-                      ($(#[$attr:meta])* $vis:vis $ty:ty) => { (tuple) };
-                      _ => {};
-                  }
-                  { $kind }}
+                  let ($(#[$attr:meta])* $vis:vis $ty:ty) = field { (tuple) }}
             };
         }
         let runtime = match positional { ((enumeration)) => { ::ed }; _ => { ed }; }
         {
             impl ${d.impl_generics} $runtime::Decode for ${d.name}${d.type_generics} $clause {
                 fn decode<__R: std::io::Read>(mut input: __R) -> $runtime::Result<Self> {
-                    ${let body = match positional {
+                    ${match positional {
                         () => {
                             Ok(Self {
                                 ${for f in d.fields { ${f.name}: ::ed::Decode::decode(&mut input)?, }}
                             })
                         };
                         _ => { unimplemented!() };
-                    } { $body }}
+                    }}
                 }
 
-                ${let method = match positional {
-                    ((enumeration)) => {};
-                    _ => {
-                        fn decode_into<__R: std::io::Read>(&mut self, mut input: __R) -> $runtime::Result<()> {
-                            ${let body = match positional {
-                                () => {
-                                    ${for f in d.fields { self.${f.name}.decode_into(&mut input)?; }}
-                                    Ok(())
-                                };
-                                _ => { unimplemented!() };
-                            } { $body }}
-                        }
-                    };
-                } { $method }}
+                ${when none { let ((enumeration)) = positional } {
+                    fn decode_into<__R: std::io::Read>(&mut self, mut input: __R) -> $runtime::Result<()> {
+                        ${match positional {
+                            () => {
+                                ${for f in d.fields { self.${f.name}.decode_into(&mut input)?; }}
+                                Ok(())
+                            };
+                            _ => { unimplemented!() };
+                        }}
+                    }
+                }}
             }
         }}
     } reads {
-        ${let comments = match d {
-            ($(#[$attr:meta])* $vis:vis enum $name:ident $item:tokens) => {
-                ${for variant in d.variants
-                  for attr in variant.attrs(#[skip])
-                  { note(${variant.name}, skip); }}
-            };
-            _ => {};
-        } { $comments }}
+        ${let ($(#[$attr:meta])* $vis:vis enum $name:ident $item:tokens) = d {
+            ${for variant in d.variants
+              for attr in variant.attrs(#[skip])
+              { note(${variant.name}, skip); }}
+        }}
     };
 }

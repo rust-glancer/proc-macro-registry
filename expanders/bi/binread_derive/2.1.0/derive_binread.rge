@@ -1,18 +1,16 @@
 macro_rules! derive_binread {
     attr($ignored:tokens) ($d:named_struct) => {
-        ${let imports = match d.name {
-              _ => {
-                  ${for attr in d.attrs(#[$helper:ident($args:tokens)])
-                    let relevant = match attr.helper { (br) => { yes }; (binread) => { yes }; _ => {}; }
-                    let [_] = relevant.entries((yes))
-                    let imports = match attr.args {
-                        (import_tuple = $arg:ident: $ty:ty $(,)?) => { (tuple $ty) };
-                        _ => {
-                            ${for option in attr.args.entries((import($args:tokens))) { (list ${option.args}) }}
-                            ${for option in attr.args.entries((import_tuple($arg:ident: $ty:ty))) { (tuple ${option.ty}) }}
-                        };
-                    } { ${imports} }}
-              };
+        ${let imports = {
+              ${for attr in d.attrs(#[$helper:ident($args:tokens)])
+                let relevant = match attr.helper { (br) => { yes }; (binread) => { yes }; _ => {}; }
+                let [_] = relevant.entries((yes))
+                match attr.args {
+                    (import_tuple = $arg:ident: $ty:ty $(,)?) => { (tuple $ty) };
+                    _ => {
+                        ${for option in attr.args.entries((import($args:tokens))) { (list ${option.args}) }}
+                        ${for option in attr.args.entries((import_tuple($arg:ident: $ty:ty))) { (tuple ${option.ty}) }}
+                    };
+                }}
           }
           let args_ty = match imports {
               () => { () };
@@ -24,35 +22,29 @@ macro_rules! derive_binread {
           }
           let enabled = match d.impl_generics {
               () => {
-                  ${let valid = match args_ty {
-                        ($ty:ty) => { supported };
-                        _ => {};
-                    }
-                    { ${valid} }}
+                  ${let ($ty:ty) = args_ty { supported }}
               };
               _ => {};
           }
           {
-              ${when any { for marker in enabled.entries((supported)) } {
+              ${when any enabled.entries((supported)) {
                   ${for attr in d.attrs(#[$written:meta])
-                    let keep = match attr.written {
+                    match attr.written {
                         (br $(($opts:tokens))?) => {};
                         (binread $(($opts:tokens))?) => {};
                         _ => { #[${attr.written}] };
-                    }
-                    { ${keep} }}
+                    }}
                   ${d.vis} struct ${d.name} ${d.where_clause} {
                       ${for field in d.fields
                         let [] = field.options(br, (temp))
                         let [] = field.options(binread, (temp))
                         sep(,) {
                             ${for attr in field.attrs(#[$written:meta])
-                              let keep = match attr.written {
+                              match attr.written {
                                   (br $(($opts:tokens))?) => {};
                                   (binread $(($opts:tokens))?) => {};
                                   _ => { #[${attr.written}] };
-                              }
-                              { ${keep} }}
+                              }}
                             ${field.vis} ${field.name}: ${field.ty}
                       }}
                   }
@@ -69,7 +61,7 @@ macro_rules! derive_binread {
                       }
                   }
               }}
-              ${when none { for marker in enabled.entries((supported)) } { $d }}
+              ${when none enabled.entries((supported)) { $d }}
           }}
     } reads {
         ${for field in d.fields for attr in field.attrs(#[$helper:ident($args:tokens)])

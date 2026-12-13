@@ -1,25 +1,21 @@
 macro_rules! proc_macro_error {
     attr($args:tokens) ($f:fn_item) => {
-        ${let macros = match f {
-              _ => {
-                  ${for a in f.attrs(#[$kind:ident $($tail:tt)*])
-                    let value = match a.kind {
-                        (proc_macro) => { standard, };
-                        (proc_macro_attribute) => { standard, };
-                        (proc_macro_derive) => { standard, };
-                        (proc_macro_hack) => { hack, };
-                        _ => {};
-                    } { $value }}
-              };
+        ${let macros = {
+              ${for a in f.attrs(#[$kind:ident $($tail:tt)*])
+                match a.kind {
+                    (proc_macro) => { standard, };
+                    (proc_macro_attribute) => { standard, };
+                    (proc_macro_derive) => { standard, };
+                    (proc_macro_hack) => { hack, };
+                    _ => {};
+                }}
           }
-          let flags = match args {
-              _ => {
-                  ${when any { for _ in macros.entries((standard)) } { eligible, assert_safe, }}
-                  ${when any { for _ in macros.entries((hack)) } { eligible, hack, }}
-                  ${when any { for _ in args.entries((assert_unwind_safe)) } { assert_safe, }}
-                  ${when any { for _ in args.entries((allow_not_macro)) } { eligible, }}
-                  ${when any { for _ in args.entries((proc_macro_hack)) } { eligible, hack, }}
-              };
+          let flags = {
+              ${when any macros.entries((standard)) { eligible, assert_safe, }}
+              ${when any macros.entries((hack)) { eligible, hack, }}
+              ${when any args.entries((assert_unwind_safe)) { assert_safe, }}
+              ${when any args.entries((allow_not_macro)) { eligible, }}
+              ${when any args.entries((proc_macro_hack)) { eligible, hack, }}
           }
           let signature = match f {
               ($(#[$a:meta])* $vis:vis fn $name:ident($params:tokens) -> $output:ty $body:block) => {
@@ -30,54 +26,44 @@ macro_rules! proc_macro_error {
               };
               _ => {};
           }
-          let body = match signature {
-              _ => {
-                  ${when any { for _ in flags.entries((eligible)) }
-                    let syntax = match args {
-                        ($($option:ident),* $(,)?) => { yes };
+          let body = {
+              ${when any flags.entries((eligible))
+                when any { let ($($option:ident),* $(,)?) = args }
+                when none {
+                    for option in args.entries(($name:ident))
+                    let recognized = match option.name {
+                        (allow_not_macro) => { yes };
+                        (assert_unwind_safe) => { yes };
+                        (proc_macro_hack) => { yes };
                         _ => {};
                     }
-                    let [_] = syntax.entries((yes))
-                    when none {
-                        for option in args.entries(($name:ident))
-                        let recognized = match option.name {
-                            (allow_not_macro) => { yes };
-                            (assert_unwind_safe) => { yes };
-                            (proc_macro_hack) => { yes };
-                            _ => {};
-                        }
-                        let [] = recognized.entries((yes))
-                    }
-                    let [sig] = signature.entries((signature(($params:tokens), ($output:tokens), $body:block)))
-                    let closure = match flags {
-                        _ => {
-                            ${when any { for _ in flags.entries((assert_safe)) } {
-                                ::std::panic::AssertUnwindSafe(|| ${sig.body})
-                            }}
-                            ${when none { for _ in flags.entries((assert_safe)) } { || ${sig.body} }}
-                        };
-                    }
-                    let hack = match flags {
-                        _ => {
-                            ${when any { for _ in flags.entries((hack)) } { true }}
-                            ${when none { for _ in flags.entries((hack)) } { false }}
-                        };
-                    } {
-                      ${f.outer_attrs}
-                      ${f.vis} fn ${f.name}(${sig.params}) ${sig.output} {
-                          ::proc_macro_error3::entry_point($closure, $hack)
-                      }
-                  }}
-              };
+                    let [] = recognized.entries((yes))
+                }
+                let [sig] = signature.entries((signature(($params:tokens), ($output:tokens), $body:block)))
+                let closure = {
+                    ${when any flags.entries((assert_safe)) {
+                        ::std::panic::AssertUnwindSafe(|| ${sig.body})
+                    }}
+                    ${when none flags.entries((assert_safe)) { || ${sig.body} }}
+                }
+                let hack = {
+                    ${when any flags.entries((hack)) { true }}
+                    ${when none flags.entries((hack)) { false }}
+                } {
+                  ${f.outer_attrs}
+                  ${f.vis} fn ${f.name}(${sig.params}) ${sig.output} {
+                      ::proc_macro_error3::entry_point($closure, $hack)
+                  }
+              }}
           }
-          let result = match body { () => { $f }; _ => { $body }; } { $result }}
+          match body { () => { $f }; _ => { $body }; }}
     } reads {
         ${for opt in args.entries(($name:ident))
-          let note = match opt.name {
+          match opt.name {
               (allow_not_macro) => { note(${opt.name}, allow_not_macro); };
               (assert_unwind_safe) => { note(${opt.name}, assert_unwind_safe); };
               (proc_macro_hack) => { note(${opt.name}, proc_macro_hack); };
               _ => {};
-          } { $note }}
+          }}
     };
 }

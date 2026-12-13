@@ -4,22 +4,14 @@ macro_rules! StackError {
               ($(#[$a:meta])* $vis:vis struct $name:ident;) => { unit };
               ($(#[$a:meta])* $vis:vis struct $name:ident {}) => { named };
               ($(#[$a:meta])* $vis:vis struct $name:ident $rest:tokens) => {
-                  ${when any { for f in s.fields } {
+                  ${when any s.fields {
                       ${when any {
                           for f in s.fields
-                          let field = match f {
-                              ($(#[$a:meta])* $field_vis:vis $field:ident : $ty:ty) => { named };
-                              _ => {};
-                          }
-                          let [_] = field.entries((named))
+                          let ($(#[$a:meta])* $field_vis:vis $field:ident : $ty:ty) = f
                       } { named }}
                       ${when none {
                           for f in s.fields
-                          let field = match f {
-                              ($(#[$a:meta])* $field_vis:vis $field:ident : $ty:ty) => { named };
-                              _ => {};
-                          }
-                          let [_] = field.entries((named))
+                          let ($(#[$a:meta])* $field_vis:vis $field:ident : $ty:ty) = f
                       } { tuple }}
                   }}
               };
@@ -28,43 +20,36 @@ macro_rules! StackError {
           let constructor = match shape {
               (unit) => { pub fn new() -> Self { Self } };
               (tuple) => {
-                  ${let fields = match s.name {
-                      _ => {
-                          ${let [a] = s.fields { (
-                              ${let [] = a.options(error, (meta)) { _0: ${a.ty}, }}
-                          )
-                          }}
-                          ${let [a, b] = s.fields { (
-                              ${let [] = a.options(error, (meta)) { _0: ${a.ty}, }}
-                              ${let [] = b.options(error, (meta)) { _1: ${b.ty}, }}
-                          )
-                          }}
-                          ${let [a, b, c] = s.fields { (
-                              ${let [] = a.options(error, (meta)) { _0: ${a.ty}, }}
-                              ${let [] = b.options(error, (meta)) { _1: ${b.ty}, }}
-                              ${let [] = c.options(error, (meta)) { _2: ${c.ty}, }}
-                          )
-                          }}
-                      };
+                  ${let fields = {
+                      ${let [a] = s.fields { (
+                          ${let [] = a.options(error, (meta)) { _0: ${a.ty}, }}
+                      )
+                      }}
+                      ${let [a, b] = s.fields { (
+                          ${let [] = a.options(error, (meta)) { _0: ${a.ty}, }}
+                          ${let [] = b.options(error, (meta)) { _1: ${b.ty}, }}
+                      )
+                      }}
+                      ${let [a, b, c] = s.fields { (
+                          ${let [] = a.options(error, (meta)) { _0: ${a.ty}, }}
+                          ${let [] = b.options(error, (meta)) { _1: ${b.ty}, }}
+                          ${let [] = c.options(error, (meta)) { _2: ${c.ty}, }}
+                      )
+                      }}
                   }
-                  let output = match fields {
-                      (($params:tokens)) => { pub fn new($params) -> Self { unimplemented!() } };
-                      _ => {};
-                  }
-                  { $output }}
+                  let (($params:tokens)) = fields { pub fn new($params) -> Self { unimplemented!() } }}
               };
               (named) => {
                   pub fn new(
                       ${for f in s.fields
-                        let field = match f.name { (meta) => {}; _ => { yes }; }
-                        let [_] = field.entries((yes))
+                        when none { let (meta) = f.name }
                         let [] = f.options(error, (meta)) { ${f.name}: ${f.ty}, }}
                   ) -> Self {
                       Self {
                           ${for f in s.fields
                             let meta = match f.name {
                                 (meta) => { yes };
-                                _ => { ${when any { for _ in f.options(error, (meta)) } { yes }} };
+                                _ => { ${when any f.options(error, (meta)) { yes }} };
                             }
                             let init = match meta { (yes) => { ::n0_error::Meta::new() }; _ => { ${f.name} }; }
                             { ${f.name}: $init, }}
@@ -73,14 +58,11 @@ macro_rules! StackError {
               };
               _ => {};
           }
-          let new = match constructor {
-              () => {};
-              _ => {
-                  impl ${s.impl_generics} ${s.name}${s.type_generics} ${s.where_clause} {
-                      $constructor
-                  }
-              };
-          } { $new }}
+          when none { let () = constructor } {
+              impl ${s.impl_generics} ${s.name}${s.type_generics} ${s.where_clause} {
+                  $constructor
+              }
+          }}
 
         impl ${s.impl_generics} ::n0_error::StackError for ${s.name}${s.type_generics} ${s.where_clause} {
             fn as_std(&self) -> &(dyn ::std::error::Error + Send + Sync + 'static) { self }
@@ -110,39 +92,31 @@ macro_rules! StackError {
 
         ${let from_sources = match s {
             ($(#[$a:meta])* $vis:vis enum $rest:tokens) => {
-                ${when any { for _ in s.options(error, (from_sources)) } { yes }}
+                ${when any s.options(error, (from_sources)) { yes }}
             };
             _ => {};
           }
           for f in s.all_fields
-          let explicit = match f.parent {
-              _ => {
-                  ${for sibling in f.parent.fields
-                    let [_] = sibling.options(error, (from)) { field, }}
-              };
+          let explicit = select {
+              for sibling in f.parent.fields
+              let [_] = sibling.options(error, (from))
+              yield sibling
           }
-          let nominated = match f.parent {
-              _ => {
-                  ${for sibling in f.parent.fields
-                    let [_] = sibling.options(error, (source)) { field, }}
-              };
+          let nominated = select {
+              for sibling in f.parent.fields
+              let [_] = sibling.options(error, (source))
+              yield sibling
           }
-          let selected = match f {
-              _ => {
-                  ${let [_] = explicit.entries((field))
-                    let [_] = f.options(error, (from)) { yes }}
-                  ${let [_] = from_sources.entries((yes))
-                    let [] = explicit.entries((field)) {
-                      ${let [_] = nominated.entries((field))
-                        let [_] = f.options(error, (source)) { yes }}
-                      ${let [] = nominated.entries((field))
-                        let named = match f {
-                            ($(#[$a:meta])* $vis:vis source: $ty:ty) => { yes };
-                            _ => {};
-                        }
-                        let [_] = named.entries((yes)) { yes }}
-                  }}
-              };
+          let selected = {
+              ${let [_] = explicit
+                let [_] = f.options(error, (from)) { yes }}
+              ${let [_] = from_sources.entries((yes))
+                let [] = explicit {
+                  ${let [_] = nominated
+                    let [_] = f.options(error, (source)) { yes }}
+                  ${let [] = nominated
+                    let ($(#[$a:meta])* $vis:vis source: $ty:ty) = f { yes }}
+              }}
           }
           let [_] = selected.entries((yes)) {
             impl ${s.impl_generics} ::core::convert::From<${f.ty}> for ${s.name}${s.type_generics} ${s.where_clause} {
@@ -152,17 +126,17 @@ macro_rules! StackError {
     } reads {
         ${for f in s.all_fields for a in f.attrs(#[error($args:tokens)])
           for opt in a.args.entries(($key:ident))
-          let note = match opt.key {
+          match opt.key {
               (from) => { note(${opt.key}, from); };
               (meta) => { note(${opt.key}, meta); };
               _ => {};
-          } { $note }}
+          }}
         ${for a in s.attrs(#[error($args:tokens)])
           for opt in a.args.entries((from_sources), (std_sources))
-          let note = match opt.head {
+          match opt.head {
               (from_sources) => { note(${opt.head}, from_sources); };
               (std_sources) => { note(${opt.head}, std_sources); };
               _ => {};
-          } { $note }}
+          }}
     };
 }

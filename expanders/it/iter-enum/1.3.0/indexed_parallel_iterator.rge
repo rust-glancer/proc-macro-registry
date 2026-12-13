@@ -1,41 +1,23 @@
 macro_rules! IndexedParallelIterator {
     derive() ($e:enum_item) => {
-        ${when any { for _ in e.variants }
-          let invalid = match e {
-              _ => {
-                  ${for v in e.variants let shape = match v {
-                      ($(#[$a:meta])* $name:ident ($(#[$f:meta])* $ty:ty $(,)?)) => {};
-                      _ => { invalid, };
-                  } { $shape }}
-              };
+        ${when any e.variants
+          when none {
+              for v in e.variants
+              when none { let ($(#[$a:meta])* $name:ident ($(#[$f:meta])* $ty:ty $(,)?)) = v }
           }
-          let [] = invalid.entries((invalid))
           let predicates = match e.where_clause {
               (where $rest:tokens) => { $rest };
               _ => {};
           }
-          let arms = match e {
-              _ => {
-                  ${for v in e.variants let [f] = v.fields {
-                      variant((Self::${v.name}(value)), ${f.ty}),
-                  }}
-              };
-          }
-          let types = match e {
-              _ => { ${for v in e.variants let [f] = v.fields { payload(${f.ty}), }} };
-          }
-          let first = match types {
-              (payload($ty:ty), $rest:tokens) => { item($ty, ($rest)) };
-              _ => {};
-          }
-          let [payload] = first.entries((item($ty:ty, ($rest:tokens))))
+          let types = { ${for f in e.all_fields { (${f.ty}), }} }
+          let (($first:ty), $others:tokens) = types
           let bounds = match e.impl_generics {
               () => { ${e.where_clause} };
               _ => {
                   where
-                      ${payload.ty}: ::rayon::iter::IndexedParallelIterator,
-                      ${for f in payload.rest.entries((payload($ty:ty))) {
-                          ${f.ty}: ::rayon::iter::IndexedParallelIterator<Item = <${payload.ty} as ::rayon::iter::ParallelIterator>::Item>,
+                      ${first}: ::rayon::iter::IndexedParallelIterator,
+                      ${for f in others.entries((($ty:ty))) {
+                          ${f.ty}: ::rayon::iter::IndexedParallelIterator<Item = <$first as ::rayon::iter::ParallelIterator>::Item>,
                       }}
                       $predicates
               };
@@ -47,8 +29,8 @@ macro_rules! IndexedParallelIterator {
                 where __C: ::rayon::iter::plumbing::Consumer<Self::Item>
                 {
                     match self {
-                        ${for v in arms.entries((variant(($pattern:tokens), $ty:ty))) {
-                            ${v.pattern} => <${v.ty} as ::rayon::iter::IndexedParallelIterator>::drive(value, consumer),
+                        ${for f in e.all_fields {
+                            Self:: ${f.parent.name}(value) => <${f.ty} as ::rayon::iter::IndexedParallelIterator>::drive(value, consumer),
                         }}
                     }
                 }
@@ -56,8 +38,8 @@ macro_rules! IndexedParallelIterator {
                 fn len(&self) -> usize
                 {
                     match self {
-                        ${for v in arms.entries((variant(($pattern:tokens), $ty:ty))) {
-                            ${v.pattern} => <${v.ty} as ::rayon::iter::IndexedParallelIterator>::len(value),
+                        ${for f in e.all_fields {
+                            Self:: ${f.parent.name}(value) => <${f.ty} as ::rayon::iter::IndexedParallelIterator>::len(value),
                         }}
                     }
                 }
@@ -66,8 +48,8 @@ macro_rules! IndexedParallelIterator {
                 where __CB: ::rayon::iter::plumbing::ProducerCallback<Self::Item>
                 {
                     match self {
-                        ${for v in arms.entries((variant(($pattern:tokens), $ty:ty))) {
-                            ${v.pattern} => <${v.ty} as ::rayon::iter::IndexedParallelIterator>::with_producer(value, callback),
+                        ${for f in e.all_fields {
+                            Self:: ${f.parent.name}(value) => <${f.ty} as ::rayon::iter::IndexedParallelIterator>::with_producer(value, callback),
                         }}
                     }
                 }

@@ -1,23 +1,16 @@
 macro_rules! cube_op {
     attr($args:tokens) ($item:named_struct) => {
         ${let [op] = args.entries((name = $name:literal))
-          let declaration = match item {
-              ($(#[$attr:meta])* $vis:vis struct $name:ident { $fields:tokens }) => { simple };
-              _ => {};
-          }
-          let [_] = declaration.entries((simple)) {
+          when any { let ($(#[$attr:meta])* $vis:vis struct $name:ident { $fields:tokens }) = item } {
               ${for attr in item.attrs(#[ $written:meta ])
-                let retained = match attr.written {
-                    (result_ty($($opts:tt)*)) => {};
-                    _ => { #[${attr.written}] };
-                } { $retained }}
+                when none { let (result_ty($($opts:tt)*)) = attr.written } { #[${attr.written}] }}
               #[::pliron::derive::pliron_op(name = ${op.name})]
               ${item.vis} struct ${item.name};
 
               impl ${item.name} {
                   pub fn new(
                       ctx: &mut ::pliron::context::Context,
-                      ${when any { for opt in item.options(result_ty, (argument)) } {
+                      ${when any item.options(result_ty, (argument)) {
                           result_ty: ::pliron::r#type::TypeHandle,
                       }}
                       ${for field in item.fields
@@ -25,18 +18,10 @@ macro_rules! cube_op {
                             (Value) => { ${field.ty} };
                             _ => { impl Into<${field.ty}> };
                         }
-                        let patterns = match field.name {
-                            _ => {
-                                ${when any {
-                                    for flag in field.options(operand, (optional))
-                                } { optional }}
-                                ${when none {
-                                    for flag in field.options(operand, (optional))
-                                }
-                                when any {
-                                    for flag in field.options(attribute, (optional))
-                                } { optional }}
-                            };
+                        let patterns = {
+                            ${when any field.options(operand, (optional)) { optional }}
+                            ${when none field.options(operand, (optional))
+                            when any field.options(attribute, (optional)) { optional }}
                         } {
                             ${let [_] = patterns.entries((optional)) {
                                 ${field.name}: Option<${field.ty}>,
@@ -54,7 +39,7 @@ macro_rules! cube_op {
                         ($(#[$attr:meta])* $vis:vis $name:ident : $ty:ty) => { $vis };
                         _ => {};
                     }
-                    let accessor = match field.ty.last_segment {
+                    match field.ty.last_segment {
                         (Value) => {
                             $visibility fn ${field.name}(&self, ctx: &::pliron::context::Context) -> ${field.ty} {
                                 ::core::unimplemented!()
@@ -67,17 +52,15 @@ macro_rules! cube_op {
                             }
                         };
                         _ => {
-                            ${let optional = match field.name {
-                                _ => {
-                                    ${when any { for opt in field.options(attribute, (optional)) } { yes }}
-                                };
-                            }
+                            ${let optional = {
+                                  ${when any field.options(attribute, (optional)) { yes }}
+                              }
                               let result = match optional {
                                   (yes) => {
-                                      ${let inner = match field.ty.last_segment {
+                                      ${match field.ty.last_segment {
                                           (UnitAttr) => { bool };
                                           _ => { Option<::core::cell::Ref<'a, ${field.ty}>> };
-                                      } { $inner }}
+                                      }}
                                   };
                                   _ => { ::core::cell::Ref<'a, ${field.ty}> };
                               }
@@ -100,7 +83,7 @@ macro_rules! cube_op {
                                   }}
                               }}
                         };
-                    } { $accessor }}
+                    }}
               }
           }}
     } reads {

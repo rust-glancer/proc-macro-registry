@@ -1,6 +1,6 @@
 macro_rules! Serialize {
     derive() ($d:enum_item) => {
-        ${let [] = d.impl_generics.entries(($($params:tt)+))
+        ${let () = d.impl_generics
         {
             impl ::serde::Serialize for ${d.name} {
                 fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
@@ -11,22 +11,22 @@ macro_rules! Serialize {
     };
 
     derive() ($d:named_struct) => {
-        ${let [] = d.impl_generics.entries(($($params:tt)+))
+        ${let () = d.impl_generics
         when none {
             for field in d.fields
             let [] = field.options(prost, (tag = $tag:literal))
         }
-        let string_enum = match d.name {
-            _ => { ${for field in d.fields
-                for opt in field.options(prost, (enumeration = $name:literal))
-                { enumeration, }} };
+        let string_enum = select {
+            for field in d.fields
+            for opt in field.options(prost, (enumeration = $name:literal))
+            yield field
         }
         {
             impl ::serde::Serialize for ${d.name} {
                 fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
                 where S: ::serde::Serializer,
                 {
-                    ${let [] = string_enum.entries((enumeration)) {
+                    ${let [] = string_enum {
                         use ::serde::ser::SerializeStruct;
                         let count = 0usize ${for field in d.fields { + 1usize }};
                         let mut state = serializer.serialize_struct(stringify!(${d.name}), count)?;
@@ -34,12 +34,12 @@ macro_rules! Serialize {
                             ${let [] = field.options(prost, (bytes = $kind:literal)) {
                                 state.serialize_field(stringify!(${field.name}), &self.${field.name})?;
                             }}
-                            ${when any { for flag in field.options(prost, (bytes = $kind:literal)) } {
+                            ${when any field.options(prost, (bytes = $kind:literal)) {
                                 state.serialize_field(stringify!(${field.name}), &{
-                                    ${when any { for flag in field.options(prost, (repeated)) } {
+                                    ${when any field.options(prost, (repeated)) {
                                         self.${field.name}.iter().map(::base64::encode).collect::<Vec<_>>()
                                     }}
-                                    ${when any { for flag in field.options(prost, (optional)) } {
+                                    ${when any field.options(prost, (optional)) {
                                         self.${field.name}.as_ref().map(::base64::encode)
                                     }}
                                     ${let [] = field.options(prost, (repeated))
@@ -50,7 +50,7 @@ macro_rules! Serialize {
                         }}
                         state.end()
                     }}
-                    ${when any { for flag in string_enum.entries((enumeration)) } { unimplemented!() }}
+                    ${when any string_enum { unimplemented!() }}
                 }
             }
         }}

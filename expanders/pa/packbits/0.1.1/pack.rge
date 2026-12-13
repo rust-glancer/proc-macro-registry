@@ -1,26 +1,23 @@
 macro_rules! pack {
     attr($args:tokens) ($d:struct_or_enum) => {
-        ${let [] = d.type_generics.entries(($($params:tt)+))
+        ${let () = d.type_generics
           let shape = match d {
               ($(#[$attrs:meta])* $vis:vis struct $name:ident { $fields:tokens }) => { named };
               ($(#[$attrs:meta])* $vis:vis struct $name:ident ($fields:tokens) ;) => { tuple };
               _ => {};
           }
           let [_] = shape.entries(($shape:ident))
-          let container = match d.name {
-              _ => {
-                  ${for arg in args.entries(($key:ident))
-                    let option = match arg.key {
-                        (u8) => { (u8, 1) };
-                        (u16) => { (u16, 2) };
-                        (u32) => { (u32, 4) };
-                        (u64) => { (u64, 8) };
-                        (u128) => { (u128, 16) };
-                        _ => {};
-                    }
-                    { $option }}
-                  ${for arg in args.entries((bytes = $length:literal)) { (bytes, ${arg.length}) }}
-              };
+          let container = {
+              ${for arg in args.entries(($key:ident))
+                match arg.key {
+                    (u8) => { (u8, 1) };
+                    (u16) => { (u16, 2) };
+                    (u32) => { (u32, 4) };
+                    (u64) => { (u64, 8) };
+                    (u128) => { (u128, 16) };
+                    _ => {};
+                }}
+              ${for arg in args.entries((bytes = $length:literal)) { (bytes, ${arg.length}) }}
           }
           let size = match container {
               () => { (u8, 1) };
@@ -28,25 +25,22 @@ macro_rules! pack {
           }
           let [config] = size.entries((($carrier:ident, $length:literal)))
           let carrier = match config.carrier { (bytes) => {}; _ => { ${config.carrier} }; }
-          let custom = match d.name {
-              _ => {
-                  ${for f in d.fields
-                    let choice = match f.ty {
-                        (bool) => {};
-                        (u8) => {};
-                        (i8) => {};
-                        (u16) => {};
-                        (i16) => {};
-                        (u32) => {};
-                        (i32) => {};
-                        (u64) => {};
-                        (i64) => {};
-                        (u128) => {};
-                        (i128) => {};
-                        _ => { custom, };
-                    }
-                    { $choice }}
-              };
+          let custom = {
+              ${for f in d.fields
+                match f.ty {
+                    (bool) => {};
+                    (u8) => {};
+                    (i8) => {};
+                    (u16) => {};
+                    (i16) => {};
+                    (u32) => {};
+                    (i32) => {};
+                    (u64) => {};
+                    (i64) => {};
+                    (u128) => {};
+                    (i128) => {};
+                    _ => { custom, };
+                }}
           }
           {
               ${let [_] = shape.entries((named)) {
@@ -54,12 +48,11 @@ macro_rules! pack {
                   ${d.vis} struct ${d.name} {
                     ${for f in d.fields {
                         ${for a in f.attrs(#[$tokens:tokens])
-                          let kept = match a.tokens {
+                          match a.tokens {
                               (bits($value:tokens)) => {};
                               (skip($value:tokens)) => {};
                               _ => { #[${a.tokens}] };
-                          }
-                          { $kept }}
+                          }}
                         ${f.vis} ${f.name}: ${f.ty},
                     }}
                   }
@@ -70,18 +63,17 @@ macro_rules! pack {
                   ${d.vis} struct ${d.name}(
                     ${for f in d.fields {
                         ${for a in f.attrs(#[$tokens:tokens])
-                          let kept = match a.tokens {
+                          match a.tokens {
                               (bits($value:tokens)) => {};
                               (skip($value:tokens)) => {};
                               _ => { #[${a.tokens}] };
-                          }
-                          { $kept }}
+                          }}
                         ${f.vis} ${f.ty},
                     }}
                   );
               }}
 
-              ${when none { for c in custom.entries((custom)) }
+              ${when none custom.entries((custom))
                 {
 
                       impl ::core::convert::From<${d.name}> for [u8; ${config.length}] {
@@ -112,7 +104,7 @@ macro_rules! pack {
                     }}
                 }}
 
-              ${when any { for c in custom.entries((custom)) }
+              ${when any custom.entries((custom))
                 {
 
                       impl ::core::convert::TryFrom<${d.name}> for [u8; ${config.length}] {
@@ -153,21 +145,18 @@ macro_rules! pack {
           }}
     } reads {
         ${for arg in args.entries(($key:ident = $length:literal))
-          let help = match arg.key { (bytes) => { note(${arg.key}, bytes); }; _ => {}; }
-          { $help }}
+          let (bytes) = arg.key { note(${arg.key}, bytes); }}
         ${for arg in args.entries(($key:ident))
-          let help = match arg.key {
+          match arg.key {
               (lsb) => { note(${arg.key}, order); };
               (msb) => { note(${arg.key}, order); };
               _ => {};
-          }
-          { $help }}
+          }}
         ${for f in d.all_fields for a in f.attrs(#[$key:ident($value:literal)])
-          let help = match a.key {
+          match a.key {
               (bits) => { note(${a.key}, bits); };
               (skip) => { note(${a.key}, skip); };
               _ => {};
-          }
-          { $help }}
+          }}
     };
 }

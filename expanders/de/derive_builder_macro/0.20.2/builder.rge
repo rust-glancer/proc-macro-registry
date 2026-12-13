@@ -1,170 +1,226 @@
 macro_rules! Builder {
     derive() ($s:named_struct) => {
-        ${let supported = match s.type_generics {
-            () => {
-                ${let [] = s.options(builder, (name = $rename:literal))
-                  let [] = s.options(builder, (vis = $vis:literal))
-                  {
-                      ${let builder = match s.name { _ => { ${concat(${s.name}, Builder)} }; }
-                        let error = match builder { _ => { ${concat(${builder}, Error)} }; }
-                        let pattern = match s.name {
-                            _ => { ${for p in s.options(builder, (pattern = $value:literal)) { ${p.value} }} };
-                        }
-                        let builder_vis = match s.name {
-                            _ => {
-                                ${when any { for opt in s.options(builder, (public)) } { pub }}
-                                ${let [] = s.options(builder, (public))
-                                  let [] = s.options(builder, (private)) { ${s.vis} }}
-                            };
-                        } {
-                            ${builder_vis} struct ${builder} {}
-                            ${let [] = s.options(builder, build_fn, (error = $type:literal)) {
-                                #[derive(Debug)]
-                                #[non_exhaustive]
-                                ${builder_vis} enum ${error} {
-                                    UninitializedField(&'static str),
-                                    ${let [] = s.options(builder, build_fn, error, (validation_error = false))
-                                      { ValidationError(::std::string::String), }}
-                                }
-                            }}
-                            ${let [] = s.options(builder, (custom_constructor)) {
-                                impl ::core::default::Default for ${builder} {
-                                    fn default() -> Self { unimplemented!() }
-                                }
-                            }}
+        ${when none s.options(builder, (vis = $vis:literal))
+          let builder_names = s.options(builder, (name = $name:literal))
+          let builder = {
+              ${for n in builder_names { ${concat(${n.name}, "")} }}
+              ${when none builder_names { ${concat(${s.name}, Builder)} }}
+          }
+          let error = { ${concat($builder, Error)} }
+          let custom_error = s.options(builder, build_fn, (error = $ty:expr))
+          let builder_vis = match {
+              when any s.options(builder, (public)) => { pub };
+              when any s.options(builder, (private)) => {};
+              _ => { ${s.vis} };
+          }
+          let pattern = { ${for p in s.options(builder, (pattern = $value:literal)) { ${p.value} }} }
 
-                            impl ${builder} {
-                                ${let [] = s.options(builder, (create_empty = $name:literal)) {
-                                    fn create_empty() -> Self { unimplemented!() }
-                                }}
-                                ${let [] = s.options(builder, build_fn, (skip $(= true)?))
-                                  let [] = s.options(builder, build_fn, (name = $name:literal))
-                                  let [] = s.options(builder, build_fn, (error = $ty:literal))
-                                  let [] = s.options(builder, build_fn, (vis = $vis:literal))
-                                  let receiver = match pattern {
-                                      ("owned") => { self };
-                                      _ => { &self };
-                                  }
-                                  let build_vis = match s.name {
-                                      _ => {
-                                          ${when any { for opt in s.options(builder, build_fn, (public)) } { pub }}
-                                          ${let [] = s.options(builder, build_fn, (public))
-                                            let [] = s.options(builder, build_fn, (private)) { ${builder_vis} }}
-                                      };
-                                  } {
-                                      ${build_vis} fn build(${receiver}) -> ::core::result::Result<${s.name}, ${error}> { unimplemented!() }
-                                }}
-                                ${let [] = s.options(builder, setter, (prefix = $prefix:literal))
-                                  for f in s.fields
-                                  let [] = f.options(builder, setter, (skip $(= true)?))
-                                  let [] = f.options(builder, setter, (custom $(= true)?))
-                                  let enabled = match f.name {
-                                      _ => {
-                                          ${let [] = s.options(builder, setter, (skip $(= true)?)) { yes }}
-                                          ${let [_] = s.options(builder, setter, (skip $(= true)?))
-                                            let override_default = match f.name {
-                                                _ => {
-                                                    ${for option in f.options(builder, (setter)) { yes }}
-                                                    ${for option in f.options(builder, setter, (skip = false)) { yes }}
-                                                    ${for option in f.options(builder, setter, (custom = false)) { yes }}
-                                                    ${for option in f.options(builder, setter, (into $(= $flag:literal)?)) { yes }}
-                                                    ${for option in f.options(builder, setter, (strip_option $(= $flag:literal)?)) { yes }}
-                                                };
-                                            }
-                                            when any { for option in override_default.entries((yes)) }
-                                            { yes }}
-                                      };
-                                  }
-                                  let [_] = enabled.entries((yes))
-                                  let [] = f.options(builder, setter, (name = $rename:literal))
-                                  let [] = f.options(builder, setter, (prefix = $prefix:literal))
-                                  let [] = f.options(builder, setter, (each = $name:literal))
-                                  let [] = f.options(builder, setter, (each($($opts:tt)*)))
-                                  let [] = f.options(builder, field, (ty = $ty:literal))
-                                  let [] = f.options(builder, (vis = $vis:literal))
-                                  let field_pattern = match f.name {
-                                      _ => {
-                                          ${for p in f.options(builder, (pattern = $value:literal)) { ${p.value} }}
-                                          ${let [] = f.options(builder, (pattern = $value:literal)) { ${pattern} }}
-                                      };
-                                  }
-                                  let receiver = match field_pattern {
-                                      ("owned") => { self };
-                                      ("immutable") => { &self };
-                                      _ => { &mut self };
-                                  }
-                                  let return_type = match field_pattern {
-                                      ("owned") => { Self };
-                                      ("immutable") => { Self };
-                                      _ => { &mut Self };
-                                  }
-                                  let strip = match f.name {
-                                      _ => {
-                                          ${when any { for opt in f.options(builder, setter, (strip_option $(= true)?)) } { yes }}
-                                          ${let [] = f.options(builder, setter, (strip_option $(= $flag:literal)?))
-                                            when any { for opt in s.options(builder, setter, (strip_option $(= true)?)) } { yes }}
-                                      };
-                                  }
-                                  let ty = match strip {
-                                      (yes) => {
-                                          ${let inner = match f.ty {
-                                              ($(::)? Option $(::)? < $t:ty $(,)? >) => { $t };
-                                              ($(::)? std::option::Option $(::)? < $t:ty $(,)? >) => { $t };
-                                              ($(::)? core::option::Option $(::)? < $t:ty $(,)? >) => { $t };
-                                              _ => { ${f.ty} };
-                                          } { $inner }}
-                                      };
-                                      _ => { ${f.ty} };
-                                  }
-                                  let into = match f.name {
-                                      _ => {
-                                          ${when any { for opt in f.options(builder, setter, (into $(= true)?)) } { yes }}
-                                          ${let [] = f.options(builder, setter, (into $(= $flag:literal)?))
-                                            when any { for opt in s.options(builder, setter, (into $(= true)?)) } { yes }}
-                                      };
-                                  }
-                                  let value = match into {
-                                      (yes) => { impl ::core::convert::Into<${ty}> };
-                                      _ => { ${ty} };
-                                  }
-                                  let setter_vis = match f.name {
-                                      _ => {
-                                          ${when any { for opt in f.options(builder, (public)) } { pub }}
-                                          ${let [] = f.options(builder, (public))
-                                            let [] = f.options(builder, (private))
-                                            let [] = s.options(builder, (private)) { pub }}
-                                      };
-                                  } {
-                                      ${setter_vis} fn ${f.name}(${receiver}, value: ${value}) -> ${return_type} { unimplemented!() }
-                                      ${when any { for opt in s.options(builder, (try_setter)) }
-                                        {
-                                            ${setter_vis} fn ${concat(try_, ${f.name})}<VALUE: ::core::convert::TryInto<${ty}>>(
-                                                ${receiver}, value: VALUE,
-                                            ) -> ::core::result::Result<${return_type}, VALUE::Error> { unimplemented!() }
-                                        }}
-                                      ${let [] = s.options(builder, (try_setter))
-                                        when any { for opt in f.options(builder, (try_setter)) }
-                                        {
-                                            ${setter_vis} fn ${concat(try_, ${f.name})}<VALUE: ::core::convert::TryInto<${ty}>>(
-                                                ${receiver}, value: VALUE,
-                                            ) -> ::core::result::Result<${return_type}, VALUE::Error> { unimplemented!() }
-                                        }}
-                                }}
-                            }
+          // Borrowing builders require Clone on each type parameter for both impls.
+          // The builder declaration itself keeps the original bounds and defaults.
+          let clone_params = select {
+              when none s.options(builder, (pattern = "owned"))
+              for p in s.generics.params
+              let (type) = p.kind
+              yield p
+          }
+          let bounds = match {
+              when none clone_params => { ${s.where_clause} };
+              _ => {
+                  where ${for p in clone_params { ${p.name}: ::core::clone::Clone, }}
+                        ${for pred in s.generics.predicates { $pred, }}
+              };
+          }
+
+          // Omit fields with custom storage types. A custom setter on its own
+          // leaves the field enabled or disabled according to the struct's default.
+          // A bare setter or another setter option opts back in after a struct skip.
+          let skip_by_default = s.options(builder, setter, (skip $(= true)?))
+          let fields = select {
+              for f in s.fields
+              when none f.options(builder, field, (ty = $ty:expr))
+              let enabled = match {
+                  when any f.options(builder, setter, (skip $(= true)?)) => { false };
+                  when none skip_by_default => { true };
+                  when any f.options(builder, (setter)) => { true };
+                  when any {
+                      for opt in f.options(builder, setter, ($key:ident $args:tokens))
+                      when none { let (custom) = opt.key }
+                  } => { true };
+                  _ => { false };
+              }
+              let (true) = enabled
+              yield f
+          } {
+              $builder_vis struct $builder${s.generics.tokens} ${s.where_clause} {
+                  ${when none s.options(builder, field, (vis = $vis:literal))
+                    for f in fields
+                    when none f.options(builder, field, (vis = $vis:literal))
+                    let vis = match {
+                        when any f.options(builder, field, (public)) => { pub };
+                        when any f.options(builder, field, (private)) => {};
+                        when any s.options(builder, field, (public)) => { pub };
+                        _ => {};
+                    } {
+                        $vis ${f.name}: ::core::option::Option<${f.ty}>,
+                    }}
+              }
+              // A custom error can be a path inside a string. Omit the error and
+              // build method together when we cannot name the result type.
+              ${when none custom_error {
+                  #[derive(Debug)]
+                  #[non_exhaustive]
+                  $builder_vis enum $error {
+                      UninitializedField(&'static str),
+                      ${when none s.options(builder, build_fn, error, (validation_error = false))
+                        { ValidationError(::std::string::String), }}
+                  }
+              }}
+              ${when none s.options(builder, (custom_constructor)) {
+                  impl ${s.impl_generics} ::core::default::Default for $builder${s.type_generics} $bounds {
+                      fn default() -> Self { unimplemented!() }
+                  }
+              }}
+
+              impl ${s.impl_generics} $builder${s.type_generics} $bounds {
+                  ${let constructors = s.options(builder, (create_empty = $name:literal))
+                    let create = {
+                        ${for n in constructors { ${concat(${n.name}, "")} }}
+                        ${when none constructors { create_empty }}
+                    } {
+                        fn $create() -> Self { unimplemented!() }
+                    }}
+                  ${when none s.options(builder, build_fn, (skip $(= true)?))
+                    when none custom_error
+                    when none s.options(builder, build_fn, (vis = $vis:literal))
+                    let build_names = s.options(builder, build_fn, (name = $name:literal))
+                    let build = {
+                        ${for n in build_names { ${concat(${n.name}, "")} }}
+                        ${when none build_names { build }}
+                    }
+                    let receiver = match pattern {
+                        ("owned") => { self };
+                        _ => { &self };
+                    }
+                    let vis = match {
+                        when any s.options(builder, build_fn, (public)) => { pub };
+                        when any s.options(builder, build_fn, (private)) => {};
+                        _ => { $builder_vis };
+                    } {
+                        $vis fn $build($receiver) -> ::core::result::Result<${s.name}${s.type_generics}, $error> {
+                            unimplemented!()
+                        }
+                    }}
+
+                  ${let default_prefix = s.options(builder, setter, (prefix = $prefix:literal))
+                    let default_strip = s.options(builder, setter, (strip_option $(= true)?))
+                    let default_into = s.options(builder, setter, (into $(= true)?))
+                    let default_try = s.options(builder, (try_setter))
+                    for f in fields
+                    when none f.options(builder, setter, (custom $(= true)?))
+                    when none f.options(builder, (vis = $vis:literal))
+
+                    // A name overrides both prefixes. A field prefix overrides the struct prefix.
+                    let names = f.options(builder, setter, (name = $name:literal))
+                    let prefixes = f.options(builder, setter, (prefix = $prefix:literal))
+                    let setter = match {
+                        when any names => { ${for n in names { ${concat(${n.name}, "")} }} };
+                        when any prefixes => { ${for p in prefixes { ${concat(${p.prefix}, _, ${f.name})} }} };
+                        when any default_prefix => {
+                            ${for p in default_prefix { ${concat(${p.prefix}, _, ${f.name})} }}
+                        };
+                        _ => { ${f.name} };
+                    }
+                    let vis = match {
+                        when any f.options(builder, (public)) => { pub };
+                        when any f.options(builder, (private)) => {};
+                        when any s.options(builder, (private)) => {};
+                        _ => { pub };
+                    }
+
+                    let patterns = f.options(builder, (pattern = $value:literal))
+                    let field_pattern = {
+                        ${for p in patterns { ${p.value} }}
+                        ${when none patterns { $pattern }}
+                    }
+                    let receiver = match field_pattern {
+                        ("owned") => { self };
+                        ("immutable") => { &self };
+                        _ => { &mut self };
+                    }
+                    let result = match field_pattern {
+                        ("owned") => { Self };
+                        ("immutable") => { Self };
+                        _ => { &mut Self };
+                    }
+
+                    // Strip only the paths recognized by derive_builder, then apply Into.
+                    let stripped = match f.ty {
+                        ($(::)? Option $(::)? < $t:ty $(,)? >) => { $t };
+                        ($(::)? std::option::Option $(::)? < $t:ty $(,)? >) => { $t };
+                        ($(::)? core::option::Option $(::)? < $t:ty $(,)? >) => { $t };
+                        _ => { ${f.ty} };
+                    }
+                    let ty = match {
+                        when any f.options(builder, setter, (strip_option = false)) => { ${f.ty} };
+                        when any f.options(builder, setter, (strip_option $(= true)?)) => { $stripped };
+                        when any default_strip => { $stripped };
+                        _ => { ${f.ty} };
+                    }
+                    let value = match {
+                        when any f.options(builder, setter, (into = false)) => { $ty };
+                        when any f.options(builder, setter, (into $(= true)?)) => { impl ::core::convert::Into<$ty> };
+                        when any default_into => { impl ::core::convert::Into<$ty> };
+                        _ => { $ty };
+                    }
+                    let fallible = match {
+                        when any default_try => { true };
+                        when any f.options(builder, (try_setter)) => { true };
+                        _ => { false };
+                    } {
+                        $vis fn $setter($receiver, value: $value) -> $result { unimplemented!() }
+                        ${let (true) = fallible {
+                            $vis fn ${concat(try_, $setter)}<VALUE: ::core::convert::TryInto<$ty>>(
+                                $receiver, value: VALUE,
+                            ) -> ::core::result::Result<$result, VALUE::Error> { unimplemented!() }
                         }}
-                  }}
-            };
-            _ => {};
-        } { $supported }}
+
+                        // Both forms of each add a method alongside the whole-collection setter.
+                        ${let each = {
+                              ${for n in f.options(builder, setter, (each = $name:literal)) { ${n.name} }}
+                              ${for n in f.options(builder, setter, each, (name = $name:literal)) { ${n.name} }}
+                          }
+                          let ($name:literal) = each
+                          let item = match {
+                              when any f.options(builder, setter, each, (into $(= true)?)) => {
+                                  impl ::core::convert::Into<VALUE>
+                              };
+                              _ => { VALUE };
+                          } {
+                              $vis fn ${concat($name, "")}<VALUE>($receiver, item: $item) -> $result
+                              where $ty: ::core::default::Default + ::core::iter::Extend<VALUE> { unimplemented!() }
+                          }}
+                    }}
+              }
+          }}
     } reads {
         ${for attr in s.attrs(#[builder($args:tokens)]) {
+            ${for opt in attr.args.entries((name = $name:literal)) { note(${opt.head}, builder_name); }}
+            ${for opt in attr.args.entries((create_empty = $name:literal)) { note(${opt.head}, create_empty); }}
             ${for opt in attr.args.entries((pattern = $value:literal)) { note(${opt.head}, pattern); }}
             ${for opt in attr.args.entries((try_setter)) { note(${opt.head}, try_setter); }}
         }}
-        ${for attr in s.options(builder, (build_fn($args:tokens)))
-          for opt in attr.args.entries((validate = $value:literal)) {
-            note(${opt.head}, validate);
-            path_in_string(${opt.value}, value);
+        ${for attr in s.options(builder, (build_fn($args:tokens))) {
+            ${for opt in attr.args.entries((name = $name:literal)) { note(${opt.head}, build_name); }}
+            ${for opt in attr.args.entries((validate = $value:literal)) {
+                note(${opt.head}, validate);
+                path_in_string(${opt.value}, value);
+            }}
+        }}
+        ${for attr in s.options(builder, (setter($args:tokens))) {
+            ${for opt in attr.args.entries((prefix = $name:literal)) { note(${opt.head}, prefix); }}
+            ${for opt in attr.args.entries((into $(= $value:literal)?)) { note(${opt.head}, into); }}
+            ${for opt in attr.args.entries((strip_option $(= $value:literal)?)) { note(${opt.head}, strip_option); }}
+            ${for opt in attr.args.entries((skip $(= true)?)) { note(${opt.head}, skip_default); }}
         }}
         ${for f in s.fields {
             ${for attr in f.attrs(#[builder($args:tokens)]) {
@@ -172,6 +228,9 @@ macro_rules! Builder {
                 ${for opt in attr.args.entries((try_setter)) { note(${opt.head}, try_setter); }}
             }}
             ${for attr in f.options(builder, (setter($args:tokens))) {
+                ${for opt in attr.args.entries((name = $name:literal)) { note(${opt.head}, setter_name); }}
+                ${for opt in attr.args.entries((prefix = $name:literal)) { note(${opt.head}, prefix); }}
+                ${for opt in attr.args.entries((each = $name:literal), (each($opts:tokens))) { note(${opt.head}, each); }}
                 ${for opt in attr.args.entries((into $(= $value:literal)?)) { note(${opt.head}, into); }}
                 ${for opt in attr.args.entries((strip_option $(= $value:literal)?)) { note(${opt.head}, strip_option); }}
                 ${for opt in attr.args.entries((skip $(= true)?)) { note(${opt.head}, skip); }}

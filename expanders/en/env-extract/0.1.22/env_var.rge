@@ -1,50 +1,34 @@
 macro_rules! EnvVar {
     derive() ($e:enum_item) => {
-        ${let supported = match e.impl_generics { () => { yes }; _ => {}; }
-          let [_] = supported.entries((yes))
-          let configured = match e {
-              _ => { ${for a in e.attrs(#[var_name = $name:literal]) { ${a.name} }} };
-          }
+        ${let () = e.impl_generics
+          let configured = { ${for a in e.attrs(#[var_name = $name:literal]) { ${a.name} }} }
           let key = match configured {
               () => { stringify!(${e.name}).to_uppercase() };
               ($name:literal) => { $name };
               _ => {};
           }
-          let defaults = match e {
-              _ => {
-                  ${for v in e.variants let [_] = v.attrs(#[default]) let [] = v.attrs(#[ignore_variant])
-                    let shape = match v {
-                        ($(#[$attr:meta])* $name:ident $(= $disc:expr)?) => { unit };
-                        _ => {};
-                    }
-                    let [_] = shape.entries((unit)) {
-                      ${v.name},
-                  }}
-              };
+          let defaults = {
+              ${for v in e.variants let [_] = v.attrs(#[default]) let [] = v.attrs(#[ignore_variant])
+                let ($(#[$attr:meta])* $name:ident $(= $disc:expr)?) = v {
+                  ${v.name},
+              }}
           }
-          let backup = match e {
-              _ => {
-                  ${for v in e.variants
-                    let invalid = match v.name { (Invalid) => { yes }; _ => {}; }
-                    let [_] = invalid.entries((yes)) { Self::Invalid }}
-              };
+          let backup = {
+              ${for v in e.variants
+                let (Invalid) = v.name { Self::Invalid }}
           }
-          let fallback = match e {
-              _ => {
-                  ${when any { for a in e.attrs(#[panic_on_invalid]) } {
-                      panic!("Invalid environment variable value")
-                  }}
-                  ${let [] = e.attrs(#[panic_on_invalid])
-                    let value = match defaults.entry(name, ($name:ident)) {
-                        ($name:ident) => { Self::$name };
-                        _ => { $backup };
-                    } { $value }}
-              };
+          let fallback = {
+              ${when any e.attrs(#[panic_on_invalid]) {
+                  panic!("Invalid environment variable value")
+              }}
+              ${let [] = e.attrs(#[panic_on_invalid])
+                match defaults.entry(name, ($name:ident)) {
+                    ($name:ident) => { Self::$name };
+                    _ => { $backup };
+                }}
           }
-          when any { for _ in fallback.entries(($expr:expr)) }
-          let case = match e {
-              _ => { ${for a in e.options(case, (convert = $mode:literal)) { ${a.mode} }} };
-          } {
+          when any fallback.entries(($expr:expr))
+          let case = { ${for a in e.options(case, (convert = $mode:literal)) { ${a.mode} }} } {
             impl ${e.name} {
                 fn get() -> Self {
                     Self::get_result().unwrap_or_else(|_| Self::default())
@@ -52,14 +36,8 @@ macro_rules! EnvVar {
 
                 fn get_result() -> Result<Self, String> {
                     ${for v in e.variants let [] = v.attrs(#[ignore_variant])
-                      let shape = match v {
-                          ($(#[$attr:meta])* $name:ident $(= $disc:expr)?) => { unit };
-                          _ => {};
-                      }
-                      let [_] = shape.entries((unit))
-                      let local = match v {
-                          _ => { ${for a in v.options(case, (convert = $mode:literal)) { ${a.mode} }} };
-                      }
+                      let ($(#[$attr:meta])* $name:ident $(= $disc:expr)?) = v
+                      let local = { ${for a in v.options(case, (convert = $mode:literal)) { ${a.mode} }} }
                       let mode = match local {
                           () => { $case };
                           _ => { $local };

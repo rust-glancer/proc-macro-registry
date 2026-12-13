@@ -15,7 +15,7 @@ contains = [
     "pubfnbuilder()->RequestBuilder<((),(),)>",
     "impl<OtherState>RequestBuilder<((),OtherState,)>{pubfnpath(self,value:impl::core::convert::Into<String>)->RequestBuilder<((String,),OtherState,)>",
     "impl<OtherState>RequestBuilder<(OtherState,(),)>{pubfnlimit(self,value:u32)->RequestBuilder<(OtherState,(Option<u32>,),)>",
-    "implRequestBuilder<((String,),(),)>{pubfnbuild(self)->Request",
+    "impl<__limit>RequestBuilder<((String,),__limit,)>{pubfnbuild(self)->Request",
 ]
 excludes = ["implRequestBuilder<((),(),)>{pubfnbuild", "implRequestBuilder<((),(Option<u32>,),)>{pubfnbuild"]
 reads = ["expr fallback()"]
@@ -45,15 +45,26 @@ excludes = ["fnfinish(self)->Item", "fnbuilder(", "fnbuild("]
 
 [[case]]
 export = "TypedBuilder"
-name = "three setters each preserve both other slots"
-input = "struct Triple { x: u32, y: u32, z: u32 }"
+name = "three setters preserve the other slots and an optional field can stay unset"
+input = '''
+struct Settings {
+    width: u8,
+    #[builder(default, setter(skip))]
+    hidden: bool,
+    height: u8,
+    #[builder(default)]
+    border: bool,
+}
+'''
 contains = [
-    "fnbuilder()->TripleBuilder<((),(),(),)>",
-    "impl<OtherA,OtherB>TripleBuilder<((),OtherA,OtherB,)>{pubfnx(self,value:u32)->TripleBuilder<((u32,),OtherA,OtherB,)>",
-    "impl<OtherA,OtherB>TripleBuilder<(OtherA,(),OtherB,)>{pubfny(self,value:u32)->TripleBuilder<(OtherA,(u32,),OtherB,)>",
-    "impl<OtherA,OtherB>TripleBuilder<(OtherA,OtherB,(),)>{pubfnz(self,value:u32)->TripleBuilder<(OtherA,OtherB,(u32,),)>",
+    "fnbuilder()->SettingsBuilder<((),(),(),)>",
+    "impl<OtherA,OtherB>SettingsBuilder<((),OtherA,OtherB,)>{pubfnwidth(self,value:u8)->SettingsBuilder<((u8,),OtherA,OtherB,)>",
+    "impl<OtherA,OtherB>SettingsBuilder<(OtherA,(),OtherB,)>{pubfnheight(self,value:u8)->SettingsBuilder<(OtherA,(u8,),OtherB,)>",
+    "impl<OtherA,OtherB>SettingsBuilder<(OtherA,OtherB,(),)>{pubfnborder(self,value:bool)->SettingsBuilder<(OtherA,OtherB,(bool,),)>",
+    "impl<__border>SettingsBuilder<((u8,),(u8,),__border,)>{pubfnbuild(self)->Settings",
 ]
-excludes = ["implTripleBuilder<((),(),(),)>{pubfnbuild"]
+excludes = ["fnhidden(", "implSettingsBuilder<((),(),(),)>{pubfnbuild"]
+notes = ["default default", "skip skip", "default default"]
 
 [[case]]
 export = "TypedBuilder"
@@ -73,12 +84,56 @@ notes = ["default default", "skip skip"]
 export = "TypedBuilder"
 name = "a builder with every included field defaulted can build immediately"
 input = "struct Flags { #[builder(default)] verbose: bool, #[builder(setter(strip_bool))] quiet: bool }"
-contains = ["implFlagsBuilder<((),(),)>{pubfnbuild(self)->Flags", "pubfnquiet(self)->FlagsBuilder<(OtherState,(bool,),)>"]
+contains = ["impl<__verbose,__quiet>FlagsBuilder<(__verbose,__quiet,)>{pubfnbuild(self)->Flags", "pubfnquiet(self)->FlagsBuilder<(OtherState,(bool,),)>"]
 notes = ["default default", "strip_bool strip_bool"]
 
 [[case]]
 export = "TypedBuilder"
 name = "a conditional default does not permit building the initial state in the editor"
 input = "struct Flags { #[builder(default, default_where(bool: Default))] verbose: bool }"
+contains = ["implFlagsBuilder<((bool,),)>{pubfnbuild(self)->Flags"]
 excludes = ["implFlagsBuilder<((),)>{pubfnbuild"]
 notes = ["default default"]
+
+[[case]]
+export = "TypedBuilder"
+name = "generic builders can omit defaults and pass unstripped values"
+input = """
+struct Packet<'a, T: Clone = u8, const N: usize = 2> where T: 'a {
+    label: &'a str,
+    #[builder(default, setter(strip_option(fallback = maybe_data)))]
+    data: Option<[T; N]>,
+    #[builder(setter(into, strip_bool(fallback = set_verbose)))]
+    verbose: bool,
+}
+"""
+contains = [
+    "structPacketBuilder<'a,T:Clone=u8,constN:usize=2,TypedBuilderFields=((),(),(),)>whereT:'a",
+    "impl<'a,T:Clone,constN:usize>Packet<'a,T,N>whereT:'a{fnbuilder()->PacketBuilder<'a,T,N,((),(),(),)>",
+    "impl<'a,T:Clone,constN:usize,__data,__verbose>PacketBuilder<'a,T,N,((&'astr,),__data,__verbose,)>whereT:'a{pubfnbuild(self)->Packet<'a,T,N>",
+    "pubfndata(self,value:[T;N])->PacketBuilder<'a,T,N,(OtherA,(Option<[T;N]>,),OtherB,)>",
+    "pubfnmaybe_data(self,value:Option<[T;N]>)->PacketBuilder<'a,T,N,(OtherA,(Option<[T;N]>,),OtherB,)>",
+    "pubfnverbose(self)->PacketBuilder<'a,T,N,(OtherA,OtherB,(bool,),)>",
+    "pubfnset_verbose(self,value:bool)->PacketBuilder<'a,T,N,(OtherA,OtherB,(bool,),)>",
+]
+notes = ["default default", "strip_option strip_option", "fallback fallback", "into into", "strip_bool strip_bool", "fallback fallback"]
+
+[[case]]
+export = "TypedBuilder"
+name = "a transformed field still occupies a slot between ordinary setters"
+input = """
+struct Input {
+    x: u8,
+    #[builder(setter(transform = |from: u8| from as u32))]
+    y: u32,
+    #[builder(setter(strip_option))]
+    z: std::option::Option<Result<u8, u32>>,
+}
+"""
+contains = [
+    "fnx(self,value:u8)->InputBuilder<((u8,),OtherA,OtherB,)>",
+    "fnz(self,value:Result<u8,u32>)->InputBuilder<(OtherA,OtherB,(std::option::Option<Result<u8,u32>>,),)>",
+]
+excludes = ["fny(self,value:u32)"]
+reads = ["expr |from: u8| from as u32"]
+notes = ["transform transform", "strip_option strip_option"]

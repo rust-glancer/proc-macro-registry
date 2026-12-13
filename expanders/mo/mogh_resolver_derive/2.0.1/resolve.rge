@@ -14,65 +14,52 @@ macro_rules! Resolve {
                   ${let [args] = owner.attrs(#[args($ty:ty)])
                     when none {
                         for variant in owner.variants
-                        let invalid = match variant {
-                            ($(#[$attr:meta])* $variant:ident($ty:ty $(,)?)) => {};
-                            _ => { invalid };
-                        }
-                        let [bad] = invalid.entries((invalid))
+                        when none { let ($(#[$attr:meta])* $variant:ident($ty:ty $(,)?)) = variant }
                     } { enumeration }}
               };
               _ => { structure };
           }
-          let generated = match owner.impl_generics {
-              () => {
-                  ${let valid = match shape {
-                      () => {};
-                      _ => {
-                          impl ::mogh_resolver::HasResponse for ${owner.name} {
-                              type Response = ${response.ty};
-                              type Error = $error_type;
+          let () = owner.impl_generics {
+              ${when none { let () = shape } {
+                  impl ::mogh_resolver::HasResponse for ${owner.name} {
+                      type Response = ${response.ty};
+                      type Error = $error_type;
 
-                              fn req_type() -> &'static str {
-                                  ::core::stringify!(${owner.name})
+                      fn req_type() -> &'static str {
+                          ::core::stringify!(${owner.name})
+                      }
+                  }
+
+                  ${for marker in owner.attrs(#[empty_traits($trait:path)]) {
+                      impl ${marker.trait} for ${owner.name} {}
+                  }}
+
+                  ${let (enumeration) = shape {
+                      ${let [args] = owner.attrs(#[args($ty:ty)]) {
+                          impl ::mogh_resolver::Resolve<${args.ty}> for ${owner.name} {
+                              async fn resolve(self, args: &${args.ty})
+                                  -> ::core::result::Result<Self::Response, Self::Error>
+                              {
+                                  match self {
+                                      ${for variant in owner.variants {
+                                          ${owner.name}::${variant.name}(request) => {
+                                              match ::mogh_resolver::Resolve::resolve(request, args).await {
+                                                  ::core::result::Result::Ok(value) => {
+                                                      ::core::result::Result::Ok(::core::convert::From::from(value))
+                                                  }
+                                                  ::core::result::Result::Err(error) => {
+                                                      ::core::result::Result::Err(::core::convert::From::from(error))
+                                                  }
+                                              }
+                                          },
+                                      }}
+                                  }
                               }
                           }
-
-                          ${for marker in owner.attrs(#[empty_traits($trait:path)]) {
-                              impl ${marker.trait} for ${owner.name} {}
-                          }}
-
-                          ${let dispatch = match shape {
-                              (enumeration) => {
-                                  ${let [args] = owner.attrs(#[args($ty:ty)]) {
-                                      impl ::mogh_resolver::Resolve<${args.ty}> for ${owner.name} {
-                                          async fn resolve(self, args: &${args.ty})
-                                              -> ::core::result::Result<Self::Response, Self::Error>
-                                          {
-                                              match self {
-                                                  ${for variant in owner.variants {
-                                                      ${owner.name}::${variant.name}(request) => {
-                                                          match ::mogh_resolver::Resolve::resolve(request, args).await {
-                                                              ::core::result::Result::Ok(value) => {
-                                                                  ::core::result::Result::Ok(::core::convert::From::from(value))
-                                                              }
-                                                              ::core::result::Result::Err(error) => {
-                                                                  ::core::result::Result::Err(::core::convert::From::from(error))
-                                                              }
-                                                          }
-                                                      },
-                                                  }}
-                                              }
-                                          }
-                                      }
-                                  }}
-                              };
-                              _ => {};
-                          } { $dispatch }}
-                      };
-                  } { $valid }}
-              };
-              _ => {};
-          } { $generated }}
+                      }}
+                  }}
+              }}
+          }}
     } reads {
         ${for opt in owner.attrs(#[response($ty:ty)]) { ty(${opt.ty}); }}
         ${for opt in owner.attrs(#[error($ty:ty)]) { ty(${opt.ty}); }}

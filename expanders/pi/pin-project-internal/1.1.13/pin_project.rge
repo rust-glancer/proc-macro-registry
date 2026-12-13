@@ -1,18 +1,14 @@
 macro_rules! pin_project {
-    attr($args:tokens) ($s:struct_or_enum) => {
-        $s
-
+    attr($args:tokens) ($s:struct_or_enum) => keep {
         ${let [] = s.attrs(pin)
           let [] = s.options(repr, (packed))
           let [] = s.options(repr, (packed($value:tokens)))
-          when any { for field in s.all_fields }
+          when any s.all_fields
           when none {
               for field in s.all_fields
-              let marker = match field.ty {
-                  _ => {
-                      ${let [] = field.attrs(pin) { valid }}
-                      ${let [_] = field.attrs(pin) let [_] = field.attrs(#[pin]) { valid }}
-                  };
+              let marker = {
+                  ${let [] = field.attrs(pin) { valid }}
+                  ${let [_] = field.attrs(pin) let [_] = field.attrs(#[pin]) { valid }}
               }
               let [] = marker.entries((valid))
           }
@@ -23,11 +19,7 @@ macro_rules! pin_project {
           when none {
               let [_] = shape.entries((enum_shape))
               for variant in s.variants
-              let discriminant = match variant.discriminant {
-                  () => {};
-                  _ => { written };
-              }
-              let [_] = discriminant.entries((written))
+              when none { let () = variant.discriminant }
           }
           when none {
               let [_] = shape.entries((enum_shape))
@@ -40,15 +32,13 @@ macro_rules! pin_project {
           }
           // Drop the leading ! when scanning projection options. Split the
           // options in one pass so !Unpin before a projection name is valid.
-          let options = match args {
-              _ => {
-                  ${for opt in args.entries(($( ! )? $key:ident $(= $value:ident)?))
-                    let opt_value = { $(${opt.value})? }
-                    let entry = match opt_value {
-                        () => { ${opt.key} };
-                        _ => { ${opt.key} = ${opt_value} };
-                    } { $entry, }}
-              };
+          let options = {
+              ${for opt in args.entries(($( ! )? $key:ident $(= $value:ident)?))
+                let opt_value = { $(${opt.value})? }
+                let entry = match opt_value {
+                    () => { ${opt.key} };
+                    _ => { ${opt.key} = ${opt_value} };
+                } { $entry, }}
           }
           when none {
               for drop_mode in options.entries((PinnedDrop))
@@ -58,22 +48,20 @@ macro_rules! pin_project {
               for unsafe_mode in options.entries((UnsafeUnpin))
               for negative_mode in options.entries((Unpin))
           }
-          let projections = match shape {
-              _ => {
-                  ${let [option] = options.entries((project = $name:ident)) { (project ${option.name}), }}
-                  ${let [option] = options.entries((project_ref = $name:ident)) { (project_ref ${option.name}), }}
-                  ${let [option] = options.entries((project_replace = $name:ident))
-                    let [] = options.entries((PinnedDrop)) { (project_replace ${option.name}), }}
+          let projections = {
+              ${let [option] = options.entries((project = $name:ident)) { (project ${option.name}), }}
+              ${let [option] = options.entries((project_ref = $name:ident)) { (project_ref ${option.name}), }}
+              ${let [option] = options.entries((project_replace = $name:ident))
+                let [] = options.entries((PinnedDrop)) { (project_replace ${option.name}), }}
 
-                  ${let [_] = shape.entries((struct_shape)) {
-                      ${let [] = options.entries((project = $name:ident)) { (project ${concat(__, ${s.name}, Projection)}), }}
-                      ${let [] = options.entries((project_ref = $name:ident)) { (project_ref ${concat(__, ${s.name}, ProjectionRef)}), }}
-                      ${let [_] = options.entries((project_replace))
-                        let [] = options.entries((PinnedDrop), (project_replace = $name:ident)) {
-                          (project_replace ${concat(__, ${s.name}, ProjectionOwned)}),
-                      }}
+              ${let [_] = shape.entries((struct_shape)) {
+                  ${let [] = options.entries((project = $name:ident)) { (project ${concat(__, ${s.name}, Projection)}), }}
+                  ${let [] = options.entries((project_ref = $name:ident)) { (project_ref ${concat(__, ${s.name}, ProjectionRef)}), }}
+                  ${let [_] = options.entries((project_replace))
+                    let [] = options.entries((PinnedDrop), (project_replace = $name:ident)) {
+                      (project_replace ${concat(__, ${s.name}, ProjectionOwned)}),
                   }}
-              };
+              }}
           }
           {
               ${for p in projections.entries((($method:ident $name:ident)))
@@ -101,28 +89,26 @@ macro_rules! pin_project {
                     (enum_shape) => {
                         $visibility enum ${p.name}$params $constraints {
                             ${for v in s.variants
-                              let fields = match v.name {
-                                  _ => {
-                                      ${for f in v.fields
-                                        let prefix = match f {
-                                            ($(#[$attr:meta])* $vis:vis $name:ident : $ty:ty) => { $vis $name: };
-                                            _ => { ${f.vis} };
-                                        }
-                                        let unpinned = match p.method {
-                                            (project) => { &'__rg_pin mut (${f.ty}) };
-                                            (project_ref) => { &'__rg_pin (${f.ty}) };
-                                            _ => { ${f.ty} };
-                                        }
-                                        let pinned = match p.method {
-                                            (project) => { ::core::pin::Pin<&'__rg_pin mut (${f.ty})> };
-                                            (project_ref) => { ::core::pin::Pin<&'__rg_pin (${f.ty})> };
-                                            _ => { ::core::marker::PhantomData<${f.ty}> };
-                                        } {
-                                            $prefix
-                                            ${let [] = f.attrs(pin) { $unpinned }}
-                                            ${let [_] = f.attrs(#[pin]) { $pinned }},
-                                        }}
-                                  };
+                              let fields = {
+                                  ${for f in v.fields
+                                    let prefix = match f {
+                                        ($(#[$attr:meta])* $vis:vis $name:ident : $ty:ty) => { $vis $name: };
+                                        _ => { ${f.vis} };
+                                    }
+                                    let unpinned = match p.method {
+                                        (project) => { &'__rg_pin mut (${f.ty}) };
+                                        (project_ref) => { &'__rg_pin (${f.ty}) };
+                                        _ => { ${f.ty} };
+                                    }
+                                    let pinned = match p.method {
+                                        (project) => { ::core::pin::Pin<&'__rg_pin mut (${f.ty})> };
+                                        (project_ref) => { ::core::pin::Pin<&'__rg_pin (${f.ty})> };
+                                        _ => { ::core::marker::PhantomData<${f.ty}> };
+                                    } {
+                                        $prefix
+                                        ${let [] = f.attrs(pin) { $unpinned }}
+                                        ${let [_] = f.attrs(#[pin]) { $pinned }},
+                                    }}
                               }
                               let body = match v {
                                   ($(#[$attr:meta])* $name:ident { $tail:tokens }) => { { $fields } };
@@ -133,42 +119,35 @@ macro_rules! pin_project {
                     };
                     _ => {
                         $visibility struct ${p.name}$params
-                        ${let fields = match s.name {
-                            _ => {
-                                ${for f in s.fields
-                                  let prefix = match f {
-                                      ($(#[$attr:meta])* $vis:vis $name:ident : $ty:ty) => { $vis $name: };
-                                      _ => { ${f.vis} };
-                                  }
-                                  let unpinned = match p.method {
-                                      (project) => { &'__rg_pin mut (${f.ty}) };
-                                      (project_ref) => { &'__rg_pin (${f.ty}) };
-                                      _ => { ${f.ty} };
-                                  }
-                                  let pinned = match p.method {
-                                      (project) => { ::core::pin::Pin<&'__rg_pin mut (${f.ty})> };
-                                      (project_ref) => { ::core::pin::Pin<&'__rg_pin (${f.ty})> };
-                                      _ => { ::core::marker::PhantomData<${f.ty}> };
-                                  } {
-                                      $prefix
-                                      ${let [] = f.attrs(pin) { $unpinned }}
-                                      ${let [_] = f.attrs(#[pin]) { $pinned }},
-                                  }}
-                            };
+                        ${let fields = {
+                              ${for f in s.fields
+                                let prefix = match f {
+                                    ($(#[$attr:meta])* $vis:vis $name:ident : $ty:ty) => { $vis $name: };
+                                    _ => { ${f.vis} };
+                                }
+                                let unpinned = match p.method {
+                                    (project) => { &'__rg_pin mut (${f.ty}) };
+                                    (project_ref) => { &'__rg_pin (${f.ty}) };
+                                    _ => { ${f.ty} };
+                                }
+                                let pinned = match p.method {
+                                    (project) => { ::core::pin::Pin<&'__rg_pin mut (${f.ty})> };
+                                    (project_ref) => { ::core::pin::Pin<&'__rg_pin (${f.ty})> };
+                                    _ => { ::core::marker::PhantomData<${f.ty}> };
+                                } {
+                                    $prefix
+                                    ${let [] = f.attrs(pin) { $unpinned }}
+                                    ${let [_] = f.attrs(#[pin]) { $pinned }},
+                                }}
                           }
-                          let named = match s.name {
-                              _ => {
-                                  ${for f in s.fields
-                                    let prefix = match f {
-                                        ($(#[$attr:meta])* $vis:vis $name:ident : $ty:ty) => { named };
-                                        _ => {};
-                                    } let [_] = prefix.entries((named)) { named }}
-                              };
+                          let named = {
+                              ${for f in s.fields
+                                let ($(#[$attr:meta])* $vis:vis $name:ident : $ty:ty) = f { named }}
                           }
-                          let tail = match named {
+                          match named {
                               () => { ( $fields ) $constraints; };
                               _ => { $constraints { $fields } };
-                          } { $tail }}
+                          }}
                     };
                 }
                 let method = match p.method {
@@ -205,7 +184,7 @@ macro_rules! pin_project {
           }}
     } reads {
         ${for opt in args.entries(($( ! )? $key:ident $(= $value:ident)?))
-          let help = match opt.key {
+          match opt.key {
               (project) => { note(${opt.key}, project); };
               (project_ref) => { note(${opt.key}, project_ref); };
               (project_replace) => { note(${opt.key}, project_replace); };
@@ -213,7 +192,7 @@ macro_rules! pin_project {
               (UnsafeUnpin) => { note(${opt.key}, unsafe_unpin); };
               (Unpin) => { note(${opt.key}, not_unpin); };
               _ => {};
-          } { $help }}
+          }}
         ${for field in s.all_fields
           for marker in field.attrs(#[$head:ident])
           for key in marker.head.entries((pin)) { note(${key.head}, pin); }}

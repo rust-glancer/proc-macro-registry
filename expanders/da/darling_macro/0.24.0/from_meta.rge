@@ -1,12 +1,10 @@
 macro_rules! FromMeta {
     derive() ($d:struct_or_enum) => {
         // An override in a string can be a read, but the rule cannot turn it into impl tokens.
-        ${let overrides = match d.name {
-              _ => {
-                  ${for attr in d.attrs(#[darling($args:tokens)])
-                    for opt in attr.args.entries((crate $($suffix:tt)*))
-                    { (crate $(${opt.suffix})*) }}
-              };
+        ${let overrides = {
+              ${for attr in d.attrs(#[darling($args:tokens)])
+                for opt in attr.args.entries((crate $($suffix:tt)*))
+                { (crate $(${opt.suffix})*) }}
           }
           let runtime = match overrides {
               () => { ::darling };
@@ -26,23 +24,16 @@ macro_rules! FromMeta {
               };
               ($(#[$attr:meta])* $vis:vis enum $name:ident $rest:tokens) => {
                   // A tuple variant must have a single field unless the variant is skipped.
-                  ${let invalid = match d.name {
-                        _ => {
-                            ${for v in d.variants
-                              let [] = v.options(darling, (skip))
-                              let [] = v.options(darling, (skip = true))
-                              let [] = v.options(darling, (skip = "true"))
-                              let error = match v {
-                                  ($(#[$attr:meta])* $name:ident ($fields:tokens) $rest:tokens) => {
-                                      ${when none { let [_] = v.fields } { tuple }}
-                                  };
-                                  _ => {};
-                              }
-                              { $error }}
-                        };
+                  ${let invalid = {
+                        ${for v in d.variants
+                          let [] = v.options(darling, (skip))
+                          let [] = v.options(darling, (skip = true))
+                          let [] = v.options(darling, (skip = "true"))
+                          let ($(#[$attr:meta])* $name:ident ($fields:tokens) $rest:tokens) = v {
+                              ${when none { let [_] = v.fields } { tuple }}
+                          }}
                     }
-                    let supported = match invalid { () => { enumeration }; _ => {}; }
-                    { $supported }}
+                    let () = invalid { enumeration }}
               };
               _ => {};
           }
@@ -51,46 +42,39 @@ macro_rules! FromMeta {
               () => { (${shape}) ${runtime} };
               _ => {};
           }
-          let expansion = match receiver {
-              (($kind:ident) $r:path) => {
-                  impl $r::FromMeta for ${d.name} ${d.where_clause} {
-                      ${let primary = match shape {
-                          (delegated) => {
-                              fn from_meta(item: &$r::export::syn::Meta) -> $r::Result<Self> {
-                                  unimplemented!()
-                              }
-                          };
-                          (unit) => {
-                              fn from_word() -> $r::Result<Self> { unimplemented!() }
-                          };
-                          _ => {
-                              fn from_list(items: &[$r::export::NestedMeta]) -> $r::Result<Self> {
-                                  unimplemented!()
-                              }
-                          };
-                      } { $primary }}
-                      ${let by_name = match shape {
-                          (enumeration) => {
-                              fn from_string(value: &str) -> $r::Result<Self> { unimplemented!() }
-                          };
-                          _ => {};
-                      } { $by_name }}
-                  }
-                  ${let [_] = d.options(darling, (derive_syn_parse $suffix:tokens))
-                    when any {
-                      for attr in d.attrs(#[darling($args:tokens)])
-                      for _opt in attr.args.entries((derive_syn_parse), (derive_syn_parse = true), (derive_syn_parse = "true"))
-                  } {
-                      impl $r::export::syn::parse::Parse for ${d.name} ${d.where_clause} {
-                          fn parse(input: $r::export::syn::parse::ParseStream<'_>) -> $r::export::syn::Result<Self> {
+          let (($kind:ident) $r:path) = receiver {
+              impl $r::FromMeta for ${d.name} ${d.where_clause} {
+                  ${match shape {
+                      (delegated) => {
+                          fn from_meta(item: &$r::export::syn::Meta) -> $r::Result<Self> {
                               unimplemented!()
                           }
-                      }
+                      };
+                      (unit) => {
+                          fn from_word() -> $r::Result<Self> { unimplemented!() }
+                      };
+                      _ => {
+                          fn from_list(items: &[$r::export::NestedMeta]) -> $r::Result<Self> {
+                              unimplemented!()
+                          }
+                      };
                   }}
-              };
-              _ => {};
-          }
-          { $expansion }}
+                  ${let (enumeration) = shape {
+                      fn from_string(value: &str) -> $r::Result<Self> { unimplemented!() }
+                  }}
+              }
+              ${let [_] = d.options(darling, (derive_syn_parse $suffix:tokens))
+                when any {
+                  for attr in d.attrs(#[darling($args:tokens)])
+                  for _opt in attr.args.entries((derive_syn_parse), (derive_syn_parse = true), (derive_syn_parse = "true"))
+              } {
+                  impl $r::export::syn::parse::Parse for ${d.name} ${d.where_clause} {
+                      fn parse(input: $r::export::syn::parse::ParseStream<'_>) -> $r::export::syn::Result<Self> {
+                          unimplemented!()
+                      }
+                  }
+              }}
+          }}
     } reads {
         ${for attr in d.attrs(#[darling($args:tokens)])
           for opt in attr.args.entries(($key:ident $(= $value:expr)?))
@@ -100,7 +84,7 @@ macro_rules! FromMeta {
               ($path:literal) => { path_in_string($path, value); };
               _ => { expr(${opt_value}); };
           }
-          let help = match opt.key {
+          match opt.key {
               (derive_syn_parse) => { note(${opt.head}, derive_syn_parse); };
               (transparent) => { note(${opt.head}, transparent); };
               (from_word) => { note(${opt.head}, from_word); $reference };
@@ -110,8 +94,7 @@ macro_rules! FromMeta {
               (and_then) => { note(${opt.head}, and_then); $reference };
               (default) => { note(${opt.head}, default); $reference };
               _ => {};
-          }
-          { $help }}
+          }}
         ${for attr in d.attrs(#[darling($args:tokens)])
           for opt in attr.args.entries((crate = $value:expr))
           let reference = match opt.value {
@@ -128,7 +111,7 @@ macro_rules! FromMeta {
               ($path:literal) => { path_in_string($path, value); };
               _ => { expr(${opt_value}); };
           }
-          let help = match opt.key {
+          match opt.key {
               (rename) => { note(${opt.head}, rename); };
               (skip) => { note(${opt.head}, skip); };
               (with) => { note(${opt.head}, with); $reference };
@@ -136,23 +119,18 @@ macro_rules! FromMeta {
               (and_then) => { note(${opt.head}, and_then); $reference };
               (default) => { note(${opt.head}, default); $reference };
               _ => {};
-          }
-          { $help }}
-        ${let variants = match d {
-            ($(#[$attr:meta])* $vis:vis enum $name:ident $rest:tokens) => {
-                ${for v in d.variants
-                  for attr in v.attrs(#[darling($args:tokens)])
-                  for opt in attr.args.entries(($key:ident $(= $value:expr)?))
-                  let help = match opt.key {
-                      (rename) => { note(${opt.head}, rename); };
-                      (skip) => { note(${opt.head}, skip); };
-                      (transparent) => { note(${opt.head}, transparent); };
-                      (word) => { note(${opt.head}, word); };
-                      _ => {};
-                  }
-                  { $help }}
-            };
-            _ => {};
-        } { $variants }}
+          }}
+        ${let ($(#[$attr:meta])* $vis:vis enum $name:ident $rest:tokens) = d {
+            ${for v in d.variants
+              for attr in v.attrs(#[darling($args:tokens)])
+              for opt in attr.args.entries(($key:ident $(= $value:expr)?))
+              match opt.key {
+                  (rename) => { note(${opt.head}, rename); };
+                  (skip) => { note(${opt.head}, skip); };
+                  (transparent) => { note(${opt.head}, transparent); };
+                  (word) => { note(${opt.head}, word); };
+                  _ => {};
+              }}
+        }}
     };
 }

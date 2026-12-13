@@ -1,17 +1,13 @@
 macro_rules! charybdis_model {
     attr($args:tokens) ($d:named_struct) => {
-        ${let supported = match d.type_generics { () => { plain }; _ => {}; }
-          let [allowed] = supported.entries((plain)) {
+        ${let () = d.type_generics {
             ${d.outer_attrs}
             #[derive(charybdis::macros::scylla::SerializeRow, charybdis::macros::scylla::DeserializeRow)]
             ${d.vis} struct ${d.name} {
                 ${for field in d.fields {
                     ${for attr in field.attrs(#[$key:ident $tail:tokens])
-                      let retained = match attr.key {
-                          (charybdis) => {};
-                          _ => { #[${attr.key} ${attr.tail}] };
-                      } { $retained }}
-                    ${when any { for option in field.options(charybdis, (ignore $(= true)?)) } {
+                      when none { let (charybdis) = attr.key } { #[${attr.key} ${attr.tail}] }}
+                    ${when any field.options(charybdis, (ignore $(= true)?)) {
                         #[scylla(skip)]
                     }}
                     ${field.vis} ${field.name}: ${field.ty},
@@ -20,52 +16,38 @@ macro_rules! charybdis_model {
 
             ${let [table] = args.entries((table_name = $name:ident))
               let [cluster] = args.entries((clustering_keys = []))
-              let keys = match d.name {
-                  _ => {
-                      ${let [field] = d.fields
-                        for key in args.entries((partition_keys = [$name:ident $(,)?])) {
-                            (${key.name} [${field.ty}]),
-                        }}
-                      ${when none { let [field] = d.fields }
-                        when any { for key in args.entries((partition_keys = [id $(,)?])) }
-                        for field in d.fields
-                        let selected = match field.name {
-                            (id) => { (id [${field.ty}]), };
-                            _ => {};
-                        } { $selected }}
-                  };
+              let keys = {
+                  ${let [field] = d.fields
+                    for key in args.entries((partition_keys = [$name:ident $(,)?])) {
+                        (${key.name} [${field.ty}]),
+                    }}
+                  ${when none { let [field] = d.fields }
+                    when any args.entries((partition_keys = [id $(,)?]))
+                    for field in d.fields
+                    let (id) = field.name { (id [${field.ty}]), }}
               }
               let [key] = keys.entries((($name:ident [$ty:ty])))
-              let columns = match d.name {
-                  _ => {
-                      ${for field in d.fields
-                        when none { for option in field.options(charybdis, (ignore $(= true)?)) }
-                        sep(, ", ",) { stringify!(${field.name}) }}
-                  };
+              let columns = {
+                  ${for field in d.fields
+                    when none field.options(charybdis, (ignore $(= true)?))
+                    sep(, ", ",) { stringify!(${field.name}) }}
               }
-              let binders = match d.name {
-                  _ => {
-                      ${for field in d.fields
-                        when none { for option in field.options(charybdis, (ignore $(= true)?)) }
-                        sep(, ", ",) { ":", stringify!(${field.name}) }}
-                  };
+              let binders = {
+                  ${for field in d.fields
+                    when none field.options(charybdis, (ignore $(= true)?))
+                    sep(, ", ",) { ":", stringify!(${field.name}) }}
               }
-              let updates = match d.name {
-                  _ => {
-                      ${when none { let [field] = d.fields }
-                        for field in d.fields
-                        when none { for option in field.options(charybdis, (ignore $(= true)?)) }
-                        let element = match field.name {
-                            (id) => {};
-                            _ => { stringify!(${field.name}), " = :", stringify!(${field.name}), ", ", };
-                        } { $element }}
-                  };
+              let updates = {
+                  ${when none { let [field] = d.fields }
+                    for field in d.fields
+                    when none field.options(charybdis, (ignore $(= true)?))
+                    when none { let (id) = field.name } { stringify!(${field.name}), " = :", stringify!(${field.name}), ", ", }}
               }
               let setters = match updates {
                   () => { "" };
                   _ => {
                       ${for field in d.fields
-                        when none { for option in field.options(charybdis, (ignore $(= true)?)) }
+                        when none field.options(charybdis, (ignore $(= true)?))
                         let setter = match field.name {
                             (id) => {};
                             _ => { stringify!(${field.name}), " = :", stringify!(${field.name}) };

@@ -1,41 +1,23 @@
 macro_rules! ParallelIterator {
     derive() ($e:enum_item) => {
-        ${when any { for _ in e.variants }
-          let invalid = match e {
-              _ => {
-                  ${for v in e.variants let shape = match v {
-                      ($(#[$a:meta])* $name:ident ($(#[$f:meta])* $ty:ty $(,)?)) => {};
-                      _ => { invalid, };
-                  } { $shape }}
-              };
+        ${when any e.variants
+          when none {
+              for v in e.variants
+              when none { let ($(#[$a:meta])* $name:ident ($(#[$f:meta])* $ty:ty $(,)?)) = v }
           }
-          let [] = invalid.entries((invalid))
           let predicates = match e.where_clause {
               (where $rest:tokens) => { $rest };
               _ => {};
           }
-          let arms = match e {
-              _ => {
-                  ${for v in e.variants let [f] = v.fields {
-                      variant((Self::${v.name}(value)), ${f.ty}),
-                  }}
-              };
-          }
-          let types = match e {
-              _ => { ${for v in e.variants let [f] = v.fields { payload(${f.ty}), }} };
-          }
-          let first = match types {
-              (payload($ty:ty), $rest:tokens) => { item($ty, ($rest)) };
-              _ => {};
-          }
-          let [payload] = first.entries((item($ty:ty, ($rest:tokens))))
+          let types = { ${for f in e.all_fields { (${f.ty}), }} }
+          let (($first:ty), $others:tokens) = types
           let bounds = match e.impl_generics {
               () => { ${e.where_clause} };
               _ => {
                   where
-                      ${payload.ty}: ::rayon::iter::ParallelIterator,
-                      ${for f in payload.rest.entries((payload($ty:ty))) {
-                          ${f.ty}: ::rayon::iter::ParallelIterator<Item = <${payload.ty} as ::rayon::iter::ParallelIterator>::Item>,
+                      ${first}: ::rayon::iter::ParallelIterator,
+                      ${for f in others.entries((($ty:ty))) {
+                          ${f.ty}: ::rayon::iter::ParallelIterator<Item = <$first as ::rayon::iter::ParallelIterator>::Item>,
                       }}
                       $predicates
               };
@@ -43,14 +25,14 @@ macro_rules! ParallelIterator {
             impl ${e.impl_generics} ::rayon::iter::ParallelIterator for ${e.name}${e.type_generics}
             $bounds
             {
-                type Item = <${payload.ty} as ::rayon::iter::ParallelIterator>::Item;
+                type Item = <$first as ::rayon::iter::ParallelIterator>::Item;
 
                 fn drive_unindexed<__C>(self, consumer: __C) -> __C::Result
                 where __C: ::rayon::iter::plumbing::UnindexedConsumer<Self::Item>
                 {
                     match self {
-                        ${for v in arms.entries((variant(($pattern:tokens), $ty:ty))) {
-                            ${v.pattern} => <${v.ty} as ::rayon::iter::ParallelIterator>::drive_unindexed(value, consumer),
+                        ${for f in e.all_fields {
+                            Self:: ${f.parent.name}(value) => <${f.ty} as ::rayon::iter::ParallelIterator>::drive_unindexed(value, consumer),
                         }}
                     }
                 }
@@ -58,8 +40,8 @@ macro_rules! ParallelIterator {
                 fn opt_len(&self) -> ::core::option::Option<usize>
                 {
                     match self {
-                        ${for v in arms.entries((variant(($pattern:tokens), $ty:ty))) {
-                            ${v.pattern} => <${v.ty} as ::rayon::iter::ParallelIterator>::opt_len(value),
+                        ${for f in e.all_fields {
+                            Self:: ${f.parent.name}(value) => <${f.ty} as ::rayon::iter::ParallelIterator>::opt_len(value),
                         }}
                     }
                 }

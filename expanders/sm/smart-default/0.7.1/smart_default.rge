@@ -7,16 +7,12 @@ macro_rules! SmartDefault {
                     let [_] = v.attrs(default)
                     let [] = v.attrs(#[default])
                 }
-                let names = match s {
-                    _ => {
-                        ${for v in s.variants
-                          let [_] = v.attrs(#[default])
-                          let [_] = v.attrs(default) {
-                            ${v.name},
-                        }}
-                    };
-                }
-                let [_] = names.entries(($name:ident)) { yes }}
+                let [_] = select {
+                    for v in s.variants
+                    let [_] = v.attrs(#[default])
+                    let [_] = v.attrs(default)
+                    yield v
+                } { yes }}
             };
             _ => { yes };
         }
@@ -25,10 +21,10 @@ macro_rules! SmartDefault {
             ($(#[$a:meta])* $vis:vis enum $name:ident $rest:tokens) => {
                 ${for v in s.variants
                   let [_] = v.attrs(#[default])
-                  let unit = match v {
+                  match v {
                       ($(#[$a:meta])* $name:ident $(= $disc:expr)?) => { (Self::$name) };
                       _ => { (::core::unimplemented!()) };
-                  } { $unit }}
+                  }}
             };
             _ => { (::core::unimplemented!()) };
         }
@@ -45,10 +41,7 @@ macro_rules! SmartDefault {
         let variant_notes = match input {
             (enum_owner) => {
                 ${for v in s.variants for mark in v.attrs(#[$key:ident])
-                  let note = match mark.key {
-                      (default) => { note(${mark.key}, variant); };
-                      _ => {};
-                  } { $note }}
+                  let (default) = mark.key { note(${mark.key}, variant); }}
             };
             _ => {};
         } {
@@ -60,22 +53,16 @@ macro_rules! SmartDefault {
               }
               let [_] = active.entries((yes)) {
                 ${for opt in f.attrs(#[$key:ident = $value:expr])
-                  let help = match opt.key {
-                      (default) => { note(${opt.key}, field); expr(${opt.value}); };
-                      _ => {};
-                  } { $help }}
+                  let (default) = opt.key { note(${opt.key}, field); expr(${opt.value}); }}
                 ${for opt in f.attrs(#[$key:ident($args:tokens)])
-                  let help = match opt.key {
-                      (default) => {
-                          note(${opt.key}, field);
-                          ${for arg in opt.args.entries((_code = $value:literal)) {
-                              note(${arg.head}, code);
-                          }}
-                          ${when none { for _ in opt.args.entries((_code = $value:literal)) }
-                            let [arg] = opt.args.entries(($e:expr)) { expr(${arg.e}); }}
-                      };
-                      _ => {};
-                  } { $help }}
+                  let (default) = opt.key {
+                      note(${opt.key}, field);
+                      ${for arg in opt.args.entries((_code = $value:literal)) {
+                          note(${arg.head}, code);
+                      }}
+                      ${when none opt.args.entries((_code = $value:literal))
+                        let [arg] = opt.args.entries(($e:expr)) { expr(${arg.e}); }}
+                  }}
             }}
         }}
     };

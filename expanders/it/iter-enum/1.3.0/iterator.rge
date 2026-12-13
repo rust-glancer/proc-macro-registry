@@ -1,41 +1,23 @@
 macro_rules! Iterator {
     derive() ($e:enum_item) => {
-        ${when any { for _ in e.variants }
-          let invalid = match e {
-              _ => {
-                  ${for v in e.variants let shape = match v {
-                      ($(#[$a:meta])* $name:ident ($(#[$f:meta])* $ty:ty $(,)?)) => {};
-                      _ => { invalid, };
-                  } { $shape }}
-              };
+        ${when any e.variants
+          when none {
+              for v in e.variants
+              when none { let ($(#[$a:meta])* $name:ident ($(#[$f:meta])* $ty:ty $(,)?)) = v }
           }
-          let [] = invalid.entries((invalid))
           let predicates = match e.where_clause {
               (where $rest:tokens) => { $rest };
               _ => {};
           }
-          let arms = match e {
-              _ => {
-                  ${for v in e.variants let [f] = v.fields {
-                      variant((Self::${v.name}(value)), ${f.ty}),
-                  }}
-              };
-          }
-          let types = match e {
-              _ => { ${for v in e.variants let [f] = v.fields { payload(${f.ty}), }} };
-          }
-          let first = match types {
-              (payload($ty:ty), $rest:tokens) => { item($ty, ($rest)) };
-              _ => {};
-          }
-          let [payload] = first.entries((item($ty:ty, ($rest:tokens))))
+          let types = { ${for f in e.all_fields { (${f.ty}), }} }
+          let (($first:ty), $others:tokens) = types
           let bounds = match e.impl_generics {
               () => { ${e.where_clause} };
               _ => {
                   where
-                      ${payload.ty}: ::core::iter::Iterator,
-                      ${for f in payload.rest.entries((payload($ty:ty))) {
-                          ${f.ty}: ::core::iter::Iterator<Item = <${payload.ty} as ::core::iter::Iterator>::Item>,
+                      ${first}: ::core::iter::Iterator,
+                      ${for f in others.entries((($ty:ty))) {
+                          ${f.ty}: ::core::iter::Iterator<Item = <$first as ::core::iter::Iterator>::Item>,
                       }}
                       $predicates
               };
@@ -43,13 +25,13 @@ macro_rules! Iterator {
             impl ${e.impl_generics} ::core::iter::Iterator for ${e.name}${e.type_generics}
             $bounds
             {
-                type Item = <${payload.ty} as ::core::iter::Iterator>::Item;
+                type Item = <$first as ::core::iter::Iterator>::Item;
 
                 fn next(&mut self) -> ::core::option::Option<Self::Item>
                 {
                     match self {
-                        ${for v in arms.entries((variant(($pattern:tokens), $ty:ty))) {
-                            ${v.pattern} => <${v.ty} as ::core::iter::Iterator>::next(value),
+                        ${for f in e.all_fields {
+                            Self:: ${f.parent.name}(value) => <${f.ty} as ::core::iter::Iterator>::next(value),
                         }}
                     }
                 }
@@ -57,8 +39,8 @@ macro_rules! Iterator {
                 fn size_hint(&self) -> (usize, ::core::option::Option<usize>)
                 {
                     match self {
-                        ${for v in arms.entries((variant(($pattern:tokens), $ty:ty))) {
-                            ${v.pattern} => <${v.ty} as ::core::iter::Iterator>::size_hint(value),
+                        ${for f in e.all_fields {
+                            Self:: ${f.parent.name}(value) => <${f.ty} as ::core::iter::Iterator>::size_hint(value),
                         }}
                     }
                 }
@@ -66,8 +48,8 @@ macro_rules! Iterator {
                 fn count(self) -> usize
                 {
                     match self {
-                        ${for v in arms.entries((variant(($pattern:tokens), $ty:ty))) {
-                            ${v.pattern} => <${v.ty} as ::core::iter::Iterator>::count(value),
+                        ${for f in e.all_fields {
+                            Self:: ${f.parent.name}(value) => <${f.ty} as ::core::iter::Iterator>::count(value),
                         }}
                     }
                 }
@@ -75,8 +57,8 @@ macro_rules! Iterator {
                 fn last(self) -> ::core::option::Option<Self::Item>
                 {
                     match self {
-                        ${for v in arms.entries((variant(($pattern:tokens), $ty:ty))) {
-                            ${v.pattern} => <${v.ty} as ::core::iter::Iterator>::last(value),
+                        ${for f in e.all_fields {
+                            Self:: ${f.parent.name}(value) => <${f.ty} as ::core::iter::Iterator>::last(value),
                         }}
                     }
                 }
@@ -84,8 +66,8 @@ macro_rules! Iterator {
                 fn nth(&mut self, n: usize) -> ::core::option::Option<Self::Item>
                 {
                     match self {
-                        ${for v in arms.entries((variant(($pattern:tokens), $ty:ty))) {
-                            ${v.pattern} => <${v.ty} as ::core::iter::Iterator>::nth(value, n),
+                        ${for f in e.all_fields {
+                            Self:: ${f.parent.name}(value) => <${f.ty} as ::core::iter::Iterator>::nth(value, n),
                         }}
                     }
                 }
@@ -93,8 +75,8 @@ macro_rules! Iterator {
                 fn collect<__U: ::core::iter::FromIterator<Self::Item>>(self) -> __U
                 {
                     match self {
-                        ${for v in arms.entries((variant(($pattern:tokens), $ty:ty))) {
-                            ${v.pattern} => <${v.ty} as ::core::iter::Iterator>::collect(value),
+                        ${for f in e.all_fields {
+                            Self:: ${f.parent.name}(value) => <${f.ty} as ::core::iter::Iterator>::collect(value),
                         }}
                     }
                 }
@@ -103,8 +85,8 @@ macro_rules! Iterator {
                 where __U: ::core::default::Default + ::core::iter::Extend<Self::Item>, __F: ::core::ops::FnMut(&Self::Item) -> bool
                 {
                     match self {
-                        ${for v in arms.entries((variant(($pattern:tokens), $ty:ty))) {
-                            ${v.pattern} => <${v.ty} as ::core::iter::Iterator>::partition(value, f),
+                        ${for f in e.all_fields {
+                            Self:: ${f.parent.name}(value) => <${f.ty} as ::core::iter::Iterator>::partition(value, f),
                         }}
                     }
                 }
@@ -113,8 +95,8 @@ macro_rules! Iterator {
                 where __F: ::core::ops::FnMut(__U, Self::Item) -> __U
                 {
                     match self {
-                        ${for v in arms.entries((variant(($pattern:tokens), $ty:ty))) {
-                            ${v.pattern} => <${v.ty} as ::core::iter::Iterator>::fold(value, init, f),
+                        ${for f in e.all_fields {
+                            Self:: ${f.parent.name}(value) => <${f.ty} as ::core::iter::Iterator>::fold(value, init, f),
                         }}
                     }
                 }
@@ -123,8 +105,8 @@ macro_rules! Iterator {
                 where __F: ::core::ops::FnMut(Self::Item) -> bool
                 {
                     match self {
-                        ${for v in arms.entries((variant(($pattern:tokens), $ty:ty))) {
-                            ${v.pattern} => <${v.ty} as ::core::iter::Iterator>::all(value, f),
+                        ${for f in e.all_fields {
+                            Self:: ${f.parent.name}(value) => <${f.ty} as ::core::iter::Iterator>::all(value, f),
                         }}
                     }
                 }
@@ -133,8 +115,8 @@ macro_rules! Iterator {
                 where __F: ::core::ops::FnMut(Self::Item) -> bool
                 {
                     match self {
-                        ${for v in arms.entries((variant(($pattern:tokens), $ty:ty))) {
-                            ${v.pattern} => <${v.ty} as ::core::iter::Iterator>::any(value, f),
+                        ${for f in e.all_fields {
+                            Self:: ${f.parent.name}(value) => <${f.ty} as ::core::iter::Iterator>::any(value, f),
                         }}
                     }
                 }
@@ -143,8 +125,8 @@ macro_rules! Iterator {
                 where __P: ::core::ops::FnMut(&Self::Item) -> bool
                 {
                     match self {
-                        ${for v in arms.entries((variant(($pattern:tokens), $ty:ty))) {
-                            ${v.pattern} => <${v.ty} as ::core::iter::Iterator>::find(value, predicate),
+                        ${for f in e.all_fields {
+                            Self:: ${f.parent.name}(value) => <${f.ty} as ::core::iter::Iterator>::find(value, predicate),
                         }}
                     }
                 }
@@ -153,8 +135,8 @@ macro_rules! Iterator {
                 where __F: ::core::ops::FnMut(Self::Item) -> ::core::option::Option<__U>
                 {
                     match self {
-                        ${for v in arms.entries((variant(($pattern:tokens), $ty:ty))) {
-                            ${v.pattern} => <${v.ty} as ::core::iter::Iterator>::find_map(value, f),
+                        ${for f in e.all_fields {
+                            Self:: ${f.parent.name}(value) => <${f.ty} as ::core::iter::Iterator>::find_map(value, f),
                         }}
                     }
                 }
@@ -163,8 +145,8 @@ macro_rules! Iterator {
                 where __P: ::core::ops::FnMut(Self::Item) -> bool
                 {
                     match self {
-                        ${for v in arms.entries((variant(($pattern:tokens), $ty:ty))) {
-                            ${v.pattern} => <${v.ty} as ::core::iter::Iterator>::position(value, predicate),
+                        ${for f in e.all_fields {
+                            Self:: ${f.parent.name}(value) => <${f.ty} as ::core::iter::Iterator>::position(value, predicate),
                         }}
                     }
                 }

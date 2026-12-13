@@ -1,7 +1,6 @@
 macro_rules! IntoAstarteObject {
     derive() ($s:named_struct) => {
-        ${let plain = match s.impl_generics { () => { yes }; _ => {}; }
-          let [_] = plain.entries((yes))
+        ${let () = s.impl_generics
           when none {
               for attr in s.attrs(#[astarte_object($opts:tokens)])
               for opt in attr.opts.entries((rename_all = $rule:literal))
@@ -13,32 +12,26 @@ macro_rules! IntoAstarteObject {
                   fn try_from(value: ${s.name}) -> ::std::result::Result<Self, Self::Error> {
                       let mut object = Self::with_capacity([${for f in s.fields sep(,) { () }}].len());
                       ${for f in s.fields
-                        let settings = match f.name {
-                            _ => { ${for attr in f.attrs(#[astarte_object($opts:tokens)]) sep(,) { ${attr.opts} }} };
+                        let settings = { ${for attr in f.attrs(#[astarte_object($opts:tokens)]) sep(,) { ${attr.opts} }} }
+                        let field_name = {
+                            ${let [opt] = settings.entries((rename = $name:literal)) { ${opt.name} }}
+                            ${let [] = settings.entries((rename = $name:literal)) { stringify!(${f.name}) }}
                         }
-                        let field_name = match f.name {
-                            _ => {
-                                ${let [opt] = settings.entries((rename = $name:literal)) { ${opt.name} }}
-                                ${let [] = settings.entries((rename = $name:literal)) { stringify!(${f.name}) }}
-                            };
-                        }
-                        let conversion = match f.name {
-                            _ => {
-                                ${when any { for opt in settings.entries((fallible), (fallible = true)) } {
-                                    ::std::convert::TryInto::<::astarte_device_sdk::types::AstarteData>::try_into(field)?
-                                }}
-                                ${when none { for opt in settings.entries((fallible), (fallible = true)) } {
-                                    ::std::convert::Into::<::astarte_device_sdk::types::AstarteData>::into(field)
-                                }}
-                            };
+                        let conversion = {
+                            ${when any settings.entries((fallible), (fallible = true)) {
+                                ::std::convert::TryInto::<::astarte_device_sdk::types::AstarteData>::try_into(field)?
+                            }}
+                            ${when none settings.entries((fallible), (fallible = true)) {
+                                ::std::convert::Into::<::astarte_device_sdk::types::AstarteData>::into(field)
+                            }}
                         }
                         {
-                            ${when any { for opt in settings.entries((required = false)) } {
+                            ${when any settings.entries((required = false)) {
                                 if let Some(field) = value.${f.name} {
                                     object.insert($field_name.to_string(), $conversion);
                                 }
                             }}
-                            ${when none { for opt in settings.entries((required = false)) } {
+                            ${when none settings.entries((required = false)) {
                                 let field = value.${f.name};
                                 object.insert($field_name.to_string(), $conversion);
                             }}

@@ -12,47 +12,37 @@ macro_rules! main {
     };
 
     attr($args:tokens) ($f:fn_item) => {
-        ${let output = match f {
-            ($(#[$attrs:meta])* $vis:vis async fn $name:ident ($params:tokens) $(-> $ret:ty)? $body:block) => {
-                ${let [] = args.entries((crate = $quoted:literal)) {
-                    ${f.outer_attrs}
-                    $vis fn $name($params) ${let ret = { $($ret)? } let ret = match ret {
-                        ($ty:ty) => { -> $ty };
-                        _ => {};
-                    } { $ret }} {
-                        ${let root = match f.name {
-                              ($name:ident) => {
-                                  ${let [] = args.entries((crate = $root:path)) { ::compio }}
-                                  ${let [opt] = args.entries((crate = $root:path)) { ${opt.root} }}
-                              };
-                              _ => {};
-                          }
-                          {
-                              $root::runtime::Runtime::builder()
-                              ${for opt in args.entries(($key:ident = $value:expr))
-                                let call = match opt.head {
-                                    (crate) => {};
-                                    _ => { .${opt.key}(${opt.value}) };
-                                }
-                                { $call }}
-                              ${for opt in args.entries((with_proactor($($opts:tt)+))) {
-                                  .with_proactor({
-                                      let mut proactor = $root::driver::Proactor::builder();
-                                      ${let opt_opts = { $(${opt.opts})+ }
-                                        for param in opt_opts.entries(($key:ident = $value:expr)) {
-                                          proactor.${param.key}(${param.value});
-                                      }}
-                                      proactor
-                                  })
-                              }}
-                              .build().expect("cannot create runtime").block_on(async move $body)
+        ${let ($(#[$attrs:meta])* $vis:vis async fn $name:ident ($params:tokens) $(-> $ret:ty)? $body:block) = f {
+            ${let [] = args.entries((crate = $quoted:literal)) {
+                ${f.outer_attrs}
+                $vis fn $name($params) ${let ret = { $($ret)? } let ($ty:ty) = ret { -> $ty }} {
+                    ${let root = match f.name {
+                          ($name:ident) => {
+                              ${let [] = args.entries((crate = $root:path)) { ::compio }}
+                              ${let [opt] = args.entries((crate = $root:path)) { ${opt.root} }}
+                          };
+                          _ => {};
+                      }
+                      {
+                          $root::runtime::Runtime::builder()
+                          ${for opt in args.entries(($key:ident = $value:expr))
+                            when none { let (crate) = opt.head } { .${opt.key}(${opt.value}) }}
+                          ${for opt in args.entries((with_proactor($($opts:tt)+))) {
+                              .with_proactor({
+                                  let mut proactor = $root::driver::Proactor::builder();
+                                  ${let opt_opts = { $(${opt.opts})+ }
+                                    for param in opt_opts.entries(($key:ident = $value:expr)) {
+                                      proactor.${param.key}(${param.value});
+                                  }}
+                                  proactor
+                              })
                           }}
-                    }
-                }}
-                ${when any { for quoted in args.entries((crate = $root:literal)) } { $f }}
-            };
-            _ => {};
-        } { $output }}
+                          .build().expect("cannot create runtime").block_on(async move $body)
+                      }}
+                }
+            }}
+            ${when any args.entries((crate = $root:literal)) { $f }}
+        }}
     } reads {
         ${for opt in args.entries((crate = $root:path)) { note(${opt.head}, crate_root); }}
         ${for opt in args.entries((crate = $root:literal)) {
@@ -60,11 +50,7 @@ macro_rules! main {
             path_in_string(${opt.root}, module);
         }}
         ${for opt in args.entries(($key:ident = $value:expr))
-          let help = match opt.head {
-              (crate) => {};
-              _ => { note(${opt.head}, runtime_option); };
-          }
-          { $help }}
+          when none { let (crate) = opt.head } { note(${opt.head}, runtime_option); }}
         ${for opt in args.entries((with_proactor($opts:tokens))) {
             note(${opt.head}, proactor);
             ${for param in opt.opts.entries(($key:ident = $value:expr)) {

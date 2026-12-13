@@ -1,18 +1,15 @@
 macro_rules! Mmio {
     derive() ($d:named_struct) => {
-        ${let concrete = match d.type_generics { () => { yes }; _ => {}; }
-          let [_] = concrete.entries((yes))
-          let headers = match d.name {
-              _ => {
-                  ${for attr in d.attrs(#[$key:ident($opts:tokens)])
-                    let entry = match attr.key {
-                        (repr) => {
-                            ${when any { for repr in attr.opts.entries((C)) } { (repr) }}
-                        };
-                        (mmio) => { (mmio ${attr.opts}) };
-                        _ => {};
-                    } { $entry }}
-              };
+        ${let () = d.type_generics
+          let headers = {
+              ${for attr in d.attrs(#[$key:ident($opts:tokens)])
+                match attr.key {
+                    (repr) => {
+                        ${when any attr.opts.entries((C)) { (repr) }}
+                    };
+                    (mmio) => { (mmio ${attr.opts}) };
+                    _ => {};
+                }}
           }
           let config = match headers {
               ((repr) $tail:tokens) => { () };
@@ -20,12 +17,10 @@ macro_rules! Mmio {
               _ => {};
           }
           let [config] = config.entries((($flags:tokens)))
-          let wrapper = match d.name { _ => { ${concat(Mmio, ${d.name})} }; }
-          let owned = match d.name { _ => { ${concat(Owned, ${d.name})} }; }
-          let pointer_const = match d.name {
-              _ => {
-                  ${when any { for option in config.flags.entries((const_ptr)) } { const }}
-              };
+          let wrapper = { ${concat(Mmio, ${d.name})} }
+          let owned = { ${concat(Owned, ${d.name})} }
+          let pointer_const = {
+              ${when any config.flags.entries((const_ptr)) { const }}
           }
           {
               #[repr(transparent)]
@@ -51,38 +46,36 @@ macro_rules! Mmio {
                   ${d.vis} const unsafe fn ptr(&self) -> *mut ${d.name} { self.ptr }
 
                   ${for field in d.fields
-                    when any { for attr in field.attrs(mmio) }
+                    when any field.attrs(mmio)
                     let [] = field.options(mmio, (Inner))
-                    let invalid = match field.name {
-                        _ => {
-                            ${let [_] = field.options(mmio, (Modify))
-                              let [] = field.options(mmio, (Write)) { invalid, }}
-                            ${let [_] = field.options(mmio, (Modify))
-                              let [] = field.options(mmio, (Read))
-                              let [] = field.options(mmio, (PureRead)) { invalid, }}
-                        };
+                    let invalid = {
+                        ${let [_] = field.options(mmio, (Modify))
+                          let [] = field.options(mmio, (Write)) { invalid, }}
+                        ${let [_] = field.options(mmio, (Modify))
+                          let [] = field.options(mmio, (Read))
+                          let [] = field.options(mmio, (PureRead)) { invalid, }}
                     }
                     let [] = invalid.entries((invalid))
-                    let accessors = match field.ty {
+                    match field.ty {
                         ([$element:ty; $count:expr]) => {
                       pub $pointer_const fn ${concat(pointer_to_, ${field.name}, _start)}(&self) -> *mut $element { ::core::unimplemented!() }
                       pub const fn ${concat(len_, ${field.name})}(&self) -> usize { $count }
-                      ${when any { for option in field.options(mmio, (Read)) }
+                      ${when any field.options(mmio, (Read))
                         {
                           pub fn ${concat(read_, ${field.name})}(&mut self, index: usize) -> ::core::result::Result<$element, ::derive_mmio::OutOfBoundsError> { ::core::unimplemented!() }
                           pub unsafe fn ${concat(read_, ${field.name}, _unchecked)}(&mut self, index: usize) -> $element { ::core::unimplemented!() }
                         }}
-                      ${when any { for option in field.options(mmio, (PureRead)) }
+                      ${when any field.options(mmio, (PureRead))
                         {
                           pub fn ${concat(read_, ${field.name})}(&self, index: usize) -> ::core::result::Result<$element, ::derive_mmio::OutOfBoundsError> { ::core::unimplemented!() }
                           pub unsafe fn ${concat(read_, ${field.name}, _unchecked)}(&self, index: usize) -> $element { ::core::unimplemented!() }
                         }}
-                      ${when any { for option in field.options(mmio, (Write)) }
+                      ${when any field.options(mmio, (Write))
                         {
                           pub fn ${concat(write_, ${field.name})}(&mut self, index: usize, value: $element) -> ::core::result::Result<(), ::derive_mmio::OutOfBoundsError> { ::core::unimplemented!() }
                           pub unsafe fn ${concat(write_, ${field.name}, _unchecked)}(&mut self, index: usize, value: $element) { ::core::unimplemented!() }
                         }}
-                      ${when any { for option in field.options(mmio, (Modify)) }
+                      ${when any field.options(mmio, (Modify))
                         {
                           pub fn ${concat(modify_, ${field.name})}<F>(&mut self, index: usize, f: F) -> ::core::result::Result<(), ::derive_mmio::OutOfBoundsError>
                       where F: ::core::ops::FnOnce($element) -> $element { ::core::unimplemented!() }
@@ -92,27 +85,26 @@ macro_rules! Mmio {
                         };
                         ($path:path) => {
                       pub $pointer_const fn ${concat(pointer_to_, ${field.name})}(&self) -> *mut ${field.ty} { ::core::unimplemented!() }
-                      ${when any { for option in field.options(mmio, (Read)) }
+                      ${when any field.options(mmio, (Read))
                         {
                           pub fn ${concat(read_, ${field.name})}(&mut self) -> ${field.ty} { ::core::unimplemented!() }
                         }}
-                      ${when any { for option in field.options(mmio, (PureRead)) }
+                      ${when any field.options(mmio, (PureRead))
                         {
                           pub fn ${concat(read_, ${field.name})}(&self) -> ${field.ty} { ::core::unimplemented!() }
                         }}
-                      ${when any { for option in field.options(mmio, (Write)) }
+                      ${when any field.options(mmio, (Write))
                         {
                           pub fn ${concat(write_, ${field.name})}(&mut self, value: ${field.ty}) { ::core::unimplemented!() }
                         }}
-                      ${when any { for option in field.options(mmio, (Modify)) }
+                      ${when any field.options(mmio, (Modify))
                         {
                           pub fn ${concat(modify_, ${field.name})}<F>(&mut self, f: F)
                       where F: ::core::ops::FnOnce(${field.ty}) -> ${field.ty} { ::core::unimplemented!() }
                         }}
                         };
                         _ => {};
-                    }
-                    { $accessors }}
+                    }}
               }
 
               ${let [] = config.flags.entries((no_ctors))
@@ -153,22 +145,22 @@ macro_rules! Mmio {
           }}
     } reads {
         ${for option in d.options(mmio, ($key:ident))
-          let help = match option.key {
+          match option.key {
               (no_ctors) => { note(${option.key}, no_ctors); };
               (no_owned) => { note(${option.key}, no_owned); };
               (const_ptr) => { note(${option.key}, const_ptr); };
               (const_inner) => { note(${option.key}, const_inner); };
               _ => {};
-          } { $help }}
+          }}
         ${for field in d.fields
           for option in field.options(mmio, ($key:ident))
-          let help = match option.key {
+          match option.key {
               (Read) => { note(${option.key}, read); };
               (PureRead) => { note(${option.key}, pure_read); };
               (Write) => { note(${option.key}, write); };
               (Modify) => { note(${option.key}, modify); };
               (Inner) => { note(${option.key}, inner); };
               _ => {};
-          } { $help }}
+          }}
     };
 }

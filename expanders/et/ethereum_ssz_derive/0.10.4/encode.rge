@@ -8,25 +8,21 @@ macro_rules! Encode {
         let mode = match kind {
             ((enum)) => {
                 ${let [setting] = d.options(ssz, (enum_behaviour = $mode:literal))
-                  let result = match setting.mode {
+                  match setting.mode {
                       ("tag") => { (tag) };
                       ("union") => { (variable) };
                       ("transparent") => { (variable) };
                       _ => {};
-                  } { $result }}
+                  }}
             };
             ((struct)) => {
-                ${let mode = match d {
-                    _ => {
-                        ${let [] = d.options(ssz, (struct_behaviour = $value:literal)) { (fields) }}
-                        ${let [setting] = d.options(ssz, (struct_behaviour = $value:literal))
-                          let value = match setting.value {
-                              ("container") => { (fields) };
-                              ("transparent") => { (transparent) };
-                              _ => {};
-                          } { $value }}
-                    };
-                } { $mode }}
+                ${let [] = d.options(ssz, (struct_behaviour = $value:literal)) { (fields) }}
+                ${let [setting] = d.options(ssz, (struct_behaviour = $value:literal))
+                  match setting.value {
+                      ("container") => { (fields) };
+                      ("transparent") => { (transparent) };
+                      _ => {};
+                  }}
             };
             _ => {};
         }
@@ -64,20 +60,18 @@ macro_rules! Encode {
         {
                 impl ${d.impl_generics} ssz::Encode for ${d.name}${d.type_generics} ${d.where_clause} {
                     fn is_ssz_fixed_len() -> bool {
-                        ${let fixed = match encoding.style {
+                        ${match encoding.style {
                             (tag) => { true };
                             (fields) => {
                                 true ${for field in d.all_fields
-                                    when none { for opt in field.options(ssz, (skip_serializing)) } {
-                                        ${let provider = match field {
-                                            _ => {
-                                                ${let [module] = field.options(ssz, (with = $module:ident)) {
-                                                    (module ${module.module})
-                                                }}
-                                                ${let [module] = field.options(ssz, (with = $module:literal)) {
-                                                    (literal)
-                                                }}
-                                            };
+                                    when none field.options(ssz, (skip_serializing)) {
+                                        ${let provider = {
+                                            ${let [module] = field.options(ssz, (with = $module:ident)) {
+                                                (module ${module.module})
+                                            }}
+                                            ${let [module] = field.options(ssz, (with = $module:literal)) {
+                                                (literal)
+                                            }}
                                         }
                                         let check = match provider {
                                             ((module $module:ident)) => { $module::encode::is_ssz_fixed_len() };
@@ -88,17 +82,17 @@ macro_rules! Encode {
                             };
                             (transparent) => {
                                 true ${for field in d.all_fields
-                                    when none { for opt in field.options(ssz, (skip_serializing)) } {
+                                    when none field.options(ssz, (skip_serializing)) {
                                         && <${field.ty} as ssz::Encode>::is_ssz_fixed_len()
                                     }
                                 }
                             };
                             _ => { false };
-                        } { $fixed }}
+                        }}
                     }
 
                     fn ssz_fixed_len() -> usize {
-                        ${let length = match encoding.style {
+                        ${match encoding.style {
                             (tag) => { 1 };
                             (transparent) => {
                                 ${let [field] = inner.entries((($ty:ty))) {
@@ -106,7 +100,7 @@ macro_rules! Encode {
                                 }}
                             };
                             _ => { loop {} };
-                        } { $length }}
+                        }}
                     }
 
                     fn ssz_bytes_len(&self) -> usize { loop {} }
@@ -117,25 +111,27 @@ macro_rules! Encode {
     } reads {
         ${for attr in d.attrs(#[ssz($args:tokens)])
           for opt in attr.args.entries((struct_behaviour = $value:literal), (enum_behaviour = $value:literal))
-          let help = match opt.head {
+          match opt.head {
               (struct_behaviour) => { note(${opt.head}, struct_behaviour); };
               (enum_behaviour) => { note(${opt.head}, enum_behaviour); };
               _ => {};
-          } { $help }}
+          }}
         ${for field in d.all_fields
           for attr in field.attrs(#[ssz($args:tokens)])
           for opt in attr.args.entries((skip_serializing), (with = $module:ident), (with = $module:literal))
-          let help = match opt.head {
+          match opt.head {
               (skip_serializing) => { note(${opt.head}, skip_serializing); };
               (with) => {
-                  note(${opt.head}, with);
-                  ${let module = match opt.module {
-                      ($module:literal) => { path_in_string($module, module); };
-                      ($module:ident) => { module($module); };
+                  ${match opt.module {
+                      ($path:literal) => {
+                          note(${opt.head}, with);
+                          path_in_string($path, module);
+                      };
+                      ($path:ident) => { note(${opt.head}, with, $path); };
                       _ => {};
-                  } { $module }}
+                  }}
               };
               _ => {};
-          } { $help }}
+          }}
     };
 }

@@ -1,6 +1,6 @@
 macro_rules! TreeHash {
     derive() ($s:named_struct) => {
-        ${when none { for opt in s.options(tree_hash, (enum_behaviour = $value:literal)) } {
+        ${when none s.options(tree_hash, (enum_behaviour = $value:literal)) {
             impl ${s.impl_generics} tree_hash::TreeHash for ${s.name}${s.type_generics}
                 ${s.where_clause}
             {
@@ -15,7 +15,7 @@ macro_rules! TreeHash {
                 fn tree_hash_root(&self) -> tree_hash::Hash256 {
                     let leaves: &[tree_hash::Hash256] = &[
                         ${for field in s.fields
-                          when none { for opt in field.options(tree_hash, (skip_hashing)) }
+                          when none field.options(tree_hash, (skip_hashing))
                         {
                             self.${field.name}.tree_hash_root(),
                         }}
@@ -58,28 +58,21 @@ macro_rules! TreeHash {
         let [mode] = mode.entries((($kind:ident)))
         when none {
             for variant in e.variants
-            let invalid = match variant {
-                ($(#[$attr:meta])* $name:ident ($ty:ty $(,)?)) => {};
-                _ => { invalid };
-            }
-            let [_] = invalid.entries((invalid))
+            when none { let ($(#[$attr:meta])* $name:ident ($ty:ty $(,)?)) = variant }
         }
         {
             impl ${e.impl_generics} tree_hash::TreeHash for ${e.name}${e.type_generics}
                 ${e.where_clause}
             {
                 fn tree_hash_type() -> tree_hash::TreeHashType {
-                    ${let assertions = match mode.kind {
-                        (transparent) => {
-                            ${for variant in e.variants let [field] = variant.fields {
-                                assert_eq!(
-                                    <${field.ty} as tree_hash::TreeHash>::tree_hash_type(),
-                                    tree_hash::TreeHashType::Container,
-                                );
-                            }}
-                        };
-                        _ => {};
-                    } { $assertions }}
+                    ${let (transparent) = mode.kind {
+                        ${for variant in e.variants let [field] = variant.fields {
+                            assert_eq!(
+                                <${field.ty} as tree_hash::TreeHash>::tree_hash_type(),
+                                tree_hash::TreeHashType::Container,
+                            );
+                        }}
+                    }}
                     tree_hash::TreeHashType::Container
                 }
 
@@ -88,27 +81,24 @@ macro_rules! TreeHash {
                 fn tree_hash_packing_factor() -> usize { unreachable!() }
 
                 fn tree_hash_root(&self) -> tree_hash::Hash256 {
-                    ${let selector = match mode.kind {
-                        (union) => {
-                            #[repr(u8)]
-                            enum __Selector {
-                                ${for variant in e.variants { ${variant.name}, }}
-                            }
-                        };
-                        _ => {};
-                    } { $selector }}
+                    ${let (union) = mode.kind {
+                        #[repr(u8)]
+                        enum __Selector {
+                            ${for variant in e.variants { ${variant.name}, }}
+                        }
+                    }}
 
                     match self {
                         ${for variant in e.variants {
                             Self::${variant.name}(inner) => {
                                 let root = inner.tree_hash_root();
-                                ${let result = match mode.kind {
+                                ${match mode.kind {
                                     (union) => {
                                         tree_hash::mix_in_selector(&root, __Selector::${variant.name} as u8)
                                             .expect("the enum variant has a valid union selector")
                                     };
                                     _ => { root };
-                                } { $result }}
+                                }}
                             }
                         }}
                     }

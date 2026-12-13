@@ -7,63 +7,53 @@ macro_rules! ArchiveWith {
             _ => {};
         }
         let [params] = plain.entries((($generics:tokens)))
-        let [] = d.where_clause.entries(($($where:tt)+))
-        let remotes = match d.name {
-            _ => {
-                ${for attr in d.attrs(#[archive_with($args:tokens)])
-                  for opt in attr.args.entries((from($types:tokens)))
-                  for remote in opt.types.entries(($ty:ty)) { (${remote.ty}), }}
-            };
+        let () = d.where_clause
+        let remotes = select {
+            for attr in d.attrs(#[archive_with($args:tokens)])
+            for opt in attr.args.entries((from($types:tokens)))
+            for remote in opt.types.entries(($ty:ty))
+            yield remote
         }
         let kind = match d {
             ($(#[$attr:meta])* $vis:vis struct $name:ident $(<$($params:ident),* $(,)?>)? { $fields:tokens }) => { named };
             _ => {};
         }
-        let field_types = match d.name {
-            _ => {
-                ${for field in d.all_fields
-                  let source = match field.ty {
-                      _ => {
-                          ${let [] = field.options(archive_with, (from($ty:ty))) { ${field.ty} }}
-                          ${let [from] = field.options(archive_with, (from($ty:ty))) { ${from.ty} }}
-                      };
-                  }
-                  let wrappers = match field.ty {
-                      _ => {
-                          ${let [via] = field.options(archive_with, (via($types:tokens))) { (${via.types}) }}
-                          ${let [] = field.options(archive_with, (via($types:tokens)))
-                            let [from] = field.options(archive_with, (from($ty:ty))) { (${field.ty}) }}
-                          ${let [] = field.options(archive_with, (via($types:tokens)))
-                            let [] = field.options(archive_with, (from($ty:ty)))
-                            for attr in field.attrs(#[with($types:tokens)]) { (${attr.types}) }}
-                      };
-                  }
-                  let layout = match wrappers {
-                      () => { ${source} };
-                      (($one:ty)) => { ::rkyv::with::With<${source}, $one> };
-                      (($one:ty, $two:ty)) => { ::rkyv::with::With<::rkyv::with::With<${source}, $two>, $one> };
-                      _ => {};
-                  }
-                  let row = match layout {
-                      () => { unsupported };
-                      _ => { (known ${layout}) };
-                  } { ${row}, }}
-            };
+        let field_types = {
+            ${for field in d.all_fields
+              let source = {
+                  ${let [] = field.options(archive_with, (from($ty:ty))) { ${field.ty} }}
+                  ${let [from] = field.options(archive_with, (from($ty:ty))) { ${from.ty} }}
+              }
+              let wrappers = {
+                  ${let [via] = field.options(archive_with, (via($types:tokens))) { (${via.types}) }}
+                  ${let [] = field.options(archive_with, (via($types:tokens)))
+                    let [from] = field.options(archive_with, (from($ty:ty))) { (${field.ty}) }}
+                  ${let [] = field.options(archive_with, (via($types:tokens)))
+                    let [] = field.options(archive_with, (from($ty:ty)))
+                    for attr in field.attrs(#[with($types:tokens)]) { (${attr.types}) }}
+              }
+              let layout = match wrappers {
+                  () => { ${source} };
+                  (($one:ty)) => { ::rkyv::with::With<${source}, $one> };
+                  (($one:ty, $two:ty)) => { ::rkyv::with::With<::rkyv::with::With<${source}, $two>, $one> };
+                  _ => {};
+              }
+              let row = match layout {
+                  () => { unsupported };
+                  _ => { (known ${layout}) };
+              } { ${row}, }}
         }
         when none {
             for field in field_types.entries((unsupported), ((known $ty:ty)))
-            let unsupported = match field.head { (unsupported) => { yes }; _ => {}; }
-            for marker in unsupported.entries((yes))
+            let (unsupported) = field.head
         }
-        let opaque = match d.name {
-            _ => {
-                ${for field in d.all_fields for attr in field.attrs(archive_with) { yes, }}
-                ${for field in d.all_fields for attr in field.attrs(with) { yes, }}
-            };
+        let opaque = {
+            ${for field in d.all_fields for attr in field.attrs(archive_with) { yes, }}
+            ${for field in d.all_fields for attr in field.attrs(with) { yes, }}
         }
-        for remote in remotes.entries((($ty:ty)))
+        for remote in remotes
         {
-            impl ${when any { for param in params.generics.entries(($($tokens:tt)+)) } { <${params.generics}> }}
+            impl ${when any params.generics.entries(($($tokens:tt)+)) { <${params.generics}> }}
                 ::rkyv::with::ArchiveWith<${remote.ty}> for ${d.name}${d.type_generics}
             where
                 Self: ::rkyv::Archive,
@@ -81,7 +71,7 @@ macro_rules! ArchiveWith {
                             ::rkyv::Archive::resolve(__field, pos + fp, resolver.${member.name}, fo);
                         }}
                     }}
-                    ${when any { for field in opaque.entries((yes)) } { unimplemented!(); }}
+                    ${when any opaque.entries((yes)) { unimplemented!(); }}
                     ${let [] = kind.entries((named))
                       let [] = opaque.entries((yes)) { unimplemented!(); }}
                 }
@@ -102,7 +92,7 @@ macro_rules! ArchiveWith {
                             }}
                         })
                     }}
-                    ${when any { for field in opaque.entries((yes)) } { unimplemented!() }}
+                    ${when any opaque.entries((yes)) { unimplemented!() }}
                     ${let [] = kind.entries((named))
                       let [] = opaque.entries((yes)) { unimplemented!() }}
                 }

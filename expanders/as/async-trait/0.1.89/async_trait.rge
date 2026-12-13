@@ -1,170 +1,97 @@
 macro_rules! async_trait {
-    attr() (
-        $(#[$attr:meta])* $vis:vis trait $name:ident {
-            $($(#[$method_attr:meta])* async fn $method:ident(&self $(,)?) $(-> $ret:ty)?;)+
-        }
-    ) => {
-        $(#[$attr])* $vis trait $name {
-            $(
-                $(#[$method_attr])*
-                fn $method<'life0, 'async_trait>(&'life0 self)
-                    -> ::core::pin::Pin<::std::boxed::Box<
-                        dyn ::core::future::Future<Output = ($($ret)?)> + ::core::marker::Send + 'async_trait
-                    >>
-                where
-                    'life0: 'async_trait,
-                    Self: 'async_trait;
-            )+
-        }
+    // Rewrite the whole item only if each async method fits. An extra reference
+    // such as `bytes: &[u8]` needs its own lifetime. A trait method with a
+    // default body can also need an extra Send or Sync bound on Self.
+    attr($(? $option:ident)?) ($t:trait_item) => {
+        ${let mode = { $($option)? }
+          let ($(Send)?) = mode
+          let send = { ${let () = mode { + ::core::marker::Send }} }
+          let methods = select {
+              for m in t.members let (method) = m.kind let (async) = m.qualifiers yield m
+          }
+          when any methods
+          when none {
+              for m in methods
+              when none {
+                  let () = m.body
+                  let [] = m.generics.params
+                  let ((& $(mut)? self $(, $arg:ident : $ty:path)* $(,)?)) = m.params_tokens
+              }
+          } {
+              ${t.outer_attrs}
+              ${t.vis} ${t.qualifiers} trait ${t.name}${t.generics.tokens}
+                  ${when none { let () = t.supertraits } { : ${t.supertraits} }}
+                  ${t.where_clause}
+              {
+                  ${for m in t.members match {
+                      when any { let (method) = m.kind let (async) = m.qualifiers } => {
+                          ${m.outer_attrs}
+                          fn ${m.name}<'life0, 'async_trait>(
+                              ${for p in m.params sep(,) match p {
+                                  (& $receiver:tokens) => { &'life0 $receiver };
+                                  _ => { $p };
+                              }}
+                          ) -> ::core::pin::Pin<::std::boxed::Box<
+                              dyn ::core::future::Future<Output = (${m.return_ty})> $send + 'async_trait
+                          >>
+                          where
+                              ${for bound in m.generics.predicates { $bound, }}
+                              'life0: 'async_trait,
+                              Self: 'async_trait;
+                      };
+                      _ => { $m };
+                  }}
+              }
+          }}
+    } reads {
+        $(${let (Send) = option { note($option, local_future); }})?
     };
 
-    attr() (
-        $(#[$attr:meta])* impl $trait:path for $owner:ty {
-            $($(#[$method_attr:meta])* async fn $method:ident(&self $(,)?) $(-> $ret:ty)? $body:block)+
-        }
-    ) => {
-        $(#[$attr])* impl $trait for $owner {
-            $(
-                $(#[$method_attr])*
-                fn $method<'life0, 'async_trait>(&'life0 self)
-                    -> ::core::pin::Pin<::std::boxed::Box<
-                        dyn ::core::future::Future<Output = ($($ret)?)> + ::core::marker::Send + 'async_trait
-                    >>
-                where
-                    'life0: 'async_trait,
-                    Self: 'async_trait,
-                {
-                    ::std::boxed::Box::pin(async move $body)
-                }
-            )+
-        }
-    };
-
-    attr() (
-        $(#[$attr:meta])* $vis:vis trait $name:ident {
-            $($(#[$method_attr:meta])* async fn $method:ident(&mut self $(,)?) $(-> $ret:ty)?;)+
-        }
-    ) => {
-        $(#[$attr])* $vis trait $name {
-            $(
-                $(#[$method_attr])*
-                fn $method<'life0, 'async_trait>(&'life0 mut self)
-                    -> ::core::pin::Pin<::std::boxed::Box<
-                        dyn ::core::future::Future<Output = ($($ret)?)> + ::core::marker::Send + 'async_trait
-                    >>
-                where
-                    'life0: 'async_trait,
-                    Self: 'async_trait;
-            )+
-        }
-    };
-
-    attr() (
-        $(#[$attr:meta])* impl $trait:path for $owner:ty {
-            $($(#[$method_attr:meta])* async fn $method:ident(&mut self $(,)?) $(-> $ret:ty)? $body:block)+
-        }
-    ) => {
-        $(#[$attr])* impl $trait for $owner {
-            $(
-                $(#[$method_attr])*
-                fn $method<'life0, 'async_trait>(&'life0 mut self)
-                    -> ::core::pin::Pin<::std::boxed::Box<
-                        dyn ::core::future::Future<Output = ($($ret)?)> + ::core::marker::Send + 'async_trait
-                    >>
-                where
-                    'life0: 'async_trait,
-                    Self: 'async_trait,
-                {
-                    ::std::boxed::Box::pin(async move $body)
-                }
-            )+
-        }
-    };
-
-    attr(?Send) (
-        $(#[$attr:meta])* $vis:vis trait $name:ident {
-            $($(#[$method_attr:meta])* async fn $method:ident(&self $(,)?) $(-> $ret:ty)?;)+
-        }
-    ) => {
-        $(#[$attr])* $vis trait $name {
-            $(
-                $(#[$method_attr])*
-                fn $method<'life0, 'async_trait>(&'life0 self)
-                    -> ::core::pin::Pin<::std::boxed::Box<
-                        dyn ::core::future::Future<Output = ($($ret)?)> + 'async_trait
-                    >>
-                where
-                    'life0: 'async_trait,
-                    Self: 'async_trait;
-            )+
-        }
-    };
-
-    attr(?Send) (
-        $(#[$attr:meta])* impl $trait:path for $owner:ty {
-            $($(#[$method_attr:meta])* async fn $method:ident(&self $(,)?) $(-> $ret:ty)? $body:block)+
-        }
-    ) => {
-        $(#[$attr])* impl $trait for $owner {
-            $(
-                $(#[$method_attr])*
-                fn $method<'life0, 'async_trait>(&'life0 self)
-                    -> ::core::pin::Pin<::std::boxed::Box<
-                        dyn ::core::future::Future<Output = ($($ret)?)> + 'async_trait
-                    >>
-                where
-                    'life0: 'async_trait,
-                    Self: 'async_trait,
-                {
-                    ::std::boxed::Box::pin(async move $body)
-                }
-            )+
-        }
-    };
-
-    attr(?Send) (
-        $(#[$attr:meta])* $vis:vis trait $name:ident {
-            $($(#[$method_attr:meta])* async fn $method:ident(&mut self $(,)?) $(-> $ret:ty)?;)+
-        }
-    ) => {
-        $(#[$attr])* $vis trait $name {
-            $(
-                $(#[$method_attr])*
-                fn $method<'life0, 'async_trait>(&'life0 mut self)
-                    -> ::core::pin::Pin<::std::boxed::Box<
-                        dyn ::core::future::Future<Output = ($($ret)?)> + 'async_trait
-                    >>
-                where
-                    'life0: 'async_trait,
-                    Self: 'async_trait;
-            )+
-        }
-    };
-
-    attr(?Send) (
-        $(#[$attr:meta])* impl $trait:path for $owner:ty {
-            $($(#[$method_attr:meta])* async fn $method:ident(&mut self $(,)?) $(-> $ret:ty)? $body:block)+
-        }
-    ) => {
-        $(#[$attr])* impl $trait for $owner {
-            $(
-                $(#[$method_attr])*
-                fn $method<'life0, 'async_trait>(&'life0 mut self)
-                    -> ::core::pin::Pin<::std::boxed::Box<
-                        dyn ::core::future::Future<Output = ($($ret)?)> + 'async_trait
-                    >>
-                where
-                    'life0: 'async_trait,
-                    Self: 'async_trait,
-                {
-                    ::std::boxed::Box::pin(async move $body)
-                }
-            )+
-        }
-    };
-
-    // Keep declarations with signatures outside these forms in the written scope.
-    attr(? $option:ident) ($owner:item) => keep reads {
-        note($option, local_future);
+    // Mirror the signature checks on the impl and keep each body in its async block.
+    attr($(? $option:ident)?) ($i:impl_item) => {
+        ${let mode = { $($option)? }
+          let ($(Send)?) = mode
+          let send = { ${let () = mode { + ::core::marker::Send }} }
+          when none { let () = i.trait_path }
+          let methods = select {
+              for m in i.members let (method) = m.kind let (async) = m.qualifiers yield m
+          }
+          when any methods
+          when none {
+              for m in methods
+              when none {
+                  let ($body:block) = m.body
+                  let [] = m.generics.params
+                  let ((& $(mut)? self $(, $arg:ident : $ty:path)* $(,)?)) = m.params_tokens
+              }
+          } {
+              ${i.outer_attrs}
+              ${i.qualifiers} impl${i.generics.tokens} ${i.trait_path} for ${i.self_ty} ${i.where_clause}
+              {
+                  ${for m in i.members match {
+                      when any { let (method) = m.kind let (async) = m.qualifiers } => {
+                          ${m.outer_attrs}
+                          fn ${m.name}<'life0, 'async_trait>(
+                              ${for p in m.params sep(,) match p {
+                                  (& $receiver:tokens) => { &'life0 $receiver };
+                                  _ => { $p };
+                              }}
+                          ) -> ::core::pin::Pin<::std::boxed::Box<
+                              dyn ::core::future::Future<Output = (${m.return_ty})> $send + 'async_trait
+                          >>
+                          where
+                              ${for bound in m.generics.predicates { $bound, }}
+                              'life0: 'async_trait,
+                              Self: 'async_trait,
+                          {
+                              ::std::boxed::Box::pin(async move ${m.body})
+                          }
+                      };
+                      _ => { $m };
+                  }}
+              }
+          }}
+    } reads {
+        $(${let (Send) = option { note($option, local_future); }})?
     };
 }

@@ -1,17 +1,11 @@
 macro_rules! Pod {
     derive() ($d:struct_or_enum) => {
-        ${let struct_item = match d {
-              ($(#[$attr:meta])* $vis:vis struct $name:ident $rest:tokens) => { yes };
-              _ => {};
-          }
-          let [_] = struct_item.entries((yes))
+        ${when any { let ($(#[$attr:meta])* $vis:vis struct $name:ident $rest:tokens) = d }
           let [] = d.options(repr, (packed))
           let [] = d.options(repr, (packed($($align:tt)*)))
-          let representation = match d.name {
-              _ => {
-                  ${when any { for repr in d.options(repr, (C)) } { C, }}
-                  ${when any { for repr in d.options(repr, (transparent)) } { transparent, }}
-              };
+          let representation = {
+              ${when any d.options(repr, (C)) { C, }}
+              ${when any d.options(repr, (transparent)) { transparent, }}
           }
           let [_] = representation.entries((C), (transparent))
           when none {
@@ -20,35 +14,29 @@ macro_rules! Pod {
           }
           when none {
               for repr in representation.entries((transparent))
-              let field_count = match d.name { _ => { ${for field in d.fields { @ }} }; }
-              let many = match field_count { (@ @ $rest:tokens) => { yes }; _ => {}; }
-              let [_] = many.entries((yes))
+              let field_count = { ${for field in d.fields { @ }} }
+              let (@ @ $rest:tokens) = field_count
           }
           when none {
               for repr in d.options(repr, (C))
-              let has_generics = match d.type_generics { () => {}; _ => { yes }; }
-              let [_] = has_generics.entries((yes))
+              when none { let () = d.type_generics }
           }
-          let runtime = match d.name {
-              _ => {
-                  ${let [] = d.attrs(eunomia) { ::eunomia }}
-                  ${let [_] = d.attrs(eunomia)
-                    let [option] = d.options(eunomia, (crate_path = $path:path))
-                    when none {
-                        for opt in d.options(eunomia, ($value:meta))
-                        let [] = opt.value.entries((crate_path = $path:path))
-                    }
-                    { ${option.path} }}
-              };
+          let runtime = {
+              ${let [] = d.attrs(eunomia) { ::eunomia }}
+              ${let [_] = d.attrs(eunomia)
+                let [option] = d.options(eunomia, (crate_path = $path:path))
+                when none {
+                    for opt in d.options(eunomia, ($value:meta))
+                    let [] = opt.value.entries((crate_path = $path:path))
+                }
+                { ${option.path} }}
           }
           let [_] = runtime.entries(($path:path))
           let predicates = match d.where_clause { (where $rest:tokens) => { $rest }; _ => {}; }
-          let bounds = match d.name {
-              _ => {
-                  ${for f in d.fields { ${f.ty}: $runtime::Pod, }}
-                  ${d.name}${d.type_generics}: $runtime::Zeroable,
-                  $predicates
-              };
+          let bounds = {
+              ${for f in d.fields { ${f.ty}: $runtime::Pod, }}
+              ${d.name}${d.type_generics}: $runtime::Zeroable,
+              $predicates
           }
           let where_clause = match bounds { () => {}; _ => { where $bounds }; }
           {

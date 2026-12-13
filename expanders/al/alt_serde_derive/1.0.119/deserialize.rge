@@ -1,48 +1,43 @@
 macro_rules! Deserialize {
     derive() ($d:struct_or_enum) => {
         ${
-          let borrowed = match d.name {
-              _ => {
-                  ${for field in d.all_fields
-                    let [] = field.options(serde, (skip))
-                    let [] = field.options(serde, (skip_deserializing))
-                    {
-                        ${let kind = match field.ty {
-                            (&'static str) => { static_ref, };
-                            (&'static [u8]) => { static_ref, };
-                            (Option<&'static str>) => { static_ref, };
-                            (Option<&'static [u8]>) => { static_ref, };
-                            (&$lt:lifetime str) => { borrow, };
-                            (&$lt:lifetime [u8]) => { borrow, };
-                            (Option<&$lt:lifetime str>) => { borrow, };
-                            (Option<&$lt:lifetime [u8]>) => { borrow, };
-                            _ => {};
-                        }
-                        { $kind }}
-                        ${for attr in field.attrs(#[serde($args:tokens)])
-                          for opt in attr.args.entries((borrow), (borrow = $lifetimes:literal)) { borrow, }}
+          let borrowed = {
+              ${for field in d.all_fields
+                let [] = field.options(serde, (skip))
+                let [] = field.options(serde, (skip_deserializing))
+                {
+                    ${match field.ty {
+                        (&'static str) => { static_ref, };
+                        (&'static [u8]) => { static_ref, };
+                        (Option<&'static str>) => { static_ref, };
+                        (Option<&'static [u8]>) => { static_ref, };
+                        (&$lt:lifetime str) => { borrow, };
+                        (&$lt:lifetime [u8]) => { borrow, };
+                        (Option<&$lt:lifetime str>) => { borrow, };
+                        (Option<&$lt:lifetime [u8]>) => { borrow, };
+                        _ => {};
                     }}
-              };
+                    ${for attr in field.attrs(#[serde($args:tokens)])
+                      for opt in attr.args.entries((borrow), (borrow = $lifetimes:literal)) { borrow, }}
+                }}
           }
           let lifetime = match d.impl_generics {
               () => {
-                  ${when any { for flag in borrowed.entries((static_ref)) } { ()('static) }}
+                  ${when any borrowed.entries((static_ref)) { ()('static) }}
                   ${let [] = borrowed.entries((static_ref)) { (<'de>)('de) }}
               };
               (<$lt:lifetime>) => {
-                  ${when any { for flag in borrowed.entries((static_ref)) } { (<$lt>)('static) }}
+                  ${when any borrowed.entries((static_ref)) { (<$lt>)('static) }}
                   ${let [] = borrowed.entries((static_ref))
-                    when any { for flag in borrowed.entries((borrow)) } { (<'de: $lt, $lt>)('de) }}
+                    when any borrowed.entries((borrow)) { (<'de: $lt, $lt>)('de) }}
                   ${let [] = borrowed.entries((static_ref), (borrow)) { (<'de, $lt>)('de) }}
               };
               _ => {};
           }
           let [header] = lifetime.entries((($params:tokens)($de:lifetime)))
-          let overrides = match d.name {
-              _ => {
-                  ${for attr in d.attrs(#[serde($args:tokens)])
-                    for opt in attr.args.entries((crate = $path:literal)) { ${opt.path}, }}
-              };
+          let overrides = {
+              ${for attr in d.attrs(#[serde($args:tokens)])
+                for opt in attr.args.entries((crate = $path:literal)) { ${opt.path}, }}
           }
           let runtime = match overrides {
               () => { (::serde) };
@@ -116,11 +111,7 @@ macro_rules! Deserialize {
               }}
           }}
         ${
-          let kind = match d {
-              ($(#[$attr:tokens])* $vis:vis enum $name:ident $($rest:tt)*) => { enum_item };
-              _ => {};
-          }
-          let [_] = kind.entries((enum_item))
+          when any { let ($(#[$attr:tokens])* $vis:vis enum $name:ident $($rest:tt)*) = d }
           for variant in d.variants
           for attr in variant.attrs(#[serde($args:tokens)]) {
               ${for opt in attr.args.entries((with = $path:literal)) {

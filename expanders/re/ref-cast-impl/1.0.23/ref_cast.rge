@@ -3,18 +3,16 @@ macro_rules! RefCast {
     derive() ($s:struct_or_enum) => {
         // Recognize each representation as a whole so an extra unsupported option
         // cannot be ignored when a supported option is also present.
-        ${let representations = match s.name {
-            _ => {
-                ${for repr in s.attrs(#[repr $args:tokens])
-                  let kind = match repr.args {
-                      ((transparent $(,)?)) => { transparent };
-                      ((C $(,)?)) => { c };
-                      ((packed $(,)?)) => { packed };
-                      ((C, packed $(,)?)) => { c packed };
-                      ((packed, C $(,)?)) => { c packed };
-                      _ => { unsupported };
-                  } { $kind }}
-            };
+        ${let representations = {
+              ${for repr in s.attrs(#[repr $args:tokens])
+                match repr.args {
+                    ((transparent $(,)?)) => { transparent };
+                    ((C $(,)?)) => { c };
+                    ((packed $(,)?)) => { packed };
+                    ((C, packed $(,)?)) => { c packed };
+                    ((packed, C $(,)?)) => { c packed };
+                    _ => { unsupported };
+                }}
           }
           let accepted = match representations {
               (transparent) => { yes };
@@ -28,23 +26,18 @@ macro_rules! RefCast {
               for malformed in f.attrs(#[trivial $first:tt $rest:tokens])
           }
           // A single explicit marker switches the whole struct to explicit mode.
-          let candidates = match s.name {
-              _ => {
-                  ${when any { for f in s.fields for marker in f.attrs(#[trivial]) }
-                    for f in s.fields let [] = f.attrs(trivial) { (${f.ty}), }}
-                  ${when none { for f in s.fields for marker in f.attrs(trivial) }
-                    for f in s.fields
-                    let kind = match f.ty.last_segment {
-                        (PhantomData $rest:tokens) => {};
-                        (PhantomPinned $rest:tokens) => {};
-                        _ => { candidate };
-                    }
-                    let [_] = kind.entries((candidate))
-                    let candidate = match f.ty {
-                        (()) => {};
-                        _ => { (${f.ty}), };
-                    } { $candidate }}
-              };
+          let candidates = {
+              ${when any { for f in s.fields for marker in f.attrs(#[trivial]) }
+                for f in s.fields let [] = f.attrs(trivial) { (${f.ty}), }}
+              ${when none { for f in s.fields for marker in f.attrs(trivial) }
+                for f in s.fields
+                let kind = match f.ty.last_segment {
+                    (PhantomData $rest:tokens) => {};
+                    (PhantomPinned $rest:tokens) => {};
+                    _ => { candidate };
+                }
+                let [_] = kind.entries((candidate))
+                when none { let (()) = f.ty } { (${f.ty}), }}
           }
           let [source] = candidates.entries((($ty:ty))) {
               impl ${s.impl_generics} ::ref_cast::RefCast

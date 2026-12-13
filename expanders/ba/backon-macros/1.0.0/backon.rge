@@ -1,10 +1,6 @@
 macro_rules! backon {
     attr($args:tokens) ($f:fn_item) => {
-        ${let simple = match f {
-              ($(#[$attr:meta])* $vis:vis $(async)? fn $name:ident ($($params:ident: $ty:ty),* $(,)?) -> $ret:ty $body:block) => { yes };
-              _ => {};
-          }
-          let [_] = simple.entries((yes))
+        ${when any { let ($(#[$attr:meta])* $vis:vis $(async)? fn $name:ident ($($params:ident: $ty:ty),* $(,)?) -> $ret:ty $body:block) = f }
           let shape = match f {
               ($(#[$attr:meta])* $vis:vis async fn $name:ident ($params:tokens) -> $ret:ty $body:block) => {
                   (async) ($params) ($ret) ($body)
@@ -19,11 +15,9 @@ macro_rules! backon {
               let [] = shape.mode.entries((async))
               let [_] = args.entries((adjust = $path:path))
           }
-          let backoff = match f.name {
-              _ => {
-                  ${let [option] = args.entries((backoff = $path:path)) { ${option.path} }}
-                  ${let [] = args.entries((backoff = $path:path)) { ::backon::ExponentialBuilder::default }}
-              };
+          let backoff = {
+              ${let [option] = args.entries((backoff = $path:path)) { ${option.path} }}
+              ${let [] = args.entries((backoff = $path:path)) { ::backon::ExponentialBuilder::default }}
           }
           let run_mode = match shape.mode {
               (async) => {
@@ -42,12 +36,8 @@ macro_rules! backon {
               (blocking_context) => { use ::backon::BlockingRetryableWithContext as _; };
               _ => {};
           }
-          let context_values = match f.name {
-              _ => { (${for p in shape.params.entries(($name:ident : $ty:ty)) sep(,) { ${p.name} }}) };
-          }
-          let context_types = match f.name {
-              _ => { (${for p in shape.params.entries(($name:ident : $ty:ty)) sep(,) { ${p.ty} }}) };
-          }
+          let context_values = { (${for p in shape.params.entries(($name:ident : $ty:ty)) sep(,) { ${p.name} }}) }
+          let context_types = { (${for p in shape.params.entries(($name:ident : $ty:ty)) sep(,) { ${p.ty} }}) }
           let closure = match run_mode {
               (asynchronous) => { (|| async move ${shape.body}) };
               (blocking) => { (|| ${shape.body}) };
@@ -93,15 +83,14 @@ macro_rules! backon {
           }}
     } reads {
         ${for option in args.entries(($key:ident = $path:path))
-          let help = match option.key {
+          match option.key {
               (backoff) => { note(${option.key}, backoff); expr(${option.path}); };
               (sleep) => { note(${option.key}, sleep); expr(${option.path}); };
               (when) => { note(${option.key}, when); expr(${option.path}); };
               (notify) => { note(${option.key}, notify); expr(${option.path}); };
               (adjust) => { note(${option.key}, adjust); expr(${option.path}); };
               _ => {};
-          }
-          { $help }}
+          }}
         ${for option in args.entries((context = $flag:literal))
           { note(${option.head}, context); }}
     };

@@ -1,125 +1,101 @@
 macro_rules! CloneGetters {
     derive() ($s:struct_or_enum) => {
-        ${let members = match s {
-            _ => {
-                ${for f in s.fields
-                  // Both the standalone helper and an entry in getset(...) can select a method.
-                  let helpers = match f {
-                      _ => {
-                          ${for a in f.attrs(#[get_clone $args:tokens]) { (local (get_clone ${a.args})), }}
-                          ${for a in f.attrs(#[getset($args:tokens)]) { (local (${a.args})), }}
-                          ${for a in s.attrs(#[get_clone $args:tokens]) { (default (get_clone ${a.args})), }}
-                          ${for a in s.attrs(#[getset($args:tokens)]) { (default (${a.args})), }}
-                      };
-                  }
-                  let settings = match helpers {
-                      _ => {
-                          ${for a in helpers.entries((($scope:ident ($opts:tokens))))
-                            for opt in a.opts.entries(
-                                (get_clone $(= $value:expr)?), (get_clone $($value:tt)?),
-                                (skip $(= $value:expr)?), (skip $($value:tt)?)
-                            )
-                            let setting = match opt.head {
-                                (skip) => { (skip ()) };
-                                _ => {
-                                    ${let value = { $(${opt.value})? }
-                                      let setting = match value {
-                                        () => { (plain ()) };
-                                        (($args:tokens)) => { (plain ()) };
-                                        ("") => { (plain ()) };
-                                        ("with_prefix") => { (prefixed ()) };
-                                        ("pub") => { (plain (pub)) };
-                                        ("pub with_prefix") => { (prefixed (pub)) };
-                                        ("with_prefix pub") => { (prefixed (pub)) };
-                                        ("pub(crate)") => { (plain (pub(crate))) };
-                                        ("pub(crate) with_prefix") => { (prefixed (pub(crate))) };
-                                        ("with_prefix pub(crate)") => { (prefixed (pub(crate))) };
-                                        ("pub(super)") => { (plain (pub(super))) };
-                                        ("pub(super) with_prefix") => { (prefixed (pub(super))) };
-                                        ("with_prefix pub(super)") => { (prefixed (pub(super))) };
-                                        ("pub(self)") => { (plain (pub(self))) };
-                                        ("pub(self) with_prefix") => { (prefixed (pub(self))) };
-                                        ("with_prefix pub(self)") => { (prefixed (pub(self))) };
-                                        _ => { (unknown ()) };
-                                    } { $setting }}
-                                };
-                            } { (${a.scope} $setting), }}
-                      };
-                  }
-                  // A field setting overrides the struct default. The match also
-                  // keeps the default's prefix when the field overrides visibility.
-                  let choice = match settings {
-                      ((local $value:tt), (default $default:tt),) => { ($value $default) };
-                      ((local $value:tt),) => { ($value (plain ())) };
-                      ((default $value:tt),) => { ($value (plain ())) };
-                      _ => {};
-                  }
-                  for choice in choice.entries((($value:tt $default:tt)))
-                  let signature = match choice.value {
-                      ((plain $vis:tt)) => { (plain $vis) };
-                      ((prefixed $vis:tt)) => { (prefixed $vis) };
-                      _ => {};
-                  }
-                  for option in signature.entries((($style:ident ($vis:tokens))))
-                  let method = match f {
-                      ($(#[$attr:meta])* $vis:vis $field:ident : $ty:ty) => {
-                          ${let style = match option.style {
-                              (prefixed) => { prefixed };
-                              _ => {
-                                  ${let style = match choice.default {
-                                      ((plain $vis:tt)) => { plain };
-                                      ((skip $vis:tt)) => { plain };
-                                      ((prefixed $vis:tt)) => { prefixed };
-                                      _ => {};
-                                  } { $style }}
-                              };
-                          }
-                          let method = match style {
-                              (plain) => { $field };
-                              (prefixed) => { ${concat(get_, $field)} };
-                              _ => {};
-                          } { $method }}
-                      };
-                      _ => { ${let [_] = s.fields { get }} };
-                  }
-                  for name in method.entries(($method:ident)) {
-                    ${for doc in f.attrs(#[doc $value:tokens]) { #[doc ${doc.value}] }}
-                    ${option.vis} fn ${name.method}(&self) -> ${f.ty} { unimplemented!() }
-                }}
-            };
-        }
-        let output = match members {
-            () => {};
-            _ => {
-                impl ${s.impl_generics} ${s.name}${s.type_generics} ${s.where_clause} { $members }
-            };
-        } { $output }}
+        // Treat #[get_clone] as a one-entry #[getset(get_clone)].
+        ${let defaults = {
+              ${for a in s.attrs(#[get_clone $args:tokens]) { (default (get_clone ${a.args})), }}
+              ${for a in s.attrs(#[getset($args:tokens)]) { (default (${a.args})), }}
+          }
+          let members = {
+              ${for f in s.fields
+                let helpers = {
+                    $defaults
+                    ${for a in f.attrs(#[get_clone $args:tokens]) { (field (get_clone ${a.args})), }}
+                    ${for a in f.attrs(#[getset($args:tokens)]) { (field (${a.args})), }}
+                }
+                // Keep skips and unknown settings so they can still override a public default.
+                let settings = {
+                    ${for a in helpers.entries((($scope:ident ($opts:tokens))))
+                      for opt in a.opts.entries(
+                          (get_clone $(= $value:expr)?), (get_clone $($value:tt)?),
+                          (skip $(= $value:expr)?), (skip $($value:tt)?)
+                      )
+                      let value = { $(${opt.value})? }
+                      let setting = match value {
+                          () => { plain () };
+                          (($args:tokens)) => { plain () };
+                          ("") => { plain () };
+                          ("with_prefix") => { prefixed () };
+                          ("pub") => { plain (pub) };
+                          ("pub with_prefix") => { prefixed (pub) };
+                          ("with_prefix pub") => { prefixed (pub) };
+                          ("pub(crate)") => { plain (pub(crate)) };
+                          ("pub(crate) with_prefix") => { prefixed (pub(crate)) };
+                          ("with_prefix pub(crate)") => { prefixed (pub(crate)) };
+                          ("pub(super)") => { plain (pub(super)) };
+                          ("pub(super) with_prefix") => { prefixed (pub(super)) };
+                          ("with_prefix pub(super)") => { prefixed (pub(super)) };
+                          ("pub(self)") => { plain (pub(self)) };
+                          ("pub(self) with_prefix") => { prefixed (pub(self)) };
+                          ("with_prefix pub(self)") => { prefixed (pub(self)) };
+                          _ => { unknown };
+                      } { ${a.scope} (${opt.head} $setting) }}
+                }
+                // A field overrides the default, including a skip on either side.
+                // Changing visibility alone keeps the getter prefix from the struct.
+                let selected = match settings {
+                    (default (get_clone $style:ident $old:tokens) field (get_clone plain $vis:tt)) => {
+                        get_clone $style $vis
+                    };
+                    (default $old:tt field ($local:tokens)) => { $local };
+                    ($scope:ident ($only:tokens)) => { $only };
+                    _ => {};
+                }
+                let (get_clone $style:ident ($vis:tokens)) = selected
+                let method = match f {
+                    ($(#[$attr:meta])* $field_vis:vis $field:ident : $ty:ty) => {
+                        ${match style {
+                            (plain) => { $field };
+                            (prefixed) => { ${concat(get_, $field)} };
+                            _ => {};
+                        }}
+                    };
+                    _ => { ${let [_] = s.fields { get }} };
+                }
+                let ($name:ident) = method {
+                  ${for doc in f.attrs(#[doc $value:tokens]) { #[doc ${doc.value}] }}
+                  $vis fn $name(&self) -> ${f.ty} { unimplemented!() }
+              }}
+          }
+          match members {
+              () => {};
+              _ => {
+                  impl ${s.impl_generics} ${s.name}${s.type_generics} ${s.where_clause} { $members }
+              };
+          }}
     } reads {
-        ${let helpers = match s {
-            _ => {
-                ${for attr in s.attrs(#[$key:ident $args:tokens]) { (${attr.key} ${attr.args}), }}
-                ${for f in s.fields for attr in f.attrs(#[$key:ident $args:tokens]) { (${attr.key} ${attr.args}), }}
-            };
-        }
-        for attr in helpers.entries((($key:ident $args:tokens)))
-        let notes = match attr.key {
-            (getset) => {
-                note(${attr.key}, getset);
-                ${for list in attr.args.entries((($opts:tokens)))
-                  for opt in list.opts.entries((get_clone $(= $value:literal)?), (skip $(= $value:literal)?))
-                  let help = match opt.head {
-                      (get_clone) => { note(${opt.head}, get_clone); };
-                      _ => { note(${opt.head}, skip); };
-                  } {
-                    $help
-                    $(note(${opt.value}, getter_visibility);)?
-                }}
-            };
-            (get_clone) => {
-                note(${attr.key}, get_clone);
-                ${for value in attr.args.entries((= $value:literal)) { note(${value.value}, getter_visibility); }}
-            };
-            _ => {};
-        } { $notes }}
+        ${let helpers = {
+              ${for a in s.attrs(#[$key:ident $args:tokens]) { (${a.key} ${a.args}), }}
+              ${for f in s.fields for a in f.attrs(#[$key:ident $args:tokens]) { (${a.key} ${a.args}), }}
+          }
+          for a in helpers.entries((($key:ident $args:tokens)))
+          match a.key {
+              (getset) => {
+                  note(${a.key}, getset);
+                  ${let (($opts:tokens)) = a.args
+                    for opt in opts.entries((get_clone $(= $value:literal)?), (skip $(= $value:literal)?))
+                    match opt.head {
+                        (skip) => { note(${opt.head}, skip); };
+                        _ => {
+                            note(${opt.head}, get_clone);
+                            $(note(${opt.value}, getter_visibility);)?
+                        };
+                    }}
+              };
+              (get_clone) => {
+                  note(${a.key}, get_clone);
+                  ${let (= $value:literal) = a.args { note($value, getter_visibility); }}
+              };
+              _ => {};
+          }}
     };
 }

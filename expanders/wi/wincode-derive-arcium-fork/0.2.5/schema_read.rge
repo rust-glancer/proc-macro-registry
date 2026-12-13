@@ -1,11 +1,9 @@
 macro_rules! SchemaRead {
     derive() ($d:struct_or_enum) => {
-        ${when none { for option in d.options(wincode, (from $($rest:tt)*)) }
-          let runtime = match d.name {
-              _ => {
-                  ${when any { for attr in d.attrs(#[wincode($options:tokens)]) for option in attr.options.entries((internal), (internal = true)) } { crate }}
-                  ${when none { for attr in d.attrs(#[wincode($options:tokens)]) for option in attr.options.entries((internal), (internal = true)) } { ::wincode }}
-              };
+        ${when none d.options(wincode, (from $($rest:tt)*))
+          let runtime = {
+              ${when any { for attr in d.attrs(#[wincode($options:tokens)]) for option in attr.options.entries((internal), (internal = true)) } { crate }}
+              ${when none { for attr in d.attrs(#[wincode($options:tokens)]) for option in attr.options.entries((internal), (internal = true)) } { ::wincode }}
           }
           let lifetime = match d.impl_generics {
               () => { (<'de>) };
@@ -16,21 +14,18 @@ macro_rules! SchemaRead {
               _ => {};
           }
           let [impl_params] = lifetime.entries((($parts:tokens)))
-          let generated = match runtime {
-              ($r:path) => {
-                  impl ${impl_params.parts} $r::SchemaRead<'de> for
-                      ${d.name} ${d.type_generics} ${d.where_clause}
-                  {
-                      type Dst = Self;
-                      const TYPE_META: $r::TypeMeta = $r::TypeMeta::Dynamic;
+          let ($r:path) = runtime {
+              impl ${impl_params.parts} $r::SchemaRead<'de> for
+                  ${d.name} ${d.type_generics} ${d.where_clause}
+              {
+                  type Dst = Self;
+                  const TYPE_META: $r::TypeMeta = $r::TypeMeta::Dynamic;
 
-                      fn read(reader: &mut impl $r::io::Reader<'de>, dst: &mut ::core::mem::MaybeUninit<Self::Dst>) -> $r::ReadResult<()> {
-                          ::core::unimplemented!()
-                      }
+                  fn read(reader: &mut impl $r::io::Reader<'de>, dst: &mut ::core::mem::MaybeUninit<Self::Dst>) -> $r::ReadResult<()> {
+                      ::core::unimplemented!()
                   }
-              };
-              _ => {};
-          } { $generated }}
+              }
+          }}
     } reads {
         ${for attr in d.attrs(#[wincode($options:tokens)])
           for opt in attr.options.entries(
@@ -40,7 +35,7 @@ macro_rules! SchemaRead {
               (struct_extensions), (struct_extensions = $value:literal),
               (no_suppress_unused), (no_suppress_unused = $value:literal)
           )
-          let hint = match opt.head {
+          match opt.head {
               (from) => { note(${opt.head}, from); path_in_string(${opt.value}, type); };
               (tag_encoding) => { note(${opt.head}, tag_encoding); path_in_string(${opt.value}, type); };
               (internal) => { note(${opt.head}, internal); };
@@ -48,21 +43,18 @@ macro_rules! SchemaRead {
               (struct_extensions) => { note(${opt.head}, struct_extensions); };
               (no_suppress_unused) => { note(${opt.head}, no_suppress_unused); };
               _ => {};
-          } { $hint }}
+          }}
 
         ${for field in d.all_fields
           for attr in field.attrs(#[wincode($options:tokens)])
           for opt in attr.options.entries((with = $value:literal))
           { note(${opt.head}, with); path_in_string(${opt.value}, type); }}
 
-        ${let tags = match d {
-              ($(#[$attrs:meta])* $vis:vis enum $name:ident $($body:tt)*) => {
-                ${for variant in d.variants
-                  for attr in variant.attrs(#[wincode($options:tokens)])
-                  for opt in attr.options.entries((tag = $value:expr))
-                  { note(${opt.head}, tag); expr(${opt.value}); }}
-              };
-              _ => {};
-          } { $tags }}
+        ${let ($(#[$attrs:meta])* $vis:vis enum $name:ident $($body:tt)*) = d {
+            ${for variant in d.variants
+              for attr in variant.attrs(#[wincode($options:tokens)])
+              for opt in attr.options.entries((tag = $value:expr))
+              { note(${opt.head}, tag); expr(${opt.value}); }}
+          }}
     };
 }

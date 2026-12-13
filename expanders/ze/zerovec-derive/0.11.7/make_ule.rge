@@ -1,23 +1,17 @@
 macro_rules! make_ule {
-    attr($args:tokens) ($d:struct_or_enum) => {
-        $d
-
+    attr($args:tokens) ($d:struct_or_enum) => keep {
         ${let [info] = args.entries(($output:ident))
-          let concrete = match d.type_generics { () => { yes }; _ => {}; }
-          let [_] = concrete.entries((yes))
-          let repr = match d.name {
-              _ => {
-                  ${let [field] = d.fields { transparent }}
-                  ${when any { for field in d.fields }
-                    let count = match d.name { _ => { ${for field in d.fields { @ }} }; }
-                    let multiple = match count { (@ @ $rest:tokens) => { yes }; _ => {}; }
-                    let [_] = multiple.entries((yes))
-                    { C, packed }}
-              };
+          let () = d.type_generics
+          let repr = {
+              ${let [field] = d.fields { transparent }}
+              ${when any d.fields
+                let count = { ${for field in d.fields { @ }} }
+                let (@ @ $rest:tokens) = count
+                { C, packed }}
           }
           let declaration = match d {
               ($(#[$attr:meta])* $vis:vis struct $name:ident {$rest:tokens}) => {
-                  ${when any { for field in d.fields } {
+                  ${when any d.fields {
                       #[repr($repr)]
                       #[derive(Copy, Clone, PartialEq, Eq)]
                       ${d.vis} struct ${info.output} {
@@ -26,7 +20,7 @@ macro_rules! make_ule {
                   }}
               };
               ($(#[$attr:meta])* $vis:vis struct $name:ident ($rest:tokens);) => {
-                  ${when any { for field in d.fields } {
+                  ${when any d.fields {
                       #[repr($repr)]
                       #[derive(Copy, Clone, PartialEq, Eq)]
                       ${d.vis} struct ${info.output}(${for field in d.fields sep(,) { ${field.vis} <${field.ty} as zerovec::ule::AsULE>::ULE }});
@@ -34,12 +28,11 @@ macro_rules! make_ule {
               };
               ($(#[$attr:meta])* $vis:vis enum $name:ident {$rest:tokens}) => {
                   ${let [_] = d.options(repr, (u8))
-                    when any { for variant in d.variants }
+                    when any d.variants
                     when none { for variant in d.variants for field in variant.fields }
                     when none {
                         for variant in d.variants
-                        let literal = match variant.discriminant { (= $n:literal) => { yes }; _ => {}; }
-                        let [] = literal.entries((yes))
+                        when none { let (= $n:literal) = variant.discriminant }
                     }
                     {
                         #[repr(transparent)]
@@ -53,8 +46,7 @@ macro_rules! make_ule {
               };
               _ => {};
           }
-          let generated = match declaration { () => {}; _ => { yes }; }
-          let [_] = generated.entries((yes))
+          when none { let () = declaration }
           {
               $declaration
 
@@ -103,10 +95,10 @@ macro_rules! make_ule {
           }}
     } reads {
         ${for opt in d.attrs(#[zerovec::$key:ident($args:tokens)])
-          let help = match opt.key {
+          match opt.key {
               (skip_derive) => { note(${opt.key}, skip_derive); };
               (derive) => { note(${opt.key}, extra_derive); };
               _ => {};
-          } { $help }}
+          }}
     };
 }

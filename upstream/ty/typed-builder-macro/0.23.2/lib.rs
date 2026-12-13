@@ -64,11 +64,11 @@ mod additional_states {
     #[derive(typed_builder::TypedBuilder)]
     struct Settings {
         width: u8,
+        #[builder(default, setter(skip))]
+        hidden: bool,
         height: u8,
         #[builder(default)]
         border: bool,
-        #[builder(default, setter(skip))]
-        hidden: bool,
     }
 
     #[derive(typed_builder::TypedBuilder)]
@@ -86,8 +86,41 @@ mod additional_states {
         assert!(settings.border);
         assert!(!settings.hidden);
 
+        let defaults = Settings::builder().width(1).height(2).build();
+        assert!(!defaults.border);
+
         let flags = Flags::builder().build();
         assert!(!flags.verbose);
         assert!(!flags.quiet);
+    }
+}
+
+#[cfg(test)]
+mod generics {
+    #[derive(typed_builder::TypedBuilder)]
+    struct Packet<'a, T: Clone = u8, const N: usize = 2>
+    where
+        T: 'a,
+    {
+        label: &'a str,
+        #[builder(default, setter(strip_option(fallback = maybe_data)))]
+        data: Option<[T; N]>,
+        #[builder(setter(into, strip_bool(fallback = set_verbose)))]
+        verbose: bool,
+    }
+
+    #[test]
+    fn generic_builders_and_fallback_setters() {
+        let packet = Packet::<u8, 2>::builder().label("log").data([1, 2]).build();
+        assert_eq!(packet.label, "log");
+        assert_eq!(packet.data, Some([1, 2]));
+        assert!(!packet.verbose);
+
+        let ready = Packet::<u8, 2>::builder()
+            .set_verbose(false)
+            .maybe_data(None);
+        let packet = ready.label("empty").build();
+        assert_eq!(packet.data, None);
+        assert!(!packet.verbose);
     }
 }

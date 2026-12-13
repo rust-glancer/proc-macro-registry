@@ -1,73 +1,44 @@
 macro_rules! EnumString {
     derive() ($e:enum_item) => {
-        ${let [] = e.options(strum, (crate = $p:literal))
-        when none {
-            for v in e.variants
-            let [_] = v.options(strum, (default))
-            let [] = v.options(strum, (disabled))
-            when none { let [_] = v.fields }
-        }
-        let default = match e {
-            _ => {
-                ${for v in e.variants
-                  let [_] = v.options(strum, (default))
-                  let [] = v.options(strum, (disabled))
-                  { (default), }}
-            };
-        }
-        let mode = match default {
-            () => { fallible };
-            ((default),) => { fallback };
-            _ => {};
-        }
-        for parse in mode.entries(($kind:ident))
-        when none {
-            let [] = e.options(strum, (parse_err_fn = $p:path))
-            let [_] = e.options(strum, (parse_err_ty = $p:path))
-            let invalid = match parse.kind {
-                (fallible) => { invalid };
-                _ => {};
-            }
-            for _ in invalid.entries((invalid))
-        }
-        let err = match e {
-            _ => {
-                ${let [custom] = e.options(strum, (parse_err_ty = $p:path)) { ${custom.p} }}
-                ${let [] = e.options(strum, (parse_err_ty = $p:path))
-                  let err = match default {
-                      ((default),) => { ::core::convert::Infallible };
-                      () => { ::strum::ParseError };
-                      _ => {};
-                  } { $err }}
-            };
-        }
-        when any { for _ in err.entries(($p:path)) } {
+        ${when none e.options(strum, (crate = $p:literal))
+          let defaults = select {
+              for v in e.variants
+              when any v.options(strum, (default))
+              when none v.options(strum, (disabled))
+              yield v
+          }
+          // A default variant must be unique and store the unmatched string in one field.
+          when none {
+              when any defaults
+              when none { let [v] = defaults let [_] = v.fields }
+          }
+          let errors = e.options(strum, (parse_err_ty = $ty:path))
+          let callbacks = e.options(strum, (parse_err_fn = $f:path))
+          // Custom errors need a constructor unless the default consumes all input.
+          when none { when any callbacks when none errors }
+          when none { when any errors when none callbacks when none defaults }
+          let error = match {
+              when any errors => { ${let [custom] = errors { ${custom.ty} }} };
+              when any defaults => { ::core::convert::Infallible };
+              _ => { ::strum::ParseError };
+          }
+          let ($err:path) = error {
             impl ${e.impl_generics} ::core::str::FromStr for ${e.name}${e.type_generics} ${e.where_clause} {
                 type Err = $err;
                 fn from_str(s: &str) -> ::core::result::Result<Self, Self::Err> { unimplemented!() }
             }
-            ${let conversion = match default {
-                ((default),) => {
-                    ${let [] = e.options(strum, (parse_err_ty = $p:path)) {
-                        impl ${e.impl_generics} ::core::convert::From<&str> for ${e.name}${e.type_generics} ${e.where_clause} {
-                            fn from(s: &str) -> Self { unimplemented!() }
-                        }
-                    }}
+            ${match {
+                when any { when any defaults when none errors } => {
+                    impl ${e.impl_generics} ::core::convert::From<&str> for ${e.name}${e.type_generics} ${e.where_clause} {
+                        fn from(s: &str) -> Self { unimplemented!() }
+                    }
                 };
-                _ => {};
-            } { $conversion }}
-            ${when none {
-                let yes = match default {
-                    ((default),) => { infallible };
-                    _ => {};
-                }
-                for _ in yes.entries((infallible))
-                let [] = e.options(strum, (parse_err_ty = $p:path))
-            } {
-                impl ${e.impl_generics} ::core::convert::TryFrom<&str> for ${e.name}${e.type_generics} ${e.where_clause} {
-                type Error = $err;
-                fn try_from(s: &str) -> ::core::result::Result<Self, Self::Error> { unimplemented!() }
-            }
+                _ => {
+                    impl ${e.impl_generics} ::core::convert::TryFrom<&str> for ${e.name}${e.type_generics} ${e.where_clause} {
+                        type Error = $err;
+                        fn try_from(s: &str) -> ::core::result::Result<Self, Self::Error> { unimplemented!() }
+                    }
+                };
             }}
         }}
     } reads {

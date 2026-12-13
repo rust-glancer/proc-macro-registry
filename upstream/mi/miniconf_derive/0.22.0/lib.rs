@@ -9,3 +9,9 @@ pub struct Settings {
 }
 
 pub const SCHEMA: &miniconf::Schema = Settings::SCHEMA;
+
+#[derive(TreeSchema)]
+pub struct Adapted {
+    #[tree(with = miniconf::leaf)]
+    pub value: u32,
+}

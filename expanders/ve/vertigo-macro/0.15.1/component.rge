@@ -1,77 +1,65 @@
 macro_rules! component {
     attr($args:tokens) ($owner:fn_item) => {
-        ${let result = match owner {
-            ($(#[$attr:meta])* $vis:vis fn $name:ident($params:tokens) $body:block) => {
-                ${let valid = match params {
-                    ($($param:ident : $ty:ty),* $(,)?) => { supported };
-                    _ => {};
+        ${let ($(#[$attr:meta])* $vis:vis fn $name:ident($params:tokens) $body:block) = owner {
+            ${let valid = match params {
+                ($($param:ident : $ty:ty),* $(,)?) => { supported };
+                _ => {};
+            }
+            let (supported) = valid {
+                ${owner.outer_attrs}
+                $vis struct $name {
+                    ${for param in params.entries(($field:ident : $ty:ty))
+                      when none { let (AttrGroup) = param.ty } { pub ${param.field}: ${param.ty}, }}
                 }
-                let body = match valid {
-                    (supported) => {
-                        ${owner.outer_attrs}
-                        $vis struct $name {
+
+                $vis struct ${concat(__, $name, Component)} {
+                    ${for param in params.entries(($field:ident : $ty:ty)) {
+                        pub ${param.field}: ${param.ty},
+                    }}
+                }
+
+                impl $name {
+                    pub fn into_component(self) -> ${concat(__, $name, Component)} {
+                        ${concat(__, $name, Component)} {
                             ${for param in params.entries(($field:ident : $ty:ty))
-                              let property = match param.ty {
-                                  (AttrGroup) => {};
-                                  _ => { pub ${param.field}: ${param.ty}, };
-                              } { $property }}
+                              let value = match param.ty {
+                                  (AttrGroup) => { Default::default() };
+                                  _ => { self.${param.field} };
+                              } { ${param.field}: $value, }}
                         }
+                    }
 
-                        $vis struct ${concat(__, $name, Component)} {
-                            ${for param in params.entries(($field:ident : $ty:ty)) {
-                                pub ${param.field}: ${param.ty},
-                            }}
-                        }
+                    pub fn mount(self) -> vertigo::DomNode {
+                        self.into_component().mount()
+                    }
+                }
 
-                        impl $name {
-                            pub fn into_component(self) -> ${concat(__, $name, Component)} {
-                                ${concat(__, $name, Component)} {
-                                    ${for param in params.entries(($field:ident : $ty:ty))
-                                      let value = match param.ty {
-                                          (AttrGroup) => { Default::default() };
-                                          _ => { self.${param.field} };
-                                      } { ${param.field}: $value, }}
-                                }
-                            }
+                impl ${concat(__, $name, Component)} {
+                    ${for param in params.entries(($field:ident : $ty:ty))
+                      let (AttrGroup) = param.ty {
+                          pub fn ${concat(group_, ${param.field}, _push)}(
+                              mut self, key: String, value: vertigo::AttrGroupValue,
+                          ) -> Self {
+                              self.${param.field}.insert(key, value);
+                              self
+                          }
 
-                            pub fn mount(self) -> vertigo::DomNode {
-                                self.into_component().mount()
-                            }
-                        }
+                          pub fn ${concat(group_, ${param.field}, _replace)}(
+                              mut self, group: vertigo::AttrGroup,
+                          ) -> Self {
+                              self.${param.field} = group;
+                              self
+                          }
+                      }}
 
-                        impl ${concat(__, $name, Component)} {
-                            ${for param in params.entries(($field:ident : $ty:ty))
-                              let handlers = match param.ty {
-                                  (AttrGroup) => {
-                                      pub fn ${concat(group_, ${param.field}, _push)}(
-                                          mut self, key: String, value: vertigo::AttrGroupValue,
-                                      ) -> Self {
-                                          self.${param.field}.insert(key, value);
-                                          self
-                                      }
-
-                                      pub fn ${concat(group_, ${param.field}, _replace)}(
-                                          mut self, group: vertigo::AttrGroup,
-                                      ) -> Self {
-                                          self.${param.field} = group;
-                                          self
-                                      }
-                                  };
-                                  _ => {};
-                              } { $handlers }}
-
-                            pub fn mount(self) -> vertigo::DomNode {
-                                ${for param in params.entries(($field:ident : $ty:ty)) {
-                                    let ${param.field} = self.${param.field};
-                                }}
-                                ($body).into()
-                            }
-                        }
-                    };
-                    _ => {};
-                } { $body }}
-            };
-            _ => {};
-        } { $result }}
+                    pub fn mount(self) -> vertigo::DomNode {
+                        ${for param in params.entries(($field:ident : $ty:ty)) {
+                            let ${param.field} = self.${param.field};
+                        }}
+                        ($body).into()
+                    }
+                }
+            }}
+        }}
     };
 }

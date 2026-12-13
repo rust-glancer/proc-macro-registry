@@ -3,7 +3,7 @@ macro_rules! Accessors {
         impl ${d.impl_generics} ${d.name}${d.type_generics} ${d.where_clause} {
             ${for f in d.fields
               let [] = f.options(access, (skip $(= true)?))
-              let kinds = match f { _ => { get, get_mut, set }; }
+              let kinds = { get, get_mut, set }
               for kind in kinds.entries(($name:ident))
               let local = match kind.name {
                   (get) => {
@@ -35,7 +35,7 @@ macro_rules! Accessors {
               let enabled = match local {
                   (($args:tokens)) => { yes };
                   _ => {
-                      ${let selected = match kind.name {
+                      ${match kind.name {
                           (get) => {
                               ${for setting in d.options(access, (get $(= true)?)) { yes }}
                           };
@@ -46,13 +46,11 @@ macro_rules! Accessors {
                               ${for setting in d.options(access, (set $(= true)?)) { yes }}
                           };
                           _ => {};
-                      } { $selected }}
+                      }}
                   };
               }
-              when any { for marker in enabled.entries((yes)) }
-              let all = match f {
-                  _ => { ${for setting in f.options(access, (all($args:tokens))) { ${setting.args} }} };
-              }
+              when any enabled.entries((yes))
+              let all = { ${for setting in f.options(access, (all($args:tokens))) { ${setting.args} }} }
               let base = match local {
                   (($args:tokens)) => { $args };
                   _ => { $all };
@@ -61,46 +59,35 @@ macro_rules! Accessors {
                   (($args:tokens)) => { $all };
                   _ => {};
               }
-              let raw = match f {
-                  _ => {
-                      ($base),
-                      (${for setting in inherited.entries(($option:meta))
-                        let keep = match setting.head {
-                            (skip) => {};
-                            (ty) => {};
-                            (as_ref) => {};
-                            _ => { ${setting.option}, };
-                        } { $keep }}),
-                      $defaults
-                      ${for setting in d.options(access, defaults, (all($args:tokens))) { (${setting.args}), }}
-                  };
+              let raw = {
+                  ($base),
+                  (${for setting in inherited.entries(($option:meta))
+                    match setting.head {
+                        (skip) => {};
+                        (ty) => {};
+                        (as_ref) => {};
+                        _ => { ${setting.option}, };
+                    }}),
+                  $defaults
+                  ${for setting in d.options(access, defaults, (all($args:tokens))) { (${setting.args}), }}
               }
-              let known = match raw {
-                  _ => {
-                      ${for group in raw.entries((($args:tokens)))
-                        for option in group.args.entries(($option:meta))
-                        let token = match option.option {
-                            (owned) => { owned = true };
-                            (const_fn) => { const_fn = true };
-                            (cp) => { cp = true };
-                            (skip) => { skip = true };
-                            (as_ref) => { as_ref = true };
-                            _ => { ${option.option} };
-                        } { $token, }}
-                  };
+              let known = {
+                  ${for group in raw.entries((($args:tokens)))
+                    for option in group.args.entries(($option:meta))
+                    let token = match option.option {
+                        (owned) => { owned = true };
+                        (const_fn) => { const_fn = true };
+                        (cp) => { cp = true };
+                        (skip) => { skip = true };
+                        (as_ref) => { as_ref = true };
+                        _ => { ${option.option} };
+                    } { $token, }}
               }
               let [] = known.entries((ptr_deref($args:tokens)))
-              let skipped = match known.entry(skip, (skip = $skip:literal)) {
-                  (true) => { yes };
-                  _ => {};
-              }
-              let [] = skipped.entries((yes))
+              when none { let (true) = known.entry(skip, (skip = $skip:literal)) }
               let visibility = match known.entry(head, (vis($vis:vis))) {
                   (vis) => {
-                      ${let explicit = match known.entry(vis, (vis($vis:vis))) {
-                          ($vis:vis) => { $vis };
-                          _ => {};
-                      } { $explicit }}
+                      ${let ($vis:vis) = known.entry(vis, (vis($vis:vis))) { $vis }}
                   };
                   _ => { pub };
               }
@@ -124,8 +111,8 @@ macro_rules! Accessors {
               }
               let prefix_ok = match prefix { (unsupported) => {}; _ => { yes }; }
               let suffix_ok = match suffix { (unsupported) => {}; _ => { yes }; }
-              when any { for marker in prefix_ok.entries((yes)) }
-              when any { for marker in suffix_ok.entries((yes)) }
+              when any prefix_ok.entries((yes))
+              when any suffix_ok.entries((yes))
               let prefixed = match prefix {
                   (set) => { ${concat(set_, ${f.name})} };
                   _ => { ${f.name} };
@@ -156,7 +143,7 @@ macro_rules! Accessors {
               }
               let val_ref = match as_ref {
                   (yes) => {};
-                  _ => { ${let reference = match copy { (yes) => {}; _ => { & }; } { $reference }} };
+                  _ => { ${when none { let (yes) = copy } { & }} };
               }
               let self_ref = match copy { (yes) => {}; _ => { &mut }; }
               let override = match known.entry(ty, (ty($ty:ty))) {
@@ -165,7 +152,7 @@ macro_rules! Accessors {
               }
               let bounds = match known.entry(args, (bounds($args:tokens))) {
                   () => {};
-                  _ => { where ${let predicate = match known.entry(bounds, (bounds($bounds:tokens))) { ($bounds:tokens) => { $bounds }; _ => {}; } { $predicate }} };
+                  _ => { where ${let ($bounds:tokens) = known.entry(bounds, (bounds($bounds:tokens))) { $bounds }} };
               }
               let getter_ty = match override { ($ty:ty) => { $ty }; _ => { $val_ref ${f.ty} }; }
               let getter_mut_ty = match override { ($ty:ty) => { $ty }; _ => { &mut ${f.ty} }; }
@@ -178,7 +165,7 @@ macro_rules! Accessors {
                   (yes) => { self.${f.name}.as_mut() };
                   _ => { &mut self.${f.name} };
               }
-              let method = match kind.name {
+              match kind.name {
                   (get) => {
                       #[inline]
                       #[must_use]
@@ -197,7 +184,7 @@ macro_rules! Accessors {
                       }
                   };
                   _ => {};
-              } { $method }}
+              }}
         }
     } reads {
         ${for f in d.fields
@@ -206,10 +193,7 @@ macro_rules! Accessors {
               (get($args:tokens)), (get_mut($args:tokens)), (set($args:tokens)), (all($args:tokens)),
               (skip $(= $flag:literal)?), (get), (get_mut), (set)
           )
-          let note = match mode.head {
-              (skip) => { note(${mode.head}, skip); };
-              _ => {};
-          } { $note }}
+          let (skip) = mode.head { note(${mode.head}, skip); }}
         ${for f in d.fields
           for attr in f.attrs(#[access($args:tokens)])
           for mode in attr.args.entries(
@@ -221,7 +205,7 @@ macro_rules! Accessors {
               (owned $(= $flag:literal)?), (const_fn $(= $flag:literal)?), (cp $(= $flag:literal)?),
               (skip $(= $flag:literal)?), (as_ref $(= $flag:literal)?)
           )
-          let read = match option.head {
+          match option.head {
               (prefix) => { note(${option.head}, prefix); };
               (suffix) => { note(${option.head}, suffix); };
               (ty) => { ty(${option.ty}); note(${option.head}, ty); };
@@ -229,6 +213,6 @@ macro_rules! Accessors {
               (skip) => { note(${option.head}, skip); };
               (as_ref) => { note(${option.head}, as_ref); };
               _ => {};
-          } { $read }}
+          }}
     };
 }

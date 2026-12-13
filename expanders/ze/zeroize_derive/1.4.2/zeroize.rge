@@ -1,16 +1,14 @@
 macro_rules! Zeroize {
     derive() ($d:struct_or_enum) => {
-        ${let custom_bounds = match d.name {
-              _ => {
-                  ${for option in d.options(zeroize, (bound $tail:tokens))
-                    { (bound ${option.tail}) }}
-              };
+        ${let custom_bounds = {
+              ${for option in d.options(zeroize, (bound $tail:tokens))
+                { (bound ${option.tail}) }}
           }
           let header = match custom_bounds {
               ((bound = "")) => { supported };
               () => {
                   // Inferred bounds only matter when a field that is visited uses a type parameter.
-                  ${let infer = match d.impl_generics {
+                  ${match d.impl_generics {
                       () => { supported };
                       (<$($lt:lifetime),+ $(,)?>) => { supported };
                       (<$(const $n:ident : $ty:ty),+ $(,)?>) => { supported };
@@ -20,24 +18,20 @@ macro_rules! Zeroize {
                               let [] = field.options(zeroize, (skip))
                           } { supported }}
                       };
-                  } { $infer }}
-              };
-              _ => {};
-          }
-          let generated = match header {
-              (supported) => {
-                  impl ${d.impl_generics} ::zeroize::Zeroize for ${d.name}${d.type_generics} ${d.where_clause} {
-                      fn zeroize(&mut self) { unimplemented!() }
-                  }
-                  ${let [_] = d.options(zeroize, (drop)) {
-                      impl ${d.impl_generics} ::core::ops::Drop for ${d.name}${d.type_generics} ${d.where_clause} {
-                          fn drop(&mut self) { unimplemented!() }
-                      }
                   }}
               };
               _ => {};
           }
-          { $generated }}
+          let (supported) = header {
+              impl ${d.impl_generics} ::zeroize::Zeroize for ${d.name}${d.type_generics} ${d.where_clause} {
+                  fn zeroize(&mut self) { unimplemented!() }
+              }
+              ${let [_] = d.options(zeroize, (drop)) {
+                  impl ${d.impl_generics} ::core::ops::Drop for ${d.name}${d.type_generics} ${d.where_clause} {
+                      fn drop(&mut self) { unimplemented!() }
+                  }
+              }}
+          }}
     } reads {
         ${for attr in d.attrs(#[zeroize($args:tokens)])
           for opt in attr.args.entries((drop)) { note(${opt.head}, drop); }}
@@ -46,13 +40,10 @@ macro_rules! Zeroize {
         ${for field in d.all_fields
           for attr in field.attrs(#[zeroize($args:tokens)])
           for opt in attr.args.entries((skip)) { note(${opt.head}, skip); }}
-        ${let notes = match d {
-            ($(#[$attr:meta])* $vis:vis enum $name:ident $($rest:tt)*) => {
-                ${for variant in d.variants
-                  for attr in variant.attrs(#[zeroize($args:tokens)])
-                  for opt in attr.args.entries((skip)) { note(${opt.head}, skip); }}
-            };
-            _ => {};
-        } { $notes }}
+        ${let ($(#[$attr:meta])* $vis:vis enum $name:ident $($rest:tt)*) = d {
+            ${for variant in d.variants
+              for attr in variant.attrs(#[zeroize($args:tokens)])
+              for opt in attr.args.entries((skip)) { note(${opt.head}, skip); }}
+        }}
     };
 }

@@ -3,14 +3,14 @@ macro_rules! Educe {
         ${let shape = match s {
               ($(#[$attrs:meta])* $vis:vis enum $name:ident $tail:tokens) => {};
               ($(#[$attrs:meta])* $vis:vis struct $name:ident $($rest:tt)*) => {
-                  ${let layout = match s {
+                  ${match s {
                       ($(#[$attr:meta])* $vis:vis struct $name:ident;) => { unit };
                       ($(#[$attr:meta])* $vis:vis struct $name:ident ($tail:tokens) $end:tokens) => { tuple };
                       ($(#[$attr:meta])* $vis:vis struct $name:ident { $tail:tokens }) => { named };
                       ($(#[$attr:meta])* $vis:vis struct $name:ident <$parameter:ident> ($tail:tokens) $end:tokens) => { tuple };
                       ($(#[$attr:meta])* $vis:vis struct $name:ident <$parameter:ident> { $tail:tokens }) => { named };
                       _ => {};
-                  } { $layout }}
+                  }}
               };
               _ => {};
           }
@@ -23,12 +23,11 @@ macro_rules! Educe {
               _ => {
                   ${when any { let flag_args = { $(${flag.args})? } for opt in flag_args.entries((bound(false)), (bound = false)) } { yes }}
                   ${when none { let flag_args = { $(${flag.args})? } for opt in flag_args.entries((bound($($arg:tt)*)), (bound = $value:expr)) }
-                    let plain = match s.type_generics { () => { yes }; _ => {}; }
-                    { $plain }}
+                    let () = s.type_generics { yes }}
               };
           }
           let [_] = eligible.entries((yes))
-          let implementation = match flag.trait {
+          match flag.trait {
               (Clone) => {
                   ${let [_] = shape.entries((named)) {
                   impl ${s.impl_generics} ::core::clone::Clone for ${s.name} ${s.type_generics} ${s.where_clause} {
@@ -101,10 +100,10 @@ macro_rules! Educe {
                               ${for f in s.fields { ${f.name}: ${let [opt] = f.options(educe, Default, (expression = $value:expr)) { ${opt.value} }}
                                 ${let [] = f.options(educe, Default, (expression = $value:expr)) {
                                     ${let [opt] = f.options(educe, (Default = $value:literal))
-                                      let literal = match f.ty.last_segment {
+                                      match f.ty.last_segment {
                                           (String) => { ::core::convert::Into::into(${opt.value}) };
                                           _ => { ${opt.value} };
-                                      } { $literal }}
+                                      }}
                                     ${let [] = f.options(educe, (Default = $value:literal)) { ::core::default::Default::default() }}
                                 }}, }}
                           }
@@ -113,10 +112,10 @@ macro_rules! Educe {
                           Self(${for f in s.fields sep(,) { ${let [opt] = f.options(educe, Default, (expression = $value:expr)) { ${opt.value} }}
                                 ${let [] = f.options(educe, Default, (expression = $value:expr)) {
                                     ${let [opt] = f.options(educe, (Default = $value:literal))
-                                      let literal = match f.ty.last_segment {
+                                      match f.ty.last_segment {
                                           (String) => { ::core::convert::Into::into(${opt.value}) };
                                           _ => { ${opt.value} };
-                                      } { $literal }}
+                                      }}
                                     ${let [] = f.options(educe, (Default = $value:literal)) { ::core::default::Default::default() }}
                                 }} }})
                       };
@@ -124,16 +123,14 @@ macro_rules! Educe {
                       _ => {};
                   }
                   let flag_args = { $(${flag.args})? }
-                  let value = match flag_args {
-                      _ => {
-                          ${let [opt] = flag_args.entries((expression = $value:expr)) { ${opt.value} }}
-                          ${let [] = flag_args.entries((expression = $value:expr)) { $default_value }}
-                      };
+                  let value = {
+                      ${let [opt] = flag_args.entries((expression = $value:expr)) { ${opt.value} }}
+                      ${let [] = flag_args.entries((expression = $value:expr)) { $default_value }}
                   } {
                     impl ${s.impl_generics} ::core::default::Default for ${s.name} ${s.type_generics} ${s.where_clause} {
                       fn default() -> Self { $value }
                   }
-                    ${when any { for opt in flag_args.entries((new), (new = true)) } {
+                    ${when any flag_args.entries((new), (new = true)) {
                         impl ${s.impl_generics} ${s.name} ${s.type_generics} ${s.where_clause} {
                             pub fn new() -> Self { <Self as ::core::default::Default>::default() }
                         }
@@ -214,7 +211,7 @@ macro_rules! Educe {
                       _ => {};
                   }
                   let [selected] = mode.entries((($type:ident ($target:ty))))
-                  let implementation = match selected.type {
+                  match selected.type {
                       (direct) => {
                           impl ${s.impl_generics} ::core::convert::Into<${selected.target}> for ${s.name} ${s.type_generics} ${s.where_clause} {
                       fn into(self) -> ${selected.target} { ::core::convert::Into::into(self.0) }
@@ -225,7 +222,7 @@ macro_rules! Educe {
                               fn from(value: ${s.name} ${s.type_generics}) -> Self { ::core::convert::Into::into(value.0) }
                           }
                       };
-                  } { $implementation }}
+                  }}
               };
               (Ord) => {
                   ${let [_] = shape.entries((named))
@@ -289,13 +286,11 @@ macro_rules! Educe {
                   }}
               };
               _ => {};
-          } { $implementation }}
+          }}
     } reads {
-        ${let options = match s {
-              _ => {
-                  ${for a in s.attrs(#[educe($opts:tokens)]) { (${a.opts}), }}
-                  ${for f in s.all_fields for a in f.attrs(#[educe($opts:tokens)]) { (${a.opts}), }}
-              };
+        ${let options = {
+              ${for a in s.attrs(#[educe($opts:tokens)]) { (${a.opts}), }}
+              ${for f in s.all_fields for a in f.attrs(#[educe($opts:tokens)]) { (${a.opts}), }}
           }
           for a in options.entries((($opts:tokens)))
           for flag in a.opts.entries(($name:ident $(($args:tokens))?)) {

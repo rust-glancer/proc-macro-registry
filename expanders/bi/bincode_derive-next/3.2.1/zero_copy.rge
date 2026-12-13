@@ -1,9 +1,7 @@
 macro_rules! ZeroCopy {
     derive() ($d:struct_or_enum) => {
         ${
-          let crates = match d.name {
-              _ => { ${for a in d.attrs(#[bincode($args:tokens)]) for opt in a.args.entries((crate = $p:literal)) { ${opt.p}, }} };
-          }
+          let crates = { ${for a in d.attrs(#[bincode($args:tokens)]) for opt in a.args.entries((crate = $p:literal)) { ${opt.p}, }} }
           let runtime = match crates {
               () => { standard };
               ("bincode_next",) => { standard };
@@ -11,26 +9,24 @@ macro_rules! ZeroCopy {
               _ => {};
           }
           let [_] = runtime.entries((standard))
-          let params = match d.impl_generics { () => { plain }; _ => {}; }
-          let [_] = params.entries((plain))
+          let () = d.impl_generics
           let kind = match d {
               ($(#[$meta:meta])* $vis:vis enum $name:ident $($body:tt)*) => { enum_item };
               _ => { struct_item };
           }
           let has_repr = match kind {
               (enum_item) => {
-                  ${when any { for opt in d.options(repr, (C)) } { c }}
+                  ${when any d.options(repr, (C)) { c }}
                   ${for a in d.attrs(#[repr($args:tokens)])
-                    when any { for opt in a.args.entries((u8), (u16), (u32), (u64), (i8), (i16), (i32), (i64)) }
+                    when any a.args.entries((u8), (u16), (u32), (u64), (i8), (i16), (i32), (i64))
                     { integer }}
               };
               _ => {
-                  ${when any { for opt in d.options(repr, (C)) } { c }}
-                  ${when any { for opt in d.options(repr, (transparent)) } { transparent }}
+                  ${when any d.options(repr, (C)) { c }}
+                  ${when any d.options(repr, (transparent)) { transparent }}
               };
           }
-          let supported = match has_repr { () => {}; _ => { yes }; }
-          let [_] = supported.entries((yes))
+          when none { let () = has_repr }
           {
             impl ::bincode_next::relative_ptr::StaticSize for ${d.name} {
                 const SIZE: usize = ::core::mem::size_of::<Self>();
@@ -46,17 +42,13 @@ macro_rules! ZeroCopy {
             impl ::bincode_next::relative_ptr::DeepValidator for ${d.name} {
                 fn is_valid_deep(&self, buffer: &[u8]) -> bool { unimplemented!() }
             }
-            ${let named = match d {
-                  ($(#[$meta:meta])* $vis:vis struct $name:ident { $fields:tokens }) => { yes };
-                  _ => {};
-              }
-              let [_] = named.entries((yes))
+            ${when any { let ($(#[$meta:meta])* $vis:vis struct $name:ident { $fields:tokens }) = d }
               when none {
                   for a in d.attrs(#[bincode($args:tokens)])
                   for opt in a.args.entries((align = $value:literal))
               }
               let vis = match d.vis { (pub) => { pub }; _ => {}; }
-              let name = match d.name { _ => { ${concat(${d.name}, Builder)} }; }
+              let name = { ${concat(${d.name}, Builder)} }
               {
                   ${vis} struct ${name} {
                       ${for f in d.fields {

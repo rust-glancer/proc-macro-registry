@@ -1,16 +1,13 @@
 macro_rules! ffi {
     attr($args:tokens) ($item:fn_item) => {
-        ${let expansion = match item {
+        ${match item {
               ($(#[$attr:meta])* $vis:vis fn $name:ident $parameters:tt $(-> $ret:ty)? $body:block) => {
                   ${let [opt] = args.entries((export = $symbol:literal)) {
                       #[unsafe(export_name = ${opt.symbol})]
                   }}
                   ${item.outer_attrs}
                   $vis extern "C-unwind" fn $name $parameters
-                      ${let result = match item {
-                          ($(#[$attr:meta])* $vis:vis fn $name:ident $parameters:tt -> $output:ty $body:block) => { -> $output };
-                          _ => {};
-                      } { $result }}
+                      ${let ($(#[$attr:meta])* $vis:vis fn $name:ident $parameters:tt -> $output:ty $body:block) = item { -> $output }}
                       $body
 
                   #[allow(non_camel_case_types)]
@@ -35,48 +32,40 @@ macro_rules! ffi {
                   }
               };
               _ => { $item };
-          } { $expansion }}
+          }}
     } reads {
         ${for opt in args.entries((export = $symbol:literal), (export = unique)) { note(${opt.head}, export); }}
         ${for opt in args.entries((module = $module:literal), (module = common)) { note(${opt.head}, module); }}
     };
     attr($args:tokens) ($item:struct_or_enum) => {
-        ${let declaration = match item {
-              ($(#[$attrs:meta])* $vis:vis struct $name:ident $($tail:tt)*) => { struct };
-              _ => {};
-          }
-          let [_] = declaration.entries((struct))
+        ${let ($(#[$attrs:meta])* $vis:vis struct $name:ident $($tail:tt)*) = item
           let [] = item.attrs(repr)
           let [] = args.entries((service))
           {
-              ${when any { for opt in args.entries((transparent)) } { #[repr(transparent)] }}
-              ${when any { for opt in args.entries((packed)) } { #[repr(C, packed)] }}
-              ${when none { for opt in args.entries((transparent), (packed)) } { #[repr(C)] }}
+              ${when any args.entries((transparent)) { #[repr(transparent)] }}
+              ${when any args.entries((packed)) { #[repr(C, packed)] }}
+              ${when none args.entries((transparent), (packed)) { #[repr(C)] }}
           }}
         $item
         unsafe impl ${item.impl_generics} ::interoptopus::lang::types::TypeInfo for ${item.name}${item.type_generics} ${item.where_clause} {
-            ${let safety = match item.name {
-                _ => {
-                    ${when any { for opt in args.entries((opaque), (service)) } {
-                        const WIRE_SAFE: bool = true;
-                        const RAW_SAFE: bool = true;
-                        const ASYNC_SAFE: bool = true;
-                    }}
-                    ${when none { for opt in args.entries((opaque), (service)) } {
-                        const WIRE_SAFE: bool = true ${for field in item.all_fields
-                          when none { for attr in field.attrs(#[ffi::skip]) }
-                          { && <${field.ty} as ::interoptopus::lang::types::TypeInfo>::WIRE_SAFE }};
-                        const RAW_SAFE: bool = true ${for field in item.all_fields
-                          when none { for attr in field.attrs(#[ffi::skip]) }
-                          { && <${field.ty} as ::interoptopus::lang::types::TypeInfo>::RAW_SAFE }};
-                        const ASYNC_SAFE: bool = true ${for field in item.all_fields
-                          when none { for attr in field.attrs(#[ffi::skip]) }
-                          { && <${field.ty} as ::interoptopus::lang::types::TypeInfo>::ASYNC_SAFE }};
-                    }}
-                };
-            } { $safety }}
-            const SERVICE_SAFE: bool = ${when any { for opt in args.entries((service)) } { true }}
-                ${when none { for opt in args.entries((service)) } { false }};
+            ${when any args.entries((opaque), (service)) {
+                const WIRE_SAFE: bool = true;
+                const RAW_SAFE: bool = true;
+                const ASYNC_SAFE: bool = true;
+            }}
+            ${when none args.entries((opaque), (service)) {
+                const WIRE_SAFE: bool = true ${for field in item.all_fields
+                  when none field.attrs(#[ffi::skip])
+                  { && <${field.ty} as ::interoptopus::lang::types::TypeInfo>::WIRE_SAFE }};
+                const RAW_SAFE: bool = true ${for field in item.all_fields
+                  when none field.attrs(#[ffi::skip])
+                  { && <${field.ty} as ::interoptopus::lang::types::TypeInfo>::RAW_SAFE }};
+                const ASYNC_SAFE: bool = true ${for field in item.all_fields
+                  when none field.attrs(#[ffi::skip])
+                  { && <${field.ty} as ::interoptopus::lang::types::TypeInfo>::ASYNC_SAFE }};
+            }}
+            const SERVICE_SAFE: bool = ${when any args.entries((service)) { true }}
+                ${when none args.entries((service)) { false }};
             const SERVICE_CTOR_SAFE: bool = Self::SERVICE_SAFE;
             const OPTION_PTR_SAFE: bool = false;
 
@@ -85,9 +74,9 @@ macro_rules! ffi {
             }
 
             fn kind() -> ::interoptopus::lang::types::TypeKind {
-                ${when any { for opt in args.entries((opaque)) } { ::interoptopus::lang::types::TypeKind::Opaque }}
-                ${when any { for opt in args.entries((service)) } { ::interoptopus::lang::types::TypeKind::Service }}
-                ${when none { for opt in args.entries((opaque), (service)) } { ::core::unimplemented!() }}
+                ${when any args.entries((opaque)) { ::interoptopus::lang::types::TypeKind::Opaque }}
+                ${when any args.entries((service)) { ::interoptopus::lang::types::TypeKind::Service }}
+                ${when none args.entries((opaque), (service)) { ::core::unimplemented!() }}
             }
 
             fn ty() -> ::interoptopus::lang::types::Type {

@@ -7,31 +7,21 @@ macro_rules! bitmask {
               _ => {};
           }
           let [carrier] = carrier.entries(($ty:ident))
-          let generic = match e.impl_generics { () => { yes }; _ => {}; }
-          let [_] = generic.entries((yes))
+          let () = e.impl_generics
           when none {
               for v in e.variants
-              let unit = match v {
-                  ($(#[$a:meta])* $name:ident $(= $value:expr)?) => { yes };
-                  _ => {};
-              }
-              let [] = unit.entries((yes))
+              when none { let ($(#[$a:meta])* $name:ident $(= $value:expr)?) = v }
           }
-          let flags = match e {
-              _ => {
-                  ${for v in e.variants {
-                      flag(${v.name}),
-                      ${when any { for _ in e.options(bitmask_config, (inverted_flags)) } {
-                          flag(${concat(Inverted, ${v.name})}),
-                      }}
+          let flags = {
+              ${for v in e.variants {
+                  flag(${v.name}),
+                  ${when any e.options(bitmask_config, (inverted_flags)) {
+                      flag(${concat(Inverted, ${v.name})}),
                   }}
-              };
+              }}
           } {
             ${for a in e.attrs(#[$key:ident $tail:tokens])
-              let attr = match a.key {
-                  (bitmask_config) => {};
-                  _ => { #[${a.key} ${a.tail}] };
-              } { $attr }}
+              when none { let (bitmask_config) = a.key } { #[${a.key} ${a.tail}] }}
             #[repr(transparent)]
             #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
             ${e.vis} struct ${e.name} { bits: ${carrier.ty} }
@@ -45,8 +35,7 @@ macro_rules! bitmask {
                           {
                               enum Implicit {
                                   ${for flag in e.variants
-                                    let implicit = match flag.discriminant { () => { yes }; _ => {}; }
-                                    let [_] = implicit.entries((yes)) { ${flag.name}, }}
+                                    let () = flag.discriminant { ${flag.name}, }}
                               }
                               1 << Implicit::${v.name} as usize
                           }
@@ -55,13 +44,13 @@ macro_rules! bitmask {
                     ${v.outer_attrs}
                     ${e.vis} const ${v.name}: Self = Self { bits: $value };
 
-                    ${when any { for _ in e.options(bitmask_config, (inverted_flags)) } {
+                    ${when any e.options(bitmask_config, (inverted_flags)) {
                         ${v.outer_attrs}
                         ${e.vis} const ${concat(Inverted, ${v.name})}: Self = Self::${v.name}.not();
                     }}
                 }}
 
-                ${when any { for _ in e.options(bitmask_config, (flags_iter)) } {
+                ${when any e.options(bitmask_config, (flags_iter)) {
                     ${e.vis} fn flags() -> impl ::core::iter::Iterator<Item = &'static (&'static str, Self)> {
                         static FLAGS: &[(&str, ${e.name})] = &[
                             ${for flag in flags.entries((flag($name:ident))) {
@@ -115,12 +104,10 @@ macro_rules! bitmask {
                 fn not(self) -> Self::Output { Self::not(self) }
             }
 
-            ${let ops = match args {
-                _ => {
-                    op(BitAnd, bitand, BitAndAssign, bitand_assign, and),
-                    op(BitOr, bitor, BitOrAssign, bitor_assign, or),
-                    op(BitXor, bitxor, BitXorAssign, bitxor_assign, xor),
-                };
+            ${let ops = {
+                  op(BitAnd, bitand, BitAndAssign, bitand_assign, and),
+                  op(BitOr, bitor, BitOrAssign, bitor_assign, or),
+                  op(BitXor, bitxor, BitXorAssign, bitxor_assign, xor),
               }
               for op in ops.entries((op($trait:ident, $fn:ident, $assign_trait:ident, $assign_fn:ident, $body:ident))) {
                 impl ::core::ops::${op.trait} for ${e.name} {
@@ -145,7 +132,7 @@ macro_rules! bitmask {
                 fn eq(&self, value: &${carrier.ty}) -> bool { self.bits == *value }
             }
 
-            ${let traits = match args { _ => { Binary, LowerHex, UpperHex, Octal }; }
+            ${let traits = { Binary, LowerHex, UpperHex, Octal }
               for format in traits.entries(($trait:ident)) {
                 impl ::core::fmt::${format.trait} for ${e.name} {
                     fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
@@ -156,7 +143,7 @@ macro_rules! bitmask {
 
             impl ::core::fmt::Debug for ${e.name} {
                 fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
-                    ${when any { for _ in e.options(bitmask_config, (vec_debug)) } {
+                    ${when any e.options(bitmask_config, (vec_debug)) {
                         write!(f, "{}[", stringify!(${e.name}))?;
                         let mut separator = "";
                         ${for flag in flags.entries((flag($name:ident))) {
@@ -167,7 +154,7 @@ macro_rules! bitmask {
                         }}
                         write!(f, "]")
                     }}
-                    ${when none { for _ in e.options(bitmask_config, (vec_debug)) } {
+                    ${when none e.options(bitmask_config, (vec_debug)) {
                         f.debug_struct(stringify!(${e.name})).field("bits", &self.bits).finish()
                     }}
                 }
@@ -176,11 +163,11 @@ macro_rules! bitmask {
     } reads {
         ${for a in e.attrs(#[bitmask_config($args:tokens)])
           for opt in a.args.entries(($key:ident))
-          let note = match opt.key {
+          match opt.key {
               (inverted_flags) => { note(${opt.key}, inverted_flags); };
               (flags_iter) => { note(${opt.key}, flags_iter); };
               (vec_debug) => { note(${opt.key}, vec_debug); };
               _ => {};
-          } { $note }}
+          }}
     };
 }

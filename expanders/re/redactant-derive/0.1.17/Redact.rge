@@ -1,7 +1,6 @@
 macro_rules! Redact {
     derive() ($record:named_struct) => {
-        ${let shape = match record.impl_generics { () => { (supported) }; _ => {}; }
-          let [_] = shape.entries(((supported))) {
+        ${let () = record.impl_generics {
             impl ::redactant::Redact for ${record.name} {
                 fn describe_at(
                     &self,
@@ -12,26 +11,24 @@ macro_rules! Redact {
                     let mut path = path.to_vec();
 
                     ${for field in record.fields
-                      let mode = match field {
-                         _ => {
-                             ${for attr in field.attrs(#[redact($args:tokens)])
-                               for opt in attr.args.entries((keep), (fingerprint), (nested), (redact)) {
-                                 (${opt.head})
-                             }}
-                             ${when none { for attr in field.attrs(redact) }
-                               when any { for opt in record.options(redact, (default = "fingerprint")) } {
-                                 (default_fingerprint)
-                             }}
-                         };
+                      let mode = {
+                          ${for attr in field.attrs(#[redact($args:tokens)])
+                            for opt in attr.args.entries((keep), (fingerprint), (nested), (redact)) {
+                              (${opt.head})
+                          }}
+                          ${when none field.attrs(redact)
+                            when any record.options(redact, (default = "fingerprint")) {
+                              (default_fingerprint)
+                          }}
                       }
                       let selected = match field.ty.last_segment {
                           (Secret<$inner:ty>) => {
-                              ${let policy = match mode {
+                              ${match mode {
                                   () => { (nested) };
                                   ((default_fingerprint)) => { (nested) };
                                   ((keep)) => { (redact) };
                                   _ => { $mode };
-                              } { $policy }}
+                              }}
                           };
                           _ => { $mode };
                       }
@@ -63,19 +60,16 @@ macro_rules! Redact {
           }}
         ${for field in record.fields {
             ${for attr in field.attrs(#[$attribute:ident])
-              let help = match attr.attribute {
-                  (redact) => { note(${attr.attribute}, redact); };
-                  _ => {};
-              } { $help }}
+              let (redact) = attr.attribute { note(${attr.attribute}, redact); }}
             ${for attr in field.attrs(#[redact($args:tokens)])
               for opt in attr.args.entries(($option:ident))
-              let help = match opt.option {
+              match opt.option {
                   (keep) => { note(${opt.option}, keep); };
                   (fingerprint) => { note(${opt.option}, fingerprint); };
                   (nested) => { note(${opt.option}, nested); };
                   (redact) => { note(${opt.option}, redact); };
                   _ => {};
-              } { $help }}
+              }}
         }}
     };
 }
