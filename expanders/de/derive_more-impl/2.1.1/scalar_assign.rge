@@ -1,0 +1,43 @@
+macro_rules! {
+    exports $Trait($op) {
+        MulAssign(mul_assign),
+        DivAssign(div_assign),
+        RemAssign(rem_assign),
+        ShlAssign(shl_assign),
+        ShrAssign(shr_assign),
+    }
+
+    derive() ($s:struct_or_enum) => {
+        ${let active = select {
+              for f in s.fields
+              when none f.options($op, (ignore), (skip))
+              yield f
+          }
+          when any active
+          match {
+              when any s.attrs(#[$op(forward)]) => {
+                  impl ${s.impl_generics} ::core::ops::$Trait for ${s.ty}
+                  ${s.where_clause(
+                      ${for f in active { ${f.ty}: ::core::ops::$Trait, }}
+                  )} {
+                      fn $op(&mut self, rhs: Self) { unimplemented!() }
+                  }
+              };
+              when none s.attrs($op) => {
+                  impl ${s.impl_generics(__Rhs)} ::core::ops::$Trait<__Rhs> for ${s.ty}
+                  ${s.where_clause(
+                      ${for f in active { ${f.ty}: ::core::ops::$Trait<__Rhs>, }}
+                      ${when none { let [_] = active } { __Rhs: ::core::marker::Copy, }}
+                  )} {
+                      fn $op(&mut self, rhs: __Rhs) { unimplemented!() }
+                  }
+              };
+              _ => {};
+          }}
+    } reads {
+        ${for a in s.attrs(#[$op($opts:tokens)])
+          for opt in a.opts.entries((forward)) { note(${opt.head}, forward); }}
+        ${for f in s.all_fields for a in f.attrs(#[$op($opts:tokens)])
+          for opt in a.opts.entries((ignore), (skip)) { note(${opt.head}, skip_field); }}
+    };
+}

@@ -37,6 +37,13 @@ The rule language defaults to `1.0`. To set it explicitly, put `expander-languag
 the top level in `bundle.toml`, before any table header. The optional `id` and `release` fields
 are labels. Rust Glancer selects rules by the package and export requirements.
 
+If several exports use the same logic, point their `rules` entries to the
+same file and [list the exports in the file](language-reference.md#sharing-a-rule-between-exports).
+The [assignment operators](../expanders/de/derive_more-impl/2.1.1/binary_assign.rge)
+share a rule that varies the trait and method names. The
+[Spring routes](../expanders/sp/spring-macros/0.4.11/routes.rge) share one body
+without any substitutions.
+
 ## Updating older rules
 
 The manifest still uses `expander-language = "1.0"`. There is no switch for the older

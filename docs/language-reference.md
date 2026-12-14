@@ -16,7 +16,7 @@ to check what it gives the editor.
 
 ## Arms and results
 
-A file contains one `macro_rules! Export { … }` definition. The manifest supplies
+A file for one export contains a `macro_rules! Export { … }` definition. The manifest supplies
 the export name, macro kind and Rust edition. The compiler checks every arm and
 branch. At a call, arms are tried in file order. Each pattern must match its entire
 input. The first match ends the search, even if its result is empty or invalid.
@@ -38,6 +38,38 @@ or `remove` ends processing of the written item. Earlier siblings survive. A lit
 empty replacement is an error. A replacement that computes no tokens, or generates
 unusable Rust for that position, leaves the written item available to later attributes.
 See [attribute examples](language.md#decide-what-happens-to-an-annotated-item).
+
+### Sharing a rule between exports
+
+Several `[[macros]]` entries can point to one file. List each export in
+that file, including exports with feature, version or target requirements.
+Each keeps its own requirements, tests and override settings.
+
+```rust
+macro_rules! {
+    exports $Trait($op) {
+        AddAssign(add_assign),
+        SubAssign(sub_assign),
+    }
+
+    derive() ($s:struct_or_enum) => {
+        ${when none s.attrs($op) {
+            impl ${s.impl_generics} ::core::ops::$Trait for ${s.ty} ${s.where_clause} {
+                fn $op(&mut self, rhs: Self) { unimplemented!() }
+            }
+        }}
+    };
+}
+```
+
+For `SubAssign`, the compiler reads `$Trait` as `SubAssign` and `$op` as
+`sub_assign` in both the selector and the method. Each column supplies one
+identifier. These names are reserved for the table throughout the rule.
+A table with no substitutions can simply say `exports { get, post, put }`.
+
+A missing, duplicate or unreferenced row fails `registry check`. A valid
+identifier can still be the wrong method name, so test every export.
+Keep separate files when the logic differs.
 
 ## Captures and repetitions
 
@@ -128,7 +160,7 @@ The first successful branch wins, even if it emits nothing. Its captures are loc
 ```rust
 macro_rules! Flags {
     derive() ($s:named_struct) => {
-        impl ${s.impl_generics} ${s.name}${s.type_generics} ${s.where_clause} {
+        impl ${s.impl_generics} ${s.ty} ${s.where_clause} {
             ${for f in s.fields
               let name = match f.name {
                   (enabled) => { is_enabled };
@@ -156,6 +188,7 @@ template cannot change the decision to keep, replace or remove the item.
 | `f.attrs(key)` | One record per active attribute with the simple name `key`, regardless of arguments |
 | `f.attrs(#[key($args:tokens)])` | One record with `args` for each complete attribute match |
 | `f.options(serde, (with = $p:literal))` | One record with `p` for each matching option in `#[serde(…)]` |
+| `f.options(index, (ignore), (skip))` | One record per matching option, in input order |
 | `f.options(builder, setter, (skip))` | Matches inside each `setter(…)` list. Additional names can descend further. |
 | `args.entries((a = $v:expr), (b))` | Records for matching entries, each with `head` and the captures of the chosen pattern |
 | `args.entry(v, (a = $v:expr))` | The first matching `v`. Every alternative must provide the requested single value. |
@@ -163,6 +196,13 @@ template cannot change the decision to keep, replace or remove the item.
 `attrs` and `options` inspect active attributes, including those introduced by
 `cfg_attr`. Use `options` for Rust meta lists. For custom arguments, capture
 the list with `attrs` and use `entries` on that capture.
+
+`options` tries the parenthesized patterns from left to right for each
+entry. The first match wins. A guard can accept several forms such as
+`when any f.options(builder, (default), (default = $value:expr))`.
+A loop can read only the captures that every pattern binds at the same
+repetition depth and with compatible repetitions. In this example only
+one pattern binds `value`, so use a separate selector to read that value.
 
 `entries` tries its patterns in order at the start of each entry. A match
 must consume an entry and reach the next comma or the end. Rust fragments can
@@ -249,9 +289,28 @@ the following properties serve different parts of a generated declaration.
 | `d.generics.predicates` | One predicate, `T: Send` |
 
 The same properties apply to functions, traits, impls and associated types.
+On a struct or enum, `${d.ty}` also gives the name with its own arguments,
+here `Row<'a, T, N>`. On a field, `${f.ty}` is still the field's written type.
+
 Absent lists are empty. Whole copies include the written delimiters or `where`
 keyword. Individual parameters and predicates omit the separating comma.
 A comma inside `T: Trait<A, B>` stays inside that predicate.
+
+To add parameters, arguments or predicates, pass one template in parentheses.
+The projection supplies the delimiters and the comma between the two lists.
+
+| Template | Result for `Row` |
+| --- | --- |
+| `${d.impl_generics('view, I)}` | `<'view, 'a, T: Clone, const N: usize, I>` |
+| `${d.type_generics(State)}` | `<'a, T, N, State>` |
+| `${d.where_clause(T: Copy)}` | `where T: Copy, T: Send` |
+
+Put any new lifetimes first. They precede the original parameters or arguments.
+Extra types and consts come last. The rule chooses names and handles conflicts.
+Extra predicates come before the caller's predicates. A trailing comma is fine.
+An empty addition keeps the original header, including the absence of a list.
+An unfinished input that prevents computing an addition withholds the generated
+items. A rule can compute additions with a loop or a local binding.
 
 Each parameter has a `name`, including the apostrophe of a lifetime, and a
 `kind` of `lifetime`, `type` or `const`. Lifetime and type parameters expose

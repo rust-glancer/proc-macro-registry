@@ -75,9 +75,12 @@ fn callers_can_use_the_serde_impls_and_attributes() {
 }
 
 #[derive(FromText)]
-struct Tagged<T, Marker>(T, std::marker::PhantomData<Marker>);
+struct Tagged<T: Clone + Send, Marker, const N: usize = 2>(
+    T,
+    std::marker::PhantomData<(Marker, [(); N])>,
+);
 
-impl<T: FromStr, Marker> FromStr for Tagged<T, Marker> {
+impl<T: FromStr + Clone + Send, Marker, const N: usize> FromStr for Tagged<T, Marker, N> {
     type Err = T::Err;
 
     fn from_str(text: &str) -> Result<Self, Self::Err> {

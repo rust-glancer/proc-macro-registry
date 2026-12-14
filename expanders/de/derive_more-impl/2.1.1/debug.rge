@@ -1,9 +1,26 @@
 macro_rules! Debug {
-    derive() ($d:struct_or_enum) => {
-        ${let () = d.type_generics {
-            impl ::core::fmt::Debug for ${d.name} ${d.where_clause} {
-                fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result { unimplemented!() }
-            }
-        }}
+    derive() ($s:struct_or_enum) => {
+        // A custom format can use a different trait, or omit a field altogether.
+        // Infer field bounds only for the default format.
+        ${let clause = match s.impl_generics {
+              () => { ${s.where_clause} };
+              _ => {
+                  where
+                      ${for pred in s.generics.predicates { $pred, }}
+                      ${when none s.attrs(#[debug($format:literal $args:tokens)])
+                        for f in s.all_fields
+                        when none f.attrs(debug)
+                        when none f.parent.attrs(#[debug($format:literal $args:tokens)])
+                        when none f.parent.options(debug, (skip))
+                        when none f.parent.options(debug, (ignore))
+                        { ${f.ty}: ::core::fmt::Debug, }}
+                      ${for attr in s.attrs(#[debug(bound($predicates:tokens))])
+                        sep(,) { ${attr.predicates} }}
+              };
+          } {
+              impl ${s.impl_generics} ::core::fmt::Debug for ${s.ty} $clause {
+                  fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result { unimplemented!() }
+              }
+          }}
     };
 }

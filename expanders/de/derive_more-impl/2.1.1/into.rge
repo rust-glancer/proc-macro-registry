@@ -1,27 +1,30 @@
 macro_rules! Into {
     derive() ($s:struct_or_enum) => {
-        ${let ($(#[$a:meta])* $vis:vis struct $name:ident $($rest:tt)*) = s
-        let () = s.type_generics
-        let [] = s.attrs(into)
-        when none {
-            for f in s.fields for _ in f.attrs(into)
-            let [] = f.options(into, (skip))
-            let [] = f.options(into, (ignore))
-        }
-        let fields = {
-            ${for f in s.fields
-              let [] = f.options(into, (ignore))
-              let [] = f.options(into, (skip)) { (${f.ty}), }}
-        }
-        let target = match fields {
-            (($ty:ty),) => { $ty };
-            _ => { (${for f in fields.entries((($ty:ty))) sep(,) { ${f.ty} }}) };
-        }
-        {
-            impl ${s.impl_generics} ::core::convert::From<${s.name}${s.type_generics}> for $target ${s.where_clause} {
-                fn from(value: ${s.name}${s.type_generics}) -> Self { unimplemented!() }
-            }
-        }}
+        ${let ($(#[$a:meta])* $vis:vis struct $name:ident $rest:tokens) = s
+          when none s.attrs(into)
+          when none {
+              for f in s.fields
+              when any f.attrs(into)
+              when none f.options(into, (ignore), (skip))
+          }
+          let fields = select { for f in s.fields when none f.attrs(into) yield f }
+          let target = {
+              ${let [f] = fields { ${f.ty} }}
+              ${when none { let [_] = fields } { (${for f in fields sep(,) { ${f.ty} }}) }}
+          }
+          // From<Wrap<T>> for T would put a bare parameter before the local type.
+          // With skipped fields the parameter may belong to a different field.
+          when none {
+              let [_] = s.fields
+              let ($bare:ident) = target
+              for p in s.generics.params
+              let (type) = p.kind
+          } {
+              impl ${s.impl_generics} ::core::convert::From<${s.ty}>
+                  for $target ${s.where_clause} {
+                  fn from(value: ${s.ty}) -> Self { unimplemented!() }
+              }
+          }}
     } reads {
         ${for f in s.all_fields for a in f.attrs(#[into($opts:tokens)])
           for opt in a.opts.entries((ignore), (skip)) { note(${opt.head}, skip_field); }}

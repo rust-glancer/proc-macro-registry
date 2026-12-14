@@ -20,20 +20,7 @@ macro_rules! TypedBuilder {
 
           // The state tuple comes after the caller's generic arguments. Keep any
           // defaults on the builder declaration, but leave them off its impls.
-          let target = { ${s.name}${s.type_generics} }
           let parameters = s.generics.params
-          let impl_params = {
-              ${for p in parameters match p.kind {
-                  (const) => { const ${p.name}: ${p.ty}, };
-                  _ => {
-                      ${p.name} ${match p.bounds {
-                          () => {};
-                          _ => { : ${p.bounds} };
-                      }},
-                  };
-              }}
-          }
-          let type_args = { ${for p in parameters { ${p.name}, }} }
 
           // Only these fields have a slot in the builder's state tuple.
           let slots = select {
@@ -47,13 +34,13 @@ macro_rules! TypedBuilder {
                   TypedBuilderFields = $initial
               > ${s.where_clause} {
                   fields: TypedBuilderFields,
-                  ${when any parameters { phantom: ::core::marker::PhantomData<$target>, }}
+                  ${when any parameters { phantom: ::core::marker::PhantomData<${s.ty}>, }}
               }
-              impl ${s.impl_generics} $target ${s.where_clause} {
-                  ${s.vis} fn $entry() -> $builder<$type_args $initial> { unimplemented!() }
+              impl ${s.impl_generics} ${s.ty} ${s.where_clause} {
+                  ${s.vis} fn $entry() -> $builder${s.type_generics($initial)} { unimplemented!() }
               }
-              impl< $impl_params TypedBuilderFields: ::core::clone::Clone> ::core::clone::Clone
-                  for $builder< $type_args TypedBuilderFields> ${s.where_clause} {
+              impl ${s.impl_generics(TypedBuilderFields: ::core::clone::Clone)} ::core::clone::Clone
+                  for $builder${s.type_generics(TypedBuilderFields)} ${s.where_clause} {
                   fn clone(&self) -> Self { unimplemented!() }
               }
 
@@ -68,20 +55,19 @@ macro_rules! TypedBuilder {
                 let output = s.options(builder, build_method, (into = $ty:ty))
                 let signature = match {
                     when any s.options(builder, build_method, (into)) => {
-                        <__R>(self) -> __R where $target: ::core::convert::Into<__R>
+                        <__R>(self) -> __R where ${s.ty}: ::core::convert::Into<__R>
                     };
                     when any output => { (self) -> ${for opt in output { ${opt.ty} }} };
-                    _ => { (self) -> $target };
+                    _ => { (self) -> ${s.ty} };
                 }
                 let build_slots = select {
                     for f in slots
                     let state = match {
                         // We cannot prove a conditional default is available.
                         when any f.options(builder, (default_where($bounds:tokens))) => { (${f.ty},) };
-                        when any {
-                            for attr in f.attrs(#[builder($args:tokens)])
-                            when any attr.args.entries((default), (default = $value:expr), (default_code = $code:literal))
-                        } => { ${concat(__, ${f.name})} };
+                        when any f.options(builder,
+                            (default), (default = $value:expr), (default_code = $code:literal)
+                        ) => { ${concat(__, ${f.name})} };
                         when any f.options(builder, setter, (strip_bool $opts:tokens)) => { ${concat(__, ${f.name})} };
                         _ => { (${f.ty},) };
                     }
@@ -92,12 +78,9 @@ macro_rules! TypedBuilder {
                     let ($name:ident) = state
                     yield name
                 }
-                let generics = match {
-                    when any optional => { <$impl_params ${for p in optional sep(,) { $p }}> };
-                    _ => { ${s.impl_generics} };
-                }
                 let build_state = { (${for state in build_slots { $state, }}) } {
-                    impl $generics $builder<$type_args $build_state> ${s.where_clause} {
+                    impl ${s.impl_generics(${for p in optional sep(,) { $p }})}
+                        $builder${s.type_generics($build_state)} ${s.where_clause} {
                         pub fn $method$signature { unimplemented!() }
                     }
                 }}
@@ -108,9 +91,8 @@ macro_rules! TypedBuilder {
               ${let setters = select {
                     for f in slots
                     let setter = {
-                        ${when none f.options(builder, setter, (transform = $transform:expr))
-                          when none f.options(builder, setter, (prefix = $prefix:literal))
-                          when none f.options(builder, setter, (suffix = $suffix:literal))
+                        ${when none f.options(builder, setter,
+                              (transform = $transform:expr), (prefix = $prefix:literal), (suffix = $suffix:literal))
                           let argument = match {
                               when any f.options(builder, setter, (strip_option $opts:tokens)) => {
                                   ${let (Option $(::)? < $inner:ty $(,)? >) = f.ty.last_segment { $inner }}
@@ -152,14 +134,11 @@ macro_rules! TypedBuilder {
                 }
                 for state in states.entries((([$generics:tokens] [$left:tokens] [$right:tokens] $setter:tokens)))
                 let ([$ty:ty] $($name:ident ($inputs:tokens))+) = state.setter
-                let generics = match state.generics {
-                    () => { ${s.impl_generics} };
-                    _ => { < $impl_params ${state.generics}> };
-                }
                 let before = { (${state.left} (), ${state.right}) }
                 let after = { (${state.left} ($ty,), ${state.right}) } {
-                    impl $generics $builder< $type_args $before> ${s.where_clause} {
-                        $(pub fn $name($inputs) -> $builder< $type_args $after> { unimplemented!() })+
+                    impl ${s.impl_generics(${state.generics})}
+                        $builder${s.type_generics($before)} ${s.where_clause} {
+                        $(pub fn $name($inputs) -> $builder${s.type_generics($after)} { unimplemented!() })+
                     }
                 }}
           }}

@@ -1,33 +1,47 @@
 macro_rules! AsRef {
     derive() ($s:struct_or_enum) => {
-        ${let () = s.type_generics
-        {
-            ${when none s.attrs(as_ref)
+        // Once a field requests a conversion, unmarked fields get none.
+        // With only skip or ignore, every other field gets a direct impl.
+        ${let explicit = select {
               for f in s.fields
-              let [] = f.options(as_ref, (ignore))
-              let [] = f.options(as_ref, (skip))
-              when none {
-                  for g in s.fields
-                  let [_] = g.attrs(as_ref)
-                  let [] = g.options(as_ref, (skip))
-                  let [] = g.options(as_ref, (ignore))
-              } {
-                impl ${s.impl_generics} ::core::convert::AsRef<${f.ty}> for ${s.name}${s.type_generics} ${s.where_clause} {
-                fn as_ref(&self) -> &${f.ty} { unimplemented!() }
-            }
-            }}
-            ${let [f] = s.fields
-              let [] = f.attrs(as_ref)
-              let [_] = s.attrs(#[as_ref(forward)]) {
-                impl <__Target: ?Sized> ::core::convert::AsRef<__Target> for ${s.name}${s.type_generics} where ${f.ty}: ::core::convert::AsRef<__Target> {
-                fn as_ref(&self) -> &__Target { unimplemented!() }
-            }
-            }}
-        }}
+              when any f.attrs(as_ref)
+              when none f.options(as_ref, (ignore), (skip))
+              yield f
+          }
+          for f in s.fields
+          let mode = match {
+              when any s.attrs(as_ref) => {
+                  ${let [_] = s.fields let [] = f.attrs(as_ref)
+                    let [_] = s.attrs(#[as_ref(forward)]) { forward }}
+              };
+              when any f.attrs(#[as_ref(forward)]) => { forward };
+              when any f.attrs(#[as_ref]) => { direct };
+              when none explicit => { ${when none f.attrs(as_ref) { direct }} };
+              _ => {};
+          }
+          match mode {
+              (direct) => {
+                  impl ${s.impl_generics} ::core::convert::AsRef<${f.ty}>
+                      for ${s.ty} ${s.where_clause} {
+                      fn as_ref(&self) -> &${f.ty} { unimplemented!() }
+                  }
+              };
+              (forward) => {
+                  impl ${s.impl_generics(__Target: ?Sized)} ::core::convert::AsRef<__Target> for ${s.ty}
+                  ${s.where_clause(${f.ty}: ::core::convert::AsRef<__Target>)} {
+                      fn as_ref(&self) -> &__Target { unimplemented!() }
+                  }
+              };
+              _ => {};
+          }}
     } reads {
         ${for a in s.attrs(#[as_ref($opts:tokens)])
           for opt in a.opts.entries((forward)) { note(${opt.head}, forward); }}
-        ${for f in s.all_fields for a in f.attrs(#[as_ref($opts:tokens)])
-          for opt in a.opts.entries((ignore), (skip)) { note(${opt.head}, skip_field); }}
+        ${for f in s.fields for a in f.attrs(#[as_ref($opts:tokens)])
+          for opt in a.opts.entries((ignore), (skip), (forward))
+          match opt.head {
+              (forward) => { note(${opt.head}, forward); };
+              _ => { note(${opt.head}, skip_field); };
+          }}
     };
 }

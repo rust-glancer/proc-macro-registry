@@ -1,0 +1,38 @@
+macro_rules! {
+    exports $Trait($op) {
+        Add(add),
+        Sub(sub),
+        BitAnd(bitand),
+        BitOr(bitor),
+        BitXor(bitxor),
+    }
+
+    derive() ($s:struct_or_enum) => {
+        ${when none s.attrs($op)
+          when none { for f in s.all_fields when any f.parent.attrs($op) }
+          let active = select {
+              for f in s.all_fields
+              when none f.options($op, (ignore), (skip))
+              yield f
+          }
+          let output = match s {
+              ($(#[$a:meta])* $vis:vis enum $name:ident $rest:tokens) => {
+                  ::core::result::Result<Self, derive_more::BinaryError>
+              };
+              _ => { ${when any active { Self }} };
+          }
+          let ($result:ty) = output
+          {
+              impl ${s.impl_generics} ::core::ops::$Trait for ${s.ty}
+              ${s.where_clause(
+                  ${when any s.generics.params for f in active { ${f.ty}: ::core::ops::$Trait<Output = ${f.ty}>, }}
+              )} {
+                  type Output = $result;
+                  fn $op(self, rhs: Self) -> Self::Output { unimplemented!() }
+              }
+          }}
+    } reads {
+        ${for f in s.all_fields for a in f.attrs(#[$op($opts:tokens)])
+          for opt in a.opts.entries((ignore), (skip)) { note(${opt.head}, skip_field); }}
+    };
+}

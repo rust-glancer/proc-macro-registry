@@ -29,7 +29,7 @@ derive() ($d:struct_or_enum) => {
       let [_] = f.attrs(#[from])
       {
           impl ${d.impl_generics} ::core::convert::From<${f.ty}>
-              for ${d.name}${d.type_generics} ${d.where_clause} {
+              for ${d.ty} ${d.where_clause} {
               fn from(_: ${f.ty}) -> Self { unimplemented!() }
           }
       }}
@@ -39,15 +39,33 @@ derive() ($d:struct_or_enum) => {
 1. `$d:struct_or_enum` binds the declaration as parsed Rust. `d.all_fields` visits the direct fields of a struct or the fields of each enum variant. For this input it visits the I/O field and the text field.
 2. `f.parent.fields` selects the fields of that particular variant. `let [_]` keeps the row only if the list has exactly one element. The underscore discards the value.
 3. `f.attrs(#[from])` tries the complete attribute pattern on the field. There is one match for the I/O field and zero for the text field. Only the first row reaches the template.
-4. `${f.ty}` copies the original type tokens. The three generic projections build a legal impl header for declarations with lifetimes, type parameters, defaults, const parameters or a where clause. For this enum they are empty.
+4. `${f.ty}` copies the original type tokens. `${d.ty}` gives `LoadError` here and would include its arguments for a generic enum. `${d.impl_generics}` drops parameter defaults. `${d.where_clause}` keeps any written bounds.
 5. The editor gets the return type from the generated function’s signature. `unimplemented!()` can fill the body when the rule only needs to describe that signature. See [Describe a result by its type](#describe-a-result-by-its-type) for function-like rules.
 
 The registry rule also recognizes a source wrapped in `Option`. It matches `f.ty.last_segment` against the token pattern for `Option<Inner>` and binds `Inner` as the conversion source. A differently spelled type alias keeps its written type. [Type match and fallback](../expanders/th/thiserror-impl/1.0.69/error.rge)
 
+Sometimes an impl introduces another type. Once an `Index` rule has chosen
+the field to delegate to, it can add the index type and a bound on that field.
+
+```rust
+impl ${s.impl_generics(__Idx)} ::core::ops::Index<__Idx> for ${s.ty}
+${s.where_clause(${field.ty}: ::core::ops::Index<__Idx>)} {
+    type Output = <${field.ty} as ::core::ops::Index<__Idx>>::Output;
+    fn index(&self, idx: __Idx) -> &Self::Output { unimplemented!() }
+}
+```
+
+For `struct Rows<T = u8>(Vec<T>) where T: Send;`, this gives
+`impl<T, __Idx>` and `Rows<T>`. The new bound on `Vec<T>` and the caller's
+`T: Send` appear together in the same `where` clause.
+[Complete rule](../expanders/de/derive_more-impl/2.1.1/index.rge)
+
 ## Choose what the expansion changes
 
-A `.rge` file contains one `macro_rules! Export { ... }`. Use the export name from
-`bundle.toml`, even if the caller imports it under an alias. Every arm must compile.
+For a single export, write `macro_rules! Export { ... }`. Use the export name from
+`bundle.toml`, even if the caller imports it under an alias. Several exports can
+[share one rule](language-reference.md#sharing-a-rule-between-exports).
+Every arm must compile.
 At a call, the first arm that matches the whole input wins. An empty template or a failed
 operation in that arm never sends the call to the next arm.
 
@@ -139,7 +157,7 @@ macro_rules! Init {
               when none f.options(init, (skip))
               yield f
           } {
-              impl ${s.impl_generics} ${s.name}${s.type_generics} ${s.where_clause} {
+              impl ${s.impl_generics} ${s.ty} ${s.where_clause} {
                   pub fn new(${for f in inputs sep(,) { ${f.name}: ${f.ty} }}) -> Self {
                       Self {
                           ${for f in inputs { ${f.name}, }}

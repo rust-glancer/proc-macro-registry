@@ -1,14 +1,41 @@
 macro_rules! Error {
     derive() ($s:struct_or_enum) => {
-        ${let () = s.type_generics
-        {
-            impl ::core::error::Error for ${s.name} {
-                ${when any {
-                    for f in s.all_fields
-                    let [_] = f.options(error, (source))
-                } { fn source(&self) -> ::core::option::Option<&(dyn ::core::error::Error + 'static)> { unimplemented!() } }}
-            }
-        }}
+        // Each variant can supply its own source. A single unnamed field
+        // or a field named source needs no attribute.
+        ${let sources = select {
+              for f in s.all_fields
+              let mode = match {
+                  when any f.options(error, (source)) => { source };
+                  when any f.attrs(error) => {};
+                  when any { let ($(#[$a:meta])* $vis:vis source: $ty:ty) = f } => { source };
+                  when any {
+                      let [_] = f.parent.fields
+                      let ($(#[$a:meta])* $vis:vis $ty:ty) = f
+                      when none { let (Backtrace) = f.ty.last_segment }
+                  } => { source };
+                  _ => {};
+              }
+              let (source) = mode
+              yield f
+          } {
+              impl ${s.impl_generics} ::core::error::Error for ${s.ty}
+              ${s.where_clause(
+                  ${when any { for p in s.generics.params let (type) = p.kind } {
+                      Self: ::core::fmt::Debug + ::core::fmt::Display,
+                      ${for f in sources
+                        let cause = match f.ty.last_segment {
+                            (Option<$inner:ty>) => { $inner };
+                            _ => { ${f.ty} };
+                        } { $cause: ::core::error::Error + 'static, }}
+                  }}
+              )} {
+                  ${when any sources {
+                      fn source(&self) -> ::core::option::Option<&(dyn ::core::error::Error + 'static)> {
+                          unimplemented!()
+                      }
+                  }}
+              }
+          }}
     } reads {
         ${for f in s.all_fields for attr in f.attrs(#[error($opts:tokens)])
           for opt in attr.opts.entries((source), (ignore))

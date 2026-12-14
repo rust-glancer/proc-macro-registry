@@ -1,25 +1,21 @@
 macro_rules! Index {
     derive() ($s:struct_or_enum) => {
-        ${let () = s.type_generics
-        let [] = s.attrs(index)
-        let chosen = {
-            ${when any { for f in s.fields let [_] = f.attrs(#[index]) }
-              for f in s.fields let [_] = f.attrs(#[index]) { (${f.ty}), }}
-            ${when none { for f in s.fields let [_] = f.attrs(#[index]) }
-              for f in s.fields let [] = f.options(index, (ignore))
-              let [] = f.options(index, (skip))
-
-              { (${f.ty}), }}
-        }
-        let [field] = chosen.entries((($ty:ty)))
-        {
-            impl <__Idx> ::core::ops::Index<__Idx> for ${s.name}${s.type_generics} where ${field.ty}: ::core::ops::Index<__Idx> {
-                type Output = <${field.ty} as ::core::ops::Index<__Idx>>::Output;
-                fn index(&self, idx: __Idx) -> &Self::Output { unimplemented!() }
-            }
-        }}
+        ${when none s.attrs(index)
+          let marked = select { for f in s.fields when any f.attrs(#[index]) yield f }
+          let [field] = select {
+              for f in s.fields
+              when none f.options(index, (ignore), (skip))
+              when none { when any marked when none f.attrs(#[index]) }
+              yield f
+          } {
+              impl ${s.impl_generics(__Idx)} ::core::ops::Index<__Idx> for ${s.ty}
+              ${s.where_clause(${field.ty}: ::core::ops::Index<__Idx>)} {
+                  type Output = <${field.ty} as ::core::ops::Index<__Idx>>::Output;
+                  fn index(&self, idx: __Idx) -> &Self::Output { unimplemented!() }
+              }
+          }}
     } reads {
-        ${for f in s.all_fields for a in f.attrs(#[index($opts:tokens)])
+        ${for f in s.fields for a in f.attrs(#[index($opts:tokens)])
           for opt in a.opts.entries((ignore), (skip)) { note(${opt.head}, skip_field); }}
     };
 }

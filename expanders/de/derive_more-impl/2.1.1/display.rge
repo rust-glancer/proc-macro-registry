@@ -1,9 +1,24 @@
 macro_rules! Display {
-    derive() ($d:struct_or_enum) => {
-        ${let () = d.type_generics {
-            impl ::core::fmt::Display for ${d.name} ${d.where_clause} {
-                fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result { unimplemented!() }
-            }
-        }}
+    derive() ($s:struct_or_enum) => {
+        // A custom format can use a different trait, or omit a field altogether.
+        // Infer field bounds only for the default format.
+        ${let clause = match s.impl_generics {
+              () => { ${s.where_clause} };
+              _ => {
+                  where
+                      ${for pred in s.generics.predicates { $pred, }}
+                      ${when none s.attrs(#[display($format:literal $args:tokens)])
+                        for f in s.all_fields
+                        let [_] = f.parent.fields
+                        when none f.parent.attrs(#[display($format:literal $args:tokens)])
+                        { ${f.ty}: ::core::fmt::Display, }}
+                      ${for attr in s.attrs(#[display(bound($predicates:tokens))])
+                        sep(,) { ${attr.predicates} }}
+              };
+          } {
+              impl ${s.impl_generics} ::core::fmt::Display for ${s.ty} $clause {
+                  fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result { unimplemented!() }
+              }
+          }}
     };
 }
