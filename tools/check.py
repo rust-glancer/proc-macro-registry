@@ -27,9 +27,16 @@ def version_order(version: str) -> tuple:
     return parts, not prerelease, identifiers
 
 
-def check_layout(root: Path) -> None:
-    with (root / "index.toml").open("rb") as file:
-        packages = tomllib.load(file)["packages"]
+def read_toml(path: Path) -> dict:
+    try:
+        with path.open("rb") as file:
+            return tomllib.load(file)
+    except tomllib.TOMLDecodeError as error:
+        raise ValueError(f"{path}: {error}") from error
+
+
+def check_layout(root: Path) -> dict[str, list[str]]:
+    packages = read_toml(root / "index.toml")["packages"]
 
     for package, directories in packages.items():
         if not directories:
@@ -43,8 +50,8 @@ def check_layout(root: Path) -> None:
             if directory != str(parent / path.name):
                 raise ValueError(f"{directory}: expected expanders/{prefix}/{package}/<version>")
 
-            with (root / directory / "bundle.toml").open("rb") as file:
-                requirements = tomllib.load(file).get("applies", {}).get("version", "")
+            manifest = read_toml(root / directory / "bundle.toml")
+            requirements = manifest.get("applies", {}).get("version", "")
             bounds = BOUNDS.fullmatch(requirements) if isinstance(requirements, str) else None
             if bounds is None:
                 raise ValueError(f"{directory}: expected >=VERSION or >=VERSION, <VERSION")
@@ -60,6 +67,25 @@ def check_layout(root: Path) -> None:
 
         if expected is not None:
             raise ValueError(f"{directories[-1]}: newest range must be open-ended")
+    return packages
+
+
+def check_upstream(root: Path, package: str, directory: str) -> None:
+    tests = read_toml(root / directory / "test_cases.toml")
+    lock = root / "upstream" / Path(directory).relative_to("expanders") / "Cargo.lock"
+    if not lock.is_file():
+        reason = tests.get("editor_only_reason")
+        if not isinstance(reason, str) or not reason.strip():
+            raise ValueError(f"{directory}: expected a locked upstream caller or an editor_only_reason")
+        return
+
+    # A refreshed lock must still include the defining crate at the recorded release.
+    # Some bundles only set versions on individual cases and have no shared release.
+    if "version" in tests:
+        version = tests["version"]
+        packages = read_toml(lock).get("package", [])
+        if not any(p["name"] == package and p["version"] == version for p in packages):
+            raise ValueError(f"{lock}: expected {package} {version}")
 
 
 def main() -> None:
@@ -72,7 +98,12 @@ def main() -> None:
         parser.error("--pack requires a full registry check")
 
     try:
-        check_layout(ROOT)
+        packages = check_layout(ROOT)
+        selected = set(args.bundles)
+        for package, directories in packages.items():
+            for directory in directories:
+                if not selected or directory in selected:
+                    check_upstream(ROOT, package, directory)
     except (OSError, KeyError, ValueError) as error:
         raise SystemExit(str(error)) from error
 
