@@ -200,9 +200,9 @@ the list with `attrs` and use `entries` on that capture.
 `options` tries the parenthesized patterns from left to right for each
 entry. The first match wins. A guard can accept several forms such as
 `when any f.options(builder, (default), (default = $value:expr))`.
-A loop can read only the captures that every pattern binds at the same
-repetition depth and with compatible repetitions. In this example only
-one pattern binds `value`, so use a separate selector to read that value.
+With several patterns, a loop can read a capture only if every pattern
+binds it outside a repetition. Here only one pattern binds `value`, so use
+a separate selector to read it. Use a single pattern for repeated captures.
 
 `entries` tries its patterns in order at the start of each entry. A match
 must consume an entry and reach the next comma or the end. Rust fragments can
