@@ -400,7 +400,7 @@ order and duplicates.
 
 A note targets one copied input token, such as an identifier or literal. A group
 cannot be its target. String reads need a direct mapping back to the written
-characters. Prefer plain or raw strings. See the [Serde rule](../expanders/se/serde_derive/1.0.228/serialize.rge)
+characters. Prefer plain or raw strings. See the [Serde rule](../expanders/se/serde_derive/1.0.193/serialize.rge)
 for field paths and bounds, and the [guide](language.md#explain-an-option-at-the-cursor)
 for an example combining a note with an expression read.
 

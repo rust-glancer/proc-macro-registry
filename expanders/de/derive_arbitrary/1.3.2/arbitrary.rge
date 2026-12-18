@@ -1,0 +1,58 @@
+macro_rules! Arbitrary {
+    derive() ($s:struct_or_enum) => {
+        ${when none {
+              for helper in s.attrs(#[arbitrary($args:tokens)])
+              for opt in helper.args.entries((bound = $value:literal))
+              when none { let ("") = opt.value }
+          }
+          let bound = {
+              ${let [] = s.options(arbitrary, (bound = "")) { : ::arbitrary::Arbitrary<'arbitrary> }}
+          }
+          let params = match s.impl_generics {
+              () => { (<'arbitrary>) };
+              (<'arbitrary>) => {};
+              (<'arbitrary, $t:ident>) => {};
+              (<$l:lifetime>) => { (<$l, 'arbitrary: $l>) };
+              (<$t:ident>) => { (<'arbitrary, $t $bound>) };
+              (<$a:ident, $b:ident>) => { (<'arbitrary, $a $bound, $b $bound>) };
+              (<$a:ident, $b:ident, $c:ident>) => { (<'arbitrary, $a $bound, $b $bound, $c $bound>) };
+              (<const $n:ident : $ty:ty>) => { (<'arbitrary, const $n: $ty>) };
+              (<$t:ident, const $n:ident : $ty:ty>) => { (<'arbitrary, $t $bound, const $n: $ty>) };
+              (<$l:lifetime, $t:ident>) => { (<$l, 'arbitrary: $l, $t $bound>) };
+              _ => {};
+          }
+          let [header] = params.entries((($($params:tt)+)))
+          let unsupported = match s {
+              ($(#[$attrs:tokens])* $vis:vis enum $name:ident $rest:tokens) => {
+                  ${for v in s.variants when any v.attrs(arbitrary) { unsupported }}
+              };
+              _ => {};
+          }
+          let () = unsupported
+          {
+              impl $(${header.params})+ ::arbitrary::Arbitrary<'arbitrary> for ${s.ty} ${s.where_clause} {
+                  fn arbitrary(input: &mut ::arbitrary::Unstructured<'arbitrary>) -> ::arbitrary::Result<Self> {
+                      unimplemented!()
+                  }
+                  fn arbitrary_take_rest(input: ::arbitrary::Unstructured<'arbitrary>) -> ::arbitrary::Result<Self> {
+                      unimplemented!()
+                  }
+                  fn size_hint(depth: usize) -> (usize, ::core::option::Option<usize>) { unimplemented!() }
+              }
+          }}
+    } reads {
+        ${for helper in s.attrs(#[arbitrary($args:tokens)])
+          for opt in helper.args.entries((bound = $value:literal)) { note(${opt.head}, bound); }}
+        ${for f in s.all_fields for helper in f.attrs(#[arbitrary($args:tokens)]) {
+            ${for opt in helper.args.entries((default)) { note(${opt.head}, default); }}
+            ${for opt in helper.args.entries((with = $function:expr)) {
+                expr(${opt.function});
+                note(${opt.head}, with);
+            }}
+            ${for opt in helper.args.entries((value = $value:expr)) {
+                expr(${opt.value});
+                note(${opt.head}, value);
+            }}
+        }}
+    };
+}

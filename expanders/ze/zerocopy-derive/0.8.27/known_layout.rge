@@ -1,0 +1,60 @@
+macro_rules! KnownLayout {
+    derive() ($d:enum_item) => {
+        ${let [] = d.attrs(zerocopy)
+          {
+              unsafe impl ${d.impl_generics} ::zerocopy::KnownLayout for ${d.ty}
+              ${d.where_clause(Self: ::core::marker::Sized)} {
+                  type PointerMetadata = ();
+                  type MaybeUninit = ::core::mem::MaybeUninit<Self>;
+              }
+          }}
+    } reads {
+        ${for option in d.options(zerocopy, ($key:ident = $path:literal))
+          for key in option.key.entries((crate)) {
+            note(${key.head}, runtime);
+            path_in_string(${option.path}, module);
+        }}
+    };
+    derive() ($d:struct_or_enum) => {
+        ${let [] = d.attrs(zerocopy)
+          let [_] = d.options(repr, (C))
+          // A C layout uses the metadata of its last field.
+          let fields = { ${for field in d.fields sep(,) { (${field.ty}) }} }
+          let trailing = match fields {
+              (($last:ty)) => { ($last) };
+              ($first:tt, ($last:ty)) => { ($last) };
+              ($first:tt, $second:tt, ($last:ty)) => { ($last) };
+              ($first:tt, $second:tt, $third:tt, ($last:ty)) => { ($last) };
+              _ => {
+                  // A valid slice field in a larger record must be trailing.
+                  ${for field in d.fields
+                    let ([$elem:ty]) = field.ty { (${field.ty}), }}
+              };
+          }
+          let [tail] = trailing.entries((($ty:ty)))
+          {
+              unsafe impl ${d.impl_generics} ::zerocopy::KnownLayout for ${d.ty}
+              ${d.where_clause(${tail.ty}: ::zerocopy::KnownLayout)} {
+                  type PointerMetadata = <${tail.ty} as ::zerocopy::KnownLayout>::PointerMetadata;
+              }
+          }}
+        ${let [] = d.attrs(zerocopy)
+          when none {
+              let [_] = d.options(repr, (C))
+              for field in d.fields
+          }
+          {
+              unsafe impl ${d.impl_generics} ::zerocopy::KnownLayout for ${d.ty}
+              ${d.where_clause(Self: ::core::marker::Sized)} {
+                  type PointerMetadata = ();
+                  type MaybeUninit = ::core::mem::MaybeUninit<Self>;
+              }
+          }}
+    } reads {
+        ${for option in d.options(zerocopy, ($key:ident = $path:literal))
+          for key in option.key.entries((crate)) {
+            note(${key.head}, runtime);
+            path_in_string(${option.path}, module);
+        }}
+    };
+}

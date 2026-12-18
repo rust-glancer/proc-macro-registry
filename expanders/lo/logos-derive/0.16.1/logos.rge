@@ -1,0 +1,155 @@
+macro_rules! Logos {
+    derive() ($e:enum_item) => {
+        ${let settings = {
+              ${for attr in e.attrs(#[logos($opts:tokens)])
+                for opt in attr.opts.entries(
+                    (skip $pattern:literal),
+                    (skip($pattern:literal $(, $options:tokens)?)),
+                    (subpattern $name:ident = $pattern:literal),
+                    (type $name:ident = $type:ty),
+                    (crate = $runtime:path),
+                    (extras = $ty:ty),
+                    (error = $ty:ty),
+                    (error($ty:ty $(, $($more:tt)*)?)),
+                    (utf8 = $mode:literal),
+                    (lifetime = $lt:lifetime),
+                    (lifetime = $lt:ident)
+                )
+                match opt.head {
+                    (crate) => { crate = ${opt.runtime}, };
+                    (extras) => { extras = ${opt.ty}, };
+                    (error) => { error = ${opt.ty}, };
+                    (utf8) => { utf8 = ${opt.mode}, };
+                    (lifetime) => { lifetime(${opt.lt}), };
+                    _ => {};
+                }}
+          }
+          let runtime = match settings.entry(path, (crate = $path:path)) {
+              ($path:path) => { $path };
+              _ => { ::logos };
+          }
+          let source = match settings.entry(mode, (utf8 = $mode:literal)) {
+              (false) => { [::core::primitive::u8] };
+              _ => { ::core::primitive::str };
+          }
+          let extras = match settings.entry(ty, (extras = $ty:ty)) {
+              ($ty:ty) => { $ty };
+              _ => { () };
+          }
+          let error_type = match settings.entry(ty, (error = $ty:ty)) {
+              ($ty:ty) => { $ty };
+              _ => { () };
+          }
+          let parameters = match e.type_generics {
+              () => {
+                  ${let [] = settings.entries((lifetime($lt:lifetime)), (lifetime($lt:ident))) {
+                      ([<'s>] ['s] [${e.name}])
+                  }}
+              };
+              (<$one:lifetime>) => {
+                  ${let [] = settings.entries((lifetime($lt:lifetime)), (lifetime($lt:ident))) {
+                      ([<'s>] ['s] [${e.name}<'s>])
+                  }}
+              };
+              _ => {};
+          }
+          for item in parameters.entries((([$generics:tokens] [$lt:lifetime] [$ty:ty])))
+          when none {
+              for variant in e.variants
+              let unsupported = match variant {
+                  ($(#[$attr:meta])* $name:ident $(= $discriminant:expr)?) => {};
+                  ($(#[$attr:meta])* $name:ident ($field:ty $(,)?)) => {};
+                  _ => { unsupported };
+              }
+              for shape in unsupported.entries((unsupported))
+          } {
+              impl ${item.generics} ${runtime}::Logos<${item.lt}> for ${item.ty} {
+                  type Source = ${source};
+                  type Extras = ${extras};
+                  type Error = ${error_type};
+                  fn lex(lexer: &mut ${runtime}::Lexer<${item.lt}, Self>) -> ::core::option::Option<::core::result::Result<Self, Self::Error>> {
+                      unimplemented!()
+                  }
+              }
+          }}
+    } reads {
+        ${for attr in e.attrs(#[logos($opts:tokens)]) {
+            ${for opt in attr.opts.entries(
+                  (crate = $runtime:path), (skip $pattern:literal), (skip($pattern:literal $(, $options:tokens)?))
+              )
+              match opt.head {
+                  (crate) => { note(${opt.head}, runtime_crate); ty(${opt.runtime}::Logos); };
+                  (skip) => { note(${opt.head}, skip); };
+                  _ => {};
+              }}
+            ${for opt in attr.opts.entries((skip($pattern:literal, $opts:tokens))) {
+                ${match opt.opts {
+                    ($key:ident = $expr:expr $(, $rest:tokens)?) => {};
+                    (ignore($flags:tokens) $(, $rest:tokens)?) => {};
+                    ($expr:expr $(, $rest:tokens)?) => { expr($expr); };
+                    _ => {};
+                }}
+                ${for option in opt.opts.entries((callback = $value:expr), (priority = $value:literal), ($other:expr))
+                  match option.head {
+                      (callback) => { note(${option.head}, callback); expr(${option.value}); };
+                      (priority) => { note(${option.head}, priority); };
+                      _ => {};
+                  }}
+            }}
+            ${for opt in attr.opts.entries((skip $pattern:literal), (subpattern $name:ident = $pattern:literal), (lifetime = $lt:lifetime), (extras = $ty:ty)) {
+                ${let (extras) = opt.head { note(${opt.head}, extras); }}
+            }}
+            ${for opt in attr.opts.entries(
+                  (skip $pattern:literal), (subpattern $name:ident = $pattern:literal),
+                  (error = $ty:ty), (error($ty:ty $(, $opts:tokens)?)),
+                  (utf8 = $mode:literal), (lifetime = $lt:lifetime), (lifetime = none)
+              )
+              match opt.head {
+                  (error) => { note(${opt.head}, error_type); };
+                  (utf8) => { note(${opt.head}, utf8); };
+                  _ => {};
+              }}
+            ${for opt in attr.opts.entries(
+                  (skip $pattern:literal), (subpattern $name:ident = $pattern:literal),
+                  (error($ty:ty, $options:tokens))
+              )
+              let (error) = opt.head {
+                  ${match opt.options {
+                      ($keyword:ident = $value:expr $(, $rest:tokens)?) => {};
+                      ($value:expr $(, $rest:tokens)?) => { expr($value); };
+                      _ => {};
+                  }}
+                  ${for callback in opt.options.entries((callback = $value:expr)) {
+                      note(${callback.head}, callback);
+                      expr(${callback.value});
+                  }}
+              }}
+        }}
+        ${for variant in e.variants
+          for attr in variant.attrs(#[$helper:ident($opts:tokens)])
+          let helper = match attr.helper {
+              (token) => { ${attr.helper} };
+              (regex) => { ${attr.helper} };
+              _ => {};
+          }
+          for key in helper.entries(($name:ident)) {
+              ${match key.name {
+                  (token) => { note(${key.name}, token); };
+                  (regex) => { note(${key.name}, regex); };
+                  _ => {};
+              }}
+              ${match attr.opts {
+                  ($pattern:literal, $keyword:ident = $value:expr $(, $rest:tokens)?) => {};
+                  ($pattern:literal, ignore($flags:tokens) $(, $rest:tokens)?) => {};
+                  ($pattern:literal, $value:expr $(, $rest:tokens)?) => { expr($value); };
+                  _ => {};
+              }}
+              ${for opt in attr.opts.entries((callback = $value:expr), (priority = $value:literal), ($other:expr))
+                match opt.head {
+                    (callback) => { note(${opt.head}, callback); expr(${opt.value}); };
+                    (priority) => { note(${opt.head}, priority); };
+                    _ => {};
+                }}
+          }}
+    };
+}

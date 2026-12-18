@@ -39,7 +39,7 @@ are labels. Rust Glancer selects rules by the package and export requirements.
 
 If several exports use the same logic, point their `rules` entries to the
 same file and [list the exports in the file](language-reference.md#sharing-a-rule-between-exports).
-The [assignment operators](../expanders/de/derive_more-impl/2.1.1/binary_assign.rge)
+The [assignment operators](../expanders/de/derive_more-impl/2.0.0/binary_assign.rge)
 share a rule that varies the trait and method names. The
 [Spring routes](../expanders/sp/spring-macros/0.4.11/routes.rge) share one body
 without any substitutions.
@@ -124,8 +124,8 @@ The second builds the native caller. Review and isolate the caller before runnin
 as described in the [write-expander skill](../.agents/skills/write-expander/SKILL.md).
 
 ```sh
-python3 tools/check.py expanders/th/thiserror-impl/1.0.69
-python3 tools/verify.py --bundles th/thiserror-impl/1.0.69
+python3 tools/check.py expanders/th/thiserror-impl/1.0.40
+python3 tools/verify.py --bundles th/thiserror-impl/1.0.40
 ```
 
 `tools/check.py` validates the directory layout and version sequence for the whole registry.
@@ -134,7 +134,7 @@ every case. If you are developing the language locally, pass
 `--rust-glancer /path/to/rust-glancer` to `tools/check.py` to use your build.
 
 `python3 tools/verify.py --all` checks all the recorded Cargo callers.
-`python3 tools/verify.py --latest --bundles th/thiserror-impl/1.0.69` tries newer dependencies in a temporary
+`python3 tools/verify.py --latest --bundles th/thiserror-impl/1.0.40` tries newer dependencies in a temporary
 copy.
 
 ## Test editor behavior

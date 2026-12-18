@@ -16,7 +16,7 @@ enum LoadError {
 }
 ```
 
-An expander can emit an ordinary `impl From<std::io::Error> for LoadError`. The editor's existing trait lookup can then use the impl. The second variant gets no conversion. The expander only needs to describe the difference that changes that answer. [Complete rule](../expanders/th/thiserror-impl/1.0.69/error.rge) · [Cargo caller](../upstream/th/thiserror-impl/1.0.69/lib.rs)
+An expander can emit an ordinary `impl From<std::io::Error> for LoadError`. The editor's existing trait lookup can then use the impl. The second variant gets no conversion. The expander only needs to describe the difference that changes that answer. [Complete rule](../expanders/th/thiserror-impl/1.0.40/error.rge) · [Cargo caller](../upstream/th/thiserror-impl/1.0.40/lib.rs)
 
 ## Follow the field through a rule
 
@@ -42,7 +42,7 @@ derive() ($d:struct_or_enum) => {
 4. `${f.ty}` copies the original type tokens. `${d.ty}` gives `LoadError` here and would include its arguments for a generic enum. `${d.impl_generics}` drops parameter defaults. `${d.where_clause}` keeps any written bounds.
 5. The editor gets the return type from the generated function’s signature. `unimplemented!()` can fill the body when the rule only needs to describe that signature. See [Describe a result by its type](#describe-a-result-by-its-type) for function-like rules.
 
-The registry rule also recognizes a source wrapped in `Option`. It matches `f.ty.last_segment` against the token pattern for `Option<Inner>` and binds `Inner` as the conversion source. A differently spelled type alias keeps its written type. [Type match and fallback](../expanders/th/thiserror-impl/1.0.69/error.rge)
+The registry rule also recognizes a source wrapped in `Option`. It matches `f.ty.last_segment` against the token pattern for `Option<Inner>` and binds `Inner` as the conversion source. A differently spelled type alias keeps its written type. [Type match and fallback](../expanders/th/thiserror-impl/1.0.40/error.rge)
 
 Sometimes an impl introduces another type. Once an `Index` rule has chosen
 the field to delegate to, it can add the index type and a bound on that field.
@@ -58,7 +58,7 @@ ${s.where_clause(${field.ty}: ::core::ops::Index<__Idx>)} {
 For `struct Rows<T = u8>(Vec<T>) where T: Send;`, this gives
 `impl<T, __Idx>` and `Rows<T>`. The new bound on `Vec<T>` and the caller's
 `T: Send` appear together in the same `where` clause.
-[Complete rule](../expanders/de/derive_more-impl/2.1.1/index.rge)
+[Complete rule](../expanders/de/derive_more-impl/2.0.0/index.rge)
 
 ## Choose what the expansion changes
 
@@ -204,7 +204,7 @@ A read runs with the original arm captures. A binding created inside the output
 or inside one branch stays local to it. The [read statements](language-reference.md#reads-and-notes)
 cover parameters, expressions, types, paths in strings and where predicates in strings.
 
-For `#[serde(rename = "codec", with = "codec")]`, only the second string names a Rust module. A rule selects `with = $p:literal` and emits a single module-path read. Plain and raw strings with direct byte ranges are supported. Escaped strings requiring a decoded-to-source map are left alone. [Serde rule](../expanders/se/serde_derive/1.0.228/serialize.rge)
+For `#[serde(rename = "codec", with = "codec")]`, only the second string names a Rust module. A rule selects `with = $p:literal` and emits a single module-path read. Plain and raw strings with direct byte ranges are supported. Escaped strings requiring a decoded-to-source map are left alone. [Serde rule](../expanders/se/serde_derive/1.0.193/serialize.rge)
 
 For an expression call, `($v:expr) => unknown reads { expr($v); };` exposes a bind argument without a promised result type. While typing `bind!(request.)`, the server can test one temporary member name to recognize the argument. It removes that name before asking for completions and keeps the call’s result unknown. This applies inside a selected expression and cannot publish declarations.
 

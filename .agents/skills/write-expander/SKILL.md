@@ -7,7 +7,7 @@ description: Write, extend, and test declarative procedural macro expanders for 
 
 Read the [bundle and test guide](../../../docs/expanders.md) and the
 [expander language guide](../../../docs/language.md). The
-[thiserror bundle](../../../expanders/th/thiserror-impl/1.0.69/) shows generated impls and tests.
+[thiserror bundle](../../../expanders/th/thiserror-impl/1.0.40/) shows generated impls and tests.
 The [tracing bundle](../../../expanders/tr/tracing-attributes/0.1.31/) shows option help and
 references in an attribute that keeps the written function.
 

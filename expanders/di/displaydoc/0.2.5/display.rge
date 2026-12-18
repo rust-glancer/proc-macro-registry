@@ -1,0 +1,72 @@
+macro_rules! Display {
+    derive() ($s:struct_or_enum) => {
+        ${let allowed = {
+            ${when any s.attrs(ignore_extra_doc_attributes) { yes, }}
+            ${let docs = { ${for _ in s.attrs(#[doc = $text:literal]) { @ }} }
+              let single = match docs {
+                  () => { yes };
+                  (@) => { yes };
+                  _ => {};
+              }
+              let (yes) = single { yes, }}
+        }
+        when any allowed.entries((yes))
+        let documented = match s {
+            ($(#[$a:meta])* $vis:vis enum $name:ident $rest:tokens) => {
+                ${when none {
+                    for v in s.variants
+                    let [] = s.attrs(ignore_extra_doc_attributes)
+                    let docs = { ${for _ in v.attrs(#[doc = $text:literal]) { @ }} }
+                    let (@ @ $rest:tokens) = docs
+                }
+                when none {
+                    for v in s.variants
+                    let [] = v.attrs(#[doc = $text:literal])
+                    let [] = v.attrs(#[displaydoc($text:literal)])
+                }
+                when none {
+                    for v in s.variants
+                    let [_] = s.attrs(prefix_enum_doc_attributes)
+                    let [] = s.attrs(#[doc = $text:literal])
+                    let [] = s.attrs(#[displaydoc($text:literal)])
+                } { yes }}
+            };
+            _ => {
+                ${when any s.attrs(#[doc = $text:literal]) { yes, }}
+                ${when any s.attrs(#[displaydoc($text:literal)]) { yes, }}
+            };
+        }
+        when any documented.entries((yes))
+        let bounds = match s.impl_generics {
+            () => { (${s.where_clause}) };
+            (<$name:ident $(,)?>) => {
+                ${let () = s.where_clause { (where $name: ::core::fmt::Display) }}
+            };
+            (<$first:ident, $second:ident $(,)?>) => {
+                ${let () = s.where_clause { (where $first: ::core::fmt::Display, $second: ::core::fmt::Display) }}
+            };
+            (<$name:ident: $bound:path>) => { (${s.where_clause}) };
+            _ => {};
+        }
+        let [bounds] = bounds.entries((($where:tokens))) {
+            impl ${s.impl_generics} ::core::fmt::Display for ${s.ty} ${bounds.where} {
+                fn fmt(&self, formatter: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+                    unimplemented!()
+                }
+            }
+        }}
+    } reads {
+        ${for a in s.attrs(#[$key:ident])
+          match a.key {
+              (prefix_enum_doc_attributes) => { note(${a.key}, prefix); };
+              (ignore_extra_doc_attributes) => { note(${a.key}, ignore_extra); };
+              _ => {};
+          }}
+        ${for a in s.attrs(#[$key:ident($text:literal)])
+          let (displaydoc) = a.key { note(${a.key}, format); }}
+        ${let ($(#[$a:meta])* $vis:vis enum $name:ident $rest:tokens) = s {
+            ${for v in s.variants for a in v.attrs(#[$key:ident($text:literal)])
+              let (displaydoc) = a.key { note(${a.key}, format); }}
+        }}
+    };
+}
