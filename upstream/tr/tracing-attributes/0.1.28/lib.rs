@@ -1,6 +1,6 @@
 pub struct Request;
 
-#[tracing::instrument(skip(request))]
+#[tracing::instrument("handle_request", skip(request))]
 pub fn handle(request: &Request) -> &Request {
     request
 }

@@ -1,4 +1,39 @@
-macro_rules! paste {
+macro_rules! {
+    exports $export { paste, item, expr }
+
+    (
+        $(#[$attr:meta])* $vis:vis async fn [<$prefix:ident $name:ident>]
+        ($($params:tt)*) $(-> $result:ty)? $body:block
+    ) => {
+        $(#[$attr])*
+        $vis async fn ${concat($prefix, $name)}($($params)*) $(-> $result)? $body
+    };
+
+    // A generic forwarding function can paste a method name in its body too.
+    (
+        $(#[$attr:meta])* $vis:vis fn [<$prefix:ident $name:ident>]
+        <$t:ident: $bound:path> ($($params:tt)*) $(-> $result:ty)? {
+            $receiver:ident.[<$method:ident $suffix:ident>]($($args:expr),* $(,)?)
+        }
+    ) => {
+        $(#[$attr])*
+        $vis fn ${concat($prefix, $name)}<$t: $bound>($($params)*) $(-> $result)? {
+            $receiver.${concat($method, $suffix)}($($args),*)
+        }
+    };
+
+    // A macro can emit a table and a reader together, e.g. BASE_16 and parse_16.
+    (
+        $(#[$outer:meta])* $scope:vis static [<$prefix:ident $number:literal>]: $ty:ty = $init:expr;
+        $(#[$attr:meta])* $vis:vis fn [<$part:ident $suffix:literal>] $(<$lt:lifetime>)?
+            ($($params:tt)*) $(-> $result:ty)? $body:block
+    ) => {
+        $(#[$outer])*
+        $scope static ${concat($prefix, $number)}: $ty = $init;
+        $(#[$attr])*
+        $vis fn ${concat($part, $suffix)}$(<$lt>)?($($params)*) $(-> $result)? $body
+    };
+
     (
         $(
             $(#[$attr:meta])* $vis:vis fn [<$prefix:ident $name:ident>]($($params:tt)*) $(-> $result:ty)? $body:block
@@ -56,6 +91,99 @@ macro_rules! paste {
     };
 
     ([<$prefix:ident $suffix:literal>]) => { ${concat($prefix, $suffix)} };
+
+    // Generators often choose the function name before calling paste! and
+    // emit another macro alongside it. Keep the body when it already parses.
+    // A pasted expression inside it does not change the function signature.
+    (
+        $(#[$attr:meta])* $vis:vis fn $name:ident($($arg:ident: $ty:ty),* $(,)?) -> $ret:ty { $body:tokens }
+        $($helper:path ! ($args:tokens);)?
+    ) => {
+        $(#[$attr])*
+        $vis fn $name($($arg: $ty),*) -> $ret
+        ${let block = { { $body } }
+          match block {
+              ($valid:block) => { $valid };
+              _ => { { unimplemented!() } };
+          }}
+        $(${let ($($path:path),+ $(,)?) = args { $helper!($args); }})?
+    };
+
+    // Typed array bindings generate the C import, a Rust constructor and a size limit
+    // together. The constructor body also calls the pasted symbol.
+    (
+        use $import:path;
+        unsafe extern $abi:literal {
+            fn [<$prefix:ident $name:ident $suffix:ident>] ($params:tokens) -> $output:ty;
+        }
+        impl $owner:ty {
+            $(#[$attr:meta])* $vis:vis fn $method:ident <$lt:lifetime> ($args:tokens) -> $ret:ty { $body:tokens }
+            $(#[$meta:meta])* $access:vis const $key:ident: $ty:ty = $base:ident :: $module:ident :: [<$a:ident $b:ident $c:ident>];
+        }
+    ) => {
+        use $import;
+        unsafe extern $abi { fn ${concat($prefix, $name, $suffix)}($params) -> $output; }
+        impl $owner {
+            $(#[$attr])* $vis fn $method<$lt>($args) -> $ret { unimplemented!() }
+            $(#[$meta])* $access const $key: $ty = $base::$module::${concat($a, $b, $c)};
+        }
+    };
+
+    // Expand all pasted arguments before handing them to another macro. Leaving even
+    // one [<...>] behind can select its fallback arm and invent a different API.
+    ($($mac:path ! ($($arg:tt)*);)+) => {
+        ${let parts = {
+              $($(${match arg {
+                  ([<$rest:tokens]) => { $arg };
+                  (($inner:tokens)) => { $inner };
+                  ([$inner:tokens]) => { $inner };
+                  ({$inner:tokens}) => { $inner };
+                  _ => {};
+              }})*)+
+          }
+          let ($($part:tt)*) = parts
+          let edits = {
+              $(${match part {
+                  ([<$a:ident $b:ident>]) => { paste };
+                  ([<$rest:tokens]) => { unsupported };
+                  // Parenthesized expressions like (x + 1) are fine. Deeper
+                  // groups might hide a paste that we cannot reach.
+                  (($($leaf:tt)*)) => {
+                      $(${match leaf {
+                          (($rest:tokens)) => { unsupported };
+                          ([$rest:tokens]) => { unsupported };
+                          ({$rest:tokens}) => { unsupported };
+                          _ => {};
+                      }})*
+                  };
+                  ([$rest:tokens]) => { unsupported };
+                  ({$rest:tokens}) => { unsupported };
+                  _ => {};
+              }})*
+          }
+          let ($(paste)+) = edits {
+              $($mac!($(${let inner = match arg {
+                  (($items:tokens)) => { $items };
+                  ([$items:tokens]) => { $items };
+                  ({$items:tokens}) => { $items };
+                  _ => {};
+              }
+              let ($($item:tt)*) = inner
+              let expanded = {
+                  $(${match item {
+                      ([<$a:ident $b:ident>]) => { ${concat($a, $b)} };
+                      _ => { $item };
+                  }})*
+              }
+              match arg {
+                  ([<$a:ident $b:ident>]) => { ${concat($a, $b)} };
+                  (($rest:tokens)) => { ($expanded) };
+                  ([$rest:tokens]) => { [$expanded] };
+                  ({$rest:tokens}) => { { $expanded } };
+                  _ => { $arg };
+              }})*);)+
+          }}
+    };
 
     ([<$a:ident $b:ident>]) => { ${concat($a, $b)} };
     ([<$a:ident $b:ident $c:ident>]) => { ${concat($a, $b, $c)} };

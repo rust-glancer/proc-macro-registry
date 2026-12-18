@@ -1,6 +1,8 @@
 macro_rules! Properties {
     derive() ($item:named_struct) => {
-        ${let [declared] = item.attrs(#[properties(wrapper_type = $wrapper:path $(,)? )])
+        ${let [declared] = item.options(properties, (wrapper_type = $wrapper:path))
+          let extension = item.options(properties, (ext_trait), (ext_trait = $name:ident))
+          let vis = { ${when none extension { pub }} }
           let () = item.impl_generics {
               impl ::glib::subclass::object::DerivedObjectProperties for ${item.name} {
                   fn derived_properties() -> &'static [::glib::ParamSpec] { ::core::unimplemented!() }
@@ -14,50 +16,78 @@ macro_rules! Properties {
                   }
               }
 
-              impl ${declared.wrapper} {
+              ${let methods = {
                   ${for field in item.fields
-                    let [property] = field.attrs(#[property($options:tokens)])
+                    for property in field.attrs(#[property($options:tokens)])
                     when none property.options.entries(
                             (name = $name:literal), (override_class = $class:ty),
-                            (override_interface = $interface:ty), (type = $ty:ty)
-                        ) {
+                            (override_interface = $interface:ty)
+                        )
+                    let ty = match {
+                        when any property.options.entries((type = $ty:ty)) => {
+                            ${property.options.entry(ty, (type = $ty:ty))}
+                        };
+                        _ => { ${field.ty} };
+                    }
+                    {
                         ${when any property.options.entries((get), (get = $getter:expr)) {
-                            pub fn ${field.name}(&self) -> <${field.ty} as ::glib::property::Property>::Value {
+                            $vis fn ${field.name}(&self) -> <$ty as ::glib::property::Property>::Value {
                                 ::core::unimplemented!()
                             }
                         }}
 
                         ${when any property.options.entries((set), (set = $setter:expr))
                           when none property.options.entries((construct_only)) {
-                              pub fn ${concat(set_, ${field.name})}<'a>(
+                              $vis fn ${concat(set_, ${field.name})}<'a>(
                                   &self,
                                   value:
                                       ${when any property.options.entries((nullable)) {
                                           ::core::option::Option<impl ::std::borrow::Borrow<
-                                              <<${field.ty} as ::glib::property::Property>::Value as
+                                              <<$ty as ::glib::property::Property>::Value as
                                                   ::glib::prelude::HasParamSpec>::SetValue
                                           >>
                                       }}
                                       ${when none property.options.entries((nullable)) {
                                           impl ::std::borrow::Borrow<
-                                              <<${field.ty} as ::glib::property::Property>::Value as
+                                              <<$ty as ::glib::property::Property>::Value as
                                                   ::glib::prelude::HasParamSpec>::SetValue
                                           >
                                       }},
                               ) { ::core::unimplemented!() }
                           }}
 
-                        pub fn ${concat(connect_, ${field.name}, _notify)}<F: Fn(&Self) + 'static>(
+                        $vis fn ${concat(connect_, ${field.name}, _notify)}<F: Fn(&Self) + 'static>(
                             &self, f: F,
                         ) -> ::glib::SignalHandlerId {
                             ::core::unimplemented!()
                         }
 
-                        pub fn ${concat(notify_, ${field.name})}(&self) {
+                        $vis fn ${concat(notify_, ${field.name})}(&self) {
                             ::core::unimplemented!()
                         }
                     }}
               }
+              match {
+                  when none extension => { impl ${declared.wrapper} { $methods } };
+                  _ => {
+                      ${let name = match {
+                            when any item.options(properties, (ext_trait = $name:ident)) => {
+                                ${for opt in item.options(properties, (ext_trait = $name:ident)) { ${opt.name} }}
+                            };
+                            _ => {
+                                ${match declared.wrapper {
+                                    ($wrapper:ident) => { ${concat($wrapper, PropertiesExt)} };
+                                    ($module:ident :: $wrapper:ident) => { ${concat($wrapper, PropertiesExt)} };
+                                    _ => {};
+                                }}
+                            };
+                        }
+                        let ($trait:ident) = name {
+                            pub trait $trait: ::glib::prelude::IsA<${declared.wrapper}> { $methods }
+                            impl<T: ::glib::prelude::IsA<${declared.wrapper}>> $trait for T {}
+                        }}
+                  };
+              }}
           }}
     } reads {
         ${for attributes in item.attrs(#[properties($options:tokens)])
@@ -65,7 +95,19 @@ macro_rules! Properties {
               note(${opt.head}, wrapper_type);
               ty(${opt.wrapper});
           }}
+        ${for attr in item.attrs(#[properties($args:tokens)])
+          for opt in attr.args.entries((ext_trait), (ext_trait = $name:ident)) {
+              note(${opt.head}, extension);
+          }}
         ${for field in item.fields for attr in field.attrs(#[property($options:tokens)]) {
+            ${for opt in attr.options.entries((type = $ty:ty)) {
+                note(${opt.head}, property_type);
+                ty(${opt.ty});
+            }}
+            ${for opt in attr.options.entries((override_class = $ty:ty), (override_interface = $ty:ty)) {
+                note(${opt.head}, property_override);
+                ty(${opt.ty});
+            }}
             ${for opt in attr.options.entries((nullable)) { note(${opt.head}, property_nullable); }}
             ${for opt in attr.options.entries((get = $getter:expr)) {
                 note(${opt.head}, property_get);

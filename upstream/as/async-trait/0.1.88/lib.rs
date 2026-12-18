@@ -70,3 +70,61 @@ pub fn shared_future(
 pub fn update_future(reader: &mut Shared<u32>, value: u32) -> impl Future<Output = ()> + Send + '_ {
     reader.update(value)
 }
+
+#[async_trait]
+pub trait ReadBytes {
+    async fn copy(&self, data: &[u8], limit: usize, target: &mut Vec<u8>);
+
+    async fn length(&self, data: &[u8]) -> usize {
+        data.len()
+    }
+}
+
+#[async_trait]
+impl ReadBytes for Shared<u32> {
+    async fn copy(&self, data: &[u8], limit: usize, target: &mut Vec<u8>) {
+        let count = self.length(data).await.min(limit);
+        target.extend_from_slice(&data[..count]);
+    }
+}
+
+pub async fn copy_bytes(reader: &Shared<u32>, data: &[u8], out: &mut Vec<u8>) {
+    reader.copy(data, 4, out).await;
+}
+
+#[async_trait]
+pub trait Decode: Sized {
+    async fn decode<T: Iterator<Item = u8> + Send>(source: &mut T) -> Option<Self>;
+}
+
+#[async_trait]
+impl Decode for Shared<u8> {
+    async fn decode<T: Iterator<Item = u8> + Send>(source: &mut T) -> Option<Shared<u8>> {
+        source.next().map(Shared)
+    }
+}
+
+pub fn decode_byte(
+    input: &mut (impl Iterator<Item = u8> + Send),
+) -> impl Future<Output = Option<Shared<u8>>> + Send + '_ {
+    Shared::decode(input)
+}
+
+#[async_trait]
+pub trait Table {
+    async fn scan(
+        &self,
+        session: &dyn std::any::Any,
+        columns: Option<&[usize]>,
+        filters: &[String],
+        limit: Option<usize>,
+    ) -> u32;
+}
+
+pub fn scan<'a>(
+    table: &'a dyn Table,
+    session: &'a dyn std::any::Any,
+    columns: &'a [usize],
+) -> impl Future<Output = u32> + Send + 'a {
+    table.scan(session, Some(columns), &[], None)
+}

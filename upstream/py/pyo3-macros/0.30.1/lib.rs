@@ -83,3 +83,44 @@ pub struct Label {
 pub fn tuple(py: Python<'_>, value: Point) -> PyResult<Bound<'_, PyTuple>> {
     value.into_pyobject(py)
 }
+
+fn initial_count() -> u32 {
+    7
+}
+
+fn extract_count(value: &Bound<'_, PyAny>) -> PyResult<u32> {
+    value.extract()
+}
+
+#[pyclass]
+pub struct Counter {
+    count: u32,
+}
+
+#[pymethods]
+impl Counter {
+    #[new]
+    #[pyo3(signature = (count = initial_count()))]
+    fn new(count: u32) -> Self {
+        Self { count }
+    }
+
+    #[getter(count)]
+    fn current(&self) -> u32 {
+        self.count
+    }
+
+    #[staticmethod]
+    #[pyo3(name = "decode")]
+    fn parse(#[pyo3(from_py_with = extract_count)] value: u32) -> u32 {
+        value
+    }
+
+    #[classattr]
+    const LIMIT: u32 = 100;
+}
+
+#[pyfunction]
+fn read_number(#[pyo3(from_py_with = extract_count)] number: u32) -> u32 {
+    number
+}

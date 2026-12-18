@@ -1,3 +1,7 @@
+use std::sync::Arc;
+
+use ajika as runtime;
+
 #[ajika::interned(name = "expander-witness-files")]
 pub struct FileId { path: String }
 
@@ -46,4 +50,84 @@ pub struct DocumentInput {
 
 pub fn read_payload(input: &DocumentInput, db: &ajika::Db<'_>) -> ajika::Result<InputPayload> {
     input.payload(db)
+}
+
+#[ajika::output(crate = runtime)]
+pub struct FileDeclarations {
+    items: Vec<u32>,
+    #[output(optional, name = "source")]
+    text: String,
+    revision: Option<u32>,
+}
+
+fn validate_file(_: &FileDeclarations) -> ajika::Result<()> {
+    Ok(())
+}
+
+#[ajika::query(validate = validate_file, name = "file")]
+pub fn file_declarations(db: &ajika::Db<'_>, id: u32) -> ajika::Result<FileDeclarations> {
+    let values = vec![id];
+    FileDeclarations::new(db, values, Some(Arc::new(id.to_string())), Some(id))
+}
+
+#[ajika::query(forward)]
+pub fn shared_items(db: &ajika::Db<'_>, id: u32) -> ajika::Result<Arc<Vec<u32>>> {
+    file_declarations(db, id)?.items.value(db)
+}
+
+type Shared<T> = ajika::Result<Arc<T>>;
+
+#[runtime::query(crate = runtime)]
+impl FileDeclarations {
+    #[query(forward, returns(ref))]
+    pub fn borrowed_items(db: &ajika::Db<'_>, id: u32) -> Shared<Vec<u32>> {
+        shared_items(db, id)
+    }
+
+    pub fn has_source(&self) -> bool {
+        self.text.is_some()
+    }
+}
+
+#[ajika::query(transient, returns(ref), crate = runtime)]
+pub fn item_count(db: &runtime::Db<'_>, id: u32) -> runtime::Result<usize> {
+    let declarations = file_declarations(db, id)?;
+    let items = declarations.items.value_ref(db)?;
+    Ok(items.len())
+}
+
+pub fn check_outputs<'db>(db: &ajika::Db<'db>, id: u32) -> ajika::Result<()> {
+    let parts: Arc<FileDeclarations> = file_declarations(db, id)?;
+    let _ = parts.has_source();
+    let _: &ajika::Output<Vec<u32>> = &parts.items;
+    let _: &Option<ajika::Output<String>> = &parts.text;
+    let _: &ajika::Output<Option<u32>> = &parts.revision;
+    let _: Arc<Vec<u32>> = shared_items(db, id)?;
+    let borrowed = FileDeclarations::borrowed_items(db, id)?;
+    let _: &'db Vec<u32> = borrowed;
+    let count = item_count(db, id)?;
+    let _: &'db usize = count;
+    Ok(())
+}
+
+mod custom {
+    type Result<T> = ajika::Result<Vec<T>>;
+
+    #[ajika::query]
+    pub fn selected(db: &ajika::Db<'_>, id: u32) -> Result<u32> {
+        Ok(vec![id])
+    }
+}
+
+pub fn indirect(db: &ajika::Db<'_>, id: u32) -> ajika::Result<()> {
+    let stored = db.query::<item_count>(id)?;
+    let _: Arc<usize> = stored;
+    let file = db.query_ref::<file_declarations>(id)?;
+    let values = file.items.value_ref(db)?;
+    let _: &Vec<u32> = values;
+    let alias = custom::selected(db, id)?;
+    let _: Arc<Vec<u32>> = alias;
+    let shared = db.query::<shared_items>(id)?;
+    let _: Arc<Vec<u32>> = shared;
+    Ok(())
 }

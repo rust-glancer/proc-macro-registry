@@ -50,7 +50,7 @@ name = "simple type parameter with a written where clause"
 features = ["derive"]
 input = "struct Tuple<T>(T) where T: Clone;"
 contains = [
-    "impl<'a,R:::sqlx::Row,T>::sqlx::FromRow<'a,R>forTuple<T>",
+    "impl<'a,T,R:::sqlx::Row>::sqlx::FromRow<'a,R>forTuple<T>",
     "T:::sqlx::types::Type<R::Database>,T:Clone",
 ]
 
@@ -83,10 +83,10 @@ notes = ["try_from try_from"]
 
 [[case]]
 export = "FromRow"
-name = "complex type parameter keeps its option help"
+name = "inline bounds and helper options survive on a generic row"
 features = ["derive"]
 input = "struct Record<T: Clone + Send> { #[sqlx(default)] field: T }"
-excludes = ["FromRow"]
+contains = ["impl<'a,T:Clone+Send,R:::sqlx::Row>", "FromRow<'a,R>forRecord<T>"]
 notes = ["field_default default"]
 
 [[case]]
@@ -158,11 +158,32 @@ excludes = ["Decode"]
 
 [[case]]
 export = "test"
-name = "a database-managed test needs a different wrapper"
+name = "test database options separate a Rust Migrator from fixture names"
 features = ["macros", "migrate"]
-args = 'fixtures("users")'
+args = 'migrator = "crate::MIGRATOR", fixtures("users")'
 input = "async fn lookup(db: SqlitePool) -> sqlx::Result<()> { Ok(()) }"
-miss = true
+forward = false
+contains = ["fnlookup()", "asyncfnlookup(db:SqlitePool)"]
+reads = ['value "crate::MIGRATOR"']
+notes = ["migrator migrator", "fixtures fixtures"]
+
+[[case]]
+export = "test"
+name = "a migrations directory and grouped fixture paths are not Rust paths"
+features = ["macros", "migrate"]
+args = 'migrations = "sql", fixtures(path = "./fixtures", scripts("users", "posts"))'
+input = "async fn lookup(db: SqlitePool) {}"
+forward = false
+contains = ["fnlookup()", "asyncfnlookup(db:SqlitePool)"]
+notes = ["migrations migrations", "fixtures fixtures", "fixture_path path", "fixture_scripts scripts"]
+
+[[case]]
+export = "test"
+name = "automatic test database keeps the pool in the inner function"
+features = ["macros", "migrate"]
+input = "#[ignore] async fn automatic(pool: sqlx::SqlitePool) -> sqlx::Result<()> { Ok(()) }"
+forward = false
+contains = ["#[ignore]#[::core::prelude::v1::test]fnautomatic()->sqlx::Result<()>", "asyncfnautomatic(pool:sqlx::SqlitePool)->sqlx::Result<()>"]
 
 [[case]]
 export = "migrate"
@@ -177,3 +198,77 @@ name = "nonliteral directory is unsupported"
 features = ["migrate"]
 input = "migration_dir()"
 miss = true
+
+[[case]]
+export = "FromRow"
+features = ["derive"]
+name = "try_from decodes an integer before converting to the field type"
+input = '''
+struct Converted {
+    #[sqlx(try_from = "i64")] id: u64,
+    #[sqlx(try_from = "String", json)] raw: Label,
+}
+'''
+contains = ["FromRow<'a,R>forConverted", "i64:::sqlx::decode::Decode<'a,R::Database>", "::sqlx::types::Json<String>:::sqlx::types::Type<R::Database>"]
+excludes = ["u64:", "Label:"]
+reads = ['type_path "i64"', 'type_path "String"']
+notes = ["try_from try_from", "try_from try_from", "json json"]
+
+[[case]]
+export = "FromRow"
+features = ["derive"]
+name = "first lifetime supplies the row borrow in a generic struct"
+input = "struct Details<'db, 'other, T: Clone, const N: usize = 2> where T: Send { id: &'db str, other: &'other str, values: [T; N] }"
+contains = ["FromRow<'db,R>forDetails<'db,'other,T,N>", "T:Send", "fnfrom_row(row:&'dbR)", "[T;N]:::sqlx::decode::Decode<'db,R::Database>"]
+excludes = ["N:usize=2"]
+
+[[case]]
+export = "FromRow"
+features = ["derive"]
+name = "a conversion cannot use nullable JSON"
+input = 'struct Invalid { #[sqlx(try_from = "String", json(nullable))] value: Option<Label> }'
+excludes = ["FromRow"]
+reads = ['type_path "String"']
+notes = ["try_from try_from", "json json", "json_nullable nullable"]
+
+[[case]]
+export = "Type"
+features = ["derive"]
+name = "text enums encode their labels without claiming a backend-independent decoder"
+input = '''
+#[sqlx(type_name = "state", rename_all = "snake_case")]
+enum State { NewItem, #[sqlx(rename = "done")] Complete }
+'''
+contains = ["Encode<'q,DB>forStatewhere&'q::std::primitive::str:::sqlx::Encode<'q,DB>"]
+excludes = ["Decode", "Type<DB>"]
+notes = ["enum_case rename_all", "type_name type_name", "enum_name rename"]
+
+[[case]]
+export = "Type"
+features = ["derive"]
+name = "transparent generic wrapper keeps bounds and const arguments"
+input = "#[sqlx(transparent)] struct Bytes<T: Copy, const N: usize = 8>([T; N]);"
+contains = [
+    "Encode<'q,DB>forBytes<T,N>where[T;N]:::sqlx::Encode<'q,DB>",
+    "Decode<'r,DB>forBytes<T,N>",
+    "Type<DB>forBytes<T,N>",
+    "T:Copy,constN:usize",
+]
+excludes = ["N:usize=8"]
+notes = ["transparent transparent"]
+
+[[case]]
+export = "Encode"
+features = ["derive"]
+name = "the separate encoder retains borrowed input"
+input = "struct Label<'text>(&'text str);"
+contains = ["Encode<'q,DB>forLabel<'text>where&'textstr:::sqlx::Encode<'q,DB>"]
+excludes = ["Decode", "Type<DB>"]
+
+[[case]]
+export = "Decode"
+features = ["derive"]
+name = "a representation cannot use a string rename"
+input = '#[repr(i16)] enum Invalid { #[sqlx(rename = "a")] A = 1 }'
+excludes = ["Decode"]
+notes = ["enum_name rename"]

@@ -61,3 +61,17 @@ pub fn frame<'a>(data: &'a [u8]) -> &'a Frame;
 pub fn view_frame(data: &[u8]) -> &Frame {
     frame(data)
 }
+
+#[derive(ref_cast::RefCastCustom)]
+#[repr(transparent)]
+pub struct Wrap<T: ?Sized>(T);
+
+#[ref_cast::ref_cast_custom]
+pub const fn wrap<T: ?Sized>(v: &T) -> &Wrap<T>
+where
+    T: Sync;
+
+#[ref_cast::ref_cast_custom]
+pub unsafe fn frame_mut(v: &mut [u8]) -> &mut Frame;
+
+pub const BANNER: &Wrap<str> = wrap("hello");

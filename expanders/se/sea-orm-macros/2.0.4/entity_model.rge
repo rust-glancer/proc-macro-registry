@@ -1,17 +1,48 @@
-macro_rules! DeriveEntityModel {
+macro_rules! {
+    exports $derive { DeriveEntityModel, DeriveModel, DeriveActiveModel }
+
+    // DeriveEntityModel also runs the two standalone model derives.
     derive() ($s:named_struct) => {
-        ${let (Model) = s.name
-          let () = s.impl_generics
-          when any {
+        ${let () = s.impl_generics
+          let export = { $derive }
+          let columns = select {
               for f in s.fields
-              let [] = f.options(sea_orm, (ignore))
-              for pk in f.options(sea_orm, (primary_key))
+              when none f.options(sea_orm, (ignore))
+              yield f
           }
+          let keys = select {
+              for f in columns
+              when any f.options(sea_orm, (primary_key))
+              yield f
+          }
+          when none {
+              let (DeriveEntityModel) = export
+              when none { let (Model) = s.name }
+          }
+          when none { let (DeriveEntityModel) = export let [] = keys }
           {
+            ${let (DeriveEntityModel) = export {
               ${let [table] = s.options(sea_orm, (table_name = $name:literal)) {
                   #[derive(Copy, Clone, Default, Debug)]
                   ${s.vis} struct Entity;
 
+                  impl ::sea_orm::EntityTrait for Entity {
+                      type Model = Model;
+                      type ActiveModel = ActiveModel;
+                      type Column = Column;
+                      type PrimaryKey = PrimaryKey;
+                      type Relation = Relation;
+                      ${match {
+                          when any s.options(sea_orm, (model_ex)) => {
+                              type ModelEx = ModelEx;
+                              type ActiveModelEx = ActiveModelEx;
+                          };
+                          _ => {
+                              type ModelEx = Model;
+                              type ActiveModelEx = ActiveModel;
+                          };
+                      }}
+                  }
                   impl ::sea_orm::Iden for Entity {
                       fn unquoted(&self) -> &str { ${table.name} }
                   }
@@ -32,8 +63,50 @@ macro_rules! DeriveEntityModel {
                   }
               }}
 
-              // Column and PrimaryKey variant names depend on SeaORM's case conversion.
-              // The data in each ActiveModel field comes directly from the written struct.
+              // A column_name changes the SQL spelling. Only enum_name changes the Rust variant.
+              #[derive(Copy, Clone, Debug, ::sea_orm::EnumIter, ::sea_orm::DeriveColumn)]
+              ${s.vis} enum Column {
+                  ${when any s.options(sea_orm, (table_iden))
+                    when any s.options(sea_orm, (table_name = $table:literal)) {
+                      #[strum(disabled)] Table,
+                  }}
+                  ${for f in columns {
+                      ${let [v] = f.options(sea_orm, (enum_name = $name:literal)) { ${concat("", ${v.name})}, }}
+                      ${when none f.options(sea_orm, (enum_name = $name:literal)) { ${upper_camel_case(f.name)}, }}
+                  }}
+              }
+              impl ::sea_orm::ColumnTrait for Column {
+                  type EntityName = Entity;
+                  fn def(&self) -> ::sea_orm::ColumnDef { unimplemented!() }
+                  fn enum_type_name(&self) -> Option<&'static str> { unimplemented!() }
+                  fn select_as(&self, expr: ::sea_orm::sea_query::Expr) -> ::sea_orm::sea_query::SimpleExpr { unimplemented!() }
+                  fn save_as(&self, val: ::sea_orm::sea_query::Expr) -> ::sea_orm::sea_query::SimpleExpr { unimplemented!() }
+                  fn save_array_as(&self, val: ::sea_orm::sea_query::Expr) -> ::sea_orm::sea_query::SimpleExpr { unimplemented!() }
+              }
+
+              #[derive(Copy, Clone, Debug, ::sea_orm::EnumIter, ::sea_orm::DerivePrimaryKey)]
+              ${s.vis} enum PrimaryKey {
+                  ${for f in keys {
+                      ${let [v] = f.options(sea_orm, (enum_name = $name:literal)) { ${concat("", ${v.name})}, }}
+                      ${when none f.options(sea_orm, (enum_name = $name:literal)) { ${upper_camel_case(f.name)}, }}
+                  }}
+              }
+              impl ::sea_orm::PrimaryKeyTrait for PrimaryKey {
+                  type ValueType = ${match {
+                      when any { let [_] = keys } => { ${for key in keys { ${key.ty} }} };
+                      _ => { (${for key in keys sep(,) { ${key.ty} }}) };
+                  }};
+                  fn auto_increment() -> bool { unimplemented!() }
+              }
+
+              ${when none s.options(sea_orm, (model_ex)) {
+                  impl Model {
+                      pub fn into_ex(self) -> Self { self }
+                  }
+              }}
+            }}
+
+            ${when none { let (DeriveModel) = export } {
               #[derive(Clone, Debug, PartialEq)]
               ${s.vis} struct ActiveModel {
                   ${for f in s.fields
@@ -58,6 +131,46 @@ macro_rules! DeriveEntityModel {
               impl ::sea_orm::IntoActiveModel<ActiveModel> for ${s.name} {
                   fn into_active_model(self) -> ActiveModel { unimplemented!() }
               }
+              impl ::core::convert::TryFrom<ActiveModel> for ${s.name} {
+                  type Error = ::sea_orm::DbErr;
+                  fn try_from(model: ActiveModel) -> ::core::result::Result<Self, Self::Error> { unimplemented!() }
+              }
+              impl ::sea_orm::TryIntoModel<${s.name}> for ActiveModel {
+                  fn try_into_model(self) -> ::core::result::Result<${s.name}, ::sea_orm::DbErr> { unimplemented!() }
+              }
+
+              impl ::sea_orm::ActiveModelTrait for ActiveModel {
+                  type Entity = Entity;
+
+                  fn take(&mut self, c: <Self::Entity as ::sea_orm::EntityTrait>::Column)
+                      -> ::sea_orm::ActiveValue<::sea_orm::Value> { unimplemented!() }
+                  fn get(&self, c: <Self::Entity as ::sea_orm::EntityTrait>::Column)
+                      -> ::sea_orm::ActiveValue<::sea_orm::Value> { unimplemented!() }
+                  fn set_if_not_equals(&mut self, c: <Self::Entity as ::sea_orm::EntityTrait>::Column, v: ::sea_orm::Value) {
+                      unimplemented!()
+                  }
+                  fn try_set(&mut self, c: <Self::Entity as ::sea_orm::EntityTrait>::Column, v: ::sea_orm::Value)
+                      -> ::core::result::Result<(), ::sea_orm::DbErr> { unimplemented!() }
+                  fn not_set(&mut self, c: <Self::Entity as ::sea_orm::EntityTrait>::Column) { unimplemented!() }
+                  fn is_not_set(&self, c: <Self::Entity as ::sea_orm::EntityTrait>::Column) -> bool { unimplemented!() }
+                  fn reset(&mut self, c: <Self::Entity as ::sea_orm::EntityTrait>::Column) { unimplemented!() }
+                  fn default() -> Self { unimplemented!() }
+                  fn default_values() -> Self { unimplemented!() }
+              }
+            }}
+
+            ${when none { let (DeriveActiveModel) = export } {
+              impl ::sea_orm::ModelTrait for ${s.name} {
+                  type Entity =
+                      ${let [e] = s.options(sea_orm, (entity = $name:ident)) { ${e.name} }}
+                      ${when none s.options(sea_orm, (entity = $name:ident)) { Entity }};
+                  fn get(&self, c: <Self::Entity as ::sea_orm::EntityTrait>::Column)
+                      -> ::sea_orm::Value { unimplemented!() }
+                  fn get_value_type(c: <Self::Entity as ::sea_orm::EntityTrait>::Column)
+                      -> ::sea_orm::sea_query::ArrayType { unimplemented!() }
+                  fn try_set(&mut self, c: <Self::Entity as ::sea_orm::EntityTrait>::Column, v: ::sea_orm::Value)
+                      -> ::core::result::Result<(), ::sea_orm::DbErr> { unimplemented!() }
+              }
 
               impl ::sea_orm::FromQueryResult for ${s.name} {
                   fn from_query_result(row: &::sea_orm::QueryResult, pre: &str)
@@ -68,15 +181,29 @@ macro_rules! DeriveEntityModel {
                       -> ::core::result::Result<Self, ::sea_orm::TryGetError>
                   { unimplemented!() }
               }
+            }}
           }}
     } reads {
-        ${for helper in s.attrs(#[sea_orm($args:tokens)]) {
-            ${for opt in helper.args.entries((table_name = $name:literal)) { note(${opt.head}, table_name); }}
-            ${for opt in helper.args.entries((schema_name = $name:literal)) { note(${opt.head}, schema_name); }}
+        ${let export = { $derive } for helper in s.attrs(#[sea_orm($args:tokens)]) {
+            ${let (DeriveEntityModel) = export {
+                ${for opt in helper.args.entries((table_name = $name:literal)) { note(${opt.head}, table_name); }}
+                ${for opt in helper.args.entries((schema_name = $name:literal)) { note(${opt.head}, schema_name); }}
+                ${for opt in helper.args.entries((table_iden)) { note(${opt.head}, table_iden); }}
+            }}
+            ${when none { let (DeriveActiveModel) = export }
+              for opt in helper.args.entries((entity = $name:ident)) {
+                note(${opt.head}, entity);
+                ty(${opt.name});
+            }}
         }}
-        ${for f in s.fields for helper in f.attrs(#[sea_orm($args:tokens)]) {
+        ${let export = { $derive } for f in s.fields for helper in f.attrs(#[sea_orm($args:tokens)]) {
             ${for opt in helper.args.entries((ignore)) { note(${opt.head}, ignore); }}
-            ${for opt in helper.args.entries((primary_key)) { note(${opt.head}, primary_key); }}
+            ${for opt in helper.args.entries((enum_name = $name:literal)) { note(${opt.head}, enum_name); }}
+            ${let (DeriveEntityModel) = export {
+                ${for opt in helper.args.entries((primary_key)) { note(${opt.head}, primary_key); }}
+                ${for opt in helper.args.entries((column_name = $name:literal)) { note(${opt.head}, column_name); }}
+                ${for opt in helper.args.entries((column_type = $ty:literal)) { note(${opt.head}, column_type); }}
+            }}
         }}
     };
 }

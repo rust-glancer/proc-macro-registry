@@ -1,17 +1,15 @@
 macro_rules! EnumTryAsInner {
     derive() ($e:enum_item) => {
         ${let error_name = { ${concat(${e.name}, Error)} }
-          let written = match e.where_clause {
-              (where $($bounds:tt)+) => { $($bounds)+ };
-              _ => {};
-          } {
+          let error = { $error_name ${e.type_generics} }
+          {
             ${for attr in e.attrs(#[derive_err($derives:tokens)]) {
                 ${for entry in attr.derives.entries(($path:path))
                   when none { let (Debug) = entry.path } {
                     #[derive(${entry.path})]
                 }}
             }}
-            ${e.vis} struct $error_name ${e.impl_generics} ${e.where_clause} {
+            ${e.vis} struct $error_name ${e.generics.tokens} ${e.where_clause} {
                 expected: &'static str,
                 actual: &'static str,
                 value: ::core::option::Option<${e.ty}>,
@@ -39,6 +37,39 @@ macro_rules! EnumTryAsInner {
             }
 
             impl ${e.impl_generics} ${e.ty} ${e.where_clause} {
+                ${for v in e.variants
+                  let name = { ${snake_case(v.name)} }
+                  let owned = { ${for f in v.fields sep(,) { ${f.ty} }} }
+                  let borrowed = { ${for f in v.fields sep(,) { &${f.ty} }} }
+                  let mutable = { ${for f in v.fields sep(,) { &mut ${f.ty} }} }
+                  let owned = match owned { ($one:ty) => { $one }; _ => { ($owned) }; }
+                  let mutable = match mutable { ($one:ty) => { $one }; _ => { ($mutable) }; }
+                  // Unit variants borrow &() and have no mutable accessor.
+                  // An empty tuple variant instead returns () for all three.
+                  let unit = match v {
+                      ($(#[$attr:meta])* $variant:ident $(= $value:expr)?) => { yes };
+                      _ => {};
+                  }
+                  let borrowed = match borrowed {
+                      ($one:ty) => { $one };
+                      () => { ${let (yes) = unit { & }} () };
+                      _ => { ($borrowed) };
+                  }
+                  {
+                      pub fn ${concat(is_, $name)}(&self) -> bool { unimplemented!() }
+
+                      pub fn ${concat(try_as_, $name)}(&self)
+                          -> ::core::result::Result<$borrowed, $error> { unimplemented!() }
+
+                      ${let () = unit {
+                          pub fn ${concat(try_as_, $name, _mut)}(&mut self)
+                              -> ::core::result::Result<$mutable, $error> { unimplemented!() }
+                      }}
+
+                      pub fn ${concat(try_into_, $name)}(self)
+                          -> ::core::result::Result<$owned, $error> { unimplemented!() }
+                  }}
+
                 fn variant_name(&self) -> &'static str {
                     match self {
                         ${for v in e.variants { Self::${v.name} { .. } => stringify!(${v.name}), }}
@@ -53,7 +84,7 @@ macro_rules! EnumTryAsInner {
                 let (Debug) = entry.head
             } {
                 impl ${e.impl_generics} ::core::fmt::Debug for $error_name ${e.type_generics}
-                where ${e.ty}: ::core::fmt::Debug, $written
+                ${e.where_clause(${e.ty}: ::core::fmt::Debug)}
                 {
                     fn fmt(&self, formatter: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
                         formatter.debug_struct(stringify!($error_name))
@@ -75,7 +106,7 @@ macro_rules! EnumTryAsInner {
                 }
 
                 impl ${e.impl_generics} ::std::error::Error for $error_name ${e.type_generics}
-                where ${e.ty}: ::core::fmt::Debug, $written
+                ${e.where_clause(${e.ty}: ::core::fmt::Debug)}
                 {}
             }}
         }}

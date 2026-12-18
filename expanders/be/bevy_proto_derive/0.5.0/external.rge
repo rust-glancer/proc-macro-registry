@@ -1,0 +1,87 @@
+macro_rules! impl_external_schematic {
+    // bevy_proto_backend uses this internal macro to implement its own
+    // trait for another crate's type. The first declaration is only a
+    // description. Everything after it, often an input type, is real Rust.
+    ($item:item $tail:tokens) => {
+        ${let ($(#[schematic($args:tokens)])? $vis:vis $kind:ident $owner:ident $body:tokens) = item
+          when any kind.entries((struct), (enum))
+          let config = { $($args)? }
+          let header = match body {
+              (<$param:ident : $bound:path> {}) => { [<$param: $bound>] [<$param>] [{}] };
+              _ => { [] [] [$body] };
+          }
+          let ([$params:tokens] [$arguments:tokens] [$rest:tokens]) = header
+          let fields = match rest {
+              ({}) => { direct };
+              (;) => { direct };
+              (();) => { direct };
+              ((#[schematic(asset)] $v:vis $handle:ty);) => { tuple };
+              ({ $($(#[schematic($opts:tokens)])? $(#[reflect($attr:tokens)])* $v:vis $id:ident : $ty:ty),+ $(,)? }) => {
+                  ${let replacements = { $($(($opts))?)+ }
+                    match replacements {
+                        () => { direct };
+                        _ => {
+                            named {
+                                $(
+                                    $id: ${let options = { $($opts)? } match options {
+                                        (asset) => { crate::proto::ProtoAsset };
+                                        (asset(lazy)) => { crate::proto::ProtoAsset };
+                                        (asset(preload)) => { crate::proto::ProtoAsset };
+                                        (entity) => { crate::tree::EntityAccess };
+                                        (from = $path:path) => { $path };
+                                        () => { $ty };
+                                        _ => {};
+                                    }},
+                                )+
+                            }
+                        };
+                    }}
+              };
+              _ => {};
+          }
+          let name = { ${concat($owner, Input)} }
+          let inferred = match fields {
+              (direct) => { Self };
+              (tuple) => { $name };
+              (named { $($id:ident : $ty:ty,)+ }) => { $name };
+              _ => {};
+          }
+          let input = match config {
+              (from = $existing:path $(,)?) => { ${let (direct) = fields { $existing }} };
+              (input(vis = pub $(,)?)) => { $inferred };
+              () => { $inferred };
+              _ => {};
+          }
+          let ($source:ty) = input
+          let declaration = match fields {
+              (tuple) => { pub struct $name(crate::proto::ProtoAsset); };
+              (named $record:tt) => { pub struct $name $record };
+              _ => {};
+          }
+          let output = {
+              ${when none { let () = declaration } {
+                  $declaration
+                  impl crate::schematics::FromSchematicInput<$name> for $owner {
+                      fn from_input(input: $name, context: &mut crate::schematics::SchematicContext)
+                          -> Self { unimplemented!() }
+                  }
+              }}
+              impl $params crate::schematics::Schematic for $owner$arguments {
+                  type Input = $source;
+                  fn apply(input: &Self::Input, context: &mut crate::schematics::SchematicContext) { unimplemented!() }
+                  fn remove(input: &Self::Input, context: &mut crate::schematics::SchematicContext) { unimplemented!() }
+                  fn preload_dependencies(input: &mut Self::Input, dependencies: &mut crate::deps::DependenciesBuilder) { unimplemented!() }
+              }
+          }
+          match {
+              when any { let () = config when none { let () = declaration } } => { const _: () = { $output }; };
+              _ => { $output };
+          }}
+        $tail
+    } reads {
+        ${let (#[schematic($options:tokens)] $rest:tokens) = item {
+            ${for opt in options.entries((from = $ty:path)) { note(${opt.head}, from); ty(${opt.ty}); }}
+            ${for opt in options.entries((input($opts:tokens))) { note(${opt.head}, input); }}
+        }}
+    };
+}

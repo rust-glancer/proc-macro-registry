@@ -1,0 +1,62 @@
+macro_rules! {
+    exports $derive { Json, Enum }
+
+    derive() ($s:struct_or_enum) => {
+        ${let mode = { $derive }
+          when none {
+              let (Enum) = mode
+              when none {
+                  let ($(#[$a:meta])* $vis:vis enum $name:ident { $items:tokens }) = s
+                  when none {
+                      for v in s.variants
+                      when none { let ($(#[$attr:meta])* $variant:ident $(= $n:expr)?) = v }
+                  }
+              }
+          }
+          let encode = { ${s.where_clause(${s.ty}: ::laravel::db::__Serialize)} }
+          let decode = match mode {
+              (Enum) => { ${s.where_clause} };
+              _ => { ${s.where_clause(for<'__decode> ${s.ty}: ::laravel::db::__DeserializeOwned)} };
+          }
+          let database = {
+              impl ${s.impl_generics} ::laravel::db::JsonElement for ${s.ty} $encode {}
+              impl ${s.impl_generics} ::laravel::db::Nullable for ${s.ty} $encode {
+                  fn null() -> ::laravel::db::Value<'static> { unimplemented!() }
+              }
+              impl ${s.impl_generics} ::laravel::db::Decode for ${s.ty} $decode {
+                  fn decode(row: &::laravel::db::Row, index: usize) -> ::laravel::Result<Self> { unimplemented!() }
+              }
+              ${let values = { (${s.ty}), (&${s.ty}), (&&${s.ty}) }
+                for v in values.entries((($ty:ty))) {
+                  impl ${s.impl_generics} ::core::convert::From<${v.ty}> for ::laravel::db::Value<'_> $encode {
+                      fn from(value: ${v.ty}) -> Self { unimplemented!() }
+                  }
+              }}
+          }
+          match mode {
+              // The application feature controls database support for Enum.
+              // Delegate that choice to the same facade macro as Laravel does.
+              (Enum) => {
+                  ::laravel::__database! { $database }
+                  impl ${s.impl_generics} ::laravel::validation::__private::Project for ${s.ty} ${s.where_clause} {
+                      fn project<'a>(&'a self, raw: Option<&'a ::laravel::validation::InputValue>,
+                          ctx: &::laravel::validation::__private::ProjectContext)
+                          -> ::laravel::validation::__private::Decoded<'a> { unimplemented!() }
+                  }
+              };
+              _ => {
+                  $database
+                  impl ${s.impl_generics} ::laravel::model::__Json for ${s.ty} ${s.where_clause} {}
+                  impl ${s.impl_generics} ::laravel::crypt::Encryptable for ${s.ty}
+                  ${s.where_clause(for<'__encrypt> ${s.ty}: ::laravel::db::__Serialize + ::laravel::db::__DeserializeOwned
+                      + ::core::clone::Clone + ::core::marker::Send + ::core::marker::Sync + 'static)} {
+                      fn __encrypt(&self, e: &::laravel::crypt::Encrypter) -> ::laravel::Result<String> { unimplemented!() }
+                      fn __decrypt(payload: &str, e: &::laravel::crypt::Encrypter) -> ::laravel::Result<(Self, bool)> {
+                          unimplemented!()
+                      }
+                      fn __same(&self, other: &Self) -> bool { unimplemented!() }
+                  }
+              };
+          }}
+    };
+}

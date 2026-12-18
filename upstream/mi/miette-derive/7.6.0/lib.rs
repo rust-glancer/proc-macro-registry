@@ -69,3 +69,27 @@ fn delegated_help(wrapper: &Transparent, indexed: &Indexed) {
     let _ = wrapper.help();
     let _ = indexed.help();
 }
+
+#[derive(Debug, Error, ReportDiagnostic)]
+#[diagnostic(url(docsrs))]
+enum ParseError {
+    #[error("unexpected token")]
+    #[diagnostic(code(parser::input), help("Remove the extra token"))]
+    Extra(#[label(primary, "unexpected token")] SourceSpan),
+    #[error("unexpected end")]
+    #[diagnostic(code(parser::eof))]
+    End {
+        #[help]
+        expected: String,
+        #[source_code]
+        text: String,
+    },
+}
+
+fn inspect_parse_error(error: &ParseError) {
+    let _ = error.code();
+    let _ = error.url();
+    let _ = error.help();
+    let _ = error.labels();
+    let _ = error.source_code();
+}

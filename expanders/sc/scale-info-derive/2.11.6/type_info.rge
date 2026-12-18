@@ -8,46 +8,36 @@ macro_rules! TypeInfo {
               _ => {};
           }
           let [runtime] = runtime.entries((($path:path)))
-          let written = match d.where_clause {
-              (where $($predicates:tt)+) => { $($predicates)+ };
-              _ => {};
+          let custom = d.options(scale_info, (bounds($predicates:tokens)))
+          let types = select { for p in d.generics.params let (type) = p.kind yield p }
+          // For bare fields like T, the bound on the type parameter covers
+          // the field too. T::Item and compact fields need their own bounds.
+          when none {
+              let [] = custom
+              when any types
+              when any {
+                  for f in d.all_fields
+                  when none { let ($name:ident) = f.ty let [] = f.options(codec, (compact)) }
+              }
           }
-          let custom = {
-              ${for opt in d.options(scale_info, (bounds($predicates:tokens))) {
-                  (${opt.predicates}),
-              }}
+          when none {
+              let [] = custom
+              when any d.options(scale_info, (skip_type_params($args:tokens)))
+              when any types
           }
-          let previous = match d.where_clause { () => { empty }; _ => { present }; }
-          let headers = match d.impl_generics {
-              () => {
-                  ${let [] = custom.entries((($predicates:tokens))) { (ok ${d.where_clause}) }}
-                  ${let [_] = previous.entries((empty))
-                    let [list] = custom.entries((($predicates:tokens)))
-                    { (ok where ${list.predicates}) }}
+          let bounds = match {
+              when any custom => {
+                  ${for p in types { ${p.name}: 'static, }}
+                  ${for list in custom { ${list.predicates} }}
               };
-              (<$l:lifetime>) => {
-                  ${let [] = custom.entries((($predicates:tokens)))
-                    { (ok where $l: 'static, ${written}) }}
+              _ => {
+                  ${for p in d.generics.params let (lifetime) = p.kind { ${p.name}: 'static, }}
+                  ${for p in types { ${p.name}: ${runtime.path}::TypeInfo + 'static, }}
               };
-              (<$(const $n:ident : $ty:ty),+ $(,)?>) => {
-                  ${let [] = custom.entries((($predicates:tokens))) { (ok ${d.where_clause}) }}
-              };
-              // A custom list is already Rust syntax. Include the derive's
-              // required 'static bound for the type parameter.
-              (<$t:ident>) => {
-                  ${let [_] = previous.entries((empty))
-                    let [list] = custom.entries((($predicates:tokens)))
-                    { (ok where $t: 'static, ${list.predicates}) }}
-                  ${let [_] = previous.entries((present))
-                    let [bound] = custom.entries((($ty:ty : $requirement:path $(,)?)))
-                    { (ok where $t: 'static, ${bound.ty}: ${bound.requirement}, $written) }}
-              };
-              _ => {};
           }
-          let [header] = headers.entries(((ok $bounds:tokens)))
           {
               impl ${d.impl_generics} ${runtime.path}::TypeInfo
-                  for ${d.ty} ${header.bounds} {
+                  for ${d.ty} ${d.where_clause($bounds)} {
                   type Identity = Self;
 
                   fn type_info() -> ${runtime.path}::Type { unimplemented!() }

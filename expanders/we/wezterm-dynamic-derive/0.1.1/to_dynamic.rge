@@ -1,52 +1,74 @@
 macro_rules! ToDynamic {
     derive() ($s:named_struct) => {
-        ${let () = s.impl_generics
-          let [] = s.options(dynamic, (into = $path:literal)) {
-            impl ::wezterm_dynamic::PlaceDynamic for ${s.name} {
-                fn place_dynamic(&self, place: &mut ::wezterm_dynamic::Object) {
-                    use ::wezterm_dynamic::{PlaceDynamic, ToDynamic};
-                    ${for f in s.fields let [] = f.options(dynamic, (skip)) {
-                        ${let [_] = f.options(dynamic, (flatten)) {
-                            self.${f.name}.place_dynamic(place);
-                        }}
-                        ${let [] = f.options(dynamic, (flatten))
-                          let key = {
-                              ${let [opt] = f.options(dynamic, (rename = $name:literal)) { ${opt.name} }}
-                              ${let [] = f.options(dynamic, (rename = $name:literal)) { stringify!(${f.name}) }}
-                          } {
-                            place.insert($key.to_dynamic(), self.${f.name}.to_dynamic());
-                        }}
-                    }}
-                }
-            }
-
-            impl ::wezterm_dynamic::ToDynamic for ${s.name} {
-                fn to_dynamic(&self) -> ::wezterm_dynamic::Value {
-                    let mut object = ::wezterm_dynamic::Object::default();
-                    ::wezterm_dynamic::PlaceDynamic::place_dynamic(self, &mut object);
-                    ::wezterm_dynamic::Value::Object(object)
-                }
-            }
-        }}
-    };
-
-    derive() ($e:enum_item) => {
-
-        ${let () = e.impl_generics
-          when none {
-              for v in e.variants
-              when none { let ($(#[$attrs:meta])* $name:ident $(= $disc:expr)?) = v }
+        // The struct can write directly into an object unless a conversion
+        // handles the entire value. Both impls have the same placement bound.
+        ${let bounds = {
+              ${for p in s.generics.params let (type) = p.kind sep(,) {
+                  ${p.name}: ::wezterm_dynamic::PlaceDynamic
+              }}
           }
-          let [] = e.options(dynamic, (into = $path:literal)) {
-            impl ::wezterm_dynamic::ToDynamic for ${e.name} {
-                fn to_dynamic(&self) -> ::wezterm_dynamic::Value {
-                    match self {
-                        ${for v in e.variants {
-                            Self::${v.name} => ::wezterm_dynamic::Value::String(stringify!(${v.name}).to_string()),
+          let direct = { ${let [] = s.options(dynamic, (into = $path:literal)) { yes }} }
+          {
+            ${let (yes) = direct {
+                impl ${s.impl_generics} ::wezterm_dynamic::PlaceDynamic for ${s.ty} ${s.where_clause($bounds)} {
+                    fn place_dynamic(&self, place: &mut ::wezterm_dynamic::Object) {
+                        use ::wezterm_dynamic::{PlaceDynamic, ToDynamic};
+                        ${for f in s.fields let [] = f.options(dynamic, (skip)) {
+                            ${let [_] = f.options(dynamic, (flatten)) {
+                                self.${f.name}.place_dynamic(place);
+                            }}
+                            ${let [] = f.options(dynamic, (flatten))
+                              let key = {
+                                  ${let [opt] = f.options(dynamic, (rename = $name:literal)) { ${opt.name} }}
+                                  ${let [] = f.options(dynamic, (rename = $name:literal)) { stringify!(${f.name}) }}
+                              } {
+                                place.insert($key.to_dynamic(), ${match {
+                                    when any f.options(dynamic, (into = $path:literal)) => { ::core::unimplemented!() };
+                                    _ => { self.${f.name}.to_dynamic() };
+                                }});
+                            }}
                         }}
                     }
                 }
+            }}
+            impl ${s.impl_generics} ::wezterm_dynamic::ToDynamic for ${s.ty} ${s.where_clause($bounds)} {
+                fn to_dynamic(&self) -> ::wezterm_dynamic::Value {
+                    ${match direct {
+                        (yes) => {
+                            let mut object = ::wezterm_dynamic::Object::default();
+                            ::wezterm_dynamic::PlaceDynamic::place_dynamic(self, &mut object);
+                            ::wezterm_dynamic::Value::Object(object)
+                        };
+                        _ => { ::core::unimplemented!() };
+                    }}
+                }
+            }
+          }}
+    } reads {
+        ${for opt in s.options(dynamic, (into = $p:literal)) { path_in_string(${opt.p}, type); }}
+        ${let [] = s.options(dynamic, (into = $p:literal))
+          for f in s.fields let [] = f.options(dynamic, (skip), (flatten))
+          for opt in f.options(dynamic, (into = $p:literal)) { path_in_string(${opt.p}, type); }}
+    };
+
+    derive() ($e:enum_item) => {
+        ${let () = e.impl_generics let () = e.where_clause {
+            impl ::wezterm_dynamic::ToDynamic for ${e.name} {
+                fn to_dynamic(&self) -> ::wezterm_dynamic::Value {
+                    ${let [] = e.options(dynamic, (into = $path:literal)) {
+                        match self {
+                            ${for v in e.variants
+                              let ($(#[$attrs:meta])* $variant:ident $(= $disc:expr)?) = v {
+                                Self::${v.name} => return ::wezterm_dynamic::Value::String(stringify!(${v.name}).to_string()),
+                            }}
+                            _ => {}
+                        }
+                    }}
+                    ::core::unimplemented!()
+                }
             }
         }}
+    } reads {
+        ${for opt in e.options(dynamic, (into = $p:literal)) { path_in_string(${opt.p}, type); }}
     };
 }

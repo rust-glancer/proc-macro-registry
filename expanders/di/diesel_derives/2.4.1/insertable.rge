@@ -1,0 +1,110 @@
+macro_rules! Insertable {
+    derive() ($s:named_struct) => {
+        ${let fields = select {
+              for f in s.fields
+              when none f.options(diesel, (skip_insertion))
+              yield f
+          }
+          when none {
+              for f in fields
+              when any f.options(diesel, (embed))
+              when any f.options(diesel, (serialize_as = $ty:ty), (treat_none_as_default_value = $flag:literal))
+          }
+          when none { for f in fields when any f.options(diesel, (column_name = $name:literal)) }
+          // Repeated fields with distinct lifetimes can change the generated bounds.
+          let lifetimes = select { for p in s.generics.params let (lifetime) = p.kind yield p }
+          when none { when any lifetimes when none { let [_] = lifetimes } }
+          when none { for lt in lifetimes let ('insert) = lt.name }
+          let tables = s.options(diesel, (table_name = $path:path))
+          for table in tables {
+            impl ${s.impl_generics} ::diesel::internal::derives::insertable::UndecoratedInsertRecord<${table.path}::table>
+                for ${s.ty} ${s.where_clause} {}
+
+            // A serialize_as conversion consumes the value, so only generate the owned impl in that case.
+            ${let modes = {
+                  ((${s.impl_generics}) ()),
+                  ${when none { for f in fields when any f.options(diesel, (serialize_as = $ty:ty)) } {
+                      ((${s.impl_generics('insert)}) (&'insert)),
+                  }}
+              }
+              for mode in modes.entries(((($params:tokens) ($borrow:tokens))))
+              let values = {
+                  ${for f in fields {
+                      ${when any f.options(diesel, (embed)) { embedded(${mode.borrow} ${f.ty}), }}
+                      ${when none f.options(diesel, (embed))
+                        let column = {
+                            ${let [col] = f.options(diesel, (column_name = $name:ident)) { ${col.name} }}
+                            ${when none f.options(diesel, (column_name = $name:ident)) { ${f.name} }}
+                        }
+                        let ty = {
+                            ${let [codec] = f.options(diesel, (serialize_as = $ty:ty)) { ${codec.ty} }}
+                            ${when none f.options(diesel, (serialize_as = $ty:ty)) { ${f.ty} }}
+                        }
+                        let default = match {
+                            when any f.options(diesel, (treat_none_as_default_value = false)) => { false };
+                            when any f.options(diesel, (treat_none_as_default_value = true)) => { true };
+                            when any s.options(diesel, (treat_none_as_default_value = false)) => { false };
+                            _ => { true };
+                        }
+                        let inner = match default {
+                            (false) => { $ty };
+                            _ => {
+                                ${match ty {
+                                    // Mark the last path segment, so prelude::Option<T>
+                                    // and ::std::option::Option<T> both unwrap to T.
+                                    ($(::)? $($part:ident)::+ <$t:ty $(,)?>) => {
+                                        ${let path = { $($part),+ () }
+                                          match {
+                                              when any path.entries((Option())) => { $t };
+                                              _ => { $ty };
+                                          }}
+                                    };
+                                    _ => { $ty };
+                                }}
+                            };
+                        } {
+                          field(${table.path}::$column, ${mode.borrow} $inner, $default),
+                      }}
+                  }}
+              }
+              let bounds = {
+                  ${for f in values.entries((field($col:path, $ty:ty, $default:literal))) {
+                      ${f.ty}: ::diesel::expression::AsExpression<<${f.col} as ::diesel::Expression>::SqlType>,
+                  }}
+              } {
+                impl ${mode.params} ::diesel::insertable::Insertable<${table.path}::table>
+                    for ${mode.borrow} ${s.ty} ${s.where_clause($bounds)} {
+                    type Values = <(
+                        ${for v in values.entries((embedded($args:tokens)), (field($args:tokens))) match v.head {
+                            (embedded) => { ${v.args}, };
+                            _ => {
+                                ${let ($col:path, $ty:ty, $default:literal) = v.args
+                                  let eq = { ::diesel::dsl::Eq<$col, $ty> }
+                                  match default {
+                                      (true) => { ::std::option::Option<$eq>, };
+                                      _ => { $eq, };
+                                  }}
+                            };
+                        }}
+                    ) as ::diesel::insertable::Insertable<${table.path}::table>>::Values;
+                    fn values(self) -> Self::Values { unimplemented!() }
+                }
+              }}
+          }}
+    } reads {
+        ${for helper in s.attrs(#[diesel($args:tokens)]) {
+            ${for opt in helper.args.entries((table_name = $path:path)) {
+                note(${opt.head}, table_name);
+                expr(${opt.path}::table);
+            }}
+            ${for opt in helper.args.entries((treat_none_as_default_value = $flag:literal)) { note(${opt.head}, none_default); }}
+        }}
+        ${for f in s.fields for helper in f.attrs(#[diesel($args:tokens)]) {
+            ${for opt in helper.args.entries((column_name = $name:ident)) { note(${opt.head}, column_name); }}
+            ${for opt in helper.args.entries((skip_insertion)) { note(${opt.head}, skip_insertion); }}
+            ${for opt in helper.args.entries((treat_none_as_default_value = $flag:literal)) { note(${opt.head}, none_default); }}
+            ${for opt in helper.args.entries((embed)) { note(${opt.head}, embed_insert); }}
+            ${for opt in helper.args.entries((serialize_as = $ty:ty)) { note(${opt.head}, serialize_as); ty(${opt.ty}); }}
+        }}
+    };
+}

@@ -120,3 +120,20 @@ pub enum SwitchState {
     Off = 1,
     On,
 }
+
+#[derive(Clone, Copy, Pod, Zeroable)]
+#[repr(C)]
+pub struct Vertex {
+    pub position: [f32; 3],
+    pub color: u32,
+}
+
+#[derive(Clone, Copy, Pod, Zeroable)]
+#[repr(C, packed)]
+pub struct Pair<T: Copy, U, const N: usize>(pub T, pub U, pub PhantomData<[u8; N]>)
+where
+    U: Copy;
+
+pub fn vertex_bytes(vertex: &Vertex) -> &[u8] {
+    bytemuck::bytes_of(vertex)
+}

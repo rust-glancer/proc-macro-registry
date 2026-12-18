@@ -30,8 +30,41 @@ macro_rules! IntoBytes {
               (packed, C $(,)?) => { packed };
               (packed(1), C $(,)?) => { packed };
               (C $(,)?) => {
-                  ${let [] = d.fields { safe }}
-                  ${let [_] = d.fields { safe }}
+                  ${match {
+                      when none d.fields => { safe };
+                      when any { let [_] = d.fields } => { safe };
+                      _ => {
+                          // A C record can have padding between fields or after the
+                          // last one. Equal-width primitive fields and their arrays
+                          // can be placed back to back. Leave other layouts undecided.
+                          ${let () = d.impl_generics
+                            let widths = {
+                                ${for field in d.fields
+                                  let elem = match field.ty {
+                                      ([$item:ty; $count:expr]) => { $item };
+                                      _ => { ${field.ty} };
+                                  }
+                                  match {
+                                      when any elem.entries((u8), (i8)) => { byte };
+                                      when any elem.entries((u16), (i16)) => { half };
+                                      when any elem.entries((u32), (i32), (f32)) => { word };
+                                      when any elem.entries((u64), (i64), (f64)) => { double };
+                                      when any elem.entries((u128), (i128)) => { quad };
+                                      when any elem.entries((usize), (isize)) => { pointer };
+                                      _ => { unknown };
+                                  }}
+                            }
+                            match widths {
+                                ($(byte)+) => { safe };
+                                ($(half)+) => { safe };
+                                ($(word)+) => { safe };
+                                ($(double)+) => { safe };
+                                ($(quad)+) => { safe };
+                                ($(pointer)+) => { safe };
+                                _ => {};
+                            }}
+                      };
+                  }}
               };
               _ => {};
           }

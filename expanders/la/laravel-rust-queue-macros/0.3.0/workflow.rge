@@ -1,141 +1,148 @@
-macro_rules! workflow {
-    attr() ($(#[$outer:meta])* impl $ty:ident {
-        $(#[$method:meta])* $vis:vis async fn handle(self $(, $arg:ident : $param:ty)* $(,)?) -> $output:ty $body:block
-        $($rest:tt)*
-    }) => {
-        $(#[$outer])*
-        impl $ty {
-            $(#[$method])*
-            $vis async fn handle(self $(, $arg: $param)*) -> $output $body
-            $($rest)*
-        }
-        impl ::laravel::workflow::Workflow for $ty {
-            const NAME: &'static str = unimplemented!();
-            type Output = <$output as ::laravel::workflow::__WorkflowResult>::Output;
-            async fn handle(self, run: &::laravel::workflow::Run) -> ::laravel::Result<Self::Output> {
-                unimplemented!()
-            }
-        }
-        impl $ty {
-            pub fn start(self) -> ::laravel::workflow::PendingStart<Self> {
-                <Self as ::laravel::workflow::Workflow>::start(self)
-            }
-        }
-    };
+macro_rules! {
+    exports $attr { workflow, job }
 
-    attr(name = $name:literal $(,)?) ($(#[$outer:meta])* impl $ty:ident {
-        $(#[$method:meta])* $vis:vis async fn handle(self $(, $arg:ident : $param:ty)* $(,)?) -> $output:ty $body:block
-        $($rest:tt)*
-    }) => {
-        $(#[$outer])*
-        impl $ty {
-            $(#[$method])*
-            $vis async fn handle(self $(, $arg: $param)*) -> $output $body
-            $($rest)*
-        }
-        impl ::laravel::workflow::Workflow for $ty {
-            const NAME: &'static str = $name;
-            type Output = <$output as ::laravel::workflow::__WorkflowResult>::Output;
-            async fn handle(self, run: &::laravel::workflow::Run) -> ::laravel::Result<Self::Output> {
-                unimplemented!()
-            }
-        }
-        impl $ty {
-            pub fn start(self) -> ::laravel::workflow::PendingStart<Self> {
-                <Self as ::laravel::workflow::Workflow>::start(self)
-            }
-        }
+    // Both attributes keep the original impl. The generated entry point
+    // depends on the consuming handle method, wherever it was written.
+    attr($args:tokens) ($i:impl_item) => keep {
+        ${let () = i.trait_path
+          let () = i.impl_generics
+          let () = i.where_clause
+          let ($ty:path) = i.self_ty
+          let mode = { $attr }
+          when none {
+              for opt in args.entries(($written:meta))
+              when none opt.written.entries((name = $v:literal), (queue = $v:literal))
+              when none {
+                  let (job) = mode
+                  when any opt.written.entries((tries = $v:literal), (max_errors = $v:literal),
+                      (backoff = $v:expr), (timeout = $v:expr), (retry_for = $v:expr),
+                      (debounce_for = $v:expr), (max_wait = $v:expr), (fail_when_missing_models))
+              }
+          }
+          when none {
+              when any args.entries((name = $v:literal))
+              when none { let [_] = args.entries((name = $v:literal)) }
+          }
+          when none {
+              when any args.entries((queue = $v:literal))
+              when none { let [_] = args.entries((queue = $v:literal)) }
+          }
+          let methods = select { for m in i.members let (method) = m.kind yield m }
+          let [handler] = select { for m in methods let (handle) = m.name yield m }
+          let callbacks = select {
+              for m in methods
+              when any m.name.entries((handle), (failed))
+              yield m
+          }
+          when none {
+              for m in callbacks
+              when none {
+                  let (async) = m.qualifiers
+                  let ($(mut)? self) = m.receiver
+                  let () = m.impl_generics
+                  let () = m.where_clause
+              }
+          }
+          // Besides services and config, each callback has its own set
+          // of borrowed arguments supplied by the queue.
+          when none {
+              for m in callbacks
+              for p in m.params
+              let (typed) = p.kind
+              when none {
+                  let arg = match p.ty {
+                      ($(::)? $(laravel::)? $(container::)? Inject<$t:ty>) => { service };
+                      ($(::)? $(laravel::)? $(config::)? Section<$t:ty>) => { service };
+                      (&$(::)? $(laravel::)? $(workflow::)? Run) => { Run };
+                      (&$(::)? $(laravel::)? $(queue::)? Attempt) => { Attempt };
+                      (&$(::)? $(laravel::)? Error) => { Error };
+                      _ => {};
+                  }
+                  let key = { $mode ${m.name} $arg }
+                  when any key.entries((workflow handle Run), (job $method:ident Attempt),
+                      ($kind:ident failed Error), ($kind:ident $method:ident service))
+              }
+          }
+          when none {
+              let (job) = mode
+              when none args.entries((debounce_for = $v:expr))
+              when none {
+                  when none args.entries((max_wait = $v:expr))
+                  when none { for m in methods let (debounce_id) = m.name }
+              }
+          }
+          let explicit = args.entry(v, (name = $v:literal))
+          let name = match explicit {
+              () => { unimplemented!() };
+              _ => { $explicit };
+          }
+          let failed = select { for m in methods let (failed) = m.name yield m }
+          match mode {
+              (workflow) => {
+                  impl ::laravel::workflow::Workflow for $ty {
+                      const NAME: &'static str = $name;
+                      type Output = <${match handler.return_ty {
+                          () => { () };
+                          _ => { ${handler.return_ty} };
+                      }} as ::laravel::workflow::__WorkflowResult>::Output;
+
+                      ${for opt in args.entries((queue = $v:literal)) {
+                          fn queue() -> ::core::option::Option<&'static str> {
+                              ::core::option::Option::Some(${opt.v})
+                          }
+                      }}
+                      async fn handle(self, run: &::laravel::workflow::Run) -> ::laravel::Result<Self::Output> {
+                          unimplemented!()
+                      }
+                      ${when any failed {
+                          async fn failed(self, error: &::laravel::Error) -> ::laravel::Result<()> { unimplemented!() }
+                      }}
+                  }
+                  impl $ty {
+                      pub fn start(self) -> ::laravel::workflow::PendingStart<Self> {
+                          <Self as ::laravel::workflow::Workflow>::start(self)
+                      }
+                  }
+              };
+              _ => {
+                  impl ::laravel::queue::Job for $ty {
+                      const NAME: &'static str = $name;
+                      fn options() -> ::laravel::queue::JobOptions { unimplemented!() }
+                      ${for m in methods let (&self) = m.receiver match m.name {
+                          (middleware) => { fn middleware(&self) -> ::laravel::queue::MiddlewareGroup { unimplemented!() } };
+                          (debounce_id) => { fn debounce_id(&self) -> ::std::string::String { unimplemented!() } };
+                          _ => {};
+                      }}
+                      async fn handle(self, attempt: &::laravel::queue::Attempt) -> ::laravel::Result<()> {
+                          unimplemented!()
+                      }
+                      ${when any failed {
+                          async fn failed(self, error: &::laravel::Error, attempt: &::laravel::queue::Attempt)
+                              -> ::laravel::Result<()> { unimplemented!() }
+                      }}
+                  }
+                  impl $ty {
+                      pub fn dispatch(self) -> ::laravel::queue::PendingDispatch<Self> {
+                          ::laravel::queue::dispatch(self)
+                      }
+                      pub fn dispatch_sync(self) -> impl ::std::future::Future<Output = ::laravel::Result<()>> + ::std::marker::Send {
+                          ::laravel::queue::dispatch_sync(self)
+                      }
+                  }
+              };
+          }}
     } reads {
-        note($name, workflow_name);
+        ${let mode = { $attr } match mode {
+            (workflow) => {
+                ${for opt in args.entries((name = $v:literal)) { note(${opt.v}, workflow_name); }}
+                ${for opt in args.entries((queue = $v:literal)) { note(${opt.v}, workflow_queue); }}
+            };
+            _ => {
+                ${for opt in args.entries((queue = $v:literal)) { note(${opt.v}, job_queue); }}
+                ${for opt in args.entries((tries = $v:literal)) { note(${opt.head}, tries); }}
+                ${for opt in args.entries((backoff = $v:expr), (timeout = $v:expr), (retry_for = $v:expr),
+                    (debounce_for = $v:expr), (max_wait = $v:expr)) { expr(${opt.v}); }}
+            };
+        }}
     };
-
-    attr(queue = $queue:literal $(,)?) ($(#[$outer:meta])* impl $ty:ident {
-        $(#[$method:meta])* $vis:vis async fn handle(self $(, $arg:ident : $param:ty)* $(,)?) -> $output:ty $body:block
-        $($rest:tt)*
-    }) => {
-        $(#[$outer])*
-        impl $ty {
-            $(#[$method])*
-            $vis async fn handle(self $(, $arg: $param)*) -> $output $body
-            $($rest)*
-        }
-        impl ::laravel::workflow::Workflow for $ty {
-            const NAME: &'static str = unimplemented!();
-            type Output = <$output as ::laravel::workflow::__WorkflowResult>::Output;
-            fn queue() -> ::core::option::Option<&'static str> {
-                ::core::option::Option::Some($queue)
-            }
-            async fn handle(self, run: &::laravel::workflow::Run) -> ::laravel::Result<Self::Output> {
-                unimplemented!()
-            }
-        }
-        impl $ty {
-            pub fn start(self) -> ::laravel::workflow::PendingStart<Self> {
-                <Self as ::laravel::workflow::Workflow>::start(self)
-            }
-        }
-    } reads {
-        note($queue, workflow_queue);
-    };
-
-    attr(name = $name:literal, queue = $queue:literal $(,)?) ($(#[$outer:meta])* impl $ty:ident {
-        $(#[$method:meta])* $vis:vis async fn handle(self $(, $arg:ident : $param:ty)* $(,)?) -> $output:ty $body:block
-        $($rest:tt)*
-    }) => {
-        $(#[$outer])*
-        impl $ty {
-            $(#[$method])*
-            $vis async fn handle(self $(, $arg: $param)*) -> $output $body
-            $($rest)*
-        }
-        impl ::laravel::workflow::Workflow for $ty {
-            const NAME: &'static str = $name;
-            type Output = <$output as ::laravel::workflow::__WorkflowResult>::Output;
-            fn queue() -> ::core::option::Option<&'static str> {
-                ::core::option::Option::Some($queue)
-            }
-            async fn handle(self, run: &::laravel::workflow::Run) -> ::laravel::Result<Self::Output> {
-                unimplemented!()
-            }
-        }
-        impl $ty {
-            pub fn start(self) -> ::laravel::workflow::PendingStart<Self> {
-                <Self as ::laravel::workflow::Workflow>::start(self)
-            }
-        }
-    } reads {
-        note($name, workflow_name);
-        note($queue, workflow_queue);
-    };
-
-    attr(queue = $queue:literal, name = $name:literal $(,)?) ($(#[$outer:meta])* impl $ty:ident {
-        $(#[$method:meta])* $vis:vis async fn handle(self $(, $arg:ident : $param:ty)* $(,)?) -> $output:ty $body:block
-        $($rest:tt)*
-    }) => {
-        $(#[$outer])*
-        impl $ty {
-            $(#[$method])*
-            $vis async fn handle(self $(, $arg: $param)*) -> $output $body
-            $($rest)*
-        }
-        impl ::laravel::workflow::Workflow for $ty {
-            const NAME: &'static str = $name;
-            type Output = <$output as ::laravel::workflow::__WorkflowResult>::Output;
-            fn queue() -> ::core::option::Option<&'static str> {
-                ::core::option::Option::Some($queue)
-            }
-            async fn handle(self, run: &::laravel::workflow::Run) -> ::laravel::Result<Self::Output> {
-                unimplemented!()
-            }
-        }
-        impl $ty {
-            pub fn start(self) -> ::laravel::workflow::PendingStart<Self> {
-                <Self as ::laravel::workflow::Workflow>::start(self)
-            }
-        }
-    } reads {
-        note($name, workflow_name);
-        note($queue, workflow_queue);
-    };
-
 }

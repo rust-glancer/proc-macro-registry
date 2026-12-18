@@ -1,0 +1,118 @@
+macro_rules! Schematic {
+    derive() ($s:struct_or_enum) => {
+        ${let configs = s.attrs(#[schematic($args:tokens)])
+          let settings = {
+              ${for config in configs for a in config.args.entries((input($args:tokens))) { ${a.args} }}
+          }
+          let spec = match settings {
+              () => { [] [] };
+              (vis = $vis:vis $(, name = $id:ident)? $(,)?) => { [$vis] [$($id)?] };
+              (name = $id:ident $(, vis = $vis:vis)? $(,)?) => { [$($vis)?] [$id] };
+              _ => {};
+          }
+          let ([$visible:tokens] [$custom:tokens]) = spec
+          let external = select { for config in configs for a in config.args.entries((from = $ty:path)) yield a.ty }
+          let replacements = select { for f in s.all_fields when any f.attrs(schematic) yield f }
+          when none { when any external when any replacements }
+          when none { when any external when none { let () = custom } }
+          when none { when any external for config in configs when any config.args.entries((into = $ty:path)) }
+
+          // input(vis = pub) only changes visibility. A field conversion
+          // or an explicit name is what requires a generated input.
+          let mode = match {
+              when any external => { existing };
+              when any replacements => { generate };
+              when none { let () = custom } => { generate };
+              _ => { direct };
+          }
+          let name = match custom {
+              () => { ${concat(${s.name}, Input)} };
+              _ => { $custom };
+          }
+          let source = match mode {
+              (existing) => { ${let [input] = external { $input }} };
+              (generate) => { $name${s.type_generics} };
+              _ => { Self };
+          }
+          let ($input:ty) = source
+          let declaration = {
+              ${let (generate) = mode
+                let ($(#[$attr:meta])* $v:vis struct $n:ident $body:tokens) = s
+                when any s.fields
+                let fields = select {
+                    for f in s.fields
+                    when none {
+                        for a in f.attrs(#[schematic($opts:tokens)])
+                        for source in a.opts.entries((asset($args:tokens)), (entity($args:tokens)))
+                        when any source.args.entries((path = $path:literal))
+                    }
+                    let ty = match {
+                        when any f.attrs(#[schematic(from = $path:path $(,)?)]) => {
+                            ${for opt in f.attrs(#[schematic(from = $ty:path $(,)?)]) { ${opt.ty} }}
+                        };
+                        when any f.options(schematic, (asset), (asset($opts:tokens))) => { ::bevy_proto::backend::proto::ProtoAsset };
+                        when any f.options(schematic, (entity), (entity($opts:tokens))) => { ::bevy_proto::backend::tree::EntityAccess };
+                        _ => { ${f.ty} };
+                    }
+                    let field = match f {
+                        ($(#[$a:meta])* $v:vis $id:ident : $t:ty) => { $id: $ty };
+                        _ => { $ty };
+                    }
+                    yield field
+                }
+                let phantom = {
+                    ${when any s.generics.params {
+                        ::core::marker::PhantomData<fn(${for p in s.generics.params let (lifetime) = p.kind sep(,) {
+                            &${p.name} ()
+                        }}) -> (${for p in s.generics.params let (type) = p.kind sep(,) { ${p.name} }})>
+                    }}
+                }
+                let vis = match visible { () => { pub }; _ => { $visible }; } {
+                    $vis struct $name${s.impl_generics}
+                    ${match {
+                        when any {
+                            for f in s.fields let ($(#[$a:meta])* $v:vis $id:ident : $ty:ty) = f
+                        } => {
+                            ${s.where_clause} {
+                                ${for field in fields { $field, }}
+                                ${when any s.generics.params { __phantom_ty__: $phantom, }}
+                            }
+                        };
+                        _ => { (${for field in fields { $field, }} $phantom) ${s.where_clause}; };
+                    }}
+                    impl ${s.impl_generics} ::bevy_proto::backend::schematics::FromSchematicInput<$input>
+                        for ${s.ty} ${s.where_clause} {
+                        fn from_input(input: $input, context: &mut ::bevy_proto::backend::schematics::SchematicContext)
+                            -> Self { unimplemented!() }
+                    }
+                }}
+          }
+          when none { let (generate) = mode let () = declaration }
+          let output = {
+              $declaration
+              impl ${s.impl_generics} ::bevy_proto::backend::schematics::Schematic for ${s.ty} ${s.where_clause} {
+                  type Input = $input;
+                  fn apply(input: &Self::Input, context: &mut ::bevy_proto::backend::schematics::SchematicContext) { unimplemented!() }
+                  fn remove(input: &Self::Input, context: &mut ::bevy_proto::backend::schematics::SchematicContext) { unimplemented!() }
+                  fn preload_dependencies(input: &mut Self::Input, dependencies: &mut ::bevy_proto::backend::deps::DependenciesBuilder) { unimplemented!() }
+              }
+          }
+          match {
+              // By default only the associated type exposes this input.
+              when any { let (generate) = mode let () = visible } => { const _: () = { $output }; };
+              _ => { $output };
+          }}
+    } reads {
+        ${for a in s.attrs(#[schematic($args:tokens)]) {
+            ${for opt in a.args.entries((kind = $v:literal)) { note(${opt.head}, kind); }}
+            ${for opt in a.args.entries((input($opts:tokens))) { note(${opt.head}, input); }}
+            ${for opt in a.args.entries((from = $ty:path)) { note(${opt.head}, from); ty(${opt.ty}); }}
+            ${for opt in a.args.entries((into = $ty:path)) { note(${opt.head}, into); ty(${opt.ty}); }}
+        }}
+        ${for f in s.all_fields for a in f.attrs(#[schematic($args:tokens)]) {
+            ${for opt in a.args.entries((asset), (asset($opts:tokens))) { note(${opt.head}, asset); }}
+            ${for opt in a.args.entries((entity), (entity($opts:tokens))) { note(${opt.head}, entity); }}
+            ${for opt in a.args.entries((from = $ty:path)) { note(${opt.head}, field_from); ty(${opt.ty}); }}
+        }}
+    };
+}

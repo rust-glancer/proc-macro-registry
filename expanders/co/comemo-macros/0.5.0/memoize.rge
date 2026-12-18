@@ -1,23 +1,62 @@
 macro_rules! memoize {
-    attr($(enabled = $enabled:expr)? $(,)?)
-    ($(#[$attr:meta])* $vis:vis fn $name:ident ($($arg:ident: $ty:ty),* $(,)?) -> $ret:ty $body:block) => {
-        $(#[$attr])* $vis fn $name($($arg: $ty),*) -> $ret {
-            static __CACHE: ::comemo::internal::Cache<
-                <::comemo::internal::Multi<($($ty,)*)> as ::comemo::internal::Input>::Call,
-                $ret,
-            > = unimplemented!();
+    attr($args:tokens) ($f:fn_item) => {
+        ${let enabled = match args {
+              () => { true };
+              (enabled = $value:expr $(,)?) => { $value };
+              _ => {};
+          }
+          when none { let () = enabled }
+          let () = f.qualifiers
+          let [] = f.generics.params
+          let receiver = match f.receiver {
+              () => { valid };
+              (self) => { valid };
+              (& $($lt:lifetime)? self) => { valid };
+              _ => {};
+          }
+          let (valid) = receiver
+          when none { for p in f.params let (typed) = p.kind let (& $($lt:lifetime)? mut $ty:ty) = p.ty }
+          let output = match f.return_ty { () => { () }; _ => { ${f.return_ty} }; }
+          // The outer function accepts ordinary arguments. A mutable binding
+          // belongs to the closure which runs the user's function body.
+          let inputs = {
+              ${for p in f.params match p.kind {
+                  (receiver) => { input(($p) (()) (::comemo::internal::hash(&self)) (_)), };
+                  (typed) => {
+                      ${match p.pattern {
+                          (mut $name:ident) => { input(($name: ${p.ty}) (${p.ty}) ($name) (mut $name)), };
+                          ($name:ident) => { input(($name: ${p.ty}) (${p.ty}) ($name) ($name)), };
+                          _ => { invalid, };
+                      }}
+                  };
+                  _ => { invalid, };
+              }}
+          }
+          let [] = inputs.entries((invalid))
+          let params = inputs.entries((input(($param:tokens) ($ty:ty) ($value:tokens) ($pattern:tokens))))
+          {
+              ${f.outer_attrs}
+              ${f.vis} fn ${f.name}(${for p in params sep(,) { ${p.param} }})
+                  ${f.return_clause} ${f.where_clause} {
+                  static __CACHE: ::comemo::internal::Cache<
+                      <::comemo::internal::Multi<(${for p in params { ${p.ty}, }})>
+                          as ::comemo::internal::Input>::Call,
+                      $output,
+                  > = unimplemented!();
 
-            $(::comemo::internal::assert_hashable_or_trackable(&$arg);)*
-
-            ::comemo::internal::memoize(
-                &__CACHE,
-                ::comemo::internal::Multi(($($arg,)*)),
-                &mut ::core::default::Default::default(),
-                ::core::option::Option::None $(.or(Some($enabled)))? .unwrap_or(true),
-                |::comemo::internal::Multi(($($arg,)*))| -> $ret $body,
-            )
-        }
+                  ::comemo::internal::memoize(
+                      &__CACHE,
+                      ::comemo::internal::Multi((${for p in params { ${p.value}, }})),
+                      &mut ::core::default::Default::default(),
+                      $enabled,
+                      |::comemo::internal::Multi((${for p in params { ${p.pattern}, }}))| -> $output ${f.body},
+                  )
+              }
+          }}
     } reads {
-        $(expr($enabled);)?
+        ${for option in args.entries((enabled = $value:expr)) {
+            note(${option.head}, enabled);
+            expr(${option.value});
+        }}
     };
 }

@@ -35,3 +35,11 @@ pub fn signatures(pair: Pair, bytes: &[u8]) -> Result<PairULE, zerovec::ule::Ule
     let _ = Kind::new_from_u8(1);
     Ok(pair.to_unaligned())
 }
+
+#[zerovec::make_ule(CodeULE)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Code(pub u32);
+
+pub fn decode(code: CodeULE) -> Code {
+    Code::from_unaligned(code)
+}

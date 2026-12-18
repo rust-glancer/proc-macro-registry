@@ -172,3 +172,40 @@ pub struct LegacyOptions {
     #[clap(value_parser(parse))]
     count: u32,
 }
+
+const CLI_NAME: &str = "batch";
+const BATCH_FLAG: &str = "batch-size";
+
+fn batch_help() -> &'static str {
+    "Number of rows in one batch"
+}
+
+#[derive(clap::Parser)]
+#[command(name = CLI_NAME, author, version, about, long_about = None)]
+pub struct Batches {
+    #[clap(short = 'b', long = BATCH_FLAG, num_args = 0.., help = batch_help(), value_parser(parse))]
+    sizes: Vec<u32>,
+    #[arg(skip = Vec::new())]
+    pending: Vec<u32>,
+}
+
+#[test]
+fn flag_and_parser_work_together() {
+    use clap::Parser;
+
+    let cli = Batches::try_parse_from([CLI_NAME, "-b", "8", "32"]).unwrap();
+    assert_eq!(cli.sizes, [8, 32]);
+    assert!(cli.pending.is_empty());
+}
+
+#[derive(clap::Args)]
+pub struct Reuse {
+    #[arg(long, conflicts_with = "build", requires = "archive", value_name = "DIR")]
+    pub extract_to: Option<std::path::PathBuf>,
+    #[arg(long, groups(["input"]), conflicts_with_all = ["build"], requires_all(["manifest"]))]
+    pub archive: Option<std::path::PathBuf>,
+    #[arg(long)]
+    pub build: bool,
+    #[arg(long)]
+    pub manifest: Option<std::path::PathBuf>,
+}

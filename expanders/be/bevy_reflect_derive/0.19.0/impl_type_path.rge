@@ -16,4 +16,54 @@ macro_rules! impl_type_path {
             fn short_type_path() -> &'static str { ::core::stringify!($ty) }
         }
     };
+
+    ((in $module:path $(as $alias:ident)?) $owner:ident <$($param:ident $(: $bound:path)?),+ $(,)?>) => {
+        impl<$($param $(: $bound)?),+> bevy_reflect::TypePath for $owner<$($param),+>
+        where Self: ::core::any::Any + ::core::marker::Send + ::core::marker::Sync,
+              $($param: bevy_reflect::TypePath,)+
+        {
+            fn type_path() -> &'static str { unimplemented!() }
+            fn short_type_path() -> &'static str { unimplemented!() }
+        }
+    } reads {
+        ty($owner);
+    };
+
+    ($primitive:ident) => {
+        ${when any primitive.entries((bool), (char), (str), (f32), (f64),
+                 (u8), (u16), (u32), (u64), (u128), (usize),
+                 (i8), (i16), (i32), (i64), (i128), (isize)) {
+              impl bevy_reflect::TypePath for $primitive {
+                  fn type_path() -> &'static str { ::core::stringify!($primitive) }
+                  fn short_type_path() -> &'static str { ::core::stringify!($primitive) }
+              }
+          }}
+    } reads {
+        ty($primitive);
+    };
+
+    // A qualified path without a custom module has to be absolute.
+    ($(:: $part:ident)+
+     $(<$($lt:lifetime $(: $outlives:lifetime)? $(,)?)?
+        $($param:ident $(: $bound:path $(+ $more:path)* $(+ ? $relaxed:ident)?)?),* $(,)?>)?) => {
+        ${let name = { $(:: $part)+ }
+          let generics = { $(<$($lt $(: $outlives)?,)? $($param $(: $bound $(+ $more)* $(+ ? $relaxed)?)?),*>)? }
+          let target = { $name $(<$($lt,)? $($param),*>)? }
+          let types = { $($($param,)*)? }
+          let bounds = match {
+              when none { let () = types } => {
+                  where $target: ::core::any::Any + ::core::marker::Send + ::core::marker::Sync,
+                      $($($param: bevy_reflect::TypePath,)*)?
+              };
+              when none { let () = generics } => { where $target: 'static };
+              _ => {};
+          } {
+              impl $generics bevy_reflect::TypePath for $target $bounds {
+                  fn type_path() -> &'static str { unimplemented!() }
+                  fn short_type_path() -> &'static str { unimplemented!() }
+              }
+          }}
+    } reads {
+        ty($(:: $part)+);
+    };
 }

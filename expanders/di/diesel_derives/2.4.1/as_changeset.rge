@@ -1,0 +1,112 @@
+macro_rules! AsChangeset {
+    derive() ($s:named_struct) => {
+        ${let [table] = s.options(diesel, (table_name = $path:path))
+          // Diesel compares primary keys by column name, after applying aliases.
+          when none {
+              for opt in s.options(diesel, (primary_key($keys:tokens)))
+              when none { let (id $(,)?) = opt.keys }
+          }
+          when none { for f in s.fields when any f.options(diesel, (column_name = $name:literal)) }
+          let fields = select {
+              for f in s.fields
+              when none f.options(diesel, (skip_update), (column_name = id))
+              when none { let (id) = f.name when none f.options(diesel, (column_name = $name:ident)) }
+              yield f
+          }
+          when any fields
+          when none {
+              for f in fields
+              when any f.options(diesel, (embed))
+              when any f.options(diesel, (serialize_as = $ty:ty), (treat_none_as_null = $flag:literal))
+          }
+          when none {
+              for f in fields
+              when any f.options(diesel, (treat_none_as_null = $flag:literal))
+              when none { let (Option<$inner:ty>) = f.ty.last_segment }
+          }
+          when none { for p in s.generics.params let ('update) = p.name }
+          // serialize_as consumes the struct, so no borrowed impl is generated.
+          let modes = {
+              ((${s.impl_generics}) ()),
+              ${when none { for f in fields when any f.options(diesel, (serialize_as = $ty:ty)) } {
+                  ((${s.impl_generics('update)}) (&'update)),
+              }}
+          }
+          for mode in modes.entries(((($params:tokens) ($borrow:tokens))))
+          let changes = {
+              (${for f in fields {
+                  ${when any f.options(diesel, (embed)) { ${mode.borrow} ${f.ty}, }}
+                  ${when none f.options(diesel, (embed))
+                    let column = {
+                        ${let [col] = f.options(diesel, (column_name = $name:ident)) { ${col.name} }}
+                        ${when none f.options(diesel, (column_name = $name:ident)) { ${f.name} }}
+                    }
+                    let ty = {
+                        ${let [codec] = f.options(diesel, (serialize_as = $ty:ty)) { ${codec.ty} }}
+                        ${when none f.options(diesel, (serialize_as = $ty:ty)) { ${f.ty} }}
+                    }
+                    // An absent value either skips the assignment or writes SQL NULL.
+                    let inner = match f.ty.last_segment {
+                        (Option $(::)? <$t:ty $(,)?>) => { $t };
+                        _ => {};
+                    }
+                    let skip_none = match {
+                        when any { let () = inner } => { false };
+                        when any f.options(diesel, (treat_none_as_null = false)) => { true };
+                        when any f.options(diesel, (treat_none_as_null = true)) => { false };
+                        when any s.options(diesel, (treat_none_as_null = true)) => { false };
+                        _ => { true };
+                    }
+                    let value = match {
+                        when any { let (false) = skip_none } => { $ty };
+                        when none f.options(diesel, (serialize_as = $codec:ty)) => { $inner };
+                        _ => {
+                            ${match ty {
+                                // Mark the last path segment, so prelude::Option<T>
+                                // and ::std::option::Option<T> both unwrap to T.
+                                ($(::)? $($part:ident)::+ <$t:ty $(,)?>) => {
+                                    ${let path = { $($part),+ () }
+                                      match {
+                                          when any path.entries((Option())) => { $t };
+                                          _ => { $ty };
+                                      }}
+                                };
+                                _ => { $ty };
+                            }}
+                        };
+                    }
+                    let eq = { ::diesel::dsl::Eq<${table.path}::$column, ${mode.borrow} $value> }
+                    match skip_none {
+                        (true) => { ::std::option::Option<$eq>, };
+                        _ => { $eq, };
+                    }}
+              }})
+          }
+          let clause = match mode.borrow {
+              () => { ${s.where_clause} };
+              _ => { ${s.where_clause($changes: ::diesel::query_builder::AsChangeset)} };
+          } {
+              impl ${mode.params} ::diesel::query_builder::AsChangeset for ${mode.borrow} ${s.ty} $clause {
+                  type Target = ${table.path}::table;
+                  type Changeset = <$changes as ::diesel::query_builder::AsChangeset>::Changeset;
+                  fn as_changeset(self) -> Self::Changeset { unimplemented!() }
+              }
+          }}
+    } reads {
+        ${for helper in s.attrs(#[diesel($args:tokens)]) {
+            ${for opt in helper.args.entries((table_name = $path:path)) {
+                note(${opt.head}, table_name);
+                expr(${opt.path}::table);
+            }}
+            ${for opt in helper.args.entries((primary_key($keys:tokens))) { note(${opt.head}, primary_key); }}
+            ${for opt in helper.args.entries((treat_none_as_null = $flag:literal)) { note(${opt.head}, none_null); }}
+        }}
+        ${for f in s.fields for helper in f.attrs(#[diesel($args:tokens)]) {
+            ${for opt in helper.args.entries((column_name = $name:ident)) { note(${opt.head}, column_name); }}
+            ${for opt in helper.args.entries((skip_update)) { note(${opt.head}, skip_update); }}
+            ${for opt in helper.args.entries((treat_none_as_null = $flag:literal)) { note(${opt.head}, none_null); }}
+            ${for opt in helper.args.entries((embed)) { note(${opt.head}, embed_update); }}
+            ${for opt in helper.args.entries((serialize_as = $ty:ty)) { note(${opt.head}, serialize_as); ty(${opt.ty}); }}
+        }}
+    };
+}

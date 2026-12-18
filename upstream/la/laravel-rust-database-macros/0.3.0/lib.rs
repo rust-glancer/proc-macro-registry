@@ -10,7 +10,7 @@ struct Record {
     data: Option<String>,
 }
 
-#[derive(Embed)]
+#[derive(Clone, Embed)]
 pub struct Address {
     pub zip: String,
     country: Option<String>,
@@ -53,4 +53,36 @@ mod feature_migration {
 
 mod workflow_migration {
     laravel::workflow::tables!();
+}
+
+use laravel::model::__serde as serde;
+
+#[derive(Clone, serde::Serialize, serde::Deserialize, db::Json)]
+#[serde(crate = "serde")]
+struct Settings {
+    limit: u32,
+}
+
+#[derive(serde::Serialize, serde::Deserialize, laravel::Enum)]
+#[serde(crate = "serde")]
+enum Status {
+    Pending,
+    Done,
+}
+
+#[derive(laravel::Newtype)]
+struct UserId(u64);
+
+#[db::seeder(default, without_events)]
+async fn seed_records() -> laravel::Result<()> {
+    Ok(())
+}
+
+#[test]
+fn column_bindings() {
+    use laravel::db::Decode;
+
+    let _: fn(&db::Row, usize) -> laravel::Result<Settings> = Settings::decode;
+    let _: fn(&db::Row, usize) -> laravel::Result<Status> = Status::decode;
+    let _: fn(&db::Row, usize) -> laravel::Result<UserId> = UserId::decode;
 }

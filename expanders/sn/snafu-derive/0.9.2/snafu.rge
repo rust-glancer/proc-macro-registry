@@ -1,63 +1,16 @@
 macro_rules! Snafu {
-    derive() ($s:tuple_struct) => {
-        ${let [f] = s.fields
-        let runtime = {
-            ${let [p] = s.options(snafu, (crate_root($path:path))) { ${p.path} }}
-            ${let [] = s.options(snafu, (crate_root($path:path))) { ::snafu }}
-        }
-        for krate in runtime.entries(($path:path))
-        let value = {
-            ${let [] = s.options(snafu, (source(from($ty:ty, $convert:expr $(,)?)))) { (${f.ty}) }}
-            ${let [opt] = s.options(snafu, (source(from($ty:ty, $convert:expr $(,)?)))) { (${opt.ty}) }}
-        }
-        let [source] = value.entries((($ty:ty))) {
-            impl ${s.impl_generics} ::core::fmt::Display for ${s.ty} ${s.where_clause} {
-                fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result { unimplemented!() }
-            }
-            impl ${s.impl_generics} ${krate.path}::Error for ${s.ty} ${s.where_clause} {
-                fn source(&self) -> ::core::option::Option<&(dyn ${krate.path}::Error + 'static)> { unimplemented!() }
-            }
-            impl ${s.impl_generics} ${krate.path}::ErrorCompat for ${s.ty} ${s.where_clause} {
-                fn backtrace(&self) -> ::core::option::Option<&${krate.path}::Backtrace> { unimplemented!() }
-            }
-            impl ${s.impl_generics} ::core::convert::From<${source.ty}> for ${s.ty} ${s.where_clause} {
-                fn from(source: ${source.ty}) -> Self { unimplemented!() }
-            }
-        }}
-    } reads {
-        ${let notes = {
-              ${for a in s.attrs(#[snafu($args:tokens)]) { (${a.args}), }}
-              ${for f in s.all_fields for a in f.attrs(#[snafu($args:tokens)]) { (${a.args}), }}
-          } {
-            ${for attr in notes.entries((($values:tokens))) {
-                ${for opt in attr.values.entries((display($args:tokens)), (transparent), (transparent($flag:literal)), (context($args:tokens)), (crate_root($p:path)), (source), (source($args:tokens)), (visibility($v:vis)))
-                  match opt.head {
-                      (display) => { note(${opt.head}, display); };
-                      (transparent) => { note(${opt.head}, transparent); };
-                      (context) => { note(${opt.head}, context); };
-                      (crate_root) => { note(${opt.head}, crate_root); };
-                      (source) => { note(${opt.head}, source); };
-                      (visibility) => { note(${opt.head}, visibility); };
-                      _ => {};
-                  }}
-                ${for opt in attr.values.entries((context($opts:tokens)))
-      for name in opt.opts.entries((name($n:ident))) { note(${name.head}, context_name); }}
-                ${for opt in attr.values.entries((source($opts:tokens)))
-                  for from in opt.opts.entries((from($ty:ty, $convert:expr $(,)?))) {
-                    note(${from.head}, source_from);
-                    ty(${from.ty});
-                    expr(${from.convert});
-                }}
-            }}
-        }}
-    };
-
     derive() ($s:struct_or_enum) => {
-        ${let runtime = {
-            ${let [p] = s.options(snafu, (crate_root($path:path))) { ${p.path} }}
-            ${let [] = s.options(snafu, (crate_root($path:path))) { ::snafu }}
-        }
-        for krate in runtime.entries(($path:path)) {
+        // Tuple structs must wrap one error. Named structs can carry context.
+        ${when none {
+              for field in s.fields
+              let ($(#[$attr:meta])* $vis:vis $ty:ty) = field
+              when none { let [_] = s.fields }
+          }
+          let runtime = {
+              ${let [p] = s.options(snafu, (crate_root($path:path))) { ${p.path} }}
+              ${let [] = s.options(snafu, (crate_root($path:path))) { ::snafu }}
+          }
+          for krate in runtime.entries(($path:path)) {
             impl ${s.impl_generics} ::core::fmt::Display for ${s.ty} ${s.where_clause} {
                 fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result { unimplemented!() }
             }
@@ -67,59 +20,83 @@ macro_rules! Snafu {
             impl ${s.impl_generics} ${krate.path}::ErrorCompat for ${s.ty} ${s.where_clause} {
                 fn backtrace(&self) -> ::core::option::Option<&${krate.path}::Backtrace> { unimplemented!() }
             }
-            ${match s {
-                ($(#[$attr:meta])* $vis:vis enum $name:ident $rest:tokens) => {
-                    ${for v in s.variants {
-                        ${when any v.options(snafu, (transparent))
-                        let [f] = v.fields {
-                            ${let incoming = {
-                                ${let [] = f.options(snafu, (source(from($ty:ty, $convert:expr $(,)?)))) { (${f.ty}) }}
-                                ${let [opt] = f.options(snafu, (source(from($ty:ty, $convert:expr $(,)?)))) { (${opt.ty}) }}
-                            }
-                            let [source] = incoming.entries((($ty:ty))) {
-                                impl ${s.impl_generics} ::core::convert::From<${source.ty}> for ${s.ty} ${s.where_clause} {
-                                    fn from(source: ${source.ty}) -> Self { unimplemented!() }
-                                }
-                            }}
-                        }}
-                    }}
-                    ${let () = s.type_generics
-                      let [] = s.options(snafu, (module($($mod:tt)*)))
-                      let [] = s.options(snafu, (module))
-                      for v in s.variants
-                      let [] = v.fields
-                      let [name] = v.options(snafu, (context(name($selector:ident))))
-                      let visibility = {
-                          ${let [v] = v.options(snafu, (visibility($vis:vis))) { ${v.vis} }}
-                          ${let [] = v.options(snafu, (visibility($vis:vis)))
-                            let [e] = s.options(snafu, (visibility($vis:vis))) { ${e.vis} }}
-                      } {
-                        #[derive(Debug, Copy, Clone)]
-                        $visibility struct ${name.selector};
-                        impl ${name.selector} {
-                            $visibility fn build(self) -> ${s.name} { unimplemented!() }
-                            $visibility fn fail<T>(self) -> ::core::result::Result<T, ${s.name}> { unimplemented!() }
-                        }
-                        impl ${krate.path}::IntoError<${s.name}> for ${name.selector} {
-                            type Source = ${krate.path}::NoneError;
-                            fn into_error(self, source: Self::Source) -> ${s.name} { unimplemented!() }
-                        }
-                    }}
-                };
-                _ => {
-                    ${when any s.options(snafu, (transparent))
-                    let [f] = s.fields {
-                        ${let incoming = {
-                            ${let [] = f.options(snafu, (source(from($ty:ty, $convert:expr $(,)?)))) { (${f.ty}) }}
-                            ${let [opt] = f.options(snafu, (source(from($ty:ty, $convert:expr $(,)?)))) { (${opt.ty}) }}
-                        }
-                        let [source] = incoming.entries((($ty:ty))) {
-                            impl ${s.impl_generics} ::core::convert::From<${source.ty}> for ${s.ty} ${s.where_clause} {
-                                fn from(source: ${source.ty}) -> Self { unimplemented!() }
-                            }
-                        }}
-                    }}
-                };
+            // A tuple wrapper accepts anything convertible to its inner type.
+            // Named errors use the exact source type unless requested otherwise.
+            ${for f in s.all_fields
+              let incoming = match {
+                  when any { let [_] = s.fields let ($(#[$attr:meta])* $vis:vis $ty:ty) = f } => {
+                      ${match {
+                          when any s.options(snafu, (source(from($ty:ty, $convert:expr $(,)?)))) => {
+                              ${let [opt] = s.options(snafu, (source(from($ty:ty, $convert:expr $(,)?)))) { exact ${opt.ty} }}
+                          };
+                          when any s.options(snafu, (source(from(exact)))) => { exact ${f.ty} };
+                          _ => { generic ${f.ty} };
+                      }}
+                  };
+                  when any {
+                      when any f.parent.options(snafu, (transparent), (transparent(true)), (context(false)))
+                      when none f.options(snafu, (source(false)))
+                  } => {
+                      ${match {
+                          when any f.options(snafu, (source(from($ty:ty, $convert:expr $(,)?)))) => {
+                              ${let [opt] = f.options(snafu, (source(from($ty:ty, $convert:expr $(,)?)))) { exact ${opt.ty} }}
+                          };
+                          when any f.options(snafu, (source(from(generic)))) => { generic ${f.ty} };
+                          when any f.options(snafu, (source), (source(true)), (source(from(exact)))) => { exact ${f.ty} };
+                          when any { let ($(#[$attr:meta])* $vis:vis source: $ty:ty) = f } => { exact ${f.ty} };
+                          _ => {};
+                      }}
+                  };
+                  _ => {};
+              }
+              match incoming {
+                  (generic $ty:ty) => {
+                      impl ${s.impl_generics(__SnafuSource)} ::core::convert::From<__SnafuSource> for ${s.ty}
+                          ${s.where_clause(__SnafuSource: ::core::convert::Into<$ty>)}
+                      {
+                          fn from(error: __SnafuSource) -> Self { unimplemented!() }
+                      }
+                  };
+                  (exact $ty:ty) => {
+                      impl ${s.impl_generics} ::core::convert::From<$ty> for ${s.ty} ${s.where_clause} {
+                          fn from(error: $ty) -> Self { unimplemented!() }
+                      }
+                  };
+                  _ => {};
+              }}
+            ${let ($(#[$a:meta])* $vis:vis enum $name:ident $rest:tokens) = s
+              let () = s.type_generics
+              when none s.options(snafu, (module), (module($args:tokens)))
+              for v in s.variants
+              let [ctx] = v.options(snafu, (context(name($name:ident))))
+              // Ordinary context fields use Into. A source, backtrace or
+              // an implicit field changes the constructor and its arguments.
+              when none { for f in v.fields when any f.attrs(snafu) }
+              when none { for f in v.fields let (source) = f.name }
+              when none { for f in v.fields let (backtrace) = f.name }
+              let vis = {
+                  ${let [a] = v.options(snafu, (visibility($vis:vis))) { ${a.vis} }}
+                  ${let [] = v.options(snafu, (visibility($vis:vis)))
+                    let [a] = s.options(snafu, (visibility($vis:vis))) { ${a.vis} }}
+              }
+              let params = { ${when any v.fields { <${for f in v.fields sep(,) { ${concat(__Arg_, ${f.name})} }}> }} }
+              let bounds = { ${when any v.fields {
+                  where ${for f in v.fields { ${concat(__Arg_, ${f.name})}: ::core::convert::Into<${f.ty}>, }}
+              }} } {
+                #[derive(Debug, Copy, Clone)]
+                $vis struct ${ctx.name} $params
+                ${match {
+                    when none v.fields => { ; };
+                    _ => { { ${for f in v.fields { $vis ${f.name}: ${concat(__Arg_, ${f.name})}, }} } };
+                }}
+                impl $params ${ctx.name} $params $bounds {
+                    $vis fn build(self) -> ${s.name} { unimplemented!() }
+                    $vis fn fail<T>(self) -> ::core::result::Result<T, ${s.name}> { unimplemented!() }
+                }
+                impl $params ${krate.path}::IntoError<${s.name}> for ${ctx.name} $params $bounds {
+                    type Source = ${krate.path}::NoneError;
+                    fn into_error(self, error: Self::Source) -> ${s.name} { unimplemented!() }
+                }
             }}
         }}
     } reads {
@@ -131,7 +108,11 @@ macro_rules! Snafu {
               }}
           } {
             ${for attr in notes.entries((($values:tokens))) {
-                ${for opt in attr.values.entries((display($args:tokens)), (transparent), (transparent($flag:literal)), (context($args:tokens)), (crate_root($p:path)), (source), (source($args:tokens)), (visibility($v:vis)))
+                ${for opt in attr.values.entries(
+                      (display($args:tokens)), (transparent), (transparent($flag:literal)),
+                      (context($args:tokens)), (crate_root($p:path)),
+                      (source), (source($args:tokens)), (visibility($v:vis))
+                  )
                   match opt.head {
                       (display) => { note(${opt.head}, display); };
                       (transparent) => { note(${opt.head}, transparent); };
@@ -143,6 +124,8 @@ macro_rules! Snafu {
                   }}
                 ${for opt in attr.values.entries((context($opts:tokens)))
                   for name in opt.opts.entries((name($n:ident))) { note(${name.head}, context_name); }}
+                ${for opt in attr.values.entries((source($opts:tokens)))
+                  for from in opt.opts.entries((from(exact)), (from(generic))) { note(${from.head}, source_mode); }}
                 ${for opt in attr.values.entries((source($opts:tokens)))
                   for from in opt.opts.entries((from($ty:ty, $convert:expr $(,)?))) {
                     note(${from.head}, source_from);

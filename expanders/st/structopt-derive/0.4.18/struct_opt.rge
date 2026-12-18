@@ -1,16 +1,44 @@
 macro_rules! StructOpt {
+    derive() ($s:tuple_struct) => {};
+    derive() ($s:unit_struct) => {};
+
     derive() ($s:struct_or_enum) => {
         ${let kind = match s {
-            ($(#[$attr:meta])* $vis:vis struct $name:ident { $($fields:tt)* }) => { false };
-            ($(#[$attr:meta])* $vis:vis enum $name:ident { $variants:tokens }) => { true };
-            _ => {};
-        }
+              ($(#[$attr:meta])* $vis:vis enum $name:ident $rest:tokens) => { true };
+              _ => { false };
+          }
+          // StructOpt adds an internal trait bound wherever it sees a
+          // StructOpt bound, both inline and in the where clause.
+          let constraints = {
+              ${for p in s.generics.params let (type) = p.kind
+                when none { let () = p.bounds } { (${p.name}, ${p.bounds}), }}
+              ${for pred in s.generics.predicates
+                let ($ty:ty: $bounds:tokens) = pred { ($ty, $bounds), }}
+          }
+          let extra = {
+              ${for constraint in constraints.entries((($ty:ty, $bounds:tokens)))
+                // Split trait and lifetime bounds before looking at the
+                // final segment, including in 'static + cli::StructOpt.
+                let ($($part:tt)*) = constraint.bounds
+                let traits = { $(${match part { (+) => { , }; _ => { $part }; }})* }
+                when any {
+                    for entry in traits.entries(($bound:path), ($bound:lifetime))
+                    let ($(::)? $($segment:ident)::+) = entry.bound
+                    // For cli::StructOpt the list is cli, StructOpt().
+                    // Only the final segment gets parentheses.
+                    let path = { $($segment),+ () }
+                    when any path.entries((StructOpt()))
+                } {
+                    ${constraint.ty}: ::structopt::StructOptInternal,
+                }}
+          }
+          let predicates = { ${s.where_clause($extra)} }
           for kind in kind.entries(($subcommand:literal)) {
-              impl ::structopt::StructOpt for ${s.name} {
+              impl ${s.impl_generics} ::structopt::StructOpt for ${s.ty} $predicates {
                   fn clap<'a, 'b>() -> ::structopt::clap::App<'a, 'b> { unimplemented!() }
                   fn from_clap(matches: &::structopt::clap::ArgMatches<'_>) -> Self { unimplemented!() }
               }
-              impl ::structopt::StructOptInternal for ${s.name} {
+              impl ${s.impl_generics} ::structopt::StructOptInternal for ${s.ty} $predicates {
                   fn augment_clap<'a, 'b>(app: ::structopt::clap::App<'a, 'b>) -> ::structopt::clap::App<'a, 'b> {
                       unimplemented!()
                   }
@@ -32,6 +60,24 @@ macro_rules! StructOpt {
           for attr in v.attrs(#[structopt($opts:tokens)]) {
               ${for opt in attr.opts.entries((flatten)) { note(${opt.head}, flatten); }}
               ${for opt in attr.opts.entries((external_subcommand)) { note(${opt.head}, external_subcommand); }}
+          }}
+        // A raw clap method can accept Rust expressions on commands,
+        // subcommands and individual arguments. The parser has its own syntax.
+        ${let groups = {
+              ${for attr in s.attrs(#[structopt($opts:tokens)]) { (${attr.opts}), }}
+              ${let ($(#[$a:meta])* $vis:vis enum $name:ident $rest:tokens) = s
+                for v in s.variants for attr in v.attrs(#[structopt($opts:tokens)]) { (${attr.opts}), }}
+              ${for f in s.all_fields for attr in f.attrs(#[structopt($opts:tokens)]) { (${attr.opts}), }}
+          }
+          for attr in groups.entries((($opts:tokens))) {
+              ${for opt in attr.opts.entries(($method:ident = $value:expr))
+                when none opt.method.entries((rename_all), (rename_all_env), (env), (skip), (default_value)) {
+                    expr(${opt.value});
+                }}
+              ${for opt in attr.opts.entries(($method:ident($($value:expr),+ $(,)?)))
+                when none opt.method.entries((parse), (env), (default_value)) {
+                    $(expr(${opt.value});)+
+                }}
           }}
         ${for f in s.all_fields for attr in f.attrs(#[structopt($opts:tokens)]) {
             ${for opt in attr.opts.entries((parse($modes:tokens))) {
@@ -61,8 +107,10 @@ macro_rules! StructOpt {
             ${for opt in attr.opts.entries((subcommand)) { note(${opt.head}, subcommand); }}
             ${for opt in attr.opts.entries((skip), (skip = $value:expr)) { note(${opt.head}, skip); }}
             ${for opt in attr.opts.entries((skip = $value:expr)) { expr(${opt.value}); }}
-            ${for opt in attr.opts.entries((default_value = $value:expr), (default_value($value:expr $(,)?))) {
+            ${for opt in attr.opts.entries((default_value), (default_value = $value:expr), (default_value($value:expr $(,)?))) {
                 note(${opt.head}, default_value, ::structopt::clap::Arg::default_value);
+            }}
+            ${for opt in attr.opts.entries((default_value = $value:expr), (default_value($value:expr $(,)?))) {
                 expr(${opt.value});
             }}
         }}

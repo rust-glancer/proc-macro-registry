@@ -1,6 +1,9 @@
 macro_rules! mock {
     ($vis:vis $name:ident {
-        $($method_vis:vis fn $method:ident(&self $(, $arg:ident : $arg_ty:ident)* $(,)?) -> $ret:ident;)+
+        $(
+            $(#[doc = $doc:literal])*
+            $method_vis:vis fn $method:ident(&self $(, $arg:ident : $arg_ty:path)* $(,)?) $(-> $ret:path)?;
+        )+
     }) => {
         $vis struct ${concat(Mock, $name)} {}
 
@@ -18,7 +21,7 @@ macro_rules! mock {
                     unimplemented!()
                 }
 
-                $method_vis fn $method(&self $(, $arg: $arg_ty)*) -> $ret {
+                $method_vis fn $method(&self $(, $arg: $arg_ty)*) $(-> $ret)? {
                     unimplemented!()
                 }
             )+
@@ -26,29 +29,67 @@ macro_rules! mock {
 
         #[doc(hidden)]
         pub mod ${concat(__mock_Mock, $name)} {
-            use super::*;
-
             $(
                 pub mod ${concat(__, $method)} {
-                    use super::*;
-
                     pub struct Expectation {}
-
-                    impl Expectation {
-                        pub fn once(&mut self) -> &mut Self { self }
-
-                        pub fn returning<F>(&mut self, f: F) -> &mut Self
-                        where F: FnMut($($arg_ty),*) -> $ret + ::std::marker::Send + 'static {
-                            self
-                        }
-
-                        pub fn return_const<T>(&mut self, value: T) -> &mut Self
-                        where T: Clone + Into<$ret> + ::std::marker::Send + 'static {
-                            self
-                        }
-                    }
                 }
             )+
         }
+
+        // Keep the impl in the caller's module so paths like super::Options
+        // still resolve. Inside the impl Self would mean Expectation, even in
+        // Box<Self>, so name the mock explicitly in the callback types.
+        $(
+            ${let signature = { $($arg: $arg_ty,)* => $($ret)? }
+              let ($($token:tt)*) = signature
+              let rebound = {
+                  $(${match token {
+                      (Self) => { ${concat(Mock, $name)} };
+                      (($($inner:tt)*)) => {
+                          ($(${match inner { (Self) => { ${concat(Mock, $name)} }; _ => { $inner }; }})*)
+                      };
+                      ([$($inner:tt)*]) => {
+                          [$(${match inner { (Self) => { ${concat(Mock, $name)} }; _ => { $inner }; }})*]
+                      };
+                      _ => { $token };
+                  }})*
+              }
+              let ($($param:ident : $input:ty,)* => $output:tokens) = rebound
+              let out = match output { () => { () }; _ => { $output }; } {
+                impl ${concat(__mock_Mock, $name)}::${concat(__, $method)}::Expectation {
+                    pub fn once(&mut self) -> &mut Self { self }
+
+                    pub fn never(&mut self) -> &mut Self { self }
+
+                    pub fn times<R: Into<::mockall::TimesRange>>(&mut self, range: R) -> &mut Self {
+                        self
+                    }
+
+                    pub fn with(&mut self $(
+                        , $param: impl ::mockall::Predicate<$input> + ::std::marker::Send + 'static
+                    )*) -> &mut Self { self }
+
+                    pub fn withf<F>(&mut self, f: F) -> &mut Self
+                    where F: Fn($(&$input),*) -> bool + ::std::marker::Send + 'static {
+                        self
+                    }
+
+                    pub fn return_once<F>(&mut self, f: F) -> &mut Self
+                    where F: FnOnce($($input),*) -> $out + ::std::marker::Send + 'static {
+                        self
+                    }
+
+                    pub fn returning<F>(&mut self, f: F) -> &mut Self
+                    where F: FnMut($($input),*) -> $out + ::std::marker::Send + 'static {
+                        self
+                    }
+
+                    pub fn return_const<T>(&mut self, value: T) -> &mut Self
+                    where T: Clone + Into<$out> + ::std::marker::Send + 'static {
+                        self
+                    }
+                }
+            }}
+        )+
     };
 }

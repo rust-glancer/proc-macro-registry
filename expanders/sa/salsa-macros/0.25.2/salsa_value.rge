@@ -1,6 +1,23 @@
 macro_rules! SalsaValue {
     derive() ($d:struct_or_enum) => {
-        ${let [] = d.attrs(#[salsa_value $($args:tt)*])
-          let () = d.type_generics { unsafe impl ::salsa::SalsaValue for ${d.name} ${d.where_clause} {} }}
+        ${let [] = d.attrs(salsa_value)
+          let lifetimes = select { for p in d.generics.params let (lifetime) = p.kind yield p }
+          let supported = match {
+              when none lifetimes => { yes };
+              when any { let [_] = lifetimes } => { yes };
+              _ => {};
+          }
+          let (yes) = supported
+          {
+              unsafe impl ${d.impl_generics} ::salsa::SalsaValue for ${d.ty}
+              ${d.where_clause(
+                  // A field can supply a manual proof instead of requiring its
+                  // type to implement SalsaValue. Never add a bound for it.
+                  ${when any { for p in d.generics.params let (type) = p.kind }
+                    for f in d.all_fields when none f.attrs(salsa_value) {
+                      ${f.ty}: ::salsa::SalsaValue,
+                  }}
+              )} {}
+          }}
     };
 }

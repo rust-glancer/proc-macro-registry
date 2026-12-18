@@ -28,9 +28,15 @@ excludes = ["impl"]
 [[case]]
 export = "Trace"
 name = "JavaScript lifetime is preserved and skipped fields get help"
-input = "struct Retained<'js>(Value<'js>, #[qjs(skip_trace)] u64);"
+input = "struct Retained<'js> { value: Value<'js>, #[qjs(skip_trace)] count: u64 }"
 contains = ["::rquickjs::class::Trace<'js>forRetained<'js>", "fntrace<'a>"]
 notes = ["skip_trace skip_trace"]
+
+[[case]]
+export = "Trace"
+name = "a traced tuple field has no usable upstream implementation"
+input = "struct Retained<'js>(Value<'js>);"
+excludes = ["impl"]
 
 [[case]]
 export = "JsLifetime"
@@ -40,8 +46,15 @@ contains = ["unsafeimpl<'js>::rquickjs::JsLifetime<'js>forRetained<'js>", "typeC
 
 [[case]]
 export = "class"
-name = "frozen class type and conversion"
+name = "a tuple class does not produce a usable JsClass"
 input = "struct Counter(u32);"
+forward = true
+excludes = ["JsClass"]
+
+[[case]]
+export = "class"
+name = "frozen class type and conversion"
+input = "struct Counter { value: u32 }"
 args = "frozen"
 forward = true
 contains = ["::rquickjs::class::JsClass<'js>forCounter", "typeMutable=::rquickjs::class::Readable", "::rquickjs::IntoJs<'js>forCounter"]
@@ -58,10 +71,11 @@ notes = ["rename rename"]
 
 [[case]]
 export = "function"
-name = "arbitrary prefixes are described without guessing a wrapper identifier"
+name = "custom prefix selects the Rust wrapper"
 input = "fn step(value: u32) -> u32 { value + 1 }"
 args = 'prefix = "script_"'
 forward = true
+contains = ["structscript_step;", "forscript_step"]
 excludes = ["structjs_step"]
 notes = ["prefix prefix"]
 
@@ -79,6 +93,7 @@ name = "JS module rename keeps written Rust functions"
 input = "mod calculator { pub fn add(left: u32, right: u32) -> u32 { left + right } }"
 args = 'rename = "calculator"'
 forward = true
+contains = ["structjs_calculator;", "impl::rquickjs::module::ModuleDefforjs_calculator"]
 notes = ['rename "calculator"']
 
 [[case]]
@@ -100,6 +115,85 @@ forward = true
 export = "function"
 name = "a prefix supplied by the function helper gets a note but no default wrapper"
 input = '#[qjs(prefix = "native_")] fn read() -> u32 { 1 }'
+contains = ["structnative_read;", "fornative_read"]
 excludes = ["structjs_read"]
 notes = ["prefix prefix"]
 forward = true
+
+[[case]]
+export = "exotic"
+name = "the property adapter retains marked methods and supplies the missing hooks"
+input = """
+impl Counter {
+    #[qjs(get)]
+    pub fn value(&self, key: Atom<'_>) -> Option<u32> { Some(self.0) }
+    fn helper(&self) {}
+}
+"""
+contains = ["implCounter{pubfnvalue(&self,key:Atom<'_>)->Option<u32>{Some(self.0)}",
+    "mod__impl_exotic_Counter__", "pub(crate)structExoticImpl;",
+    "pubfnexotic_get_property<'js>(this:&::rquickjs::class::JsCell<'js,Counter>",
+    "pubfnexotic_set_property", "pubfnexotic_get_own_property_names", "pubfnexotic_has_property"]
+excludes = ["qjs(get)", "fnhelper"]
+notes = ["get get"]
+
+[[case]]
+export = "exotic"
+name = "a property writer keeps the receiver and return type"
+input = """
+impl Counter {
+    #[qjs(set)]
+    fn replace(&mut self, key: Atom<'_>, value: Value<'_>) -> bool { true }
+}
+"""
+contains = ["fnreplace(&mutself,key:Atom<'_>,value:Value<'_>)->bool", "pubfnexotic_delete_property", "pubfnexotic_get_own_property"]
+notes = ["set set"]
+
+[[case]]
+export = "exotic"
+name = "a declaration without an impl cannot define property behavior"
+input = "struct Counter(u32);"
+miss = true
+
+[[case]]
+export = "function"
+name = "the callback tuple accounts for borrowed class arguments"
+args = 'prefix = "native_", rename = "merge"'
+input = "pub fn add(counter: &mut Counter, other: &Counter, amount: u32) {}"
+forward = true
+contains = [
+    "pubstructnative_add;",
+    "IntoJsFunc<'js,(::rquickjs::class::OwnedBorrowMut<'js,Counter>,::rquickjs::class::OwnedBorrow<'js,Counter>,u32,)>fornative_add",
+    "::rquickjs::IntoJs<'js>fornative_add",
+]
+excludes = ["native_merge", "js_add"]
+notes = ["prefix prefix", "rename rename"]
+
+[[case]]
+export = "function"
+name = "an explicit runtime crate is used by the callback impls"
+args = 'crate = "js", prefix = "binding_"'
+input = "pub fn ping() {}"
+forward = true
+contains = ["pubstructbinding_ping", "js::function::IntoJsFunc<'js,()>forbinding_ping", "js::IntoJs<'js>forbinding_ping"]
+reads = ['module "js"']
+notes = ["prefix prefix", "crate_root crate"]
+
+[[case]]
+export = "module"
+name = "a Rust module prefix is independent of the JavaScript name"
+args = 'prefix = "native_", rename = "math"'
+input = "pub mod arithmetic { pub fn add(a: u32, b: u32) -> u32 { a + b } }"
+forward = true
+contains = [
+    "pubstructnative_arithmetic;", "impl::rquickjs::module::ModuleDeffornative_arithmetic",
+    "fndeclare", "fnevaluate<'js>"
+]
+excludes = ["native_math"]
+notes = ['prefix "native_"', 'rename "math"']
+
+[[case]]
+export = "module"
+name = "a module stored in another file is unsupported"
+input = "mod calculator;"
+miss = true

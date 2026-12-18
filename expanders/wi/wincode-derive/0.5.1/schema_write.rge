@@ -16,9 +16,29 @@ macro_rules! SchemaWrite {
             ((crate = $path:path)) => { $path };
             _ => {};
         }
-        let owner = match d.type_generics { () => { $runtime }; _ => {}; }
-        let ($r:path) = owner {
-            unsafe impl<Config: $r::config::Config> $r::SchemaWrite<Config> for ${d.name} ${d.where_clause} {
+        let ($r:path) = runtime
+        // In Vec<T> with an adapter like "containers::Vec<_, BincodeLen>",
+        // the predicate belongs to the adapter after substituting T. We
+        // can link the string below, but cannot build that predicate here.
+        let generic = select { for p in d.generics.params let (type) = p.kind yield p }
+        when none {
+            when any generic
+            for f in d.all_fields
+            when none f.options(wincode, (skip $rest:tokens))
+            when any f.options(wincode, (with $rest:tokens))
+        } {
+            unsafe impl ${d.impl_generics(__WincodeConfig: $r::config::Config)}
+                $r::SchemaWrite<__WincodeConfig> for ${d.ty}
+            ${d.where_clause(
+                // The schema belongs to the field type, e.g. Vec<T>. A skipped
+                // field or one with its own adapter need not implement SchemaWrite.
+                ${when any generic
+                  for field in d.all_fields
+                  when none field.options(wincode, (skip $rest:tokens), (with $rest:tokens))
+                  {
+                    ${field.ty}: $r::SchemaWrite<__WincodeConfig, Src = ${field.ty}>,
+                  }}
+            )} {
                 type Src = Self;
                 const TYPE_META: $r::TypeMeta = $r::TypeMeta::Dynamic;
                 fn size_of(src: &Self::Src) -> $r::WriteResult<usize> { unimplemented!() }

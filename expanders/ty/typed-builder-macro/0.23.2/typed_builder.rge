@@ -91,8 +91,14 @@ macro_rules! TypedBuilder {
               ${let setters = select {
                     for f in slots
                     let setter = {
-                        ${when none f.options(builder, setter,
-                              (transform = $transform:expr), (prefix = $prefix:literal), (suffix = $suffix:literal))
+                        ${let prefix = { ${for n in f.options(builder, setter, (prefix = $v:literal)) { ${n.v} }} }
+                          let suffix = { ${for n in f.options(builder, setter, (suffix = $v:literal)) { ${n.v} }} }
+                          let method = match {
+                              when any { let () = prefix let () = suffix } => { ${f.name} };
+                              when any { let () = prefix } => { ${concat(${f.name}, $suffix)} };
+                              when any { let () = suffix } => { ${concat($prefix, ${f.name})} };
+                              _ => { ${concat($prefix, ${f.name}, $suffix)} };
+                          }
                           let argument = match {
                               when any f.options(builder, setter, (strip_option $opts:tokens)) => {
                                   ${let (Option $(::)? < $inner:ty $(,)? >) = f.ty.last_segment { $inner }}
@@ -101,22 +107,46 @@ macro_rules! TypedBuilder {
                           }
                           let ($ty:ty) = argument
                           let parameter = match {
-                              when any f.options(builder, setter, (strip_bool $opts:tokens)) => {};
-                              when any f.options(builder, setter, (into)) => { , value: impl ::core::convert::Into<$ty> };
-                              _ => { , value: $ty };
-                          } {
-                              [${f.ty}] ${f.name}(self$parameter)
+                              when any f.options(builder, setter, (strip_bool $opts:tokens)) => { (self) };
+                              when any f.options(builder, setter, (transform $rest:tokens)) => {
+                                  ${for opt in f.options(builder, setter,
+                                        (transform = |$($arg:ident : $input:ty),+ $(,)?| $body:expr)) {
+                                      (self $(, ${opt.arg}: ${opt.input})+)
+                                  }}
+                              };
+                              when any f.options(builder, setter, (into)) => { (self, value: impl ::core::convert::Into<$ty>) };
+                              _ => { (self, value: $ty) };
+                          }
+                          let (($params:tokens)) = parameter {
+                              [${f.ty}] $method($params)
                               ${for opt in f.options(builder, (setter($args:tokens)))
                                 for strip in opt.args.entries((strip_option($opts:tokens)), (strip_bool($opts:tokens)))
                                 for fallback in strip.opts.entries((fallback = $name:ident)) {
                                   ${fallback.name}(self, value: ${f.ty})
+                              }}
+                              // The fallback's affixes surround the field name,
+                              // independently of the normal setter's affixes.
+                              ${for strip in f.options(builder, setter, (strip_option($opts:tokens)))
+                                when none strip.opts.entries((fallback = $name:ident))
+                                when any strip.opts.entries((fallback_prefix = $v:literal), (fallback_suffix = $v:literal))
+                                let prefix = match strip.opts.entry(v, (fallback_prefix = $v:literal)) {
+                                    () => { "" };
+                                    ($p:literal) => { $p };
+                                    _ => {};
+                                }
+                                let suffix = match strip.opts.entry(v, (fallback_suffix = $v:literal)) {
+                                    () => { "" };
+                                    ($p:literal) => { $p };
+                                    _ => {};
+                                } {
+                                  ${concat($prefix, ${f.name}, $suffix)}(self, value: ${f.ty})
                               }}
                           }}
                     }
                     yield setter
                 }
 
-                // A setter replaces () with (T,). For up to three fields we can
+                // A setter replaces () with (T,). For up to four fields we can
                 // spell out the generic slots on either side of the one it fills.
                 let states = {
                     ${let [a] = setters {
@@ -130,6 +160,12 @@ macro_rules! TypedBuilder {
                         ([OtherA, OtherB] [] [OtherA, OtherB,] $a),
                         ([OtherA, OtherB] [OtherA,] [OtherB,] $b),
                         ([OtherA, OtherB] [OtherA, OtherB,] [] $c),
+                    }}
+                    ${let [a, b, c, d] = setters {
+                        ([OtherA, OtherB, OtherC] [] [OtherA, OtherB, OtherC,] $a),
+                        ([OtherA, OtherB, OtherC] [OtherA,] [OtherB, OtherC,] $b),
+                        ([OtherA, OtherB, OtherC] [OtherA, OtherB,] [OtherC,] $c),
+                        ([OtherA, OtherB, OtherC] [OtherA, OtherB, OtherC,] [] $d),
                     }}
                 }
                 for state in states.entries((([$generics:tokens] [$left:tokens] [$right:tokens] $setter:tokens)))
@@ -148,12 +184,15 @@ macro_rules! TypedBuilder {
             ${for opt in attr.args.entries((default = $value:expr)) { expr(${opt.value}); }}
             ${for opt in attr.args.entries((default_code = $value:literal)) { note(${opt.head}, default_code); }}
             ${for opt in attr.args.entries((setter($args:tokens))) {
+                ${for key in opt.args.entries((prefix = $v:literal), (suffix = $v:literal)) {
+                    note(${key.head}, setter_name);
+                }}
                 ${for key in opt.args.entries((skip)) { note(${key.head}, skip); }}
                 ${for key in opt.args.entries((into)) { note(${key.head}, into); }}
                 ${for key in opt.args.entries((strip_option), (strip_option($options:tokens))) { note(${key.head}, strip_option); }}
                 ${for key in opt.args.entries((strip_bool), (strip_bool($options:tokens))) { note(${key.head}, strip_bool); }}
                 ${for strip in opt.args.entries((strip_option($opts:tokens)), (strip_bool($opts:tokens)))
-                  for key in strip.opts.entries((fallback = $name:ident)) {
+                  for key in strip.opts.entries((fallback = $name:ident), (fallback_prefix = $v:literal), (fallback_suffix = $v:literal)) {
                     note(${key.head}, fallback);
                 }}
                 ${for key in opt.args.entries((transform = $value:expr)) { note(${key.head}, transform); expr(${key.value}); }}

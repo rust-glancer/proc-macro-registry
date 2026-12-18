@@ -104,3 +104,112 @@ mod tests {
         assert!(empty.is_empty());
     }
 }
+
+#[derive(bon::Builder)]
+pub struct Request<T = u16>
+where
+    T: Clone,
+{
+    #[builder(into)]
+    pub user_name: String,
+    pub data: T,
+    pub page: Option<u16>,
+    #[builder(default, setters(name = retry))]
+    pub retries: u8,
+}
+
+pub fn request() -> Request<u32> {
+    let builder = Request::<u32>::builder().user_name("Alice");
+    let _: RequestBuilder<u32, request_builder::SetUserName> = builder;
+    let request = builder.maybe_page(Some(2)).data(10).retry(1).build();
+    let _: Request<u32> = Request::builder()
+        .data(1u32)
+        .page(2)
+        .maybe_retry(None)
+        .user_name("Bob")
+        .build();
+    request
+}
+
+#[derive(bon::Builder)]
+#[builder(state_mod = fields)]
+pub struct Job {
+    #[builder(start_fn)]
+    pub id: u32,
+    #[builder(required)]
+    pub item: Option<String>,
+    #[builder(skip)]
+    pub done: bool,
+}
+
+pub fn job() -> Job {
+    let job = Job::builder(3).item(None).build();
+    job
+}
+
+#[derive(bon::Builder)]
+pub struct Counter {
+    #[builder(with = |n: u8| n as u32, setters(some_fn = count, option_fn(name = optional_count)))]
+    pub value: Option<u32>,
+    #[builder(required, with = Some)]
+    pub total: Option<u16>,
+}
+
+pub fn counter() -> Counter {
+    let _ = Counter::builder().count(2u8).total(3).build();
+    Counter::builder()
+        .total(5)
+        .optional_count(Some(4u8))
+        .build()
+}
+
+#[derive(bon::Builder)]
+pub struct Port {
+    #[builder(with = |s: &str| -> Result<_, std::num::ParseIntError> { s.parse() })]
+    pub number: u16,
+    pub secure: bool,
+}
+
+pub fn port() -> Result<Port, std::num::ParseIntError> {
+    Ok(Port::builder().number("443")?.secure(true).build())
+}
+
+#[bon::builder]
+pub fn report_title() -> String {
+    "done".into()
+}
+
+pub fn title() -> String {
+    let builder: ReportTitleBuilder = report_title();
+    builder.call()
+}
+
+#[derive(bon::Builder)]
+pub struct Node<T> {
+    #[builder(name = "text", getter)]
+    pub body: T,
+    #[builder(setters(name = "child"), getter)]
+    pub next: Option<Box<Self>>,
+}
+
+pub fn node() -> Node<String> {
+    let leaf = Node::builder().text("leaf".to_owned()).build();
+    let parent = Node::builder().text("parent".to_owned()).child(Box::new(leaf));
+    let _: Option<&Box<Node<String>>> = parent.get_next();
+    let _: &String = parent.get_text();
+    parent.build()
+}
+
+#[derive(bon::Builder)]
+pub struct Tree {
+    #[builder(finish_fn)]
+    pub parent: Option<(u8, Box<Self>)>,
+    #[builder(getter)]
+    pub children: Vec<(String, Self)>,
+}
+
+pub fn tree() -> Tree {
+    let builder = Tree::builder().children(Vec::new());
+    let _: &Vec<(String, Tree)> = builder.get_children();
+    builder.build(None)
+}

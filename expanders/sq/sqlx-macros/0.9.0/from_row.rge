@@ -1,34 +1,24 @@
 macro_rules! FromRow {
     derive() ($s:named_struct) => {
-        // SQLx chooses the first declared lifetime. Only splice generic parameter lists
-        // whose structure we can preserve. Existing where predicates can be copied as a list.
-        ${let header = match s.impl_generics {
-              () => { ('a; <'a, R: ::sqlx::Row>) };
-              (<R>) => {};
-              (<r#R>) => {};
-              (<$r:lifetime>) => { ($r; <$r, R: ::sqlx::Row>) };
-              (<$t:ident>) => { ('a; <'a, R: ::sqlx::Row, $t>) };
-              (<$r:lifetime, R>) => {};
-              (<$r:lifetime, r#R>) => {};
-              (<$r:lifetime, $t:ident>) => { ($r; <$r, R: ::sqlx::Row, $t>) };
-              _ => {};
+        // The first lifetime belongs to the row. Add one when the caller owns all data.
+        ${when none { for p in s.generics.params let (R) = p.name }
+          when none { for p in s.generics.params let (r#R) = p.name }
+          let lifetimes = { ${for p in s.generics.params let (lifetime) = p.kind { ${p.name} }} }
+          let row = match lifetimes {
+              ($r:lifetime $rest:tokens) => { $r };
+              _ => { 'a };
           }
-          let [row] = header.entries((($r:lifetime; $($params:tt)+)))
-          let written = match s.where_clause {
-              (where $($predicates:tt)+) => { $($predicates)+ };
-              _ => {};
+          let params = match lifetimes {
+              () => { ${s.impl_generics('a, R: ::sqlx::Row)} };
+              _ => { ${s.impl_generics(R: ::sqlx::Row)} };
           }
-          // The conversion's source type is in a string. A type read can point to it,
-          // but it cannot put those tokens in the generated where clause.
+          // SQLx uses the bare struct name in the Default predicate.
+          when none { when any s.generics.params when any s.options(sqlx, (default)) }
           when none {
               for f in s.fields
               when none f.options(sqlx, (skip))
-              for conversion in f.options(sqlx, (try_from = $ty:expr))
-          }
-          when none {
-              for f in s.fields
               when any f.options(sqlx, (flatten))
-              for json in f.options(sqlx, (json $(($mode:tokens))?))
+              when any f.options(sqlx, (json $(($mode:tokens))?))
           }
           when none {
               for f in s.fields
@@ -37,44 +27,50 @@ macro_rules! FromRow {
           }
           when none {
               for f in s.fields
-              when any f.options(sqlx, (json))
-              for nullable in f.options(sqlx, (json(nullable)))
+              when any f.options(sqlx, (json(nullable)))
+              when any f.options(sqlx, (json), (try_from = $ty:literal))
           }
-          // Container default uses the bare struct name in upstream's predicate.
-          let generic = match s.impl_generics { () => {}; _ => { generic }; }
-          when none {
-              let [_] = generic.entries((generic))
-              for default in s.options(sqlx, (default))
-          }
-          {
-              impl $(${row.params})+ ::sqlx::FromRow<${row.r}, R> for ${s.ty}
-              where &${row.r} ::std::primitive::str: ::sqlx::ColumnIndex<R>,
-                    ${when any s.options(sqlx, (default)) {
-                        ${s.name}: ::std::default::Default,
+          // Decode the conversion source, not the destination. Keep arbitrary paths
+          // navigable but withhold the whole impl when the string needs a Rust parser.
+          let bounds = {
+              ${for f in s.fields when none f.options(sqlx, (skip))
+                let source = {
+                    ${when none f.options(sqlx, (try_from = $ty:expr)) { ${f.ty} }}
+                    ${let [opt] = f.options(sqlx, (try_from = $ty:literal)) match opt.ty {
+                        ("i8") => { i8 }; ("i16") => { i16 }; ("i32") => { i32 }; ("i64") => { i64 };
+                        ("u8") => { u8 }; ("u16") => { u16 }; ("u32") => { u32 }; ("u64") => { u64 };
+                        ("f32") => { f32 }; ("f64") => { f64 }; ("bool") => { bool };
+                        ("String") => { String }; ("Vec<u8>") => { Vec<u8> };
+                        _ => {};
                     }}
-                    ${for f in s.fields when none f.options(sqlx, (skip)) {
-                        ${when any f.options(sqlx, (flatten)) {
-                            ${f.ty}: ::sqlx::FromRow<${row.r}, R>,
-                        }}
-                        ${when none f.options(sqlx, (flatten))
-                          let mode = {
-                              ${when any f.options(sqlx, (json(nullable))) { nullable }}
-                              ${when any f.options(sqlx, (json)) { json }}
-                          }
-                          let decoded = match mode {
-                              (nullable) => { ::core::option::Option<::sqlx::types::Json<${f.ty}>> };
-                              (json) => { ::sqlx::types::Json<${f.ty}> };
-                              _ => { ${f.ty} };
+                }
+                match {
+                    when any { let () = source } => { unsupported };
+                    when any f.options(sqlx, (flatten)) => { $source: ::sqlx::FromRow<$row, R>, };
+                    _ => {
+                        ${let decoded = match {
+                              when any f.options(sqlx, (json(nullable))) => {
+                                  ::core::option::Option<::sqlx::types::Json<$source>>
+                              };
+                              when any f.options(sqlx, (json)) => { ::sqlx::types::Json<$source> };
+                              _ => { $source };
                           } {
-                              $decoded: ::sqlx::decode::Decode<${row.r}, R::Database>,
-                              $decoded: ::sqlx::types::Type<R::Database>,
-                          }}
-                    }}
-                    $written
-              {
-                  fn from_row(row: &${row.r} R) -> ::sqlx::Result<Self> { unimplemented!() }
-              }
-          }}
+                            $decoded: ::sqlx::decode::Decode<$row, R::Database>,
+                            $decoded: ::sqlx::types::Type<R::Database>,
+                        }}
+                    };
+                }}
+          }
+          let ($($ty:ty : $bound:path,)*) = bounds {
+            impl $params ::sqlx::FromRow<$row, R> for ${s.ty}
+            ${s.where_clause(
+                &$row ::std::primitive::str: ::sqlx::ColumnIndex<R>,
+                ${when any s.options(sqlx, (default)) { ${s.name}: ::std::default::Default, }}
+                $bounds
+            )} {
+                fn from_row(row: &$row R) -> ::sqlx::Result<Self> { unimplemented!() }
+            }
+        }}
     } reads {
         ${for helper in s.attrs(#[sqlx($args:tokens)]) {
             ${for opt in helper.args.entries((rename_all = $value:literal)) {
@@ -101,33 +97,30 @@ macro_rules! FromRow {
     };
 
     derive() ($s:tuple_struct) => {
-        ${let header = match s.impl_generics {
-              () => { ('a; <'a, R: ::sqlx::Row>) };
-              (<R>) => {};
-              (<r#R>) => {};
-              (<$r:lifetime>) => { ($r; <$r, R: ::sqlx::Row>) };
-              (<$t:ident>) => { ('a; <'a, R: ::sqlx::Row, $t>) };
-              (<$r:lifetime, R>) => {};
-              (<$r:lifetime, r#R>) => {};
-              (<$r:lifetime, $t:ident>) => { ($r; <$r, R: ::sqlx::Row, $t>) };
-              _ => {};
+        // The first lifetime belongs to the row. Add one when the caller owns all data.
+        ${when none { for p in s.generics.params let (R) = p.name }
+          when none { for p in s.generics.params let (r#R) = p.name }
+          let lifetimes = { ${for p in s.generics.params let (lifetime) = p.kind { ${p.name} }} }
+          let row = match lifetimes {
+              ($r:lifetime $rest:tokens) => { $r };
+              _ => { 'a };
           }
-          let [row] = header.entries((($r:lifetime; $($params:tt)+)))
-          let written = match s.where_clause {
-              (where $($predicates:tt)+) => { $($predicates)+ };
-              _ => {};
-          } {
-              // Tuple structs always decode by position. SQLx ignores their helpers.
-              impl $(${row.params})+ ::sqlx::FromRow<${row.r}, R> for ${s.ty}
-              where ::std::primitive::usize: ::sqlx::ColumnIndex<R>,
-                    ${for f in s.fields {
-                        ${f.ty}: ::sqlx::decode::Decode<${row.r}, R::Database>,
-                        ${f.ty}: ::sqlx::types::Type<R::Database>,
-                    }}
-                    $written
-              {
-                  fn from_row(row: &${row.r} R) -> ::sqlx::Result<Self> { unimplemented!() }
-              }
-          }}
+          let params = match lifetimes {
+              () => { ${s.impl_generics('a, R: ::sqlx::Row)} };
+              _ => { ${s.impl_generics(R: ::sqlx::Row)} };
+          }
+          {
+            // Tuple structs always decode by position. SQLx ignores their helpers.
+            impl $params ::sqlx::FromRow<$row, R> for ${s.ty}
+            ${s.where_clause(
+                ::std::primitive::usize: ::sqlx::ColumnIndex<R>,
+                ${for f in s.fields {
+                    ${f.ty}: ::sqlx::decode::Decode<$row, R::Database>,
+                    ${f.ty}: ::sqlx::types::Type<R::Database>,
+                }}
+            )} {
+                fn from_row(row: &$row R) -> ::sqlx::Result<Self> { unimplemented!() }
+            }
+        }}
     };
 }

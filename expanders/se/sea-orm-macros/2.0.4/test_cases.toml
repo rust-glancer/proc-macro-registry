@@ -250,3 +250,263 @@ features = ["derive"]
 name = "implements MigrationName from the source filename"
 input = "pub struct Migration;"
 contains = ["implsea_orm_migration::MigrationNameforMigration", "fnname(&self)->&str", "sea_orm_migration::util::get_file_stem(file!())"]
+
+[[case]]
+export = "DeriveEntityModel"
+name = "Rust columns and composite keys follow model fields in order"
+input = '''
+#[sea_orm(table_name = "links", table_iden)]
+pub struct Model {
+    #[sea_orm(primary_key)]
+    pub user_id: i32,
+    #[sea_orm(primary_key, enum_name = "TagID")]
+    pub tag_id: i64,
+    #[sea_orm(column_name = "kind")]
+    pub r#type: String,
+    #[sea_orm(ignore)]
+    pub extra: String,
+}
+'''
+contains = [
+    "pubenumColumn{#[strum(disabled)]Table,UserId,TagID,Type,}",
+    "pubenumPrimaryKey{UserId,TagID,}",
+    "typeValueType=(i32,i64);",
+    "ColumnTraitforColumn{typeEntityName=Entity;",
+    "EntityTraitforEntity{typeModel=Model;",
+    "typeColumn=Column;typePrimaryKey=PrimaryKey;",
+    "ModelTraitforModel{typeEntity=Entity;",
+    "ActiveModelTraitforActiveModel",
+    "pubfninto_ex(self)->Self",
+]
+excludes = ["Extra", "enumRelation", "Kind,"]
+notes = ["table_name table_name", "table_iden table_iden", "primary_key primary_key", "enum_name enum_name", "primary_key primary_key", "column_name column_name", "ignore ignore"]
+
+[[case]]
+export = "DeriveEntityModel"
+name = "single key stays scalar and a missing table does not define the entity"
+input = "struct Model { #[sea_orm(primary_key)] key_id: String }"
+contains = ["enumColumn{KeyId,}", "enumPrimaryKey{KeyId,}", "typeValueType=String;"]
+excludes = ["EntityTraitforEntity"]
+notes = ["primary_key primary_key"]
+
+[[case]]
+export = "DeriveEntityModel"
+name = "no usable key"
+input = "struct Model { #[sea_orm(ignore, primary_key)] id: i32 }"
+excludes = ["enumColumn", "enumPrimaryKey", "ActiveModel"]
+notes = ["ignore ignore", "primary_key primary_key"]
+
+[[case]]
+export = "DeriveModel"
+name = "standalone model targets an existing entity"
+input = "#[sea_orm(entity = Owner)] struct Record { id: i32 }"
+contains = ["ModelTraitforRecord{typeEntity=Owner;", "FromQueryResultforRecord", "fnget_value_type"]
+excludes = ["structActiveModel", "enumColumn"]
+reads = ["ty Owner"]
+notes = ["entity entity"]
+
+[[case]]
+export = "DerivePartialModel"
+name = "select and read a nested projection"
+input = '''
+#[sea_orm(entity = "note::Entity")]
+struct Summary {
+    #[sea_orm(from_col = "title")] label: String,
+    #[sea_orm(nested(prefix = "item_"))] item: Item,
+}
+'''
+contains = ["PartialModelTraitforSummary", "fnselect_cols_nested<S:::sea_orm::QuerySelect>", "FromQueryResultforSummary"]
+reads = ['type_path "note::Entity"']
+notes = ["entity entity", "from_col from_col", "nested nested", "nested_prefix prefix"]
+
+[[case]]
+export = "DerivePartialModel"
+name = "expression-only selection can supply a separate row decoder"
+input = '''
+#[sea_orm(from_query_result = "false")]
+struct Count { #[sea_orm(from_expr = "Expr::val(1)")] count: i32 }
+'''
+contains = ["PartialModelTraitforCount"]
+excludes = ["FromQueryResult"]
+notes = ["from_query_result from_query_result", "from_expr from_expr"]
+
+[[case]]
+export = "DerivePartialModel"
+name = "a field needs one source"
+input = '''
+#[sea_orm(entity = "Entity")]
+struct Invalid { #[sea_orm(from_col = "id", nested)] other: Child }
+'''
+excludes = ["PartialModelTrait", "FromQueryResult"]
+reads = ['type_path "Entity"']
+notes = ["entity entity", "from_col from_col", "nested nested"]
+
+[[case]]
+export = "DeriveActiveEnum"
+name = "native enum has a named database value and parses its string labels"
+input = '''
+#[sea_orm(db_type = "Enum", enum_name = "state")]
+enum Status { #[sea_orm(string_value = "open")] Open }
+'''
+contains = ["pubstructStatusEnum;", "ActiveEnumforStatus{typeValue=::sea_orm::sea_query::Enum;", "TryFrom<&str>forStatus", "From<Status>for::sea_orm::sea_query::Enum", "fniden_values()", "TryGetableforStatus", "ValueTypeforStatus"]
+notes = ["db_type db_type", "enum_type_name enum_name", "enum_value string_value"]
+
+[[case]]
+export = "DeriveActiveEnum"
+name = "native enum can request plain strings"
+input = '#[sea_orm(rs_type = "String", db_type = "Enum", rename_all = "snake_case")] enum Role { GuestUser }'
+contains = ["typeValue=String;", "TryFrom<&str>forRole"]
+excludes = ["From<Role>for::sea_orm::sea_query::Enum"]
+notes = ["rs_type rs_type", "db_type db_type", "enum_case rename_all"]
+
+[[case]]
+export = "DeriveActiveEnum"
+name = "integer values can come from a helper or discriminant"
+input = '#[sea_orm(rs_type = "i32", db_type = "Integer")] enum Code { Low = 1, #[sea_orm(num_value = 3)] High }'
+contains = ["typeValue=i32;", "typeValueVec=Vec<i32>;", "IntoActiveValue<Code>forCode"]
+excludes = ["TryFrom<&str>", "iden_values"]
+notes = ["rs_type rs_type", "db_type db_type", "enum_value num_value"]
+
+[[case]]
+export = "DeriveActiveEnum"
+name = "native enum cannot store integer discriminants"
+input = '#[sea_orm(db_type = "Enum")] enum Code { Low = 1 }'
+excludes = ["ActiveEnum", "CodeEnum"]
+notes = ["db_type db_type"]
+
+[[case]]
+export = "sea_orm_model"
+name = "relational fields belong only to the extended model"
+input = '''
+#[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
+#[sea_orm(table_name = "film")]
+pub struct Model {
+    #[sea_orm(primary_key)]
+    pub id: i32,
+    #[sea_orm(has_many, via = "film_actor")]
+    pub actors: HasMany<super::actor::Entity>,
+}
+'''
+forward = false
+contains = [
+    "#[derive(Clone,Debug,PartialEq,Eq,DeriveEntityModel)]",
+    "#[sea_orm(model_ex)]pubstructModel{#[sea_orm(primary_key)]pubid:i32,}",
+    "#[derive(Clone,Debug,PartialEq,DeriveModelEx,DeriveActiveModelEx)]",
+    "pubstructModelEx{#[sea_orm(primary_key)]pubid:i32,",
+    "pubactors:HasMany<super::actor::Entity>",
+]
+excludes = ["compact_model"]
+
+[[case]]
+export = "sea_orm_compact_model"
+name = "compact models retain their manually defined relations and separate attributes"
+input = '''
+#[derive(Clone, Debug, PartialEq, DeriveEntityModel)]
+#[sea_orm(table_name = "staff", model_attrs(derive(Eq)), model_ex_attrs(derive(Default)))]
+struct Model {
+    #[sea_orm(primary_key)] id: i32,
+    #[sea_orm(self_ref, relation_enum = "ReportsTo")] manager: BelongsTo<Option<Entity>>,
+}
+'''
+forward = false
+contains = [
+    "#[derive(Eq)]",
+    "#[sea_orm(model_ex)]structModel{#[sea_orm(primary_key)]id:i32,}",
+    "#[derive(Default)]#[sea_orm(compact_model)]structModelEx",
+    "manager:BelongsTo<Option<Entity>>",
+]
+excludes = ["model_attrs", "model_ex_attrs"]
+
+[[case]]
+export = "DeriveModelEx"
+name = "an extended model exposes typed columns and unique lookups"
+input = '''
+pub struct ModelEx {
+    #[sea_orm(primary_key)] pub id: i32,
+    #[sea_orm(unique)] pub slug: String,
+    pub rank: Option<i32>,
+    pub visible: bool,
+    #[sea_orm(ignore)] pub view_count: i64,
+    #[sea_orm(has_many)] pub comments: HasMany<super::comment::Entity>,
+}
+'''
+contains = [
+    "pubfninto_ex(self)->ModelEx", "From<ModelEx>forModel", "ModelTraitforModelEx",
+    "pubid:::sea_orm::NumericColumn<Entity>", "pubslug:::sea_orm::StringColumn<Entity>",
+    "pubrank:::sea_orm::NumericColumnNullable<Entity>", "pubvisible:::sea_orm::BoolColumn<Entity>",
+    "pubconstCOLUMN:TypedColumn", "pubfnload()->EntityLoader",
+    "pubstructEntityLoaderWith{pubcomments:bool,}",
+    "pubstructEntityLoaderNest{pubcomments:super::comment::EntityLoaderWith,}",
+    "pubfnwith<T:EntityLoaderWithParam>(self,param:T)->Self",
+    "pubfnfind_by_slug(v:implInto<String>)->::sea_orm::Select<Entity>",
+    "pubfndelete_by_slug(v:implInto<String>)->::sea_orm::ValidatedDeleteOne<Entity>",
+    "pubfnfilter_by_slug(self,v:implInto<String>)->Self",
+]
+excludes = ["pubcomments:::sea_orm::", "pubview_count:", "find_by_id"]
+notes = ["unique unique"]
+
+[[case]]
+export = "DeriveModelEx"
+name = "byte buffers and arrays use different column APIs"
+input = '''
+pub struct ModelEx {
+    pub image: Vec<u8>,
+    pub tags: Vec<String>,
+    pub scores: Vec<i64>,
+    pub modified_at: Option<DateTimeUtc>,
+    pub config: serde_json::Value,
+}
+'''
+contains = [
+    "pubimage:::sea_orm::BytesColumn<Entity>", "pubtags:::sea_orm::GenericArrayColumn<Entity>",
+    "pubscores:::sea_orm::NumericArrayColumn<Entity>", "pubmodified_at:::sea_orm::DateTimeLikeColumn<Entity>",
+    "pubconfig:::sea_orm::JsonColumn<Entity>",
+]
+
+[[case]]
+export = "DeriveActiveModelEx"
+name = "a builder uses the scalar types and keeps relationship wrappers separate"
+input = '''
+pub struct ModelEx {
+    pub slug: String,
+    pub manager: BelongsTo<Option<Entity>>,
+    pub comments: HasMany<super::comment::Entity>,
+    #[sea_orm(ignore)] pub scratch: String,
+}
+'''
+contains = [
+    "pubstructActiveModelEx", "pubslug:::sea_orm::ActiveValue<String>",
+    "pubmanager:::sea_orm::ActiveBelongsTo<Option<Entity>>",
+    "pubcomments:::sea_orm::ActiveHasMany<super::comment::Entity>",
+    "pubfnbuilder()->ActiveModelEx", "pubfnset_slug(self,v:implInto<String>)->Self",
+    "pubfnset_manager(self,v:implInto<ActiveModelEx>)->Self", "pubfnclear_manager(self)->Self",
+    "From<ModelEx>forActiveModelEx", "TryFrom<ActiveModelEx>forModelEx",
+]
+excludes = ["scratch", "set_comments", "set_manager(self,v:implInto<BelongsTo"]
+
+[[case]]
+export = "DeriveModelEx"
+name = "a junction identifies a related entity without a direct relation variant"
+input = '''
+pub struct ModelEx {
+    #[sea_orm(has_one)] pub profile: HasOne<super::user_profile::Entity>,
+    #[sea_orm(has_many, via = "film_actor")] pub films: HasMany<super::film::Entity>,
+    #[sea_orm(belongs_to, from = "editor_id", to = "id", relation_enum = "Editor")]
+    pub editor: BelongsTo<Option<super::user::Entity>>,
+}
+'''
+contains = ["pubenumRelation{UserProfile,Editor,}", "pubenumRelatedEntity{UserProfile,Film,Editor,}", "pubeditor:super::user::EntityLoaderWith"]
+
+[[case]]
+export = "DeriveModelEx"
+name = "a compact model leaves relation declarations to its caller"
+input = "#[sea_orm(compact_model)] pub struct ModelEx { pub id: i32 }"
+contains = ["pubstructTypedColumn", "pubfnload()"]
+excludes = ["enumRelation", "enumRelatedEntity"]
+
+[[case]]
+export = "DeriveModelEx"
+name = "explicit database types select wrappers before the Rust field type"
+input = 'pub struct ModelEx { #[sea_orm(column_type = "Text")] pub body: Option<String>, #[sea_orm(column_type = "JsonBinary")] pub data: Document, #[sea_orm(column_type = "Custom")] pub key: i32 }'
+contains = ["pubbody:::sea_orm::StringColumnNullable<Entity>", "pubdata:::sea_orm::JsonColumn<Entity>"]
+excludes = ["pubkey:::sea_orm::NumericColumn<Entity>"]

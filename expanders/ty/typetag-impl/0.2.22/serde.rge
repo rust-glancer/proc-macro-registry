@@ -1,200 +1,105 @@
-macro_rules! serde {
-    attr($(tag = $tag:literal $(, content = $content:literal)? $(, default_variant = $default:literal)? $(,)?)?) (
-        $(#[$attr:meta])* $vis:vis trait $name:ident { $($body:tt)* }
-    ) => {
-        $(#[$attr])*
-        $vis trait $name { $($body)* }
+macro_rules! {
+    exports $export { serde, serialize, deserialize }
 
-        impl<'typetag> ::typetag::__private22::serde::Serialize for dyn $name + 'typetag {
-            fn serialize<S>(&self, serializer: S) -> ::core::result::Result<S::Ok, S::Error>
-            where S: ::typetag::__private22::serde::Serializer,
-            { unimplemented!() }
-        }
+    attr($args:tokens) ($t:trait_item) => {
+        ${let mode = { $export }
+          let options = match args {
+              () => { valid };
+              (tag = $tag:literal $(, default_variant = $default:literal)? $(,)?) => { valid };
+              (tag = $tag:literal, content = $content:literal
+               $(, default_variant = $default:literal)? $(, deny_unknown_fields)? $(,)?) => { valid };
+              (tag = $tag:literal, content = $content:literal,
+               deny_unknown_fields, default_variant = $default:literal $(,)?) => { valid };
+              _ => {};
+          }
+          let (valid) = options
+          when none { when none { let (serialize) = mode } when any t.generics.params }
+          when none { for m in t.members let (const) = m.kind }
+          when none { for m in t.members let (type) = m.kind }
+          let extra = match mode {
+              (serialize) => { ::typetag::Serialize };
+              (deserialize) => { ::typetag::Deserialize };
+              _ => { ::typetag::Serialize + ::typetag::Deserialize };
+          }
+          // Serialization is available on all four trait objects.
+          // Deserialization only adds Send and Sync when the trait
+          // itself lists those exact, unqualified marker names.
+          let supers = match t.supertraits {
+              ($first:path $(+ $rest:path)* $(+ 'static)?) => { $first, $($rest,)* };
+              _ => {};
+          }
+          let objects = {
+              (),
+              ${when any supers.entries((Send)) { (+ Send), }}
+              ${when any supers.entries((Sync)) { (+ Sync), }}
+              ${when any supers.entries((Send)) when any supers.entries((Sync)) { (+ Send + Sync), }}
+          }
+          let all_objects = { (), (+ Send), (+ Sync), (+ Send + Sync) }
+          {
+              ${t.outer_attrs}
+              ${t.vis} ${t.qualifiers} trait ${t.name} ${t.generics.tokens}:
+                  ${when none { let () = t.supertraits } { ${t.supertraits} + }}
+                  $extra ${t.where_clause} {
+                  ${for m in t.members { $m }}
+                  ${when none { let (deserialize) = mode } {
+                      #[doc(hidden)]
+                      fn typetag_name(&self) -> &'static str;
+                  }}
+                  ${when none { let (serialize) = mode } {
+                      #[doc(hidden)]
+                      fn typetag_deserialize(&self);
+                  }}
+              }
 
-        impl<'typetag> ::typetag::__private22::serde::Serialize for dyn $name + Send + 'typetag {
-            fn serialize<S>(&self, serializer: S) -> ::core::result::Result<S::Ok, S::Error>
-            where S: ::typetag::__private22::serde::Serializer,
-            { unimplemented!() }
-        }
+              ${when none { let (deserialize) = mode }
+                for object in all_objects.entries((($bounds:tokens))) {
+                    impl ${t.impl_generics('typetag)} ::typetag::__private22::serde::Serialize
+                    for dyn ${t.name} ${t.type_generics} ${object.bounds} + 'typetag ${t.where_clause} {
+                        fn serialize<S>(&self, serializer: S) -> ::core::result::Result<S::Ok, S::Error>
+                        where S: ::typetag::__private22::serde::Serializer,
+                        { unimplemented!() }
+                    }
+                }}
 
-        impl<'typetag> ::typetag::__private22::serde::Serialize for dyn $name + Sync + 'typetag {
-            fn serialize<S>(&self, serializer: S) -> ::core::result::Result<S::Ok, S::Error>
-            where S: ::typetag::__private22::serde::Serializer,
-            { unimplemented!() }
-        }
-
-        impl<'typetag> ::typetag::__private22::serde::Serialize for dyn $name + Send + Sync + 'typetag {
-            fn serialize<S>(&self, serializer: S) -> ::core::result::Result<S::Ok, S::Error>
-            where S: ::typetag::__private22::serde::Serializer,
-            { unimplemented!() }
-        }
-
-        impl<'de> ::typetag::__private22::serde::Deserialize<'de> for ::typetag::__private22::Box<dyn $name> {
-            fn deserialize<D>(deserializer: D) -> ::core::result::Result<Self, D::Error>
-            where D: ::typetag::__private22::serde::Deserializer<'de>,
-            { unimplemented!() }
-        }
+              ${when none { let (serialize) = mode }
+                for object in objects.entries((($bounds:tokens))) {
+                    impl<'de> ::typetag::__private22::serde::Deserialize<'de>
+                    for ::typetag::__private22::Box<dyn ${t.name} ${object.bounds}> {
+                        fn deserialize<D>(deserializer: D) -> ::core::result::Result<Self, D::Error>
+                        where D: ::typetag::__private22::serde::Deserializer<'de>,
+                        { unimplemented!() }
+                    }
+                }}
+          }}
     } reads {
-        $(
-            note($tag, tag);
-            $(note($content, content);)?
-            $(note($default, default_variant);)?
-        )?
+        ${for opt in args.entries((tag = $text:literal)) { note(${opt.text}, tag); }}
+        ${for opt in args.entries((content = $text:literal)) { note(${opt.text}, content); }}
+        ${for opt in args.entries((default_variant = $text:literal)) { note(${opt.text}, default_variant); }}
+        ${for opt in args.entries((deny_unknown_fields)) { note(${opt.head}, deny_unknown_fields); }}
     };
 
-    attr($(tag = $tag:literal $(, content = $content:literal)? $(, default_variant = $default:literal)? $(,)?)?) (
-        $(#[$attr:meta])* $vis:vis trait $name:ident : Send { $($body:tt)* }
-    ) => {
-        $(#[$attr])*
-        $vis trait $name: Send { $($body)* }
-
-        impl<'typetag> ::typetag::__private22::serde::Serialize for dyn $name + 'typetag {
-            fn serialize<S>(&self, serializer: S) -> ::core::result::Result<S::Ok, S::Error>
-            where S: ::typetag::__private22::serde::Serializer,
-            { unimplemented!() }
-        }
-
-        impl<'typetag> ::typetag::__private22::serde::Serialize for dyn $name + Send + 'typetag {
-            fn serialize<S>(&self, serializer: S) -> ::core::result::Result<S::Ok, S::Error>
-            where S: ::typetag::__private22::serde::Serializer,
-            { unimplemented!() }
-        }
-
-        impl<'typetag> ::typetag::__private22::serde::Serialize for dyn $name + Sync + 'typetag {
-            fn serialize<S>(&self, serializer: S) -> ::core::result::Result<S::Ok, S::Error>
-            where S: ::typetag::__private22::serde::Serializer,
-            { unimplemented!() }
-        }
-
-        impl<'typetag> ::typetag::__private22::serde::Serialize for dyn $name + Send + Sync + 'typetag {
-            fn serialize<S>(&self, serializer: S) -> ::core::result::Result<S::Ok, S::Error>
-            where S: ::typetag::__private22::serde::Serializer,
-            { unimplemented!() }
-        }
-
-        impl<'de> ::typetag::__private22::serde::Deserialize<'de> for ::typetag::__private22::Box<dyn $name> {
-            fn deserialize<D>(deserializer: D) -> ::core::result::Result<Self, D::Error>
-            where D: ::typetag::__private22::serde::Deserializer<'de>,
-            { unimplemented!() }
-        }
-        impl<'de> ::typetag::__private22::serde::Deserialize<'de> for ::typetag::__private22::Box<dyn $name + Send> {
-            fn deserialize<D>(deserializer: D) -> ::core::result::Result<Self, D::Error>
-            where D: ::typetag::__private22::serde::Deserializer<'de>,
-            { unimplemented!() }
-        }
+    attr($(name = $label:expr $(,)?)?) ($i:impl_item) => {
+        ${let mode = { $export }
+          let ($interface:path) = i.trait_path
+          let explicit_name = { $($label)? }
+          when none { let () = explicit_name when none { let ($path:path) = i.self_ty } }
+          when none { when none { let (serialize) = mode } when any i.generics.params }
+          when none { for m in i.members let (const) = m.kind }
+          {
+              ${i.outer_attrs}
+              ${i.qualifiers} impl ${i.impl_generics} $interface for ${i.self_ty} ${i.where_clause} {
+                  ${for m in i.members { $m }}
+                  ${when none { let (deserialize) = mode } {
+                      #[doc(hidden)]
+                      fn typetag_name(&self) -> &'static str { unimplemented!() }
+                  }}
+                  ${when none { let (serialize) = mode } {
+                      #[doc(hidden)]
+                      fn typetag_deserialize(&self) {}
+                  }}
+              }
+          }}
     } reads {
-        $(
-            note($tag, tag);
-            $(note($content, content);)?
-            $(note($default, default_variant);)?
-        )?
+        $(expr($label);)?
     };
-
-    attr($(tag = $tag:literal $(, content = $content:literal)? $(, default_variant = $default:literal)? $(,)?)?) (
-        $(#[$attr:meta])* $vis:vis trait $name:ident : Sync { $($body:tt)* }
-    ) => {
-        $(#[$attr])*
-        $vis trait $name: Sync { $($body)* }
-
-        impl<'typetag> ::typetag::__private22::serde::Serialize for dyn $name + 'typetag {
-            fn serialize<S>(&self, serializer: S) -> ::core::result::Result<S::Ok, S::Error>
-            where S: ::typetag::__private22::serde::Serializer,
-            { unimplemented!() }
-        }
-
-        impl<'typetag> ::typetag::__private22::serde::Serialize for dyn $name + Send + 'typetag {
-            fn serialize<S>(&self, serializer: S) -> ::core::result::Result<S::Ok, S::Error>
-            where S: ::typetag::__private22::serde::Serializer,
-            { unimplemented!() }
-        }
-
-        impl<'typetag> ::typetag::__private22::serde::Serialize for dyn $name + Sync + 'typetag {
-            fn serialize<S>(&self, serializer: S) -> ::core::result::Result<S::Ok, S::Error>
-            where S: ::typetag::__private22::serde::Serializer,
-            { unimplemented!() }
-        }
-
-        impl<'typetag> ::typetag::__private22::serde::Serialize for dyn $name + Send + Sync + 'typetag {
-            fn serialize<S>(&self, serializer: S) -> ::core::result::Result<S::Ok, S::Error>
-            where S: ::typetag::__private22::serde::Serializer,
-            { unimplemented!() }
-        }
-
-        impl<'de> ::typetag::__private22::serde::Deserialize<'de> for ::typetag::__private22::Box<dyn $name> {
-            fn deserialize<D>(deserializer: D) -> ::core::result::Result<Self, D::Error>
-            where D: ::typetag::__private22::serde::Deserializer<'de>,
-            { unimplemented!() }
-        }
-        impl<'de> ::typetag::__private22::serde::Deserialize<'de> for ::typetag::__private22::Box<dyn $name + Sync> {
-            fn deserialize<D>(deserializer: D) -> ::core::result::Result<Self, D::Error>
-            where D: ::typetag::__private22::serde::Deserializer<'de>,
-            { unimplemented!() }
-        }
-    } reads {
-        $(
-            note($tag, tag);
-            $(note($content, content);)?
-            $(note($default, default_variant);)?
-        )?
-    };
-
-    attr($(tag = $tag:literal $(, content = $content:literal)? $(, default_variant = $default:literal)? $(,)?)?) (
-        $(#[$attr:meta])* $vis:vis trait $name:ident : Send + Sync { $($body:tt)* }
-    ) => {
-        $(#[$attr])*
-        $vis trait $name: Send + Sync { $($body)* }
-
-        impl<'typetag> ::typetag::__private22::serde::Serialize for dyn $name + 'typetag {
-            fn serialize<S>(&self, serializer: S) -> ::core::result::Result<S::Ok, S::Error>
-            where S: ::typetag::__private22::serde::Serializer,
-            { unimplemented!() }
-        }
-
-        impl<'typetag> ::typetag::__private22::serde::Serialize for dyn $name + Send + 'typetag {
-            fn serialize<S>(&self, serializer: S) -> ::core::result::Result<S::Ok, S::Error>
-            where S: ::typetag::__private22::serde::Serializer,
-            { unimplemented!() }
-        }
-
-        impl<'typetag> ::typetag::__private22::serde::Serialize for dyn $name + Sync + 'typetag {
-            fn serialize<S>(&self, serializer: S) -> ::core::result::Result<S::Ok, S::Error>
-            where S: ::typetag::__private22::serde::Serializer,
-            { unimplemented!() }
-        }
-
-        impl<'typetag> ::typetag::__private22::serde::Serialize for dyn $name + Send + Sync + 'typetag {
-            fn serialize<S>(&self, serializer: S) -> ::core::result::Result<S::Ok, S::Error>
-            where S: ::typetag::__private22::serde::Serializer,
-            { unimplemented!() }
-        }
-
-        impl<'de> ::typetag::__private22::serde::Deserialize<'de> for ::typetag::__private22::Box<dyn $name> {
-            fn deserialize<D>(deserializer: D) -> ::core::result::Result<Self, D::Error>
-            where D: ::typetag::__private22::serde::Deserializer<'de>,
-            { unimplemented!() }
-        }
-        impl<'de> ::typetag::__private22::serde::Deserialize<'de> for ::typetag::__private22::Box<dyn $name + Send> {
-            fn deserialize<D>(deserializer: D) -> ::core::result::Result<Self, D::Error>
-            where D: ::typetag::__private22::serde::Deserializer<'de>,
-            { unimplemented!() }
-        }
-        impl<'de> ::typetag::__private22::serde::Deserialize<'de> for ::typetag::__private22::Box<dyn $name + Sync> {
-            fn deserialize<D>(deserializer: D) -> ::core::result::Result<Self, D::Error>
-            where D: ::typetag::__private22::serde::Deserializer<'de>,
-            { unimplemented!() }
-        }
-        impl<'de> ::typetag::__private22::serde::Deserialize<'de> for ::typetag::__private22::Box<dyn $name + Send + Sync> {
-            fn deserialize<D>(deserializer: D) -> ::core::result::Result<Self, D::Error>
-            where D: ::typetag::__private22::serde::Deserializer<'de>,
-            { unimplemented!() }
-        }
-    } reads {
-        $(
-            note($tag, tag);
-            $(note($content, content);)?
-            $(note($default, default_variant);)?
-        )?
-    };
-
-    attr(name = $label:expr $(,)?) ($item:item) => keep reads { expr($label); };
 }

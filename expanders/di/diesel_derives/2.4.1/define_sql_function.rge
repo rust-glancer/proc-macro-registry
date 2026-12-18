@@ -1,0 +1,53 @@
+macro_rules! define_sql_function {
+    ($(#[$attr:meta])* fn $name:ident
+     $(<$($param:ident $(: $bound:path)?),+ $(,)?>)?
+     ($($arg:ident : $sql:ty),* $(,)?) $(-> $result:ty)? $(;)?) => {
+        // The arguments name Rust type parameters. Diesel converts each of
+        // them to an SQL expression and exposes that type under the same name.
+        ${let attrs = { $($attr,)* }
+          when none attrs.entries((variadic($opts:tokens)))
+          let output = { $($result)? }
+          let parameters = { $($($param,)+)? $($arg,)* }
+          let header = match parameters {
+              () => {};
+              _ => { <$($($param $(: $bound)?,)+)? $($arg,)*> };
+          }
+          let types = match parameters {
+              () => {};
+              _ => { <$parameters> };
+          }
+          let arguments = { $($arg,)* }
+          let converted = match parameters {
+              () => {};
+              _ => { <$($($param,)+)? $(<$arg as ::diesel::expression::AsExpression<$sql>>::Expression,)*> };
+          } {
+              pub fn $name $header ($($arg: $arg),*) -> $name $types
+              ${when none { let () = arguments } {
+                  where $($arg: ::diesel::expression::AsExpression<$sql>,)*
+              }} { unimplemented!() }
+
+              pub type $name $types = ${concat($name, _utils)}::$name $converted;
+
+              pub(crate) mod ${concat($name, _utils)} {
+                  use super::*;
+                  use ::diesel::sql_types::*;
+
+                  #[derive(Debug, Clone, Copy, ::diesel::query_builder::QueryId)]
+                  pub struct $name $types {
+                      $(pub(super) $arg: $arg,)*
+                      $($(pub(super) $param: ::core::marker::PhantomData<$param>,)+)?
+                  }
+
+                  impl $header ::diesel::expression::Expression for $name $types
+                  ${when none { let () = arguments } {
+                      where ($($arg),*): ::diesel::expression::Expression
+                  }} {
+                      type SqlType = ${match output {
+                          () => { ::diesel::expression::expression_types::NotSelectable };
+                          _ => { $output };
+                      }};
+                  }
+              }
+          }}
+    };
+}

@@ -20,7 +20,11 @@ mod tests {
 
     /// Input limits.
     #[derive(Cli, Metadata)]
+    #[argh(help_triggers("-h", "--help"))]
     struct Limits {
+        /// print logs
+        #[argh(switch, usage)]
+        verbose: bool,
         /// input limit
         #[argh(
             option,
@@ -75,6 +79,7 @@ mod tests {
     fn parses_choices_defaults_and_subcommands() {
         assert_eq!(Mode::from_arg_value("plain_text").unwrap(), Mode::PlainText);
         assert_eq!(Mode::from_arg_value("js").unwrap(), Mode::Json);
+        assert!(Limits::from_args(&["cli"], &["--verbose"]).unwrap().verbose);
         assert_eq!(Limits::from_args(&["cli"], &[]).unwrap().limit, DEFAULT);
         assert_eq!(
             Limits::from_args(&["cli"], &["--max-count", "3"])

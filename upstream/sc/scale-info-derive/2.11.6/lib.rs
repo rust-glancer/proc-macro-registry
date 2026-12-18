@@ -32,3 +32,20 @@ where
 
 fn requires_metadata<T: Describe>() {}
 const _: fn() = requires_metadata::<Bounded<u32>>;
+
+#[derive(Describe)]
+#[scale_info(bounds(T: Describe, U: Describe + Clone,))]
+pub struct Pair<T: Clone, U = u16>(pub T, pub U)
+where
+    T: Copy;
+
+#[derive(Describe)]
+#[scale_info(crate = metadata)]
+pub enum Choice<T, S> {
+    Ok(T),
+    Error(S),
+    Empty,
+}
+
+const _: fn() = requires_metadata::<Pair<u8>>;
+const _: fn() = requires_metadata::<Choice<u8, u16>>;

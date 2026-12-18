@@ -1,60 +1,183 @@
 macro_rules! track {
-    attr()
-    (
-        impl $name:ident {
-            $(
-                $(#[$attr:meta])* $vis:vis fn $method:ident
-                (&self $(, $arg:ident: $ty:ty)* $(,)?) $(-> $ret:ty)? $body:block
-            )*
-        }
-    ) => {
-        impl $name {
-            $($(#[$attr])* $vis fn $method(&self $(, $arg: $ty)*) $(-> $ret)? $body)*
-        }
+    // Comemo puts each set of helper types inside an anonymous constant.
+    // A private module keeps their names apart and lets the editor find
+    // the impls when resolving calls such as files.track().read(path).
+    attr() ($item:impl_item) => keep {
+        ${let () = item.trait_path
+          when none { for p in item.generics.params when none { let (lifetime) = p.kind } }
+          when none { for m in item.members when none { let (method) = m.kind } }
+          when none { for m in item.members when none { let () = m.qualifiers } }
+          when none { for m in item.members for p in m.generics.params when none { let (lifetime) = p.kind } }
+          when none {
+              for m in item.members
+              for p in m.params let (typed) = p.kind
+              when none { let ($name:ident) = p.pattern }
+          }
+          when none {
+              for m in item.members
+              for p in m.params let (typed) = p.kind
+              let (& $($lt:lifetime)? mut $ty:ty) = p.ty
+          }
+          when none { for m in item.members let (& $($lt:lifetime)? mut $ty:ty) = m.return_ty }
+          when none { for m in item.members for p in m.params let (typed) = p.kind let (impl $rest:tokens) = p.ty }
+          // A tracked block has either readers or writers. Writers cannot
+          // return a value since their calls can be replayed from the cache.
+          let access = match {
+              when none { for m in item.members when none { let (& $($lt:lifetime)? self) = m.receiver } } => { read };
+              when none {
+                  for m in item.members
+                  when none { let (& $($lt:lifetime)? mut self) = m.receiver let () = m.return_clause }
+              } => { write };
+              _ => {};
+          }
+          when none { let () = access }
+          let ($owner:ident $(<$($lt:lifetime),* $(,)?>)?) = item.self_ty
+          // Private methods must stay visible in the module containing the
+          // original impl after their wrappers move into the helper module.
+          let methods = {
+              ${for m in item.members {
+                  ${match m.signature {
+                      (fn $rest:tokens) => { pub(super) fn $rest };
+                      (pub(self) fn $rest:tokens) => { pub(super) fn $rest };
+                      (pub(super) fn $rest:tokens) => { pub(in super::super) fn $rest };
+                      _ => { ${m.signature} };
+                  }}
+                  { unimplemented!() }
+              }}
+          }
+          let target = item.self_ty
+          let generics = item.impl_generics
+          let surface_generics = { <${for p in item.generics.params { $p, }} '__comemo_tracked> }
+          let surface_args = { <${for p in item.generics.params { ${p.name}, }} '__comemo_tracked> }
+          {
+              #[doc(hidden)]
+              mod ${concat(__comemo_, $owner)} {
+                  use super::*;
+                  #[derive(Clone, PartialEq, Hash)]
+                  pub struct __ComemoCall(__ComemoVariant);
 
-        const _: () = {
-            #[derive(Clone, PartialEq, Hash)]
-            pub struct __ComemoCall(__ComemoVariant);
+                  #[derive(Clone, PartialEq, Hash)]
+                  enum __ComemoVariant {
+                      ${for m in item.members {
+                          ${m.name}(${for p in m.params let (typed) = p.kind
+                              let ty = match p.ty {
+                                  (& $($lt:lifetime)? $inner:ty) => { $inner };
+                                  _ => { ${p.ty} };
+                              }
+                              sep(,) { <$ty as ::std::borrow::ToOwned>::Owned }}),
+                      }}
+                  }
 
-            #[derive(Clone, PartialEq, Hash)]
-            enum __ComemoVariant {
-                $($method($(<$ty as ::std::borrow::ToOwned>::Owned),*),)*
-            }
+                  impl ::comemo::internal::Call for __ComemoCall {
+                      fn is_mutable(&self) -> bool { unimplemented!() }
+                  }
 
-            impl ::comemo::internal::Call for __ComemoCall {
-                fn is_mutable(&self) -> bool { false }
-            }
+                  impl $generics ::comemo::Track for $target ${item.where_clause} {
+                      type Call = __ComemoCall;
+                      fn call(&self, call: &Self::Call) -> u128 { unimplemented!() }
+                      fn call_mut(&mut self, call: &Self::Call) { unimplemented!() }
+                  }
 
-            impl ::comemo::Track for $name {
-                type Call = __ComemoCall;
-                fn call(&self, call: &Self::Call) -> u128 { unimplemented!() }
-                fn call_mut(&mut self, call: &Self::Call) { unimplemented!() }
-            }
+                  impl $generics ::comemo::internal::Surfaces for $target ${item.where_clause} {
+                      type Surface<'__comemo_tracked> = __ComemoSurface $surface_args where Self: '__comemo_tracked;
+                      type SurfaceMut<'__comemo_tracked> = __ComemoSurfaceMut $surface_args where Self: '__comemo_tracked;
 
-            impl ::comemo::internal::Surfaces for $name {
-                type Surface<'a> = __ComemoSurface<'a> where Self: 'a;
-                type SurfaceMut<'a> = __ComemoSurfaceMut<'a> where Self: 'a;
+                      fn surface_ref<'t, 'r>(tracked: &'r ::comemo::Tracked<'t, Self>) -> &'r Self::Surface<'t> {
+                          unimplemented!()
+                      }
+                      fn surface_mut_ref<'t, 'r>(tracked: &'r ::comemo::TrackedMut<'t, Self>) -> &'r Self::SurfaceMut<'t> {
+                          unimplemented!()
+                      }
+                      fn surface_mut_mut<'t, 'r>(tracked: &'r mut ::comemo::TrackedMut<'t, Self>) -> &'r mut Self::SurfaceMut<'t> {
+                          unimplemented!()
+                      }
+                  }
 
-                fn surface_ref<'a, 'r>(tracked: &'r ::comemo::Tracked<'a, Self>) -> &'r Self::Surface<'a> {
-                    unimplemented!()
-                }
-                fn surface_mut_ref<'a, 'r>(tracked: &'r ::comemo::TrackedMut<'a, Self>) -> &'r Self::SurfaceMut<'a> {
-                    unimplemented!()
-                }
-                fn surface_mut_mut<'a, 'r>(tracked: &'r mut ::comemo::TrackedMut<'a, Self>) -> &'r mut Self::SurfaceMut<'a> {
-                    unimplemented!()
-                }
-            }
+                  pub struct __ComemoSurface $surface_generics(::comemo::Tracked<'__comemo_tracked, $target>) ${item.where_clause};
+                  pub struct __ComemoSurfaceMut $surface_generics(::comemo::TrackedMut<'__comemo_tracked, $target>) ${item.where_clause};
 
-            pub struct __ComemoSurface<'a>(::comemo::Tracked<'a, $name>);
-            pub struct __ComemoSurfaceMut<'a>(::comemo::TrackedMut<'a, $name>);
+                  impl $surface_generics __ComemoSurface $surface_args {
+                      ${let (read) = access { $methods }}
+                  }
 
-            impl<'a> __ComemoSurface<'a> {
-                $($vis fn $method(&self $(, $arg: $ty)*) $(-> $ret)? { unimplemented!() })*
-            }
-            impl<'a> __ComemoSurfaceMut<'a> {
-                $($vis fn $method(&self $(, $arg: $ty)*) $(-> $ret)? { unimplemented!() })*
-            }
-        };
+                  impl $surface_generics __ComemoSurfaceMut $surface_args { $methods }
+              }
+          }}
+    };
+
+    attr() ($item:trait_item) => keep {
+        ${let [] = item.generics.params
+          when none { for m in item.members when none { let (method) = m.kind } }
+          when none { for m in item.members when none { let () = m.qualifiers } }
+          when none { for m in item.members for p in m.generics.params when none { let (lifetime) = p.kind } }
+          when none {
+              for m in item.members
+              for p in m.params let (typed) = p.kind
+              when none { let ($name:ident) = p.pattern }
+          }
+          when none {
+              for m in item.members
+              for p in m.params let (typed) = p.kind
+              let (& $($lt:lifetime)? mut $ty:ty) = p.ty
+          }
+          when none { for m in item.members let (& $($lt:lifetime)? mut $ty:ty) = m.return_ty }
+          when none { for m in item.members for p in m.params let (typed) = p.kind let (impl $rest:tokens) = p.ty }
+          when none { for m in item.members when none { let (& $($lt:lifetime)? self) = m.receiver } }
+          let methods = { ${for m in item.members { ${m.signature} { unimplemented!() } }} }
+          let target = { dyn ${item.name} + '__comemo_dynamic }
+          let generics = { <'__comemo_dynamic> }
+          let surface_generics = { <'__comemo_dynamic, '__comemo_tracked> }
+          {
+              #[doc(hidden)]
+              mod ${concat(__comemo_, ${item.name})} {
+                  use super::*;
+                  #[derive(Clone, PartialEq, Hash)]
+                  pub struct __ComemoCall(__ComemoVariant);
+
+                  #[derive(Clone, PartialEq, Hash)]
+                  enum __ComemoVariant {
+                      ${for m in item.members {
+                          ${m.name}(${for p in m.params let (typed) = p.kind
+                              let ty = match p.ty {
+                                  (& $($lt:lifetime)? $inner:ty) => { $inner };
+                                  _ => { ${p.ty} };
+                              }
+                              sep(,) { <$ty as ::std::borrow::ToOwned>::Owned }}),
+                      }}
+                  }
+
+                  impl ::comemo::internal::Call for __ComemoCall {
+                      fn is_mutable(&self) -> bool { unimplemented!() }
+                  }
+
+                  impl $generics ::comemo::Track for $target ${item.where_clause} {
+                      type Call = __ComemoCall;
+                      fn call(&self, call: &Self::Call) -> u128 { unimplemented!() }
+                      fn call_mut(&mut self, call: &Self::Call) { unimplemented!() }
+                  }
+
+                  impl $generics ::comemo::internal::Surfaces for $target ${item.where_clause} {
+                      type Surface<'__comemo_tracked> = __ComemoSurface $surface_generics where Self: '__comemo_tracked;
+                      type SurfaceMut<'__comemo_tracked> = __ComemoSurfaceMut $surface_generics where Self: '__comemo_tracked;
+
+                      fn surface_ref<'t, 'r>(tracked: &'r ::comemo::Tracked<'t, Self>) -> &'r Self::Surface<'t> {
+                          unimplemented!()
+                      }
+                      fn surface_mut_ref<'t, 'r>(tracked: &'r ::comemo::TrackedMut<'t, Self>) -> &'r Self::SurfaceMut<'t> {
+                          unimplemented!()
+                      }
+                      fn surface_mut_mut<'t, 'r>(tracked: &'r mut ::comemo::TrackedMut<'t, Self>) -> &'r mut Self::SurfaceMut<'t> {
+                          unimplemented!()
+                      }
+                  }
+
+                  pub struct __ComemoSurface $surface_generics(::comemo::Tracked<'__comemo_tracked, $target>) ${item.where_clause};
+                  pub struct __ComemoSurfaceMut $surface_generics(::comemo::TrackedMut<'__comemo_tracked, $target>) ${item.where_clause};
+
+                  impl $surface_generics ${item.name} for __ComemoSurface $surface_generics { $methods }
+
+                  impl $surface_generics ${item.name} for __ComemoSurfaceMut $surface_generics { $methods }
+              }
+          }}
     };
 }

@@ -1,57 +1,25 @@
 macro_rules! Dissolve {
-    derive() (
-        #[dissolve(rename = $name:literal)]
-        $vis:vis struct $owner:ident {
-            $($(#[$field_attr:meta])* $field_vis:vis $field:ident : $ty:ty),* $(,)?
-        }
-    ) => {
-        impl $owner {
-            pub fn ${concat($name, "")}(self) -> ($($ty),*) { ($(self.$field),*) }
-        }
-    } reads { note($name, dissolve_rename); };
-
-    derive() (
-        #[dissolve(rename = $name:literal)]
-        $vis:vis struct $owner:ident($($(#[$field_attr:meta])* $field_vis:vis $ty:ty),* $(,)?);
-    ) => {
-        impl $owner {
-            pub fn ${concat($name, "")}(self) -> ($($ty),*) { ::core::unimplemented!() }
-        }
-    } reads { note($name, dissolve_rename); };
-
-    derive() ($s:named_struct) => {
-        ${let [] = s.attrs(dissolve)
-          let returned = {
-              ${let [f] = s.fields { ${f.ty} }}
-              ${when none { let [_] = s.fields }
-                { (${for f in s.fields sep(,) { ${f.ty} }}) }}
+    derive() ($s:unit_struct) => {};
+    derive() ($e:enum_item) => {};
+    derive() ($s:struct_or_enum) => {
+        ${let method = {
+              ${when none s.attrs(dissolve) { dissolve }}
+              ${let [_] = s.attrs(dissolve)
+                let [a] = s.attrs(#[dissolve(rename = $name:literal)]) {
+                    ${concat(${a.name}, "")}
+                }}
+          }
+          let ($method:ident) = method
+          let returned = match {
+              when any { let [_] = s.fields } => { ${for f in s.fields { ${f.ty} }} };
+              _ => { (${for f in s.fields sep(,) { ${f.ty} }}) };
           } {
-            impl ${s.impl_generics} ${s.ty} ${s.where_clause} {
-                pub fn dissolve(self) -> $returned { unimplemented!() }
-            }
-        }}
+              impl ${s.impl_generics} ${s.ty} ${s.where_clause} {
+                  pub fn $method(self) -> $returned { unimplemented!() }
+              }
+          }}
     } reads {
-        ${for a in s.attrs(#[dissolve($opts:tokens)])
-          for opt in a.opts.entries((rename = $name:literal)) {
-            note(${opt.head}, dissolve_rename);
-        }}
-    };
-
-    derive() ($s:tuple_struct) => {
-        ${let [] = s.attrs(dissolve)
-          let returned = {
-              ${let [f] = s.fields { ${f.ty} }}
-              ${when none { let [_] = s.fields }
-                { (${for f in s.fields sep(,) { ${f.ty} }}) }}
-          } {
-            impl ${s.impl_generics} ${s.ty} ${s.where_clause} {
-                pub fn dissolve(self) -> $returned { unimplemented!() }
-            }
-        }}
-    } reads {
-        ${for a in s.attrs(#[dissolve($opts:tokens)])
-          for opt in a.opts.entries((rename = $name:literal)) {
-            note(${opt.head}, dissolve_rename);
-        }}
+        ${for a in s.attrs(#[dissolve($args:tokens)])
+          for opt in a.args.entries((rename = $name:literal)) { note(${opt.head}, dissolve_rename); }}
     };
 }

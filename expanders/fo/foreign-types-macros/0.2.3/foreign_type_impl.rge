@@ -1,0 +1,92 @@
+macro_rules! foreign_type_impl {
+    ($root:path $(
+        $(#[$attr:meta])*
+        $vis:vis unsafe type $name:ident
+        $(< $($lt:lifetime,)* $($t:ident $(: $bound:path)?),+ $(,)? >)?
+        $(: $first:ident $(+ $marker:ident)* $(+)?)?
+        {
+            type CType = $ctype:ty;
+            $(type PhantomData = $phantom:ty;)?
+            fn drop = $drop:expr;
+            $(fn clone = $clone:expr;)?
+        }
+    )+) => {
+        $(
+            ${let markers = { $($first, $($marker,)*)? }
+              when none { for m in markers.entries(($item:ident)) when none m.item.entries((Send), (Sync)) }
+              let params = { $(< $($lt,)* $($t $(: $bound)?),+ >)? }
+              let args = { $(< $($lt,)* $($t),+ >)? }
+              let owned = { $name $args }
+              let borrowed = { ${concat($name, Ref)} $args }
+              let phantom_field = { $(, ::core::marker::PhantomData<$phantom>)? } {
+                $(#[$attr])*
+                #[repr(transparent)]
+                $vis struct $name $params(::core::ptr::NonNull<$ctype> $phantom_field);
+                $vis struct ${concat($name, Ref)} $params($root::Opaque $phantom_field);
+
+                ${for m in markers.entries(($item:ident)) {
+                    unsafe impl $params ::core::marker::${m.item} for $owned {}
+                    unsafe impl $params ::core::marker::${m.item} for $borrowed {}
+                }}
+                unsafe impl $params $root::ForeignType for $owned {
+                    type CType = $ctype;
+                    type Ref = $borrowed;
+                    unsafe fn from_ptr(ptr: *mut $ctype) -> $owned { unimplemented!() }
+                    fn as_ptr(&self) -> *mut $ctype { unimplemented!() }
+                }
+                unsafe impl $params $root::ForeignTypeRef for $borrowed {
+                    type CType = $ctype;
+                }
+                impl $params ::core::ops::Drop for $owned {
+                    fn drop(&mut self) { unimplemented!() }
+                }
+                impl $params ::core::ops::Deref for $owned {
+                    type Target = $borrowed;
+                    fn deref(&self) -> &$borrowed { unimplemented!() }
+                }
+                impl $params ::core::ops::DerefMut for $owned {
+                    fn deref_mut(&mut self) -> &mut $borrowed { unimplemented!() }
+                }
+                impl $params ::core::borrow::Borrow<$borrowed> for $owned {
+                    fn borrow(&self) -> &$borrowed { unimplemented!() }
+                }
+                impl $params ::core::borrow::BorrowMut<$borrowed> for $owned {
+                    fn borrow_mut(&mut self) -> &mut $borrowed { unimplemented!() }
+                }
+                impl $params ::core::convert::AsRef<$borrowed> for $owned {
+                    fn as_ref(&self) -> &$borrowed { unimplemented!() }
+                }
+                impl $params ::core::convert::AsMut<$borrowed> for $owned {
+                    fn as_mut(&mut self) -> &mut $borrowed { unimplemented!() }
+                }
+                $(
+                    ${ignore($clone)}
+                    impl $params ::core::clone::Clone for $owned {
+                        fn clone(&self) -> $owned { unimplemented!() }
+                    }
+                )?
+            }}
+        )+
+    } reads {
+        $(
+            ${let markers = { $($first, $($marker,)*)? }
+              when none { for m in markers.entries(($item:ident)) when none m.item.entries((Send), (Sync)) } {
+                ${for m in markers.entries(($item:ident)) {
+                    note(${m.item}, marker);
+                }}
+                // A hook such as |p| release(p as *mut _) calls a function in the caller.
+                // Read the function and casts separately so the local p stays local.
+                ${let callbacks = { ($drop), $(($clone),)? }
+                  for cb in callbacks.entries((($call:tokens)))
+                  match cb.call {
+                    ((|$p:ident| $func:ident ($arg:ident $(as $cast:ty)?) $(as $ret:ty)?)) => {
+                        expr($func);
+                        $(ty($cast);)?
+                        $(ty($ret);)?
+                    };
+                    _ => { expr(${cb.call}); };
+                  }}
+            }}
+        )+
+    };
+}

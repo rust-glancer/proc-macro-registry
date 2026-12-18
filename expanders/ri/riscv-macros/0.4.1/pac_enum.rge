@@ -1,0 +1,45 @@
+macro_rules! pac_enum {
+    attr(unsafe $requested:ident) ($e:enum_item) => keep {
+        ${let () = e.impl_generics
+          let () = e.where_clause
+          when none {
+              for v in e.variants
+              when none { let ($(#[$a:meta])* $name:ident = $value:literal) = v }
+          }
+          when none { for v in e.variants let (= - $value:literal) = v.discriminant }
+          // The two interrupt kinds share the numbering API. A separate
+          // marker distinguishes core interrupts from peripheral interrupts.
+          let traits = match requested {
+              (CoreInterruptNumber) => { InterruptNumber MAX_INTERRUPT_NUMBER $requested };
+              (ExternalInterruptNumber) => { InterruptNumber MAX_INTERRUPT_NUMBER $requested };
+              (ExceptionNumber) => { $requested MAX_EXCEPTION_NUMBER };
+              (PriorityNumber) => { $requested MAX_PRIORITY_NUMBER };
+              (HartIdNumber) => { $requested MAX_HART_ID_NUMBER };
+              _ => {};
+          }
+          let ($number:ident $max:ident $($marker:ident)?) = traits {
+            unsafe impl ::riscv::$number for ${e.name} {
+                const $max: usize = {
+                    let mut max = 0;
+                    ${for v in e.variants {
+                        if Self::${v.name} as usize > max { max = Self::${v.name} as usize; }
+                    }}
+                    max
+                };
+
+                fn number(self) -> usize { self as usize }
+
+                fn from_number(number: usize) -> ::riscv::result::Result<Self> {
+                    match number {
+                        ${for v in e.variants let (= $value:literal) = v.discriminant {
+                            $value => Ok(Self::${v.name}),
+                        }}
+                        _ => Err(::riscv::result::Error::InvalidVariant(number)),
+                    }
+                }
+            }
+
+            $(unsafe impl ::riscv::$marker for ${e.name} {})?
+        }}
+    };
+}

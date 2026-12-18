@@ -46,7 +46,11 @@ pub mod imp {
     }
 
     #[glib::derived_properties]
-    impl ObjectImpl for Fields {}
+    impl ObjectImpl for Fields {
+        fn properties() -> &'static [glib::ParamSpec] {
+            Self::derived_properties()
+        }
+    }
 
     #[glib::object_subclass]
     impl ObjectSubclass for Fields {
@@ -136,4 +140,38 @@ pub enum InterfaceImpl {}
 impl ObjectInterface for InterfaceImpl {
     const NAME: &'static str = "WitnessInterface";
     type Interface = WitnessInterface;
+}
+
+mod details {
+    use super::*;
+
+    #[derive(Default, glib::Properties)]
+    #[properties(wrapper_type = super::Details, ext_trait)]
+    pub struct Fields {
+        #[property(get = Self::calculate, type = i32)]
+        total: std::marker::PhantomData<i32>,
+    }
+
+    impl Fields {
+        fn calculate(&self) -> i32 {
+            42
+        }
+    }
+
+    #[glib::derived_properties]
+    impl ObjectImpl for Fields {}
+
+    #[glib::object_subclass]
+    impl ObjectSubclass for Fields {
+        const NAME: &'static str = "WitnessDetails";
+        type Type = super::Details;
+    }
+}
+
+glib::wrapper! {
+    pub struct Details(ObjectSubclass<details::Fields>);
+}
+
+pub fn total<T: details::DetailsPropertiesExt>(details: &T) -> i32 {
+    details.total()
 }

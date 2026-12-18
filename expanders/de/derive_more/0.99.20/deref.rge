@@ -1,0 +1,50 @@
+macro_rules! {
+    exports $Trait($helper) {
+        Deref(deref),
+        DerefMut(deref_mut),
+    }
+
+    derive() ($s:struct_or_enum) => {
+        // Mark a field to choose it, or ignore every other field.
+        ${let selected = select {
+              for f in s.fields
+              when any f.attrs($helper)
+              when none f.options($helper, (ignore))
+              yield f
+          }
+          let [field] = select {
+              for f in s.fields
+              when none f.options($helper, (ignore), (not($opts:tokens)))
+              when none { when any selected when none f.attrs($helper) }
+              yield f
+          }
+          let forward = {
+              ${when any s.options($helper, (forward)) { yes }}
+              ${when any field.options($helper, (forward)) { yes }}
+          }
+          let bound = {
+              ${when none { let () = forward } { ${field.ty}: ::core::ops::$Trait }}
+          }
+          let kind = { $Trait } {
+              impl ${s.impl_generics} ::core::ops::$Trait for ${s.ty} ${s.where_clause($bound)} {
+                  ${match kind {
+                      (Deref) => {
+                          type Target = ${match forward {
+                              () => { ${field.ty} };
+                              _ => { <${field.ty} as ::core::ops::Deref>::Target };
+                          }};
+                          fn deref(&self) -> &Self::Target { unimplemented!() }
+                      };
+                      _ => { fn deref_mut(&mut self) -> &mut Self::Target { unimplemented!() } };
+                  }}
+              }
+          }}
+    } reads {
+        ${for a in s.attrs(#[$helper($opts:tokens)])
+          for opt in a.opts.entries((forward)) { note(${opt.head}, deref_forward); }}
+        ${for f in s.fields for a in f.attrs(#[$helper($opts:tokens)]) {
+            ${for opt in a.opts.entries((forward)) { note(${opt.head}, deref_forward); }}
+            ${for opt in a.opts.entries((ignore)) { note(${opt.head}, ignore_field); }}
+        }}
+    };
+}

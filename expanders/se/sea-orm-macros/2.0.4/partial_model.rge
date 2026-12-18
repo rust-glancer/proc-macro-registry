@@ -1,0 +1,57 @@
+macro_rules! DerivePartialModel {
+    derive() ($s:named_struct) => {
+        ${let () = s.impl_generics
+          // An expression or a nested projection supplies its own columns.
+          when none {
+              when none s.options(sea_orm, (entity = $name:literal))
+              for f in s.fields
+              when none f.options(sea_orm, (from_expr = $e:literal), (nested), (nested($args:tokens)))
+          }
+          when none {
+              when none s.options(sea_orm, (entity = $name:literal))
+              when any s.options(sea_orm, (into_active_model))
+          }
+          when none {
+              for f in s.fields
+              when any f.options(sea_orm, (from_col = $name:literal))
+              when any f.options(sea_orm, (from_expr = $e:literal), (nested), (nested($args:tokens)))
+          }
+          when none {
+              for f in s.fields
+              when any f.options(sea_orm, (from_expr = $e:literal))
+              when any f.options(sea_orm, (nested), (nested($args:tokens)))
+          } {
+            impl ::sea_orm::PartialModelTrait for ${s.name} {
+                fn select_cols_nested<S: ::sea_orm::QuerySelect>(select: S, pre: Option<&str>, nested_alias: Option<&'static str>) -> S {
+                    unimplemented!()
+                }
+            }
+
+            ${when none s.options(sea_orm, (from_query_result = "false")) {
+                impl ::sea_orm::FromQueryResult for ${s.name} {
+                    fn from_query_result(row: &::sea_orm::QueryResult, pre: &str)
+                        -> ::core::result::Result<Self, ::sea_orm::DbErr> { unimplemented!() }
+                    fn from_query_result_nullable(row: &::sea_orm::QueryResult, pre: &str)
+                        -> ::core::result::Result<Self, ::sea_orm::TryGetError> { unimplemented!() }
+                }
+            }}
+          }}
+    } reads {
+        ${for helper in s.attrs(#[sea_orm($args:tokens)]) {
+            ${for opt in helper.args.entries((entity = $name:literal)) {
+                note(${opt.head}, entity);
+                path_in_string(${opt.name}, type);
+            }}
+            ${for opt in helper.args.entries((from_query_result = $value:literal)) { note(${opt.head}, from_query_result); }}
+            ${for opt in helper.args.entries((into_active_model)) { note(${opt.head}, into_active_model); }}
+        }}
+        ${for f in s.fields for helper in f.attrs(#[sea_orm($args:tokens)]) {
+            ${for opt in helper.args.entries((from_col = $value:literal)) { note(${opt.head}, from_col); }}
+            ${for opt in helper.args.entries((from_expr = $value:literal)) { note(${opt.head}, from_expr); }}
+            ${for opt in helper.args.entries((skip)) { note(${opt.head}, skip); }}
+            ${for opt in helper.args.entries((nested), (nested($args:tokens))) { note(${opt.head}, nested); }}
+            ${for opt in helper.args.entries((nested($args:tokens)))
+              for prefix in opt.args.entries((prefix = $value:literal)) { note(${prefix.head}, nested_prefix); }}
+        }}
+    };
+}

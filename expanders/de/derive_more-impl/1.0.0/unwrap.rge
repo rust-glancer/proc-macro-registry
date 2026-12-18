@@ -1,0 +1,96 @@
+macro_rules! {
+    exports $Derive($helper) {
+        Unwrap(unwrap),
+        TryUnwrap(try_unwrap),
+    }
+
+    derive() ($e:enum_item) => {
+        // A bare #[unwrap] opts a variant in. If the first marker instead
+        // says ignore, unmarked variants still get methods.
+        ${let options = select {
+              for a in e.attrs(#[$helper($args:tokens)])
+              for opt in a.args.entries(($flag:ident)) yield opt.flag
+          }
+          let markers = {
+              ${for v in e.variants when any v.attrs($helper) {
+                  variant(include, ${for a in v.attrs(#[$helper($args:tokens)]) { ${a.args} }}),
+              }}
+          }
+          let first = markers.entry(flags, (variant($flags:tokens)))
+          let flags = select { for opt in first.entries(($flag:ident)) yield opt.flag }
+          let implicit = match {
+              when any { for flag in options let (ignore) = flag } => {};
+              when any e.attrs($helper) => { yes };
+              when any { for flag in flags let (ignore) = flag } => { yes };
+              when any { for flag in flags let (include) = flag } => {};
+              _ => { yes };
+          }
+          let variants = select {
+              for v in e.variants
+              when none {
+                  for a in v.attrs(#[$helper($args:tokens)])
+                  for opt in a.args.entries(($flag:ident))
+                  let (ignore) = opt.flag
+              }
+              when none { let () = implicit when none v.attrs($helper) }
+              yield v
+          }
+          // An enabled record variant causes the whole derive to fail.
+          when none {
+              for v in variants
+              let ($(#[$a:meta])* $name:ident { $fields:tokens } $(= $n:expr)?) = v
+          }
+          // Borrowed methods require an enum-level option. The first
+          // variant marker can turn off owned methods for the whole enum.
+          let modes = {
+              ${match {
+                  when any { for flag in options let (owned) = flag } => { owned, };
+                  when any {
+                      when any { for flag in flags let (ref_mut) = flag }
+                      for flag in flags
+                      when any flag.entries((owned), (ref))
+                  } => {};
+                  _ => { owned, };
+              }}
+              ${when any { for flag in options let (ref) = flag } { ref, }}
+              ${when any { for flag in options let (ref_mut) = flag } { ref_mut, }}
+          }
+          let kind = { $Derive } {
+              impl ${e.impl_generics} ${e.ty} ${e.where_clause} {
+                  ${for v in variants
+                    let method = { ${concat($helper, _, ${snake_case(v.name)})} }
+                    for mode in modes.entries((owned), (ref), (ref_mut))
+                    let name = match mode.head {
+                        (ref) => { ${concat($method, _ref)} };
+                        (ref_mut) => { ${concat($method, _mut)} };
+                        _ => { $method };
+                    }
+                    let borrow = match mode.head {
+                        (ref) => { & };
+                        (ref_mut) => { &mut };
+                        _ => {};
+                    }
+                    let payload = match {
+                        when any { let [_] = v.fields } => { ${for f in v.fields { $borrow ${f.ty} }} };
+                        _ => { (${for f in v.fields sep(,) { $borrow ${f.ty} }}) };
+                    }
+                    let result = match kind {
+                        (TryUnwrap) => { ::core::result::Result<$payload, ::derive_more::TryUnwrapError<$borrow Self>> };
+                        _ => { $payload };
+                    } {
+                        pub fn $name($borrow self) -> $result { unimplemented!() }
+                    }}
+              }
+          }}
+    } reads {
+        ${for a in e.attrs(#[$helper($args:tokens)])
+          for opt in a.args.entries((owned), (ref), (ref_mut))
+          match opt.head {
+              (ref) => { note(${opt.head}, unwrap_ref); };
+              (ref_mut) => { note(${opt.head}, unwrap_ref_mut); };
+              _ => { note(${opt.head}, unwrap_owned); };
+          }}
+        ${for v in e.variants for a in v.attrs(#[$helper($args:tokens)])
+          for opt in a.args.entries(($flag:ident)) let (ignore) = opt.flag { note(${opt.head}, ignore_variant); }}
+    };
+}

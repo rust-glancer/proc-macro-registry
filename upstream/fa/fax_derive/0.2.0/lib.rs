@@ -17,8 +17,18 @@ impl<T> Entry<T> {
     }
 }
 
+#[derive(Clone, Copy)]
+pub enum Mode {
+    Pass,
+}
+
 fax_derive::bitmaps! {
-    white { 00 => 0 }
+    mode<Mode> { 0001 => Mode::Pass },
+    white { 00 => 0 },
+}
+
+pub fn decode_mode(reader: &mut impl BitReader) -> Option<Mode> {
+    mode::decode(reader)
 }
 
 pub fn encode_zero() -> Option<Bits> {

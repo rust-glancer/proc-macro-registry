@@ -1,82 +1,195 @@
 macro_rules! wasm_bindgen {
-    // Imported classes wrap JsValue. The first argument of an instance import
-    // determines where the generated method is attached.
-    attr($(module = $module:literal $(,)?)?) (
-        $(unsafe)? extern "C" {
-            $(#[wasm_bindgen(js_name = $class_name:tt $(,)?)])?
-            $class_vis:vis type $class:ident;
+    // Both string and numeric enums convert into JsValue. Only string
+    // enums have from_js_value, which a literal matcher cannot distinguish.
+    attr($args:tokens) ($e:enum_item) => keep {
+        ${let () = e.impl_generics
+          when none { for v in e.variants when any v.fields }
+          let runtime = match {
+              when any args.entries((wasm_bindgen = $path:path)) => {
+                  ${args.entry(path, (wasm_bindgen = $path:path))}
+              };
+              _ => { ::wasm_bindgen };
+          } {
+              impl ::core::convert::From<${e.name}> for $runtime::JsValue {
+                  fn from(value: ${e.name}) -> Self { unimplemented!() }
+              }
+              impl $runtime::describe::WasmDescribe for ${e.name} {
+                  fn describe() { unimplemented!() }
+              }
+              impl $runtime::convert::IntoWasmAbi for ${e.name} {
+                  fn into_abi(self) -> Self::Abi { unimplemented!() }
+              }
+              impl $runtime::convert::FromWasmAbi for ${e.name} {
+                  unsafe fn from_abi(value: Self::Abi) -> Self { unimplemented!() }
+              }
+          }}
+    } reads {
+        ${for opt in args.entries((js_name = $name:tt)) { note(${opt.head}, js_name); }}
+        ${for opt in args.entries((wasm_bindgen = $path:path)) { note(${opt.head}, runtime); ty(${opt.path}::JsValue); }}
+    };
+
+    attr($args:tokens) (
+        $(#[$outer:meta])* $(unsafe)? extern "C" {
+            $(#[$class_attr:meta])* $class_vis:vis type $class:ident;
             $(
-                #[wasm_bindgen(method $(, js_name = $js_name:tt)? $(,)?)]
-                $vis:vis fn $name:ident(
-                    $this:ident : & $receiver:ident
-                    $(, $param:ident : $(& $borrowed:ident)? $($owned:ident)?)* $(,)?
-                ) $(-> $ret:ty)?;
+                $(#$attr:tt)*
+                $vis:vis fn $name:ident $params:tt $(-> $ret:ty)?;
             )*
         }
     ) => {
-        #[repr(transparent)]
-        $class_vis struct $class { obj: ::wasm_bindgen::JsValue }
+        ${let opts = {
+              $(${match class_attr { (wasm_bindgen($args:tokens)) => {
+                  ${for opt in args.entries(($entry:meta)) { ${opt.entry}, }}
+              }; _ => {}; }})*
+          }
+          let runtime = match {
+              when any args.entries((wasm_bindgen = $path:path)) => {
+                  ${args.entry(path, (wasm_bindgen = $path:path))}
+              };
+              _ => { ::wasm_bindgen };
+          }
+          let parent = match {
+              when any opts.entries((extends = $ty:ty)) => { ${opts.entry(ty, (extends = $ty:ty))} };
+              _ => { $runtime::JsValue };
+          } {
+              $(${match class_attr { (wasm_bindgen($args:tokens)) => {}; _ => { #[$class_attr] }; }})*
+              #[repr(transparent)]
+              $class_vis struct $class { obj: $parent }
 
-        impl ::core::ops::Deref for $class {
-            type Target = ::wasm_bindgen::JsValue;
-            fn deref(&self) -> &Self::Target { &self.obj }
-        }
+              ${when none opts.entries((no_deref)) {
+                  impl ::core::ops::Deref for $class {
+                      type Target = $parent;
+                      fn deref(&self) -> &Self::Target { &self.obj }
+                  }
+              }}
+              impl $runtime::JsCast for $class {}
+              impl ::core::convert::AsRef<$runtime::JsValue> for $class {
+                  fn as_ref(&self) -> &$runtime::JsValue { unimplemented!() }
+              }
+              impl ::core::convert::From<$class> for $runtime::JsValue {
+                  fn from(obj: $class) -> Self { unimplemented!() }
+              }
+              ${for base in opts.entries((extends = $ty:ty)) {
+                  impl ::core::convert::From<$class> for ${base.ty} {
+                      fn from(obj: $class) -> Self { unimplemented!() }
+                  }
+                  impl ::core::convert::AsRef<${base.ty}> for $class {
+                      fn as_ref(&self) -> &${base.ty} { unimplemented!() }
+                  }
+              }}
+          }}
 
-        $(impl $receiver {
-            $vis fn $name(&self $(, $param: $(& $borrowed)? $($owned)?)*) $(-> $ret)? {
-                ::core::unimplemented!()
-            }
-        })*
+        // Generating all signatures in a large class can exceed the work
+        // limit. Stop at 32 imports, or 24 if each has many attributes.
+        // The captured positions are zero-based.
+        ${let positions = { $(${ignore($name)} n(${index()}),)* }
+          when none positions.entries((n(31)))
+          when none {
+              when any positions.entries((n(23)))
+              let counts = { $(n(${count($attr)}),)* }
+              when none counts.entries((n(0)), (n(1)), (n(2)), (n(3)), (n(4)),
+                  (n(5)), (n(6)), (n(7)), (n(8)))
+          } {
+              $(
+                  ${let (($params:tokens)) = params
+                    // A leading method decides the receiver even on large web-sys classes.
+                    // Merge other lists entry by entry so a trailing comma stays a single separator.
+                    let options = {
+                        $(${match attr {
+                            ([wasm_bindgen(method $rest:tokens)]) => { method, };
+                            ([wasm_bindgen($opts:tokens)]) => {
+                                ${for opt in opts.entries(($entry:meta)) { ${opt.entry}, }}
+                            };
+                            _ => {};
+                        }})*
+                    }
+                    let attrs = {
+                        $(${match attr { ([wasm_bindgen $tail:tokens]) => {}; _ => { #$attr }; }})*
+                    }
+                    // Raw closure arguments acquire extra bounds in some releases.
+                    when none { for p in params.entries(($arg:ident: $ty:ty)) let (& $(mut)? dyn $bounds:tokens) = p.ty }
+                    let result = { $($ret)? }
+                    match {
+                        when any options.entries((method)) => {
+                            ${let ($this:ident: &$target:ident $(, $rest:tokens)?) = params {
+                                impl $target {
+                                    $attrs $vis fn $name(&self $(, $rest)?) $(-> $ret)? { unimplemented!() }
+                                }
+                            }}
+                        };
+                        when any options.entries((static_method_of = $class:ident)) => {
+                            impl ${options.entry(class, (static_method_of = $class:ident))} {
+                                $attrs $vis fn $name($params) $(-> $ret)? { unimplemented!() }
+                            }
+                        };
+                        when any options.entries((static_method_of = $class:path)) => {};
+                        when any options.entries((constructor)) => {
+                            ${let target = match result {
+                                  (Result<$ty:ident, $err:ty>) => { $ty };
+                                  ($ty:ident) => { $ty };
+                                  _ => {};
+                              }
+                              let ($owner:ident) = target {
+                                  impl $owner {
+                                      $attrs $vis fn $name($params) $(-> $ret)? { unimplemented!() }
+                                  }
+                              }}
+                        };
+                        _ => { $attrs $vis fn $name($params) $(-> $ret)? { unimplemented!() } };
+                    }}
+              )*
+          }}
     } reads {
-        $(note($class_name, class_name);)?
-        $(ty($receiver); $(note($js_name, js_name);)?)*
+        $(${let (wasm_bindgen($opts:tokens)) = class_attr {
+            ${for opt in opts.entries((js_name = $name:tt)) { note(${opt.name}, class_name); }}
+            ${for opt in opts.entries((extends = $ty:ty)) { note(${opt.head}, extends); ty(${opt.ty}); }}
+        }})*
+        // web-sys declares the fully qualified Object superclass. These
+        // imports can have many more options than js-sys classes. Keep
+        // method notes on medium blocks when signatures are skipped.
+        ${let positions = { $(${ignore($name)} n(${index()}),)* }
+          when none positions.entries((n(87)))
+          when none {
+              when any positions.entries((n(15)))
+              when none {
+                  when any positions.entries((n(31)))
+                  when none positions.entries((n(43)))
+              }
+              let attrs = { $( $class_attr, )* }
+              for attr in attrs.entries((wasm_bindgen($opts:tokens)))
+              when any attr.opts.entries((extends = ::js_sys::Object))
+          } {
+              $($(${let ([wasm_bindgen($opts:tokens)]) = attr
+                    for opt in opts.entries((method), (static_method_of = $target:ident), (constructor),
+                        (getter $(= $key:tt)?), (setter $(= $key:tt)?), (js_name = $js:tt))
+                    match opt.head {
+                        (method) => {
+                            ${let (($this:ident: &$target:ident $rest:tokens)) = params { ty($target); }}
+                        };
+                        (static_method_of) => { note(${opt.head}, static_method); ty(${opt.target}); };
+                        (constructor) => { note(${opt.head}, constructor); };
+                        (getter) => { note(${opt.head}, getter); };
+                        (setter) => { note(${opt.head}, setter); };
+                        (js_name) => { note(${opt.js}, js_name); };
+                        _ => {};
+                    }})*)*
+          }}
     };
 
-    // A plain JavaScript function import becomes a Rust function at module scope.
-    // Options that turn it into an associated item need a different rule.
-    attr($(module = $module:literal $(,)?)?) (
-        $(unsafe)? extern "C" {
+    // A namespace changes JavaScript lookup. Rust still uses the written name.
+    attr($args:tokens) (
+        $(#[$outer:meta])* $(unsafe)? extern "C" {
             $(
-                $(#[wasm_bindgen(js_name = $js:tt $(,)?)])?
+                $(#[wasm_bindgen($(js_namespace = $namespace:tt $(,)?)? $(js_name = $js:tt $(,)?)?)])?
                 $vis:vis fn $name:ident(
                     $($param:ident : $(& $borrowed:ident)? $($owned:ident)?),* $(,)?
                 ) $(-> $ret:ty)?;
             )*
         }
     ) => {
-        $($vis fn $name($($param: $(& $borrowed)? $($owned)?),*) $(-> $ret)? { ::core::unimplemented!() })*
+        $($vis fn $name($($param: $(& $borrowed)? $($owned)?),*) $(-> $ret)? { unimplemented!() })*
     } reads {
-        $($(note($js, js_name);)?)*
-    };
-
-    attr(inline_js = $module:literal $(,)?) (
-        $(unsafe)? extern "C" {
-            $(
-                $(#[wasm_bindgen(js_name = $js:tt $(,)?)])?
-                $vis:vis fn $name:ident(
-                    $($param:ident : $(& $borrowed:ident)? $($owned:ident)?),* $(,)?
-                ) $(-> $ret:ty)?;
-            )*
-        }
-    ) => {
-        $($vis fn $name($($param: $(& $borrowed)? $($owned)?),*) $(-> $ret)? { ::core::unimplemented!() })*
-    } reads {
-        $($(note($js, js_name);)?)*
-    };
-
-    attr(raw_module = $module:literal $(,)?) (
-        $(unsafe)? extern "C" {
-            $(
-                $(#[wasm_bindgen(js_name = $js:tt $(,)?)])?
-                $vis:vis fn $name:ident(
-                    $($param:ident : $(& $borrowed:ident)? $($owned:ident)?),* $(,)?
-                ) $(-> $ret:ty)?;
-            )*
-        }
-    ) => {
-        $($vis fn $name($($param: $(& $borrowed)? $($owned)?),*) $(-> $ret)? { ::core::unimplemented!() })*
-    } reads {
-        $($(note($js, js_name);)?)*
+        $($($(note($namespace, js_namespace);)? $(note($js, js_name);)?)?)*
     };
 
     attr($args:tokens) ($function:fn_item) => keep reads {

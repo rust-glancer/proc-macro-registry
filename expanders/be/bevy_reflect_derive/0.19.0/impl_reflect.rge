@@ -1,0 +1,81 @@
+macro_rules! impl_reflect {
+    // The declaration describes a type already in scope. Unless TypePath
+    // is provided separately, the caller must give its original module.
+    ($(#[$key:ident $args:tokens])* $vis:vis $kind:ident $name:ident $body:tokens) => {
+        ${let attrs = { $($key $args,)* }
+          let flags = {
+              ${for a in attrs.entries((reflect($flags:tokens)))
+                for opt in a.flags.entries(($entry:meta)) { ${opt.entry}, }}
+          }
+          when none {
+              when none flags.entries((type_path = false))
+              when none attrs.entries((type_path = $path:literal))
+          }
+          let declaration = { $kind $body }
+          let field_trait = match {
+              when any flags.entries((from_reflect = false)) => { PartialReflect };
+              _ => { FromReflect };
+          }
+          // Option and Result describe unit variants or single-field tuple variants.
+          let header = match declaration {
+              (enum <$($p:ident),+> { $($variant:ident $(($field:ident))?),* $(,)? }) => {
+                  (<$($p),+>) ($name<$($p),+>)
+                  (where $($p: bevy_reflect::TypePath + bevy_reflect::$field_trait + bevy_reflect::MaybeTyped
+                      + bevy_reflect::__macro_exports::RegisterForReflection,)+)
+                  (where $($p: bevy_reflect::TypePath,)+)
+                  enum {}
+              };
+              _ => { () ($name) () () $declaration };
+          }
+          let (($generics:tokens) ($target:tokens) ($bounds:tokens) ($path_bounds:tokens) $item:tokens) = header
+          let shape = match item {
+              (enum {$variants:tokens}) => { enums::Enum };
+              (struct ($fields:tokens);) => { tuple_struct::TupleStruct };
+              (struct {$fields:tokens}) => { structs::Struct };
+              (struct ;) => { structs::Struct };
+              _ => {};
+          }
+          let ($shape:path) = shape {
+            ${when none flags.entries((opaque)) {
+                impl $generics bevy_reflect::$shape for $target $bounds {}
+            }}
+            impl $generics bevy_reflect::Reflect for $target $bounds {}
+            impl $generics bevy_reflect::PartialReflect for $target $bounds {}
+            impl $generics bevy_reflect::Typed for $target $bounds {
+                fn type_info() -> &'static bevy_reflect::TypeInfo { unimplemented!() }
+            }
+            impl $generics bevy_reflect::GetTypeRegistration for $target $bounds {
+                fn get_type_registration() -> bevy_reflect::TypeRegistration { unimplemented!() }
+            }
+            ${when none flags.entries((from_reflect = false)) {
+                impl $generics bevy_reflect::FromReflect for $target $bounds {
+                    fn from_reflect(value: &dyn bevy_reflect::PartialReflect)
+                        -> ::core::option::Option<Self> { unimplemented!() }
+                }
+            }}
+            ${when none flags.entries((type_path = false)) {
+                impl $generics bevy_reflect::TypePath for $target $path_bounds {
+                    fn type_path() -> &'static str { unimplemented!() }
+                    fn short_type_path() -> &'static str { unimplemented!() }
+                }
+            }}
+        }}
+    } reads {
+        ty($name);
+        $(${match key {
+            (type_path) => { note($key, type_path, bevy_reflect::TypePath::module_path); };
+            (type_name) => { note($key, type_name, bevy_reflect::TypePath::type_ident); };
+            (reflect) => {
+                ${let (($flags:tokens)) = args {
+                    ${for opt in flags.entries((from_reflect = $value:literal)) {
+                        note(${opt.head}, from_reflect, bevy_reflect::FromReflect);
+                    }}
+                    ${for opt in flags.entries((type_path = $value:literal)) {
+                        note(${opt.head}, auto_type_path, bevy_reflect::TypePath);
+                    }}
+                }}
+            };
+            _ => {};
+        }})*
+    };
+}

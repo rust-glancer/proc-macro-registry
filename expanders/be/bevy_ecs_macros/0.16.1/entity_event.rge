@@ -1,0 +1,55 @@
+macro_rules! EntityEvent {
+    derive() ($d:struct_or_enum) => {
+        ${let ($(#[$a:meta])* $vis:vis struct $name:ident $rest:tokens) = d
+          let target = match {
+              when any { for f in d.fields when any f.attrs(event_target) } => { valid };
+              when any {
+                  for f in d.fields
+                  let ($(#[$a:meta])* $v:vis entity : $ty:ty) = f
+              } => { valid };
+              when any { let [f] = d.fields let ($(#[$a:meta])* $v:vis $ty:ty) = f } => { valid };
+              _ => {};
+          }
+          let (valid) = target
+          when none d.attrs(#[entity_event])
+          when none d.attrs(#[entity_event = $bad:expr])
+          let args = { ${for attr in d.attrs(#[entity_event($args:tokens)]) sep(,) { ${attr.args} }} }
+          let trigger = match args {
+              () => { bevy_ecs::event::EntityTrigger };
+              (trigger = $ty:ty $(,)?) => { $ty };
+              _ => {
+                  ${let propagation = match args {
+                        (propagate $(= $ty:ty)? $(,)?) => { false };
+                        (auto_propagate $(,)?) => { true };
+                        (auto_propagate, propagate $(= $ty:ty)? $(,)?) => { true };
+                        (propagate $(= $ty:ty)?, auto_propagate $(,)?) => { true };
+                        _ => {};
+                    }
+                    let ($auto:ident) = propagation
+                    let traversal = match {
+                        when any args.entries((propagate = $ty:ty)) => { ${args.entry(ty, (propagate = $ty:ty))} };
+                        _ => { &'static bevy_ecs::hierarchy::ChildOf };
+                    } { bevy_ecs::event::PropagateEntityTrigger<$auto, Self, $traversal> }}
+              };
+          }
+          let ($ty:ty) = trigger
+          let bounds = d.where_clause(Self: ::core::marker::Send + ::core::marker::Sync + 'static) {
+              impl ${d.impl_generics} bevy_ecs::event::Event for ${d.ty} $bounds {
+                  type Trigger<'a> = $ty;
+              }
+              impl ${d.impl_generics} bevy_ecs::event::EntityEvent for ${d.ty} $bounds {
+                  fn event_target(&self) -> bevy_ecs::entity::Entity { unimplemented!() }
+                  fn event_target_mut(&mut self) -> &mut bevy_ecs::entity::Entity { unimplemented!() }
+              }
+          }}
+    } reads {
+        ${for f in d.fields for attr in f.attrs(#[$key:ident]) let (event_target) = attr.key {
+            note(${attr.key}, event_target);
+        }}
+        ${for attr in d.attrs(#[entity_event($args:tokens)]) {
+            ${for opt in attr.args.entries((propagate), (propagate = $ty:ty)) { note(${opt.head}, bubble); }}
+            ${for opt in attr.args.entries((auto_propagate)) { note(${opt.head}, propagate); }}
+            ${for opt in attr.args.entries((trigger = $ty:ty)) { note(${opt.head}, trigger); }}
+        }}
+    };
+}

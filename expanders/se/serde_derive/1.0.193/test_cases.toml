@@ -4,17 +4,17 @@ version = "1.0.228"
 export = "Serialize"
 name = "only with names a module"
 input = 'struct Data { #[serde(rename = "codec", with = "codec")] value: u32 }'
-contains = ["::serde::SerializeforData", "fnserialize<S>"]
+contains = ["::serde::SerializeforData", "fnserialize<__S>"]
 reads = ['module "codec"']
-notes = ["with with"]
+notes = ["rename rename", "with with"]
 
 [[case]]
 export = "Deserialize"
 name = "only with names a module"
 input = 'struct Data { #[serde(rename = "codec", with = "codec")] value: u32 }'
-contains = ["::serde::Deserialize<'de>forData", "fndeserialize<D>"]
+contains = ["::serde::Deserialize<'de>forData", "fndeserialize<__D>"]
 reads = ['module "codec"']
-notes = ["with with"]
+notes = ["rename rename", "with with"]
 
 [[case]]
 export = "Serialize"
@@ -51,9 +51,10 @@ notes = ["serialize_with serialize_with"]
 
 [[case]]
 export = "Deserialize"
-name = "generic bounds remain unknown and value reads stay available"
+name = "a named fallback does not require T to implement Default"
 input = 'struct Data<T> { #[serde(default = "default_value")] value: T }'
-excludes = ["impl"]
+contains = ["Deserialize<'de>forData<T>whereT:::serde::Deserialize<'de>"]
+excludes = ["Default"]
 reads = ['value "default_value"']
 notes = ["default_value default"]
 
@@ -85,6 +86,7 @@ export = "Deserialize"
 name = "skipped static references do not constrain the deserializer"
 input = "struct Wire { #[serde(skip)] text: &'static str }"
 contains = ["impl<'de>::serde::Deserialize<'de>forWire"]
+notes = ["skip skip"]
 
 [[case]]
 export = "Deserialize"
@@ -94,9 +96,9 @@ contains = ["impl<'de,constN:usize>::serde::Deserialize<'de>forWire<N>"]
 
 [[case]]
 export = "Deserialize"
-name = "explicit borrowing on newtype variants gets hover without guessed bounds"
+name = "a newtype variant borrows the lifetime from its Cow field"
 input = "enum Wire<'a> { #[serde(borrow)] Text(std::borrow::Cow<'a, str>) }"
-excludes = ["impl"]
+contains = ["impl<'de:'a,'a>::serde::Deserialize<'de>forWire<'a>"]
 notes = ["borrow borrow"]
 
 [[case]]
@@ -120,6 +122,7 @@ name = "only borrowed fields that are read constrain the input lifetime"
 input = "struct Wire<'a> { text: Option<&'a str>, #[serde(skip)] label: &'static str }"
 contains = ["impl<'de:'a,'a>::serde::Deserialize<'de>forWire<'a>"]
 excludes = ["Deserialize<'static>"]
+notes = ["skip skip"]
 
 [[case]]
 version = "1.0.193"
@@ -129,3 +132,235 @@ input = '#[serde(crate = "alt")] struct Wire { id: u32 }'
 reads = ['module "alt"']
 notes = ["runtime_crate crate"]
 excludes = ["impl"]
+
+[[case]]
+version = "1.0.193"
+export = "Deserialize"
+name = "mixed generics preserve two borrowed lifetimes, a type bound and a const"
+input = '''
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Packet<'a, 'b, T: Clone, const N: usize> where T: Send {
+    #[serde(alias = "name")]
+    key: &'a str,
+    bytes: Option<&'b [u8]>,
+    data: Vec<T>,
+}
+'''
+contains = [
+    "impl<'de:'a+'b,'a,'b,T:Clone,constN:usize>::serde::Deserialize<'de>forPacket<'a,'b,T,N>",
+    "whereT:::serde::Deserialize<'de>,T:Send",
+]
+notes = ["rename_all rename_all", "deny_unknown_fields deny_unknown_fields", "alias alias"]
+
+[[case]]
+export = "Serialize"
+name = "each type parameter of an ordinary enum gets a bound"
+input = '''
+#[serde(tag = "kind", content = "data")]
+enum Message<T, U = String> { #[serde(rename = "item")] Item(T), List(Vec<U>) }
+'''
+contains = ["impl<T,U>::serde::SerializeforMessage<T,U>whereT:::serde::Serialize,U:::serde::Serialize"]
+notes = ["tag tag", "content content", "rename rename"]
+
+[[case]]
+export = "Deserialize"
+name = "a container default applies to the whole value"
+input = "#[serde(default)] struct Defaults<T> { data: Option<T> }"
+contains = ["whereSelf:::core::default::Default,T:::serde::Deserialize<'de>"]
+notes = ["default default"]
+
+[[case]]
+export = "Serialize"
+name = "an empty container bound suppresses inference"
+input = '#[serde(bound = "")] struct Marker<T>(std::marker::PhantomData<T>);'
+contains = ["impl<T>::serde::SerializeforMarker<T>"]
+excludes = ["T:::serde::Serialize"]
+reads = ['where_in_string ""']
+
+[[case]]
+export = "Serialize"
+name = "skipped parameters are not assumed to require Serialize"
+input = "struct Packet<T, U> { data: T, #[serde(skip_serializing)] state: U }"
+excludes = ["impl"]
+notes = ["skip_serializing skip_serializing"]
+
+[[case]]
+export = "Deserialize"
+name = "a phantom parameter is not assumed to require Deserialize"
+input = "struct Marker<T>(PhantomData<T>);"
+contains = ["impl<'de,T>::serde::Deserialize<'de>forMarker<T>"]
+excludes = ["T:::serde::Deserialize"]
+
+[[case]]
+export = "Deserialize"
+name = "an explicit borrow list need not include every lifetime"
+input = '''struct Packet<'a, 'b> { #[serde(borrow = "'a")] value: Data<'a, 'b> }'''
+excludes = ["impl"]
+notes = ["borrow borrow"]
+
+[[case]]
+export = "Deserialize"
+name = "the generated lifetime cannot shadow a written de lifetime"
+input = "struct Packet<'de> { key: &'de str }"
+excludes = ["impl"]
+
+[[case]]
+export = "Deserialize"
+name = "an explicit borrow can apply to collections and nested optional adapters"
+input = '''
+struct Record<'a> {
+    #[serde(borrow)] fields: Vec<Field<'a>>,
+    #[serde(borrow, default)] doc: Option<Cow<'a, str>>,
+    #[serde(borrow)] aliases: Vec<&'a str>,
+}
+'''
+contains = ["impl<'de:'a,'a>::serde::Deserialize<'de>forRecord<'a>"]
+notes = ["borrow borrow", "default default", "borrow borrow", "borrow borrow"]
+
+[[case]]
+export = "Serialize"
+name = "nested collections and arrays use the element type bound"
+input = "struct Curve<T> { points: Vec<[T; 4]>, last: Option<Vec<T>> }"
+contains = ["impl<T>::serde::SerializeforCurve<T>whereT:::serde::Serialize"]
+
+[[case]]
+export = "Serialize"
+name = "nested marker data does not require a type bound"
+input = "struct Hidden<T>(Option<PhantomData<T>>);"
+contains = ["impl<T>::serde::SerializeforHidden<T>"]
+excludes = ["T:::serde::Serialize"]
+
+[[case]]
+export = "Deserialize"
+name = "module-qualified data alongside an unbounded payload"
+input = "struct Request<T> { context: context::Context, id: u64, message: T }"
+contains = ["impl<'de,T>::serde::Deserialize<'de>forRequest<T>whereT:::serde::Deserialize<'de>"]
+
+[[case]]
+export = "Serialize"
+name = "a descriptor has an ordinary generic label and a crate-local size"
+input = "struct Descriptor<L: Clone> { label: L, size: crate::Address, compare: Option<crate::Compare> }"
+contains = ["impl<L:Clone>::serde::SerializeforDescriptor<L>whereL:::serde::Serialize"]
+
+[[case]]
+export = "Deserialize"
+name = "an associated type can need its own bound"
+input = "struct Derivative<T> where T: HasTangent { value: T, derivative: T::Tangent }"
+contains = ["T:::serde::Deserialize<'de>", "T::Tangent:::serde::Deserialize<'de>"]
+
+[[case]]
+export = "Serialize"
+name = "a marker does not determine the bounds of other fields"
+input = "struct Entry<T, U> { value: T, marker: PhantomData<U> }"
+contains = ["T:::serde::Serialize"]
+excludes = ["U:::serde::Serialize"]
+
+[[case]]
+export = "Deserialize"
+name = "a borrowed list of named values constrains the lifetimes of both tuple members"
+input = """
+struct Metadata<'a, 'b> {
+    #[serde(borrow)]
+    flags: Vec<(&'a str, FlagValue<'b>)>,
+}
+"""
+contains = ["impl<'de:'a+'b,'a,'b>::serde::Deserialize<'de>forMetadata<'a,'b>"]
+notes = ["borrow borrow"]
+
+[[case]]
+export = "Serialize"
+name = "a boxed slice and a map with tuple values use the ordinary type bounds"
+input = """
+struct Index<K: Ord, V> {
+    names: BTreeMap<K, (K, V)>,
+    entries: Box<[Option<V>]>,
+}
+"""
+contains = ["impl<K:Ord,V>::serde::SerializeforIndex<K,V>whereK:::serde::Serialize,V:::serde::Serialize"]
+
+[[case]]
+export = "Deserialize"
+name = "a boxed slice of markers does not imply an element bound"
+input = "struct Hidden<T>(Box<[PhantomData<T>]>);"
+excludes = ["T:::serde::Deserialize"]
+
+[[case]]
+export = "Deserialize"
+name = "a map of boxed trait objects needs the action key bound"
+input = "struct InputMap<A: Actionlike> { buttons: HashMap<A, Vec<Box<dyn Buttonlike>>> }"
+contains = ["impl<'de,A:Actionlike>::serde::Deserialize<'de>forInputMap<A>whereA:::serde::Deserialize<'de>"]
+
+[[case]]
+export = "Deserialize"
+name = "a custom reader can produce a generic value without its Deserialize implementation"
+input = '''
+#[serde(transparent)]
+struct Converted<T: From<u32>> {
+    #[serde(deserialize_with = "from_number")]
+    value: T,
+}
+'''
+contains = ["impl<'de,T:From<u32>>::serde::Deserialize<'de>forConverted<T>"]
+excludes = ["T:::serde::Deserialize"]
+reads = ['value "from_number"']
+notes = ["transparent transparent", "deserialize_with deserialize_with"]
+
+[[case]]
+export = "Serialize"
+name = "a remote Self derive defines a visible associated function"
+version = "1.0.193"
+input = '#[serde(remote = "Self")] pub struct Term<T> { value: T }'
+contains = [
+    "impl<T>Term<T>whereT:::serde::Serialize{pubfnserialize<__S>(__self:&Term<T>,serializer:__S)",
+    "__S:::serde::Serializer",
+]
+excludes = ["::serde::Serializefor", "(&self,"]
+reads = ['type_path "Self"']
+notes = ["remote remote"]
+
+[[case]]
+export = "Deserialize"
+name = "the remote reader keeps the declaration's visibility and borrowed lifetime"
+input = '''#[serde(remote = "Self")] pub(crate) struct Label<'a>(&'a str);'''
+contains = [
+    "impl<'de:'a,'a>Label<'a>{pub(crate)fndeserialize<__D>(deserializer:__D)->::core::result::Result<Self,__D::Error>",
+    "__D:::serde::Deserializer<'de>",
+]
+excludes = ["::serde::Deserialize<'de>for"]
+reads = ['type_path "Self"']
+notes = ["remote remote"]
+
+[[case]]
+export = "Deserialize"
+name = "a custom reader with a field default can still require a type bound"
+input = 'struct Converted<T> { #[serde(default, deserialize_with = "read")] value: T }'
+excludes = ["impl"]
+reads = ['value "read"']
+notes = ["default default", "deserialize_with deserialize_with"]
+
+[[case]]
+export = "Deserialize"
+name = "the key in a typed index is only a marker"
+input = "pub struct Table<K, V> { rows: Vec<V>, key: std::marker::PhantomData<K> }"
+contains = ["V:::serde::Deserialize<'de>"]
+excludes = ["K:::serde::Deserialize"]
+
+[[case]]
+export = "Serialize"
+name = "a marker does not make an arbitrary wrapped parameter a bound on the wrapper"
+input = "struct Entry<T, U> { value: Adapter<T>, marker: PhantomData<U> }"
+excludes = ["impl"]
+
+[[case]]
+export = "Serialize"
+name = "recursive children use the owner's type parameter"
+input = "struct Tree<T> { children: Vec<Self>, marker: std::marker::PhantomData<T> }"
+contains = ["T:::serde::Serialize"]
+excludes = ["Self:::serde::Serialize"]
+
+[[case]]
+export = "Deserialize"
+name = "recursive children use the owner's type parameter"
+input = "struct Tree<T> { children: Vec<Self>, marker: std::marker::PhantomData<T> }"
+contains = ["T:::serde::Deserialize<'de>"]
+excludes = ["Self:::serde::Deserialize<'de>"]

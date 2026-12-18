@@ -1,0 +1,114 @@
+macro_rules! tracked {
+    // Methods on a tracked impl have their own #[salsa::tracked] attributes.
+    // They use the same return modes as free functions.
+    attr() ($i:impl_item) => keep;
+    attr($args:tokens) ($f:fn_item) => match {
+        when any args.entries((returns(copy)), (returns(clone))) => keep;
+        when any {
+            let () = f.qualifiers
+            let ($ty:ty) = f.return_ty
+            let ($body:block) = f.body
+            when any f.params
+            when none { for p in f.generics.params when none { let (lifetime) = p.kind } }
+        } => {
+            ${let lt = match f.impl_generics {
+                  (<$db:lifetime $(,)?>) => { $db };
+                  _ => {};
+              }
+              let reference = match lt { () => { '_ }; _ => { $lt }; }
+              let mode = match args.entry(mode, (returns($mode:ident))) {
+                  ($how:ident) => { $how };
+                  _ => { ref };
+              }
+              let output = match mode {
+                  (ref) => { &$lt ${f.return_ty} };
+                  (deref) => { &$lt <${f.return_ty} as ::core::ops::Deref>::Target };
+                  // Show the borrowed Option directly in hovers. Keep other
+                  // paths intact because the caller can have a local Result alias.
+                  (as_ref) => {
+                      ${match f.return_ty {
+                          (Option<$t:ty>) => { Option<&$lt $t> };
+                          _ => { <${f.return_ty} as ::salsa::SalsaAsRef>::AsRef<$reference> };
+                      }}
+                  };
+                  (as_deref) => {
+                      ${match f.return_ty {
+                          (Option<$t:ty>) => { Option<&$lt <$t as ::core::ops::Deref>::Target> };
+                          _ => { <${f.return_ty} as ::salsa::SalsaAsDeref>::AsDeref<$reference> };
+                      }}
+                  };
+                  _ => { ${f.return_ty} };
+              } {
+                ${f.outer_attrs}
+                ${f.vis} fn ${f.name}${f.generics.tokens}${f.params_tokens} -> $output ${f.where_clause} {
+                    // The original query body still computes the owned result.
+                    let _ = || -> ${f.return_ty} ${f.body};
+                    unimplemented!()
+                }
+            }}
+        };
+        _ => keep;
+    } reads {
+        ${for opt in args.entries((returns($mode:ident))) { note(${opt.head}, tracked_returns); }}
+        ${for opt in args.entries((lru = $count:expr)) { note(${opt.head}, lru); }}
+        ${for opt in args.entries((cycle_result = $path:path), (cycle_initial = $path:path), (heap_size = $path:path)) {
+            ${match opt.head {
+                (cycle_result) => { note(${opt.head}, cycle_result); };
+                (cycle_initial) => { note(${opt.head}, cycle_initial); };
+                _ => { note(${opt.head}, heap_size); };
+            }}
+            expr(${opt.path});
+        }}
+    };
+
+    attr($args:tokens) ($s:named_struct) => match {
+        when any { let (<$lt:lifetime $(,)?>) = s.impl_generics } => {
+            ${let (<$db:lifetime $(,)?>) = s.impl_generics
+              let constructor = match args.entry(name, (constructor = $name:ident)) {
+                  ($value:ident) => { $value };
+                  _ => { new };
+              } {
+                ${s.outer_attrs}
+                #[derive(Copy, Clone, PartialEq, Eq, Hash)]
+                ${s.vis} struct ${s.ty}(::salsa::Id, ::core::marker::PhantomData<fn() -> &$db ()>);
+                impl ${s.impl_generics} ${s.ty} {
+                    pub fn $constructor<Db: ?Sized + ::salsa::Database>(
+                        db: &$db Db, ${for field in s.fields { ${field.name}: ${field.ty}, }}
+                    ) -> Self { unimplemented!() }
+
+                    ${for field in s.fields
+                      let getter = {
+                          ${when none field.attrs(get) { ${field.name} }}
+                          ${for a in field.attrs(#[get($name:ident)]) { ${a.name} }}
+                      }
+                      let ($method:ident) = getter
+                      let mode = { ${for a in field.attrs(#[returns($value:ident)]) { ${a.value} }} }
+                      let output = match mode {
+                          () => { &$db ${field.ty} };
+                          (ref) => { &$db ${field.ty} };
+                          (copy) => { ${field.ty} };
+                          (clone) => { ${field.ty} };
+                          (deref) => { &$db <${field.ty} as ::core::ops::Deref>::Target };
+                          (as_ref) => { <${field.ty} as ::salsa::SalsaAsRef>::AsRef<$db> };
+                          (as_deref) => { <${field.ty} as ::salsa::SalsaAsDeref>::AsDeref<$db> };
+                          _ => {};
+                      }
+                      let ($ret:ty) = output {
+                        ${field.vis} fn $method<Db: ?Sized + ::salsa::Database>(self, db: &$db Db)
+                            -> $ret { unimplemented!() }
+                    }}
+                }
+            }}
+        };
+        _ => keep;
+    } reads {
+        ${for opt in args.entries((constructor = $name:ident)) { note(${opt.head}, constructor); }}
+        ${for field in s.fields {
+            ${for a in field.attrs(#[$key:ident($value:ident)]) match a.key {
+                (get) => { note(${a.key}, get); };
+                (returns) => { note(${a.key}, returns); };
+                _ => {};
+            }}
+        }}
+    };
+}

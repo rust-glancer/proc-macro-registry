@@ -1,17 +1,65 @@
 macro_rules! JsonSchema {
     derive() ($d:struct_or_enum) => {
         ${
-          // The default derives bounds from uses of each type parameter.
-          // An explicitly empty bound leaves only the caller's own constraints.
-          let eligible = match d.impl_generics {
-              () => { yes };
-              (<$($l:lifetime),+ $(,)?>) => { yes };
-              (<$(const $n:ident : $t:ty),+ $(,)?>) => { yes };
-              _ => {
-                  ${let [_] = d.options(schemars, (bound = "")) { yes }}
-              };
+          // In ordinary wrappers every type parameter occurs in a field
+          // used by the schema. An empty container bound opts out.
+          let inferred = select {
+              let [] = d.options(schemars, (bound = ""))
+              for p in d.generics.params let (type) = p.kind yield p
           }
-          let [_] = eligible.entries((yes))
+          when none {
+              when any inferred
+              let ($(#[$a:meta])* $vis:vis enum $name:ident $rest:tokens) = d
+              for v in d.variants
+              for attr in v.attrs(#[$key:ident($args:tokens)])
+              when any attr.key.entries((serde), (schemars))
+              when any attr.args.entries((skip), (skip_serializing), (skip_deserializing), (with = $ty:literal), (schema_with = $f:literal))
+          }
+          when none {
+              when any inferred
+              for f in d.all_fields
+              for attr in f.attrs(#[$key:ident($args:tokens)])
+              when any attr.key.entries((serde), (schemars))
+              when any attr.args.entries((skip_serializing), (skip_deserializing), (with = $ty:literal), (schema_with = $f:literal))
+          }
+          let skipped = select {
+              when any inferred
+              for f in d.all_fields
+              when any f.options(schemars, (skip))
+              yield f
+          }
+          when none {
+              when any inferred for f in d.all_fields when any f.options(serde, (skip))
+          }
+          when none {
+              when any inferred
+              when none skipped
+              for f in d.all_fields
+              let unknown = match f.ty {
+                  (PhantomData<$t:ty $(,)?>) => { yes };
+                  ($t:ident) => {};
+                  ($wrapper:ident < $($t:ident),+ $(,)? >) => {};
+                  _ => { yes };
+              }
+              let (yes) = unknown
+          }
+          // A skipped field can be the only use of a parameter. In this
+          // case take the bounds from the visible data, e.g. method: M,
+          // params: Option<P>. A rename can also use a parameter.
+          when none { when any skipped when any d.options(schemars, (rename = $name:literal)) }
+          when none { when any skipped when any d.options(serde, (rename = $name:literal)) }
+          let visible = select {
+              when any skipped
+              for f in d.all_fields
+              let [] = f.options(schemars, (skip))
+              let ty = match f.ty {
+                  ($name:ident) => { $name };
+                  (Option<$name:ident>) => { $name };
+                  _ => {};
+              }
+              yield ty
+          }
+          when none { for ty in visible let () = ty }
           when none {
               for attr in d.attrs(#[schemars($args:tokens)])
               for opt in attr.args.entries((bound = $value:literal))
@@ -26,7 +74,10 @@ macro_rules! JsonSchema {
           let [] = d.options(schemars, (crate = $name:literal))
           {
               impl ${d.impl_generics} schemars::JsonSchema
-                  for ${d.ty} ${d.where_clause} {
+                  for ${d.ty} ${d.where_clause(
+                      ${when none skipped for p in inferred sep(,) { ${p.name}: schemars::JsonSchema }}
+                      ${for ty in visible sep(,) { $ty: schemars::JsonSchema }}
+                  )} {
                   fn schema_name() -> schemars::_private::alloc::borrow::Cow<'static, str> {
                       unimplemented!()
                   }
@@ -75,6 +126,11 @@ macro_rules! JsonSchema {
         ${for attr in d.attrs(#[schemars($args:tokens)])
           for opt in attr.args.entries((bound = $value:literal), (bound($args:tokens))) {
               note(${opt.head}, bound);
+              ${for opt in attr.args.entries((bound = $pred:literal))
+                when none { let ("") = opt.pred } { where_in_string(${opt.pred}); }}
+              ${for list in attr.args.entries((bound($parts:tokens)))
+                for opt in list.parts.entries((deserialize = $pred:literal), (serialize = $pred:literal))
+                { where_in_string(${opt.pred}); }}
           }}
         ${for attr in d.attrs(#[schemars($args:tokens)])
           for opt in attr.args.entries((example = $value:expr)) {
@@ -120,10 +176,18 @@ macro_rules! JsonSchema {
               path_in_string(${opt.path}, value);
               note(${opt.head}, schema_with);
           }}
+        ${for field in d.all_fields
+          for attr in field.attrs(#[schemars($args:tokens)])
+          for opt in attr.args.entries((skip)) { note(${opt.head}, skip); }}
         ${for kind in d.all_fields
           for attr in kind.attrs(#[schemars($args:tokens)])
           for opt in attr.args.entries((bound = $value:literal), (bound($args:tokens))) {
               note(${opt.head}, bound);
+              ${for opt in attr.args.entries((bound = $pred:literal))
+                when none { let ("") = opt.pred } { where_in_string(${opt.pred}); }}
+              ${for list in attr.args.entries((bound($parts:tokens)))
+                for opt in list.parts.entries((deserialize = $pred:literal), (serialize = $pred:literal))
+                { where_in_string(${opt.pred}); }}
           }}
         ${when any { let ($(#[$attr:tokens])* $vis:vis enum $name:ident $($rest:tt)*) = d }
           for variant in d.variants

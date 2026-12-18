@@ -107,3 +107,46 @@ fn query_extractor<
 >() {
 }
 const _: fn() = query_extractor::<Pagination>;
+
+#[derive(axum::extract::FromRequest)]
+struct Request {
+    #[from_request(via(State))]
+    state: AppState,
+    #[from_request(via(axum::Json))]
+    body: JsonPayload,
+}
+
+#[derive(axum::extract::FromRequest)]
+#[from_request(via(axum::Json))]
+struct JsonBody<T>(T);
+
+#[derive(Clone, axum::extract::FromRequest)]
+#[from_request(via(State))]
+struct SharedState;
+
+#[derive(Clone, axum::extract::FromRequestParts)]
+#[from_request(via(State))]
+enum Mode {
+    Read,
+    Write,
+}
+
+fn app_extractor<T: axum::extract::FromRequest<AppState, Rejection = axum::response::Response>>() {}
+fn mode_extractor<
+    T: axum::extract::FromRequestParts<Mode, Rejection = axum::response::Response>,
+>() {
+}
+const _: fn() = app_extractor::<Request>;
+const _: fn() = json_extractor::<JsonBody<JsonPayload>>;
+const _: fn() = mode_extractor::<Mode>;
+
+fn extract(
+    state: &AppState,
+    request: axum::extract::Request,
+    parts: &mut axum::http::request::Parts,
+) {
+    use axum::extract::{FromRequest, FromRequestParts};
+
+    drop(Request::from_request(request, state));
+    drop(Mode::from_request_parts(parts, &Mode::Read));
+}

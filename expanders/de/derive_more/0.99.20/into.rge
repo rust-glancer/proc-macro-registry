@@ -1,0 +1,54 @@
+macro_rules! Into {
+    derive() ($s:struct_or_enum) => {
+        ${let ($(#[$a:meta])* $vis:vis struct $name:ident $rest:tokens) = s
+          when none { for f in s.fields when any f.attrs(into) when none f.options(into, (ignore)) }
+          let fields = select { for f in s.fields when none f.options(into, (ignore)) yield f }
+          // A bare generic before the local type would violate coherence.
+          when none { let [f] = fields let ($bare:ident) = f.ty for p in s.generics.params let (type) = p.kind }
+          let args = { ${for a in s.attrs(#[into($args:tokens)]) { ${a.args} }} }
+          when none {
+              for opt in args.entries(($key:ident $(($opts:tokens))?))
+              when none opt.key.entries((owned), (ref), (ref_mut), (types))
+          }
+          // Shared and mutable conversions supplement the owned one.
+          let modes = {
+              owned,
+              ${for opt in args.entries((ref), (ref_mut), (ref($opts:tokens)), (ref_mut($opts:tokens))) {
+                  ${opt.head},
+              }}
+          }
+          for mode in modes.entries(($m:ident))
+          let borrow = match mode.m {
+              (ref) => { &'__into };
+              (ref_mut) => { &'__into mut };
+              _ => {};
+          }
+          let lifetime = { ${when none { let () = borrow } { '__into }} }
+          let source = { $borrow ${s.ty} }
+          let direct = match {
+              when any { let [_] = fields } => { ${for f in fields { $borrow ${f.ty} }} };
+              _ => { (${for f in fields sep(,) { $borrow ${f.ty} }}) };
+          }
+          let targets = {
+              ($direct),
+              ${let [_] = fields for more in args.entries((types($list:tokens)))
+                for target in more.list.entries(($path:path)) { ($borrow ${target.path}), }}
+          }
+          for target in targets.entries((($ty:ty))) {
+              impl ${s.impl_generics($lifetime)} ::core::convert::From<$source> for ${target.ty} ${s.where_clause} {
+                  fn from(original: $source) -> Self { unimplemented!() }
+              }
+          }}
+    } reads {
+        ${for a in s.attrs(#[into($args:tokens)])
+          for opt in a.args.entries((owned), (ref), (ref_mut), (types($types:tokens)))
+          match opt.head {
+              (ref) => { note(${opt.head}, borrow); };
+              (ref_mut) => { note(${opt.head}, borrow_mut); };
+              (types) => { note(${opt.head}, into_types); };
+              _ => {};
+          }}
+        ${for f in s.fields for a in f.attrs(#[into($args:tokens)])
+          for opt in a.args.entries((ignore)) { note(${opt.head}, ignore_field); }}
+    };
+}

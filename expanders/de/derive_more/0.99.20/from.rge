@@ -1,0 +1,79 @@
+macro_rules! From {
+    derive() ($s:struct_or_enum) => {
+        // Collect a list of field types and conversion options for each
+        // constructor. Multiple unmarked unit variants have no unique From<()>.
+        ${let inputs = {
+              ${let ($(#[$a:meta])* $vis:vis struct $name:ident $rest:tokens) = s
+                when none { for f in s.fields when any f.attrs(from) } {
+                  ([${for f in s.fields { (${f.ty}) }}] [${for a in s.attrs(#[from($args:tokens)]) { ${a.args} }}]),
+              }}
+              ${let ($(#[$a:meta])* $vis:vis enum $name:ident $rest:tokens) = s
+                when none s.attrs(from)
+                let markers = {
+                    ${for v in s.variants when any v.attrs(from) match {
+                        when any v.options(from, (ignore)) => { ignore, };
+                        _ => { include, };
+                    }}
+                }
+                let first = markers.entry(flag, ($flag:ident))
+                let enabled = select {
+                    for v in s.variants
+                    when none v.options(from, (ignore))
+                    when none { let (include) = first when none v.attrs(from) }
+                    yield v
+                }
+                let units = select { for v in enabled let [] = v.fields yield v }
+                for v in enabled
+                when none { for f in v.fields when any f.attrs(from) }
+                when none { let [] = v.fields when none { let [_] = units } when none v.attrs(from) } {
+                  ([${for f in v.fields { (${f.ty}) }}] [${for a in v.attrs(#[from($args:tokens)]) { ${a.args} }}]),
+              }}
+          }
+          for row in inputs.entries((([$fields:tokens] [$flags:tokens])))
+          when none {
+              for opt in row.flags.entries(($key:ident $(($opts:tokens))?))
+              when none opt.key.entries((types), (forward))
+          }
+          let ($(($ty:ty))*) = row.fields
+          let direct = match row.fields {
+              (($one:ty)) => { $one };
+              _ => { ($($ty),*) };
+          } {
+              ${match {
+                  when any row.flags.entries((forward)) => {
+                      ${let (($inner:ty)) = row.fields
+                        when none { let ($bare:ident) = inner for p in s.generics.params let (type) = p.kind } {
+                          impl ${s.impl_generics(__FromT0)} ::core::convert::From<__FromT0> for ${s.ty}
+                          ${s.where_clause($inner: ::core::convert::From<__FromT0>)} {
+                              fn from(original: __FromT0) -> Self { unimplemented!() }
+                          }
+                      }}
+                  };
+                  _ => {
+                      impl ${s.impl_generics} ::core::convert::From<$direct> for ${s.ty} ${s.where_clause} {
+                          fn from(original: $direct) -> Self { unimplemented!() }
+                      }
+                  };
+              }}
+              // In 0.99 types(...) adds conversions alongside the direct one.
+              ${let (($inner:ty)) = row.fields
+                for more in row.flags.entries((types($list:tokens)))
+                for source in more.list.entries(($path:path)) {
+                  impl ${s.impl_generics} ::core::convert::From<${source.path}> for ${s.ty} ${s.where_clause} {
+                      fn from(original: ${source.path}) -> Self { unimplemented!() }
+                  }
+              }}
+          }}
+    } reads {
+        ${for a in s.attrs(#[from($args:tokens)]) {
+            ${for opt in a.args.entries((forward)) { note(${opt.head}, from_forward); }}
+            ${for opt in a.args.entries((types($list:tokens))) { note(${opt.head}, from_types); }}
+        }}
+        ${let ($(#[$a:meta])* $vis:vis enum $name:ident $rest:tokens) = s
+          for v in s.variants for a in v.attrs(#[from($args:tokens)]) {
+            ${for opt in a.args.entries((ignore)) { note(${opt.head}, ignore_variant); }}
+            ${for opt in a.args.entries((forward)) { note(${opt.head}, from_forward); }}
+            ${for opt in a.args.entries((types($list:tokens))) { note(${opt.head}, from_types); }}
+        }}
+    };
+}

@@ -1,12 +1,52 @@
 macro_rules! server {
     attr($args:tokens) ($f:fn_item) => keep {
-        ${let [request] = args.entries((name = $name:ident))
-          let ($(#[$attrs:meta])* $vis:vis async fn $name:ident
-               ($params:tokens) -> $ret:ty $body:block) = f {
-              ${let ($($field:ident : $type:ty),* $(,)?) = params {
-                  $vis struct ${request.name} {
-                      ${for p in params.entries(($name:ident : $ty:ty)) { pub ${p.name}: ${p.ty}, }}
-                  }
+        // server_fn accepts either a leading positional name or a name option.
+        // Otherwise find_item becomes FindItem.
+        ${let (async) = f.qualifiers
+          let () = f.impl_generics
+          let () = f.receiver
+          let ($body:block) = f.body
+          let request = match args {
+              ($name:ident $(, $rest:tokens)?) => { $name };
+              _ => {
+                  ${match {
+                      when any args.entries((name = $name:ident)) => {
+                          ${args.entry(name, (name = $name:ident))}
+                      };
+                      _ => { ${upper_camel_case(f.name)} };
+                  }}
+              };
+          }
+          let switches = {
+              ${for opt in args.entries(($prefix:literal), (protocol = $ty:ty), (impl_deref = false), (impl_from = false))
+                match opt.head {
+                    (protocol) => { protocol, };
+                    (impl_deref) => { no_deref, };
+                    (impl_from) => { no_from, };
+                    _ => {};
+                }}
+          }
+          let (($($field:ident : $ty:ty),* $(,)?)) = f.params_tokens {
+              ${f.vis} struct $request {
+                  $(${f.vis} $field: $ty,)*
+              }
+
+              // A single input gets conversions in both directions by default.
+              ${let [param] = f.params when none switches.entries((protocol)) {
+                  ${when none switches.entries((no_deref)) {
+                      impl ::core::ops::Deref for $request {
+                          type Target = ${param.ty};
+                          fn deref(&self) -> &Self::Target { &self.${param.pattern} }
+                      }
+                  }}
+                  ${when none switches.entries((no_from)) {
+                      impl ::core::convert::From<${param.ty}> for $request {
+                          fn from(value: ${param.ty}) -> Self { unimplemented!() }
+                      }
+                      impl ::core::convert::From<$request> for ${param.ty} {
+                          fn from(value: $request) -> Self { unimplemented!() }
+                      }
+                  }}
               }}
           }}
     } reads {

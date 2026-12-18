@@ -98,3 +98,30 @@ pub fn envelope_metadata<T: ?Sized + KnownLayout<PointerMetadata = usize>>() {}
 pub fn envelope_has_slice_metadata() {
     envelope_metadata::<Envelope<[u8]>>();
 }
+
+#[repr(C)]
+#[derive(KnownLayout, Immutable, IntoBytes)]
+pub struct PacketHeader {
+    pub len: u32,
+    pub kind: u32,
+}
+
+pub fn header_bytes(header: &PacketHeader) -> &[u8] {
+    header.as_bytes()
+}
+
+#[repr(C)]
+#[derive(KnownLayout)]
+pub struct Frame<T: ?Sized> {
+    pub a: u32,
+    pub b: u32,
+    pub c: u32,
+    pub d: u32,
+    pub e: u32,
+    pub tail: T,
+}
+
+pub fn check_frame() {
+    fn has_slice_metadata<T: ?Sized + KnownLayout<PointerMetadata = usize>>() {}
+    has_slice_metadata::<Frame<[u32]>>();
+}

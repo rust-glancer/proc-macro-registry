@@ -41,3 +41,56 @@ export = "bridge"
 name = "extern Rust functions do not become public bridge functions"
 input = 'mod ffi { extern "Rust" { fn local(); } }'
 miss = true
+
+[[case]]
+export = "bridge"
+name = "Mixed C++ constructors and methods keep pinned receivers and result wrappers"
+input = '''
+mod ffi {
+    unsafe extern "C++" {
+        type Store;
+        fn open() -> Result<UniquePtr<Store>>;
+        #[rust_name = "item_count"]
+        fn size(self: &Store) -> usize;
+        fn load(self: &Store, key: u32) -> Result<u64>;
+        fn put(self: Pin<&mut Store>, key: u32, value: u64);
+    }
+}
+'''
+contains = [
+    "pubstructStore{_private:::cxx::private::Opaque}",
+    "unsafeimpl::cxx::ExternTypeforStore{typeKind=::cxx::kind::Opaque;",
+    "pubfnopen()->::cxx::core::result::Result<::cxx::UniquePtr<Store>,::cxx::Exception>",
+    "implStore{pubfnitem_count(&self)->usize",
+    "implStore{pubfnload(&self,key:u32)->::cxx::core::result::Result<u64,::cxx::Exception>",
+    "implStore{pubfnput(self:::cxx::core::pin::Pin<&mutSelf>,key:u32,value:u64)",
+]
+excludes = ["fnsize(", "fnload(self:&Store"]
+notes = ['rust_name "item_count"']
+
+[[case]]
+export = "bridge"
+name = "An unrecognized receiver is never exposed as a free function"
+input = 'mod ffi { unsafe extern "C++" { type Store; fn clear(self: &mut Store); } }'
+contains = ["pubstructStore"]
+excludes = ["fnclear"]
+
+[[case]]
+export = "bridge"
+name = "implicit receivers and CXX strings in arguments and smart pointers"
+input = 'mod ffi { unsafe extern "C++" { type Buffer; fn size(&self) -> usize; fn reset(self: Pin<&mut Self>); fn make(name: &CxxString) -> UniquePtr<CxxString>; } }'
+contains = ["implBuffer{pubfnsize(&self)->usize", "implBuffer{pubfnreset(self:::cxx::core::pin::Pin<&mutSelf>)", "fnmake(name:&::cxx::CxxString)->::cxx::UniquePtr<::cxx::CxxString>"]
+excludes = ["implSelf"]
+
+[[case]]
+export = "bridge"
+name = "a second foreign type rules out an implicit receiver"
+input = 'mod ffi { unsafe extern "C++" { type A; type B; fn size(&self) -> usize; fn reset(self: Pin<&mut Self>); fn load(self: &B); } }'
+contains = ["implB{pubfnload(&self)"]
+excludes = ["fnsize", "fnreset", "implSelf"]
+
+[[case]]
+export = "bridge"
+name = "a builtin name in a parameter position stays a name"
+input = 'mod ffi { unsafe extern "C++" { fn label(UniquePtr: i32, name: &CxxString) -> u32; } }'
+contains = ["fnlabel(UniquePtr:i32,name:&::cxx::CxxString)->u32"]

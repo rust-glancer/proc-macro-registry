@@ -1,0 +1,87 @@
+macro_rules! DeriveActiveModelEx {
+    derive() ($s:named_struct) => {
+        ${let (ModelEx) = s.name
+          let () = s.impl_generics
+          let fields = select {
+              for f in s.fields
+              when none f.options(sea_orm, (ignore))
+              yield f
+          } {
+              #[derive(Clone, Debug, PartialEq)]
+              ${s.vis} struct ActiveModelEx {
+                  ${for f in fields {
+                      pub ${f.name}: ${match f.ty.last_segment {
+                          (BelongsTo<$t:ty>) => { ::sea_orm::ActiveBelongsTo<$t> };
+                          (HasOne<$t:ty>) => { ::sea_orm::ActiveHasOne<$t> };
+                          (HasMany<$t:ty>) => { ::sea_orm::ActiveHasMany<$t> };
+                          _ => { ::sea_orm::ActiveValue<${f.ty}> };
+                      }},
+                  }}
+              }
+
+              impl ActiveModel {
+                  pub fn builder() -> ActiveModelEx { ActiveModelEx::new() }
+                  pub fn into_ex(self) -> ActiveModelEx { self.into() }
+              }
+              impl ActiveModelEx {
+                  pub fn new() -> Self { unimplemented!() }
+
+                  ${for f in fields
+                    let arg = match f.ty.last_segment {
+                        (BelongsTo<Option<$entity:path>>) => { optional ($entity) };
+                        (BelongsTo<$entity:path>) => { required ($entity) };
+                        (HasOne<$entity:path>) => { optional ($entity) };
+                        // HasMany uses a singularized name for the adder.
+                        (HasMany<$entity:path>) => {};
+                        _ => { scalar (${f.ty}) };
+                    }
+                    let ($kind:ident ($ty:ty)) = arg
+                    let value = match kind {
+                        (scalar) => { $ty };
+                        _ => {
+                            ${match ty {
+                                (Entity) => { ActiveModelEx };
+                                ($m:ident :: Entity) => { $m::ActiveModelEx };
+                                ($a:ident :: $m:ident :: Entity) => { $a::$m::ActiveModelEx };
+                                _ => {};
+                            }}
+                        };
+                    }
+                    let ($target:ty) = value {
+                      pub fn ${concat(set_, ${f.name})}(self, v: impl Into<$target>) -> Self { unimplemented!() }
+                      ${let (optional) = kind {
+                          pub fn ${concat(set_, ${f.name}, _option)}(self, v: Option<impl Into<$target>>) -> Self { unimplemented!() }
+                          pub fn ${concat(clear_, ${f.name})}(self) -> Self { unimplemented!() }
+                      }}
+                  }}
+              }
+              impl ::sea_orm::ActiveModelTrait for ActiveModelEx {
+                  type Entity = Entity;
+                  fn is_changed(&self) -> bool { unimplemented!() }
+                  fn default() -> Self { unimplemented!() }
+              }
+              impl ::core::default::Default for ActiveModelEx {
+                  fn default() -> Self { unimplemented!() }
+              }
+              impl ::core::convert::From<ActiveModel> for ActiveModelEx {
+                  fn from(model: ActiveModel) -> Self { unimplemented!() }
+              }
+              impl ::core::convert::From<ActiveModelEx> for ActiveModel {
+                  fn from(model: ActiveModelEx) -> Self { unimplemented!() }
+              }
+              impl ::core::convert::From<ModelEx> for ActiveModelEx {
+                  fn from(model: ModelEx) -> Self { unimplemented!() }
+              }
+              impl ::core::convert::TryFrom<ActiveModelEx> for ModelEx {
+                  type Error = ::sea_orm::DbErr;
+                  fn try_from(model: ActiveModelEx) -> Result<Self, Self::Error> { unimplemented!() }
+              }
+              impl ::sea_orm::IntoActiveModel<ActiveModelEx> for ModelEx {
+                  fn into_active_model(self) -> ActiveModelEx { self.into() }
+              }
+              impl ::sea_orm::TryIntoModel<ModelEx> for ActiveModelEx {
+                  fn try_into_model(self) -> Result<ModelEx, ::sea_orm::DbErr> { self.try_into() }
+              }
+          }}
+    };
+}

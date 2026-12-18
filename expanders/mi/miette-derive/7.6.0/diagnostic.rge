@@ -1,56 +1,137 @@
 macro_rules! Diagnostic {
-    derive() ($d:struct_or_enum) => {
-        ${let invalid = match d {
-            ($(#[$attr:meta])* $vis:vis enum $name:ident $rest:tokens) => {
-                ${for v in d.variants { ${when any v.options(diagnostic, (transparent))
-  when none { let [_] = v.fields } { invalid, }} }}
-                ${when any d.options(diagnostic, (transparent))
-                  for v in d.variants when none { let [_] = v.fields } { invalid, }}
-            };
-            _ => { ${when any d.options(diagnostic, (transparent))
-  when none { let [_] = d.fields } { invalid, }} };
-        }
-        let [] = invalid.entries((invalid))
-        let attrs = {
-            ${for attr in d.attrs(#[$head:ident($args:tokens)])
-              let (diagnostic) = attr.head { (${attr.head} (${attr.args})), }}
-            ${let ($(#[$attr:meta])* $vis:vis enum $enum:ident $tail:tokens) = d {
-                ${for v in d.variants { ${for attr in v.attrs(#[$head:ident($args:tokens)])
-          let (diagnostic) = attr.head { (${attr.head} (${attr.args})), }} }}
-            }}
-        }
-        // A transparent wrapper forwards all methods to its single field.
-        let transparent = match d {
-            ($(#[$attr:meta])* $vis:vis struct $name:ident $rest:tokens) => {
-                ${let [_] = d.attrs(#[diagnostic(transparent)])
-                  let [field] = d.fields
-                  match field {
-                      ($(#[$attr:meta])* $vis:vis $name:ident : $ty:ty) => { $name };
-                      _ => { 0 };
+    // Work with the parsed variants directly. Matching the entire enum
+    // repeatedly is expensive for errors with hundreds of variants.
+    derive() ($d:enum_item) => {
+        ${let attrs = {
+              ${for opt in d.options(diagnostic, ($key:ident $rest:tokens)) { ${opt.key}, }}
+              ${for v in d.variants for opt in v.options(diagnostic, ($key:ident $rest:tokens)) {
+                  ${opt.key},
+                  ${let (transparent) = opt.key when none { let [_] = v.fields } { invalid, }}
+              }}
+          }
+          let [] = attrs.entries((invalid))
+          when none { when any d.options(diagnostic, (transparent)) for v in d.variants when none { let [_] = v.fields } }
+          // A single forwarding variant supplies every method. Otherwise
+          // help may come from either the variant or a field.
+          let settings = match {
+              when any attrs.entries((forward), (transparent)) => { forward, };
+              _ => { $attrs };
+          }
+          let fields = match settings {
+              (forward,) => { forward, };
+              _ => {
+                  ${for f in d.all_fields for attr in f.attrs(#[$key:ident $args:tokens]) { ${attr.key}, }}
+              };
+          }
+          let help_sources = { $settings $fields }
+          {
+              impl ${d.impl_generics} miette::Diagnostic for ${d.ty} ${d.where_clause} {
+                  ${when any settings.entries((code), (forward)) {
+                      fn code(&self) -> ::core::option::Option<::std::boxed::Box<dyn ::std::fmt::Display + '_>> { unimplemented!() }
                   }}
-            };
-            _ => {};
+                  ${when any help_sources.entries((help), (forward)) {
+                      fn help(&self) -> ::core::option::Option<::std::boxed::Box<dyn ::std::fmt::Display + '_>> { unimplemented!() }
+                  }}
+                  ${when any settings.entries((url), (forward)) {
+                      fn url(&self) -> ::core::option::Option<::std::boxed::Box<dyn ::std::fmt::Display + '_>> { unimplemented!() }
+                  }}
+                  ${when any settings.entries((severity), (forward)) {
+                      fn severity(&self) -> ::core::option::Option<miette::Severity> { unimplemented!() }
+                  }}
+                  ${when any fields.entries((source_code), (forward)) {
+                      fn source_code(&self) -> ::core::option::Option<&dyn miette::SourceCode> { unimplemented!() }
+                  }}
+                  ${when any fields.entries((label), (forward)) {
+                      fn labels(&self) -> ::core::option::Option<::std::boxed::Box<dyn ::std::iter::Iterator<Item = miette::LabeledSpan> + '_>> { unimplemented!() }
+                  }}
+                  ${when any fields.entries((related), (forward)) {
+                      fn related(&self) -> ::core::option::Option<::std::boxed::Box<dyn ::std::iter::Iterator<Item = &dyn miette::Diagnostic> + '_>> { unimplemented!() }
+                  }}
+                  ${when any fields.entries((diagnostic_source), (forward)) {
+                      fn diagnostic_source(&self) -> ::core::option::Option<&dyn miette::Diagnostic> { unimplemented!() }
+                  }}
+              }
+        }}
+    } reads {
+        ${let attrs = {
+            ${for attr in d.attrs(#[$head:ident($args:tokens)])
+              let (diagnostic) = attr.head { ${attr.head}(${attr.args}), }}
+            ${for v in d.variants for attr in v.attrs(#[$key:ident($args:tokens)])
+              let (diagnostic) = attr.key { ${attr.key}(${attr.args}), }}
         }
-        // Preserve the field spelling when a struct inherits help from it.
-        let help_field = match d {
-            ($(#[$attr:meta])* $vis:vis struct $name:ident $rest:tokens) => {
-                ${let [opt] = d.options(diagnostic, (forward($field:tt))) { (${opt.field}) }}
-            };
-            _ => {};
-        }
-        let flags = {
-            ${for attr in attrs.entries((($key:ident ($args:tokens))))
-              for opt in attr.args.entries((code($args:tokens)), (code = $lit:literal), (help($args:tokens)), (help = $lit:literal), (url($args:tokens)), (url = $lit:literal), (severity($args:tokens)), (severity = $lit:literal), (forward($member:tt)), (transparent))
-              let flag = match opt.head {
-                  (transparent) => { forward };
-                  _ => { ${opt.head} };
-              } { $flag, }}
-            ${when any { for f in d.all_fields for _ in f.attrs(source_code) } { source_code, }}
-            ${when any { for f in d.all_fields for _ in f.attrs(label) } { labels, }}
-            ${when any { for f in d.all_fields for _ in f.attrs(related) } { related, }}
-            ${when any { for f in d.all_fields for _ in f.attrs(help) } { help, }}
-            ${when any { for f in d.all_fields for _ in f.attrs(diagnostic_source) } { diagnostic_source, }}
-        } {
+        for attr in attrs.entries((diagnostic($args:tokens))) {
+            note(${attr.head}, diagnostic);
+            ${for opt in attr.args.entries(($key:ident($args:tokens)), ($key:ident = $args:literal), ($args:ident))
+              match opt.head {
+                  (code) => { note(${opt.head}, code); };
+                  (help) => { note(${opt.head}, help); };
+                  (url) => {
+                      note(${opt.head}, url);
+                      ${let value = opt.args
+                        for link in value.entries((docsrs)) { note(${link.head}, docsrs); }}
+                  };
+                  (severity) => {
+                      note(${opt.head}, severity);
+                      ${let value = opt.args {
+                          ${for s in value.entries((error), (Error), (err), ("error"), ("Error"), ("err")) {
+                              note(${s.head}, severity_error, miette::Severity::Error);
+                          }}
+                          ${for s in value.entries((warning), (Warning), (warn), ("warning"), ("Warning"), ("warn")) {
+                              note(${s.head}, severity_warning, miette::Severity::Warning);
+                          }}
+                          ${for s in value.entries((advice), (Advice), (adv), (info), ("advice"), ("Advice"), ("adv"), ("info")) {
+                              note(${s.head}, severity_advice, miette::Severity::Advice);
+                          }}
+                      }}
+                  };
+                  (forward) => { note(${opt.head}, forward); };
+                  (transparent) => { note(${opt.head}, transparent); };
+                  _ => {};
+              }}
+        }}
+        ${for f in d.all_fields for attr in f.attrs(#[$key:ident $args:tokens])
+          match attr.key {
+              (source_code) => { note(${attr.key}, source_code); };
+              (label) => {
+                  note(${attr.key}, label);
+                  ${let (($flag:ident $tail:tokens)) = attr.args match flag {
+                      (primary) => { note($flag, primary); };
+                      (collection) => { note($flag, collection); };
+                      _ => {};
+                  }}
+              };
+              (related) => { note(${attr.key}, related); };
+              (help) => { note(${attr.key}, help); };
+              (diagnostic_source) => { note(${attr.key}, diagnostic_source); };
+              _ => {};
+          }}
+    };
+
+    derive() ($d:struct_or_enum) => {
+        ${when none { when any d.options(diagnostic, (transparent)) when none { let [_] = d.fields } }
+          let transparent = {
+              ${let [_] = d.attrs(#[diagnostic(transparent)])
+                let [field] = d.fields
+                match field {
+                    ($(#[$attr:meta])* $vis:vis $name:ident : $ty:ty) => { $name };
+                    _ => { 0 };
+                }}
+          }
+          let help_field = {
+              ${let [opt] = d.options(diagnostic, (forward($field:tt))) { (${opt.field}) }}
+          }
+          let flags = {
+              ${for opt in d.options(diagnostic, ($key:ident $args:tokens)) { ${opt.key}, }}
+              ${for f in d.fields for attr in f.attrs(#[$key:ident $args:tokens])
+                match attr.key {
+                    (source_code) => { source_code, };
+                    (label) => { labels, };
+                    (related) => { related, };
+                    (help) => { help, };
+                    (diagnostic_source) => { diagnostic_source, };
+                    _ => {};
+                }}
+          } {
             impl ${d.impl_generics} miette::Diagnostic for ${d.ty} ${d.where_clause} {
                 ${for target in transparent.entries(($member:tt))
                   let methods = {
@@ -105,66 +186,50 @@ macro_rules! Diagnostic {
             }
         }}
     } reads {
-        ${let attrs = {
-            ${for attr in d.attrs(#[$head:ident($args:tokens)])
-              let (diagnostic) = attr.head { (${attr.head} (${attr.args})), }}
-            ${let ($(#[$attr:meta])* $vis:vis enum $enum:ident $tail:tokens) = d {
-                ${for v in d.variants { ${for attr in v.attrs(#[$head:ident($args:tokens)])
-          let (diagnostic) = attr.head { (${attr.head} (${attr.args})), }} }}
-            }}
-        }
-        for attr in attrs.entries((($key:ident ($args:tokens)))) {
-            note(${attr.key}, diagnostic);
-            ${for opt in attr.args.entries((code($args:tokens)), (code = $lit:literal), (help($args:tokens)), (help = $lit:literal), (url($args:tokens)), (url = $lit:literal), (severity($args:tokens)), (severity = $lit:literal), (forward($member:tt)), (transparent))
+        ${for attr in d.attrs(#[$head:ident($args:tokens)]) let (diagnostic) = attr.head {
+            note(${attr.head}, diagnostic);
+            ${for opt in attr.args.entries(($key:ident($args:tokens)), ($key:ident = $args:literal), ($args:ident))
               match opt.head {
                   (code) => { note(${opt.head}, code); };
                   (help) => { note(${opt.head}, help); };
-                  (url) => { note(${opt.head}, url); };
-                  (severity) => { note(${opt.head}, severity); };
+                  (url) => {
+                      note(${opt.head}, url);
+                      ${let value = opt.args
+                        for link in value.entries((docsrs)) { note(${link.head}, docsrs); }}
+                  };
+                  (severity) => {
+                      note(${opt.head}, severity);
+                      ${let value = opt.args {
+                          ${for s in value.entries((error), (Error), (err), ("error"), ("Error"), ("err")) {
+                              note(${s.head}, severity_error, miette::Severity::Error);
+                          }}
+                          ${for s in value.entries((warning), (Warning), (warn), ("warning"), ("Warning"), ("warn")) {
+                              note(${s.head}, severity_warning, miette::Severity::Warning);
+                          }}
+                          ${for s in value.entries((advice), (Advice), (adv), (info), ("advice"), ("Advice"), ("adv"), ("info")) {
+                              note(${s.head}, severity_advice, miette::Severity::Advice);
+                          }}
+                      }}
+                  };
                   (forward) => { note(${opt.head}, forward); };
                   (transparent) => { note(${opt.head}, transparent); };
-                  _ => {};
-              }}
-            ${for opt in attr.args.entries((url($value:ident)))
-              let (docsrs) = opt.value { note(${opt.value}, docsrs); }}
-            ${for opt in attr.args.entries((severity($level:ident)), (severity($level:literal)), (severity = $level:literal))
-              match opt.level {
-                  (error) => { note(${opt.level}, severity_error, miette::Severity::Error); };
-                  (Error) => { note(${opt.level}, severity_error, miette::Severity::Error); };
-                  (err) => { note(${opt.level}, severity_error, miette::Severity::Error); };
-                  ("error") => { note(${opt.level}, severity_error, miette::Severity::Error); };
-                  ("Error") => { note(${opt.level}, severity_error, miette::Severity::Error); };
-                  ("err") => { note(${opt.level}, severity_error, miette::Severity::Error); };
-                  (warning) => { note(${opt.level}, severity_warning, miette::Severity::Warning); };
-                  (Warning) => { note(${opt.level}, severity_warning, miette::Severity::Warning); };
-                  (warn) => { note(${opt.level}, severity_warning, miette::Severity::Warning); };
-                  ("warning") => { note(${opt.level}, severity_warning, miette::Severity::Warning); };
-                  ("Warning") => { note(${opt.level}, severity_warning, miette::Severity::Warning); };
-                  ("warn") => { note(${opt.level}, severity_warning, miette::Severity::Warning); };
-                  (advice) => { note(${opt.level}, severity_advice, miette::Severity::Advice); };
-                  (Advice) => { note(${opt.level}, severity_advice, miette::Severity::Advice); };
-                  (adv) => { note(${opt.level}, severity_advice, miette::Severity::Advice); };
-                  (info) => { note(${opt.level}, severity_advice, miette::Severity::Advice); };
-                  ("advice") => { note(${opt.level}, severity_advice, miette::Severity::Advice); };
-                  ("Advice") => { note(${opt.level}, severity_advice, miette::Severity::Advice); };
-                  ("adv") => { note(${opt.level}, severity_advice, miette::Severity::Advice); };
-                  ("info") => { note(${opt.level}, severity_advice, miette::Severity::Advice); };
                   _ => {};
               }}
         }}
         ${for f in d.all_fields for attr in f.attrs(#[$key:ident $args:tokens])
           match attr.key {
               (source_code) => { note(${attr.key}, source_code); };
-              (label) => { note(${attr.key}, label); };
+              (label) => {
+                  note(${attr.key}, label);
+                  ${let (($flag:ident $tail:tokens)) = attr.args match flag {
+                      (primary) => { note($flag, primary); };
+                      (collection) => { note($flag, collection); };
+                      _ => {};
+                  }}
+              };
               (related) => { note(${attr.key}, related); };
               (help) => { note(${attr.key}, help); };
               (diagnostic_source) => { note(${attr.key}, diagnostic_source); };
-              _ => {};
-          }}
-        ${for f in d.all_fields for attr in f.attrs(#[label($flag:ident $args:tokens)])
-          match attr.flag {
-              (primary) => { note(${attr.flag}, primary); };
-              (collection) => { note(${attr.flag}, collection); };
               _ => {};
           }}
     };

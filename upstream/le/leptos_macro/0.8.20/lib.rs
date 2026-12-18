@@ -41,8 +41,8 @@ fn Card(#[prop(default = "hello")] label: &'static str) -> impl IntoView {
 }
 
 #[island]
-fn LocalCard(#[prop(optional)] enabled: bool) -> impl IntoView {
-    enabled.then_some("enabled")
+fn LocalCard(children: Children) -> impl IntoView {
+    children()
 }
 
 #[slot]
@@ -64,4 +64,30 @@ fn view_examples() {
     let _: &str = view! { { "hello" } };
     let _ = template! { { "hello" } };
     let _ = include_view!("sample.rstml");
+}
+
+fn build_views(content: Children) {
+    let card = CardProps::builder().build();
+    let _: &'static str = card.label;
+    let local = LocalCardProps::builder().children(content).build();
+    let _: Children = local.children;
+}
+
+#[server]
+pub async fn load_page(number: u32) -> Result<u32, ServerFnError> {
+    Ok(number)
+}
+
+fn page_request() -> u32 {
+    let page = LoadPage::from(3);
+    page.number
+}
+
+#[component]
+pub fn Input(#[prop(optional)] label: std::option::Option<String>) -> impl IntoView {
+    label
+}
+
+pub fn labeled() -> impl IntoView {
+    Input(InputProps::builder().label(Some(String::new())).build())
 }

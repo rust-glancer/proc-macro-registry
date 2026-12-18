@@ -11,3 +11,14 @@ export class Buffer {
         return value;
     }
 }
+
+export class Queue extends Buffer {
+    constructor(size) {
+        super();
+        this.size = size;
+    }
+
+    static empty() {
+        return new Queue(0);
+    }
+}

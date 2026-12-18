@@ -1,0 +1,74 @@
+macro_rules! QueryableByName {
+    derive() ($s:named_struct) => {
+        ${when none { for p in s.generics.params let (__DB) = p.name }
+          let table = { ${for opt in s.options(diesel, (table_name = $path:path)) { ${opt.path} }} }
+          // A raw query can describe every column without naming a table.
+          when none {
+              for f in s.fields
+              when none f.options(diesel, (embed))
+              when none {
+                  for h in f.attrs(#[diesel($args:tokens)])
+                  when any h.args.entries((sql_type = $ty:ty))
+              }
+              when none { let ($path:path) = table }
+          }
+          when none { for f in s.fields when any f.options(diesel, (column_name = $name:literal)) }
+          let bounds = {
+              ${for f in s.fields
+                let decode = {
+                    ${for h in f.attrs(#[diesel($args:tokens)])
+                      for opt in h.args.entries((deserialize_as = $ty:ty)) { ${opt.ty} }}
+                }
+                let sql = {
+                    ${for h in f.attrs(#[diesel($args:tokens)])
+                      for opt in h.args.entries((sql_type = $ty:ty)) { ${opt.ty} }}
+                }
+                let column = {
+                    ${for opt in f.options(diesel, (column_name = $name:ident)) { ${opt.name} }}
+                }
+                let rust_ty = match decode { () => { ${f.ty} }; _ => { $decode }; }
+                match {
+                    when any f.options(diesel, (embed)) => {
+                        $rust_ty: ::diesel::deserialize::QueryableByName<__DB>,
+                    };
+                    _ => {
+                        $rust_ty: ::diesel::deserialize::FromSql<${match sql {
+                            () => {
+                                ::diesel::dsl::SqlTypeOf<$table::${match column {
+                                    () => { ${f.name} };
+                                    _ => { $column };
+                                }}>
+                            };
+                            _ => { $sql };
+                        }}, __DB>,
+                    };
+                }}
+          } {
+            impl ${s.impl_generics(__DB: ::diesel::backend::Backend)}
+                ::diesel::deserialize::QueryableByName<__DB> for ${s.ty}
+            ${s.where_clause($bounds)} {
+                fn build<'__a>(row: &impl ::diesel::row::NamedRow<'__a, __DB>)
+                    -> ::diesel::deserialize::Result<Self> { unimplemented!() }
+            }
+        }}
+    } reads {
+        ${for helper in s.attrs(#[diesel($args:tokens)]) {
+            ${for opt in helper.args.entries((table_name = $path:path)) {
+                note(${opt.head}, table_name);
+                expr(${opt.path}::table);
+            }}
+            ${for opt in helper.args.entries((check_for_backend($backends:tokens))) {
+                note(${opt.head}, check_for_backend);
+                ${for b in opt.backends.entries(($ty:ty)) { ty(${b.ty}); }}
+            }}
+        }}
+        ${for f in s.fields for helper in f.attrs(#[diesel($args:tokens)]) {
+            ${for opt in helper.args.entries((column_name = $name:ident), (column_name = $name:literal)) {
+                note(${opt.head}, column_name);
+            }}
+            ${for opt in helper.args.entries((embed)) { note(${opt.head}, embed_query); }}
+            ${for opt in helper.args.entries((deserialize_as = $ty:ty)) { note(${opt.head}, deserialize_as); ty(${opt.ty}); }}
+            ${for opt in helper.args.entries((sql_type = $ty:ty)) { note(${opt.head}, sql_type); ty(${opt.ty}); }}
+        }}
+    };
+}

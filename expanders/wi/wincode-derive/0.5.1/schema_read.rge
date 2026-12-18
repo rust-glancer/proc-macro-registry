@@ -16,18 +16,63 @@ macro_rules! SchemaRead {
             ((crate = $path:path)) => { $path };
             _ => {};
         }
-        let owner = match d.type_generics { () => { $runtime }; _ => {}; }
-        let ($r:path) = owner {
+        let ($r:path) = runtime
+        // In Vec<T> with an adapter like "containers::Vec<_, BincodeLen>",
+        // the predicate belongs to the adapter after substituting T. We
+        // can link the string below, but cannot build that predicate here.
+        let generic = select { for p in d.generics.params let (type) = p.kind yield p }
+        when none {
+            when any generic
+            for f in d.all_fields
+            when none f.options(wincode, (skip $rest:tokens))
+            when any f.options(wincode, (with $rest:tokens))
+        } {
             ${let contexts = {
                 ${for opt in d.options(wincode, (context $rest:tokens)) { (context ${opt.rest}) }}
             }
-            let signature = match contexts {
-                () => { ($r::SchemaRead<'de, Config>) (read) () };
-                ((context = $ty:path)) => { ($r::SchemaReadContext<'de, Config, $ty>) (read_with_context) (context: $ty,) };
+            // Wincode parses the context type from a string. Handle a plain
+            // type name or the unit context, neither of which lends a lifetime.
+            let context = match contexts {
+                () => { plain };
+                ((context = "()")) => { (()) };
+                ((context = $name:literal)) => { (${concat("", $name)}) };
                 _ => {};
             }
-            let (($trait:path) ($method:ident) ($args:tokens)) = signature {
-                unsafe impl<'de, Config: $r::config::Config> $trait for ${d.name} ${d.where_clause} {
+            let signature = match context {
+                (plain) => { ($r::SchemaRead<'de, __WincodeConfig>) (read) () };
+                (($ty:ty)) => { ($r::SchemaReadContext<'de, __WincodeConfig, $ty>) (read_with_context) (context: $ty,) };
+                _ => {};
+            }
+            let (($trait:path) ($method:ident) ($args:tokens)) = signature
+            let lifetimes = select { for p in d.generics.params let (lifetime) = p.kind yield p }
+            let bounds = {
+                ${when any lifetimes { : ${for p in lifetimes sep(+) { ${p.name} }} }}
+            }
+            when none { for p in lifetimes let ('de) = p.name }
+            {
+                unsafe impl ${d.impl_generics('de $bounds, __WincodeConfig: $r::config::Config)}
+                    $trait for ${d.ty}
+                ${d.where_clause(
+                    ${for field in d.all_fields
+                      when none field.options(wincode, (skip $rest:tokens), (with $rest:tokens))
+                      // Reads borrow from the input for 'de. The resulting
+                      // reference can then be shortened to the field lifetime.
+                      let ty = match field.ty {
+                          (& 'static $target:ty) => { ${field.ty} };
+                          (& $lt:lifetime $target:ty) => { &'de $target };
+                          _ => { ${when any generic { ${field.ty} }} };
+                      }
+                      when none { let () = ty } {
+                        ${match {
+                            when any field.options(wincode, (context)) => {
+                                ${let (($ctx:ty)) = context {
+                                    $ty: $r::SchemaReadContext<'de, __WincodeConfig, $ctx, Dst = $ty>,
+                                }}
+                            };
+                            _ => { $ty: $r::SchemaRead<'de, __WincodeConfig, Dst = $ty>, };
+                        }}
+                    }}
+                )} {
                     type Dst = Self;
                     const TYPE_META: $r::TypeMeta = $r::TypeMeta::Dynamic;
                     fn $method($args reader: impl $r::io::Reader<'de>, dst: &mut ::core::mem::MaybeUninit<Self::Dst>)
@@ -47,7 +92,12 @@ macro_rules! SchemaRead {
                   note(${opt.head}, crate);
                   ${let ($path:literal) = opt.value { path_in_string($path, module); }}
               };
-              (context) => { note(${opt.head}, context); };
+              (context) => {
+                  note(${opt.head}, context);
+                  ${let ($path:literal) = opt.value when none { let ("()") = opt.value } {
+                      path_in_string($path, type);
+                  }}
+              };
               (tag_encoding) => { note(${opt.head}, tag_encoding); };
               (assert_zero_copy) => { note(${opt.head}, assert_zero_copy); };
               _ => {};

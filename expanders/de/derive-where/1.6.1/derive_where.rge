@@ -6,15 +6,11 @@ macro_rules! derive_where {
               _ => { struct_item };
           }
           when any d.all_fields
-          let requirements = match traits {
-              ($($trait:ident),+ $(,)? ; $ty:ty : $bound:path $(,)?) => { (written ($ty) ($bound)) };
-              ($($trait:ident),+ $(,)? ; $first:ty, $second:ty $(,)?) => { (derived ($first) ($second)) };
-              ($($trait:ident),+ $(,)? ; $ty:ty $(,)?) => { (derived ($ty)) };
-              ($($trait:ident),+ $(,)? ;) => { (plain) };
-              ($($trait:ident),+ $(,)?) => { (plain) };
-              _ => {};
-          }
-          let [_] = requirements.entries((($($policy:tt)*)))
+          // The trait names come before the semicolon. Each type after it
+          // gets either its written bounds or the requested trait itself.
+          let ($($trait:ident),+ $(,)? $(; $($ty:ty $(: $bound:path $(+ $extra:path)*)?),* $(,)?)?) = traits
+          let names = { $($trait),+ }
+          let requirements = { $($( ($ty) [$($bound $(+ $extra)*)?], )*)? }
           let can_default = match kind {
               (struct_item) => { yes };
               (enum_item) => {
@@ -26,10 +22,7 @@ macro_rules! derive_where {
               };
               _ => {};
           }
-          for requested in traits.entries(
-              ($trait:ident ; $ty:ty : $bound:path), ($trait:ident ; $first:ty, $second:ty),
-              ($trait:ident ; $ty:ty), ($trait:ident ;), ($trait:ident)
-          )
+          for requested in names.entries(($trait:ident))
           let may_generate = match requested.trait {
               (Default) => { ${can_default} };
               _ => { yes };
@@ -48,11 +41,13 @@ macro_rules! derive_where {
               _ => {};
           }
           let [spec] = signature.entries(((($path:path) { $body:tokens })))
-          let predicates = match requirements {
-              ((written ($ty:ty) ($bound:path))) => { $ty: $bound, };
-              ((derived ($ty:ty))) => { $ty: ${spec.path}, };
-              ((derived ($first:ty) ($second:ty))) => { $first: ${spec.path}, $second: ${spec.path}, };
-              _ => {};
+          let predicates = {
+              ${for req in requirements.entries((($target:ty) [$bounds:tokens])) {
+                  ${req.target}: ${match req.bounds {
+                      () => { ${spec.path} };
+                      _ => { ${req.bounds} };
+                  }},
+              }}
           }
           {
               impl ${d.impl_generics} ${spec.path}
@@ -66,31 +61,26 @@ macro_rules! derive_where {
             ty(${option.path});
             note(${option.head}, runtime_path);
         }}
-        ${for option in traits.entries(($trait:ident ; $ty:ty : $bound:path)) {
-            ty(${option.ty});
-            ty(${option.bound});
+        ${let ($($trait:ident),+ $(,)? $(; $($ty:ty $(: $bound:path $(+ $extra:path)*)?),* $(,)?)?) = traits
+          let names = { $($trait),+ } {
+            $($(ty($ty); $(ty($bound); $(ty($extra);)*)?)*)?
+            ${for requested in names.entries(($trait:ident))
+              let path = match requested.trait {
+                  (Clone) => { (::core::clone::Clone) };
+                  (Copy) => { (::core::marker::Copy) };
+                  (Debug) => { (::core::fmt::Debug) };
+                  (Default) => { (::core::default::Default) };
+                  (Hash) => { (::core::hash::Hash) };
+                  (PartialEq) => { (::core::cmp::PartialEq) };
+                  (Eq) => { (::core::cmp::Eq) };
+                  (PartialOrd) => { (::core::cmp::PartialOrd) };
+                  (Ord) => { (::core::cmp::Ord) };
+                  _ => {};
+              }
+              let [trait] = path.entries((($path:path))) {
+                  note(${requested.head}, standard_trait, ${trait.path});
+              }}
         }}
-        ${for option in traits.entries(($trait:ident ; $ty:ty)) { ty(${option.ty}); }}
-        ${for option in traits.entries(($trait:ident ; $first:ty, $second:ty)) { ty(${option.second}); }}
-        ${for requested in traits.entries(
-              ($trait:ident ; $ty:ty : $bound:path), ($trait:ident ; $first:ty, $second:ty),
-              ($trait:ident ; $ty:ty), ($trait:ident ;), ($trait:ident)
-          )
-          let path = match requested.trait {
-              (Clone) => { (::core::clone::Clone) };
-              (Copy) => { (::core::marker::Copy) };
-              (Debug) => { (::core::fmt::Debug) };
-              (Default) => { (::core::default::Default) };
-              (Hash) => { (::core::hash::Hash) };
-              (PartialEq) => { (::core::cmp::PartialEq) };
-              (Eq) => { (::core::cmp::Eq) };
-              (PartialOrd) => { (::core::cmp::PartialOrd) };
-              (Ord) => { (::core::cmp::Ord) };
-              _ => {};
-          }
-          let [trait] = path.entries((($path:path))) {
-              note(${requested.head}, standard_trait, ${trait.path});
-          }}
         ${for attr in d.attrs(#[derive_where($options:tokens)]) {
             ${for opt in attr.options.entries((skip_inner), (skip_inner($traits:tokens))) {
                 note(${opt.head}, skip_inner);

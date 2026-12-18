@@ -1,32 +1,47 @@
 macro_rules! Is {
-    // An explicit identifier string does not need the default case conversion.
-    derive() (
-        $(#[$attrs:meta])* $vis:vis enum $name:ident {
-            $(#[is(name = $rename:literal)] $variant:ident $(($field:ty $(,)?))?),+ $(,)?
-        }
-    ) => {
-        impl $name {
-            $(
-                pub const fn ${concat(is_, $rename)}(&self) -> bool {
-                    ::core::matches!(self, Self::$variant { .. })
-                }
-                $(
-                    pub fn ${concat(as_, $rename)}(&self) -> ::core::option::Option<&$field> {
-                        unimplemented!()
-                    }
-                    pub fn ${concat(as_mut_, $rename)}(&mut self) -> ::core::option::Option<&mut $field> {
-                        unimplemented!()
-                    }
-                    pub fn ${concat(expect_, $rename)}(self) -> $field {
-                        unimplemented!()
-                    }
-                    pub fn ${concat($rename, "")}(self) -> ::core::option::Option<$field> {
-                        unimplemented!()
-                    }
-                )?
-            )+
+    derive() ($e:enum_item) => {
+        impl ${e.impl_generics} ${e.ty} ${e.where_clause} {
+            ${for v in e.variants
+              let spelling = {
+                  ${let [] = v.attrs(is) { ${snake_case(v.name)} }}
+                  ${let [_] = v.attrs(is) let [a] = v.attrs(#[is(name = $name:literal)]) {
+                      ${concat("", ${a.name})}
+                  }}
+              }
+              let ($name:ident) = spelling {
+                  pub const fn ${concat(is_, $name)}(&self) -> bool {
+                      ::core::matches!(self, Self::${v.name} { .. })
+                  }
+
+                  // A tuple variant exposes the payload as a single value
+                  // for one field, or a tuple of the individual fields.
+                  ${let ($(#[$attr:meta])* $variant:ident ($args:tokens)) = v
+                    let owned = { ${for f in v.fields sep(,) { ${f.ty} }} }
+                    let borrowed = { ${for f in v.fields sep(,) { &${f.ty} }} }
+                    let mutable = { ${for f in v.fields sep(,) { &mut ${f.ty} }} }
+                    let owned = match owned { ($one:ty) => { $one }; _ => { ($owned) }; }
+                    let borrowed = match borrowed { ($one:ty) => { $one }; _ => { ($borrowed) }; }
+                    let mutable = match mutable { ($one:ty) => { $one }; _ => { ($mutable) }; }
+                    {
+                        pub fn ${concat(as_, $name)}(&self) -> ::core::option::Option<$borrowed> {
+                            unimplemented!()
+                        }
+                        pub fn ${concat(as_mut_, $name)}(&mut self) -> ::core::option::Option<$mutable> {
+                            unimplemented!()
+                        }
+                        pub fn ${concat(expect_, $name)}(self) -> $owned
+                        where Self: ::std::fmt::Debug {
+                            unimplemented!()
+                        }
+                        pub fn $name(self) -> ::core::option::Option<$owned> {
+                            unimplemented!()
+                        }
+                    }}
+              }}
         }
     } reads {
-        $(note($rename, name);)+
+        ${for v in e.variants for a in v.attrs(#[is(name = $name:literal)]) {
+            note(${a.name}, name);
+        }}
     };
 }

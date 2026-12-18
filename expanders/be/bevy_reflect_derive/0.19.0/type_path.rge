@@ -1,6 +1,16 @@
 macro_rules! TypePath {
     derive() ($d:struct_or_enum) => {
-        ${let () = d.impl_generics
+        ${let types = select { for p in d.generics.params let (type) = p.kind yield p }
+          let bounds = {
+              ${match {
+                  when any types => {
+                      ${d.ty}: ::core::any::Any + ::core::marker::Send + ::core::marker::Sync,
+                      ${for p in types { ${p.name}: bevy_reflect::TypePath, }}
+                  };
+                  when any { for p in d.generics.params let (lifetime) = p.kind } => { ${d.ty}: 'static, };
+                  _ => {};
+              }}
+          }
           when none {
               for attr in d.attrs(type_name)
               let [] = d.attrs(type_path)
@@ -21,9 +31,17 @@ macro_rules! TypePath {
           }
           when any supported.entries((yes))
           {
-              impl bevy_reflect::TypePath for ${d.name} ${d.where_clause} {
-                  fn type_path() -> &'static str { ::core::concat!(${reflected_module}, "::", ${reflected_name}) }
-                  fn short_type_path() -> &'static str { ${reflected_name} }
+              impl ${d.impl_generics} bevy_reflect::TypePath for ${d.ty} ${d.where_clause($bounds)} {
+                  ${match {
+                      when any d.generics.params => {
+                          fn type_path() -> &'static str { unimplemented!() }
+                          fn short_type_path() -> &'static str { unimplemented!() }
+                      };
+                      _ => {
+                          fn type_path() -> &'static str { ::core::concat!(${reflected_module}, "::", ${reflected_name}) }
+                          fn short_type_path() -> &'static str { ${reflected_name} }
+                      };
+                  }}
                   fn type_ident() -> ::core::option::Option<&'static str> {
                       ::core::option::Option::Some(${reflected_name})
                   }

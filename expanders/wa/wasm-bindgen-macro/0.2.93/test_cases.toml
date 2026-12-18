@@ -79,7 +79,7 @@ name = "external class and instance methods keep the written Rust names"
 args = 'module = "/helpers.js"'
 input = '''
 unsafe extern "C" {
-    #[wasm_bindgen(js_name = Buffer)]
+    #[wasm_bindgen(js_name = Buffer,)]
     pub type JsBuffer;
     #[wasm_bindgen(method)]
     pub fn len(this: &JsBuffer) -> u32;
@@ -98,3 +98,89 @@ export = "wasm_bindgen"
 name = "a foreign function marked safe is not a plain import"
 input = 'unsafe extern "C" { pub safe fn run(); }'
 miss = true
+
+[[case]]
+export = "wasm_bindgen"
+name = "A documented JavaScript namespace import exposes the ordinary Rust function"
+input = '''
+#[doc = "Console access"]
+extern "C" {
+    #[wasm_bindgen(js_namespace = console,)]
+    fn log(s: &str);
+}
+'''
+contains = ["fnlog(s:&str)"]
+excludes = ["extern", "console"]
+notes = ["js_namespace console"]
+
+[[case]]
+export = "wasm_bindgen"
+name = "Constructors, static methods and instance properties coexist with free imports"
+args = 'module = "/helpers.js"'
+input = '''
+unsafe extern "C" {
+    #[wasm_bindgen(extends = Object)]
+    #[derive(Clone, Debug)]
+    pub type Buffer;
+    #[doc = "Allocates a buffer"]
+    #[wasm_bindgen(constructor,)]
+    pub fn new(length: u32) -> Buffer;
+    #[wasm_bindgen(constructor, catch)]
+    pub fn try_new(length: u32) -> Result<Buffer, JsValue>;
+    #[wasm_bindgen(static_method_of = Buffer)]
+    pub fn empty() -> Buffer;
+    #[wasm_bindgen(getter, method)]
+    pub fn size(this: &Buffer) -> u32;
+    #[wasm_bindgen(method, setter)]
+    pub fn set_size(this: &Buffer, size: u32);
+    #[wasm_bindgen(method)]
+    pub fn for_each(this: &Buffer, callback: &mut dyn FnMut(u8));
+    pub fn report(buffer: &Buffer);
+}
+'''
+contains = [
+    "#[derive(Clone,Debug)]", "pubstructBuffer{obj:Object}", "typeTarget=Object;",
+    "impl::core::convert::From<Buffer>forObject",
+    "pubfnnew(length:u32)->Buffer", "implBuffer{pubfntry_new(length:u32)->Result<Buffer,JsValue>",
+    "implBuffer{pubfnempty()->Buffer", "implBuffer{pubfnsize(&self)->u32",
+    "implBuffer{pubfnset_size(&self,size:u32)", "pubfnreport(buffer:&Buffer)",
+]
+excludes = ["fnsize(this:", "fnfor_each", "typeTarget=::wasm_bindgen::JsValue"]
+reads = ["ty Object", "ty Buffer", "ty Buffer", "ty Buffer", "ty Buffer"]
+notes = ["extends extends", "constructor constructor", "constructor constructor", "static_method static_method_of", "getter getter", "setter setter"]
+
+[[case]]
+export = "wasm_bindgen"
+name = "Both enum encodings can convert to JsValue"
+input = '''#[derive(Copy, Clone)] pub enum Style { Long = "long", Short = "short" }'''
+forward = true
+contains = ["impl::core::convert::From<Style>for::wasm_bindgen::JsValue", "impl::wasm_bindgen::convert::IntoWasmAbiforStyle"]
+excludes = ["fnfrom_js_value", "typeAbi="]
+
+[[case]]
+export = "wasm_bindgen"
+name = "Payload variants do not get the fieldless enum conversions"
+input = "pub enum Value { Size(u32) }"
+forward = true
+excludes = ["impl"]
+
+[[case]]
+version = "0.2.125"
+export = "wasm_bindgen"
+name = "quoted base paths retain navigation and the known Object conversion"
+input = '''
+extern "C" {
+    #[wasm_bindgen(extends = "EventTarget", extends = "::js_sys::Object", js_name = "Performance")]
+    #[derive(Clone, Debug)]
+    pub type Performance;
+    #[wasm_bindgen(method, js_class = "Performance")]
+    #[doc = "The clock."]
+    pub fn now(this: &Performance) -> f64;
+    #[wasm_bindgen(static_method_of = "Performance")]
+    pub fn load() -> Performance;
+}
+'''
+contains = ["pubstructPerformance", "impl::core::convert::From<Performance>for::js_sys::Object", "pubfnnow(&self)->f64"]
+excludes = ["DerefforPerformance", "pubfnload()"]
+reads = ['type_path "EventTarget"', 'type_path "::js_sys::Object"', "ty Performance", 'type_path "Performance"']
+notes = ['class_name "Performance"', "extends extends", "extends extends", "static_method static_method_of"]

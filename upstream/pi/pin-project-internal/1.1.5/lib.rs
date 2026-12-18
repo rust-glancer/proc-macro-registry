@@ -76,3 +76,23 @@ pub fn unmarked_fields_can_move() {
     fn assert_unpin<T: Unpin>() {}
     assert_unpin::<Moveable<core::marker::PhantomPinned>>();
 }
+
+#[pin_project(PinnedDrop)]
+pub struct Pending<T, const N: usize>
+where
+    T: Send,
+{
+    #[pin]
+    state: [T; N],
+    remaining: usize,
+}
+
+#[pinned_drop]
+impl<T, const N: usize> PinnedDrop for Pending<T, N>
+where
+    T: Send,
+{
+    fn drop(self: core::pin::Pin<&'_ mut Self>) {
+        *self.project().remaining = 0;
+    }
+}

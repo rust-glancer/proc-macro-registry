@@ -8,7 +8,8 @@ contains = [
     "::snafu::ErrorforWrapper",
     "::snafu::ErrorCompatforWrapper",
     "::core::fmt::DisplayforWrapper",
-    "::core::convert::From<OtherError>forWrapper",
+    "::core::convert::From<__SnafuSource>forWrapper",
+    "__SnafuSource:::core::convert::Into<OtherError>",
 ]
 
 [[case]]
@@ -86,3 +87,59 @@ export = "report"
 name = "a generic report function preserves its type parameter and inline bound"
 input = "fn check<T: Copy>(value: T) -> Result<(), std::io::Error> { let _ = value; Ok(()) }"
 contains = ["fncheck<T:Copy>(value:T)->::snafu::Report", "<Result<(),std::io::Error>as::snafu::__InternalExtractErrorType>::Err"]
+
+[[case]]
+export = "report"
+name = "generic async reports keep lifetimes, bounds, const parameters, attributes and body"
+input = '''
+#[inline]
+pub async fn check_batch<'a, T: Copy + Send, const N: usize>(values: &'a [T; N]) -> Result<(), Error> {
+    check(values).await
+}
+'''
+contains = ["#[inline]pubasyncfncheck_batch<'a,T:Copy+Send,constN:usize>(values:&'a[T;N])->::snafu::Report", "async{check(values).await}.await"]
+
+[[case]]
+export = "Snafu"
+name = "named errors can disable context and keep implicit fields"
+input = '''
+#[snafu(context(false))]
+struct ReadFailure {
+    #[snafu(source)]
+    cause: std::io::Error,
+    backtrace: snafu::Backtrace,
+}
+'''
+contains = ["::core::convert::From<std::io::Error>forReadFailure"]
+excludes = ["From<snafu::Backtrace>"]
+notes = ["context context", "source source"]
+
+[[case]]
+export = "Snafu"
+name = "tuple wrapper can require an exact source"
+input = "#[snafu(source(from(exact)))] struct Failure(Inner);"
+contains = ["::core::convert::From<Inner>forFailure"]
+excludes = ["__SnafuSource"]
+notes = ["source source", "source_mode from"]
+
+[[case]]
+export = "Snafu"
+name = "named error requests generic conversion for its source"
+input = "enum Failure { #[snafu(context(false))] Read { #[snafu(source(from(generic)))] source: Inner } }"
+contains = ["::core::convert::From<__SnafuSource>forFailure", "__SnafuSource:::core::convert::Into<Inner>"]
+notes = ["source source", "source_mode from", "context context"]
+
+[[case]]
+export = "Snafu"
+name = "an explicitly named selector accepts convertible context fields"
+input = "enum FileError { #[snafu(context(name(BadName)))] Invalid { path: String } }"
+contains = ["structBadName<__Arg_path>{path:__Arg_path,", "fnbuild(self)->FileError", "__Arg_path:::core::convert::Into<String>"]
+notes = ["context context", "context_name name"]
+
+[[case]]
+export = "Snafu"
+name = "a selector with a source does not have a leaf build method"
+input = "enum FileError { #[snafu(context(name(ReadError)))] Read { source: std::io::Error } }"
+contains = ["DisplayforFileError"]
+excludes = ["fnbuild("]
+notes = ["context context", "context_name name"]

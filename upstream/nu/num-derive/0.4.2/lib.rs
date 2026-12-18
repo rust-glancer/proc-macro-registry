@@ -39,7 +39,7 @@ impl Neg for Measure {
 #[derive(Clone, Copy, PartialEq, Num, NumOps, Unsigned, Zero, One)]
 pub struct Natural(pub u32);
 
-#[derive(FromPrimitive)]
+#[derive(Clone, Copy, PartialEq, FromPrimitive, ToPrimitive, NumOps, Num, NumCast, Zero, One)]
 #[num_traits = "math"]
 pub struct Alias(pub i32);
 
@@ -71,4 +71,22 @@ pub fn unsigned<T: math::Unsigned>(value: T) -> T {
 
 pub fn from_alias(value: i32) -> Option<Alias> {
     <Alias as math::FromPrimitive>::from_i32(value)
+}
+
+#[derive(FromPrimitive)]
+#[num_traits = "numbers"]
+pub enum Direction {
+    Up,
+    Down,
+}
+
+use num_traits as numbers;
+
+pub fn aliases() {
+    use numbers::{FromPrimitive as _, Num as _};
+
+    let from_number = Direction::from_i64(1);
+    let _: Option<Direction> = from_number;
+    let _: Option<Alias> = math::cast(7_u8);
+    let _: Result<Alias, _> = Alias::from_str_radix("12", 10);
 }

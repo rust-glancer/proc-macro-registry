@@ -31,3 +31,33 @@ const _: fn() = deserialization::<Box<dyn Message>>;
 const _: fn() = deserialization::<Box<dyn Message + Send + Sync>>;
 const _: fn() = serialization::<dyn Encode>;
 const _: fn() = deserialization::<Box<dyn Decode>>;
+
+#[typetag::serde(tag = "type", content = "data", deny_unknown_fields)]
+pub trait CustomValue: std::fmt::Debug + Send + Sync + std::any::Any {
+    fn id(&self) -> u64;
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct Value(u64);
+
+#[typetag::serde]
+impl CustomValue for Value {
+    fn id(&self) -> u64 {
+        self.0
+    }
+}
+
+#[derive(Serialize)]
+pub struct Data<T>(pub T);
+
+#[typetag::serialize]
+impl<T: Serialize> Encode for Data<T> {}
+
+#[typetag::deserialize]
+impl Decode for Packet {}
+
+pub fn tag(value: &dyn CustomValue) -> &'static str {
+    value.typetag_name()
+}
+
+const _: fn() = deserialization::<Box<dyn CustomValue + Send + Sync>>;

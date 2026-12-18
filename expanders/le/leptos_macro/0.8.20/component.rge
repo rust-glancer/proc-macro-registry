@@ -1,20 +1,64 @@
-macro_rules! component {
-    attr($args:tokens) ($f:fn_item) => keep reads {
-        ${for opt in args.entries((transparent)) { note(${opt.head}, transparent); } }
-        ${let params = match f {
-              ($(#[$attrs:meta])* $vis:vis fn $name:ident ($params:tokens) $($rest:tt)*) => { $params };
-              _ => {};
+macro_rules! {
+    exports { component, island }
+
+    // Keep the parameter bindings for references inside the view. Both macros
+    // expose a props struct, with the same visibility as the component.
+    attr($args:tokens) ($f:fn_item) => keep {
+        ${let () = f.qualifiers
+          let () = f.receiver
+          when none {
+              for p in f.params
+              when none { let ($name:ident) = p.pattern }
+              when none { let (mut $name:ident) = p.pattern }
           }
-          for p in params.entries(
-              (#[prop($opts:tokens)] $name:ident : $ty:ty),
-              (#[doc = $doc:literal] #[prop($opts:tokens)] $name:ident : $ty:ty)
-          ) {
-              ${for opt in p.opts.entries((default = $value:expr)) { note(${opt.head}, prop_default); expr(${opt.value}); } }
-              ${for opt in p.opts.entries((optional)) { note(${opt.head}, prop_optional); } }
-              ${for opt in p.opts.entries((optional_no_strip)) { note(${opt.head}, prop_optional_no_strip); } }
-              ${for opt in p.opts.entries((strip_option)) { note(${opt.head}, prop_strip_option); } }
-              ${for opt in p.opts.entries((into)) { note(${opt.head}, prop_into); }}
-              ${for opt in p.opts.entries((attrs)) { note(${opt.head}, prop_attrs); }}
+          // impl Trait parameters need a fresh generic parameter from Leptos.
+          when none { for p in f.params let (impl $rest:tokens) = p.ty }
+          when none { for p in f.params when any p.options(prop, (name = $alias:literal)) }
+          let props = { ${concat(${upper_camel_case(f.name)}, Props)} }
+          // An 'into' prop uses a custom IntoReactiveValue transform.
+          let plain = { ${when none { for p in f.params when any p.options(prop, (into)) } { plain }} }
+          {
+              ${let (plain) = plain { #[derive(::leptos::typed_builder_macro::TypedBuilder)] }}
+              ${f.vis} struct $props ${f.impl_generics} ${f.where_clause} {
+                  ${for p in f.params
+                    let name = match p.pattern { (mut $field:ident) => { $field }; _ => { ${p.pattern} }; }
+                    {
+                        ${let (plain) = plain {
+                            ${match {
+                                when any p.options(prop, (marker)) => { #[builder(default, setter(skip))] };
+                                _ => {
+                                    ${when any p.options(prop, (default = $value:expr), (optional), (optional_no_strip), (attrs)) {
+                                        #[builder(default)]
+                                    }}
+                                    ${match {
+                                        when any p.options(prop, (strip_option)) => { #[builder(setter(strip_option))] };
+                                        when any p.options(prop, (optional)) => {
+                                            // Leptos only auto-strips a single-segment Option.
+                                            ${let ($(::)? Option $(::)? <$ty:ty $(,)?>) = p.ty { #[builder(setter(strip_option))] }}
+                                        };
+                                        _ => {};
+                                    }}
+                                };
+                            }}
+                        }}
+                        ${f.vis} $name: ${p.ty},
+                    }}
+              }
+              impl ${f.impl_generics} ::leptos::component::Props for $props ${f.type_generics} ${f.where_clause} {
+                  type Builder = ${concat($props, Builder)} ${f.type_generics};
+                  fn builder() -> Self::Builder { unimplemented!() }
+              }
           }}
+    } reads {
+        ${for opt in args.entries((transparent)) { note(${opt.head}, transparent); }}
+        ${for opt in args.entries((lazy)) { note(${opt.head}, island_lazy); }}
+        ${for p in f.params for a in p.attrs(#[prop($opts:tokens)]) {
+            ${for opt in a.opts.entries((default = $value:expr)) { note(${opt.head}, prop_default); expr(${opt.value}); }}
+            ${for opt in a.opts.entries((optional)) { note(${opt.head}, prop_optional); }}
+            ${for opt in a.opts.entries((optional_no_strip)) { note(${opt.head}, prop_optional_no_strip); }}
+            ${for opt in a.opts.entries((strip_option)) { note(${opt.head}, prop_strip_option); }}
+            ${for opt in a.opts.entries((into)) { note(${opt.head}, prop_into); }}
+            ${for opt in a.opts.entries((attrs)) { note(${opt.head}, prop_attrs); }}
+        }}
     };
 }

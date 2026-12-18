@@ -1,0 +1,74 @@
+macro_rules! {
+    exports $derive { Authenticatable, MustVerifyEmail }
+
+    derive() ($s:named_struct) => {
+        ${let mode = { $derive }
+          when none {
+              for f in s.fields
+              for opt in f.options(auth, ($role:ident))
+              when none opt.role.entries((id), (password), (remember_token), (username), (email), (email_verified_at))
+          }
+          let roles = {
+              ${for f in s.fields {
+                  ${f.name}, ${for opt in f.options(auth, ($role:ident)) { ${opt.role}, }}
+              }}
+          }
+          // An explicit role takes precedence over the field with its usual name.
+          let emails = select {
+              for f in s.fields
+              when any f.options(auth, (email))
+              yield f
+          }
+          let email = {
+              ${let [f] = emails { ${f.name} }}
+              ${let [] = emails for f in s.fields let (email) = f.name { ${f.name} }}
+          }
+          match mode {
+              (Authenticatable) => {
+                  ${let marked = select { for f in s.fields when any f.options(auth, (id)) yield f }
+                    let id = {
+                        ${let [f] = marked { ${f.ty} }}
+                        ${let [] = marked for f in s.fields let (id) = f.name { ${f.ty} }}
+                    }
+                    let ($ty:ty) = id
+                    when any roles.entries((password))
+                    when any roles.entries((remember_token))
+                    let login = match {
+                        when any { for f in s.fields when any f.options(auth, (username)) } => {
+                            ${for f in s.fields when any f.options(auth, (username)) { ${f.name} }}
+                        };
+                        _ => { $email };
+                    } {
+                        impl ${s.impl_generics} ::laravel::auth::Authenticatable for ${s.ty} ${s.where_clause} {
+                            type Id = $ty;
+                            ${let ($field:ident) = login { const LOGIN_FIELD: &'static str = stringify!($field); }}
+                            fn auth_id(&self) -> $ty { unimplemented!() }
+                            fn auth_password(&self) -> ::core::option::Option<&::laravel::hash::PasswordHash> { unimplemented!() }
+                            fn remember_token(&self) -> ::core::option::Option<&str> { unimplemented!() }
+                        }
+                    }}
+              };
+              _ => {
+                  ${let () = s.impl_generics
+                    let ($address:ident) = email
+                    when any roles.entries((email_verified_at)) {
+                        impl ::laravel::auth::MustVerifyEmail for ${s.name} {
+                            fn email_for_verification(&self) -> &str { self.$address.as_ref() }
+                            fn has_verified_email(&self) -> bool { unimplemented!() }
+                        }
+                    }}
+              };
+          }}
+    } reads {
+        ${for f in s.fields for a in f.attrs(#[auth($args:tokens)])
+          for opt in a.args.entries((id), (password), (remember_token), (username), (email), (email_verified_at))
+          match opt.head {
+              (id) => { note(${opt.head}, user_id); };
+              (username) => { note(${opt.head}, username); };
+              (password) => { note(${opt.head}, password); };
+              (remember_token) => { note(${opt.head}, remember_token); };
+              (email) => { note(${opt.head}, email); };
+              _ => { note(${opt.head}, verified); };
+          }}
+    };
+}

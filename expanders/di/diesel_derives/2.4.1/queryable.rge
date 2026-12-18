@@ -1,55 +1,161 @@
-macro_rules! Queryable {
-    derive() ($s:struct_or_enum) => {
-        // The SQL type parameters follow the fields in order. Leave larger rows
-        // to the compiler until the rule language can number fields.
-        ${let count = { ${for f in s.fields { field }} }
-          let sql = match count {
-              (field) => { (__ST0,) };
-              (field field) => { (__ST0, __ST1,) };
-              (field field field) => { (__ST0, __ST1, __ST2,) };
-              (field field field field) => { (__ST0, __ST1, __ST2, __ST3,) };
-              (field field field field field) => { (__ST0, __ST1, __ST2, __ST3, __ST4,) };
-              (field field field field field field) => { (__ST0, __ST1, __ST2, __ST3, __ST4, __ST5,) };
-              _ => {};
-          }
-          let [sql] = sql.entries((($($fields:tt)+)))
-          let params = match s.impl_generics {
-              () => { () };
-              (<$p:lifetime>) => { ($p,) };
-              _ => {};
-          }
-          let [header] = params.entries((($prefix:tokens)))
-          let row = {
-              (${for f in s.fields
-                  let overrides = select {
-                      for helper in f.attrs(#[diesel($args:tokens)])
-                      for opt in helper.args.entries((deserialize_as = $ty:ty))
-                      yield opt
-                  }
-                  {
-                    ${let [] = overrides { ${f.ty}, }}
-                    ${let [selected] = overrides { ${selected.ty}, }}
-                  }})
-          }
-          let where_clause = match s.where_clause {
-              (where $($predicates:tt)+) => { $($predicates)+ };
-              _ => {};
-          } {
-              impl<${header.prefix} __DB: ::diesel::backend::Backend, $(${sql.fields})+>
-                  ::diesel::deserialize::Queryable<($(${sql.fields})+), __DB> for ${s.ty}
-              where $row: ::diesel::deserialize::FromStaticSqlRow<($(${sql.fields})+), __DB>,
-                    $where_clause
-              {
-                  type Row = $row;
+macro_rules! {
+    exports $derive { Queryable, Selectable, HasQuery }
 
-                  fn build(row: Self::Row) -> ::diesel::deserialize::Result<Self> { unimplemented!() }
+    // HasQuery runs both derives, then adds the base query.
+    derive() ($s:struct_or_enum) => {
+        ${let mode = { $derive }
+          let ($(#[$attr:meta])* $vis:vis struct $name:ident $tail:tokens) = s
+          when none { for p in s.generics.params let (__DB) = p.name } {
+            // Number the SQL types by repeating over the active fields in declaration order.
+            ${when none { let (Selectable) = mode }
+              let row = {
+                  ${for f in s.fields
+                    let overrides = select {
+                        for helper in f.attrs(#[diesel($args:tokens)])
+                        for opt in helper.args.entries((deserialize_as = $ty:ty))
+                        yield opt
+                    } {
+                      ${let [selected] = overrides { ${selected.ty}, }}
+                      ${when none overrides { ${f.ty}, }}
+                  }}
               }
-          }}
+              let ($($field:ty,)+) = row
+              let sql = { $(${ignore($field)} ${concat(__ST, ${index()})},)+ }
+              {
+                impl ${s.impl_generics(__DB: ::diesel::backend::Backend, $sql)}
+                    ::diesel::deserialize::Queryable<($sql), __DB> for ${s.ty}
+                ${s.where_clause(($row): ::diesel::deserialize::FromStaticSqlRow<($sql), __DB>)} {
+                    type Row = ($row);
+
+                    fn build(row: Self::Row) -> ::diesel::deserialize::Result<Self> { unimplemented!() }
+                }
+            }}
+
+            ${when none { let (Queryable) = mode }
+              when none { for f in s.fields when none { let ($name:ident) = f.name } }
+              let [table] = s.options(diesel, (table_name = $path:path))
+              // Diesel can infer a type from a written expression. A rule can copy a
+              // supplied type, but cannot perform that inference.
+              when none {
+                  for f in s.fields
+                  for helper in f.attrs(#[diesel($args:tokens)])
+                  for expr in helper.args.entries((select_expression = $expr:expr))
+                  when none {
+                      for helper in f.attrs(#[diesel($args:tokens)])
+                      for ty in helper.args.entries((select_expression_type = $ty:ty))
+                  }
+              }
+              when none {
+                  for f in s.fields
+                  for opt in f.options(diesel, (column_name = $name:literal))
+              }
+              {
+                  impl ${s.impl_generics(__DB: ::diesel::backend::Backend)}
+                      ::diesel::expression::Selectable<__DB> for ${s.ty}
+                  ${s.where_clause(${for f in s.fields when any f.options(diesel, (embed)) {
+                      ${f.ty}: ::diesel::expression::Selectable<__DB>,
+                  }})} {
+                      type SelectExpression = (
+                          ${for f in s.fields
+                            let override = select {
+                                for helper in f.attrs(#[diesel($args:tokens)])
+                                for opt in helper.args.entries((select_expression_type = $ty:ty))
+                                yield opt
+                            }
+                            {
+                                ${let [ty] = override { ${ty.ty}, }}
+                                ${let [] = override {
+                                    ${when any f.options(diesel, (embed)) {
+                                        <${f.ty} as ::diesel::expression::Selectable<__DB>>::SelectExpression,
+                                    }}
+                                    ${when none f.options(diesel, (embed)) {
+                                        ${let [column] = f.options(diesel, (column_name = $name:ident)) {
+                                            ${table.path}::${column.name},
+                                        }}
+                                        ${let [] = f.options(diesel, (column_name = $name:ident)) {
+                                            ${table.path}::${f.name},
+                                        }}
+                                    }}
+                                }}
+                            }}
+                      );
+
+                      fn construct_selection() -> Self::SelectExpression { unimplemented!() }
+                  }
+              }}
+
+            ${let (HasQuery) = mode
+              let custom = select {
+                  for h in s.attrs(#[diesel($args:tokens)])
+                  for query in h.args.entries((base_query = $expr:expr))
+                  yield query
+              }
+              let base = match {
+                  when any custom => {
+                      ${for h in s.attrs(#[diesel($args:tokens)])
+                        for opt in h.args.entries((base_query_type = $ty:ty)) { ${opt.ty} }}
+                  };
+                  _ => {
+                      ${let [table] = s.options(diesel, (table_name = $path:path)) {
+                          <${table.path}::table as ::diesel::query_builder::AsQuery>::Query
+                      }}
+                  };
+              }
+              let ($ty:ty) = base {
+                  impl ${s.impl_generics(__DB: ::diesel::backend::Backend)}
+                      ::diesel::HasQuery<__DB> for ${s.ty} ${s.where_clause} {
+                      type BaseQuery = $ty;
+                      fn base_query() -> Self::BaseQuery { unimplemented!() }
+                  }
+              }}
+        }}
     } reads {
-        ${for f in s.fields for helper in f.attrs(#[diesel($args:tokens)])
-          for opt in helper.args.entries((deserialize_as = $ty:ty)) {
-              note(${opt.head}, deserialize_as);
-              ty(${opt.ty});
-          }}
+        ${let mode = { $derive }
+          let ($(#[$attr:meta])* $vis:vis struct $name:ident $tail:tokens) = s {
+            ${when none { let (Selectable) = mode } {
+                ${for f in s.fields for helper in f.attrs(#[diesel($args:tokens)])
+                  for opt in helper.args.entries((deserialize_as = $ty:ty)) {
+                      note(${opt.head}, deserialize_as);
+                      ty(${opt.ty});
+                  }}
+            }}
+            ${when none { let (Queryable) = mode } {
+                ${for helper in s.attrs(#[diesel($args:tokens)]) {
+                    ${for opt in helper.args.entries((table_name = $path:path)) {
+                        expr(${opt.path}::table);
+                        note(${opt.head}, table_name);
+                    }}
+                    ${for opt in helper.args.entries((check_for_backend($args:tokens))) {
+                        note(${opt.head}, check_for_backend);
+                        ${for backend in opt.args.entries(($ty:ty)) { ty(${backend.ty}); }}
+                    }}
+                }}
+                ${for f in s.fields for helper in f.attrs(#[diesel($args:tokens)]) {
+                    ${for opt in helper.args.entries((column_name = $name:ident), (column_name = $name:literal)) {
+                        note(${opt.head}, column_name);
+                    }}
+                    ${for opt in helper.args.entries((embed)) { note(${opt.head}, embed); }}
+                    ${for opt in helper.args.entries((select_expression = $expr:expr)) {
+                        expr(${opt.expr});
+                        note(${opt.head}, select_expression);
+                    }}
+                    ${for opt in helper.args.entries((select_expression_type = $ty:ty)) {
+                        ty(${opt.ty});
+                        note(${opt.head}, select_expression_type);
+                    }}
+                }}
+            }}
+            ${let (HasQuery) = mode
+              for h in s.attrs(#[diesel($args:tokens)]) {
+                ${for opt in h.args.entries((base_query = $expr:expr)) {
+                    note(${opt.head}, base_query);
+                    expr(${opt.expr});
+                }}
+                ${for opt in h.args.entries((base_query_type = $ty:ty)) {
+                    note(${opt.head}, base_query_type);
+                    ty(${opt.ty});
+                }}
+            }}
+        }}
     };
 }

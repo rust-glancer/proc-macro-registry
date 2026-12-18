@@ -1,0 +1,51 @@
+macro_rules! output {
+    attr($args:tokens) ($s:named_struct) => {
+        ${let [] = s.generics.params
+          let () = s.where_clause
+          let runtime = match args {
+              () => { ::ajika };
+              (crate = $path:path $(,)?) => { $path };
+              _ => {};
+          }
+          let ($path:path) = runtime {
+            ${s.outer_attrs}
+            #[derive(Debug, Clone, PartialEq, Eq,
+                $path::__private::wincode::SchemaRead,
+                $path::__private::wincode::SchemaWrite)]
+            #[wincode(crate = $path::__private::wincode)]
+            ${s.vis} struct ${s.name} {
+                // Option<T> is a payload. Only #[output(optional)] makes the handle optional.
+                ${for f in s.fields
+                  let handle = { $path::Output<${f.ty}> } {
+                    ${for a in f.attrs(#[$attr:tokens]) match a.attr {
+                        (output($opts:tokens)) => {};
+                        _ => { #[${a.attr}] };
+                    }}
+                    pub ${f.name}: ${match {
+                        when any f.options(output, (optional)) => { ::core::option::Option<$handle> };
+                        _ => { $handle };
+                    }},
+                }}
+            }
+
+            impl ${s.name} {
+                pub fn new<__AjikaServices: $path::Services>(
+                    __ajika_context: &$path::Db<'_, __AjikaServices>,
+                    ${for f in s.fields
+                      let shared = { ::std::sync::Arc<${f.ty}> } {
+                        ${f.name}: ${match {
+                            when any f.options(output, (optional)) => { ::core::option::Option<$shared> };
+                            _ => { impl ::core::convert::Into<$shared> };
+                        }},
+                    }}
+                ) -> $path::Result<Self> { unimplemented!() }
+            }
+        }}
+    } reads {
+        ${for opt in args.entries((crate = $path:path)) { note(${opt.head}, runtime); }}
+        ${for f in s.fields for attr in f.attrs(#[output($opts:tokens)]) {
+            ${for opt in attr.opts.entries((name = $name:literal)) { note(${opt.head}, slot); }}
+            ${for opt in attr.opts.entries((optional)) { note(${opt.head}, optional); }}
+        }}
+    };
+}

@@ -58,7 +58,7 @@ ${s.where_clause(${field.ty}: ::core::ops::Index<__Idx>)} {
 For `struct Rows<T = u8>(Vec<T>) where T: Send;`, this gives
 `impl<T, __Idx>` and `Rows<T>`. The new bound on `Vec<T>` and the caller's
 `T: Send` appear together in the same `where` clause.
-[Complete rule](../expanders/de/derive_more-impl/2.0.0/index.rge)
+[Complete rule](../expanders/de/derive_more-impl/1.0.0/index.rge)
 
 ## Choose what the expansion changes
 

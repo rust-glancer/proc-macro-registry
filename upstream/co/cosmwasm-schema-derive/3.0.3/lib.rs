@@ -46,3 +46,12 @@ pub enum Combined {
 
 fn uses_nested_queries<T: QueryResponses>() {}
 const _: fn() = uses_nested_queries::<Combined>;
+
+#[cw_serde]
+#[derive(QueryResponses)]
+pub enum Choice<A, B = u32> {
+    #[returns(bool)]
+    Compare { left: A, right: B },
+}
+
+const _: fn() = uses_nested_queries::<Choice<u64>>;

@@ -1,0 +1,110 @@
+macro_rules! service {
+    attr($args:tokens) (
+        $(#[$attr:meta])* $vis:vis trait $name:ident {
+            $(
+                $(#[$method_attr:meta])*
+                async fn $method:ident($($param:ident : $ty:ty),* $(,)?) $(-> $ret:ty)?;
+            )*
+        }
+    ) => {
+        ${let reserved = {
+              $(${match method { (new) => { conflict }; (serve) => { conflict }; _ => {}; }})*
+          }
+          let () = reserved
+          let settings = match args {
+              () => { () };
+              (derive = [] $(,)?) => { () };
+              (derive = [$($path:path),+ $(,)?] $(,)?) => { (#[derive($($path),+)]) };
+              (derive_serde = false $(,)?) => { () };
+              (derive_serde = true $(,)?) => {
+                  (#[derive(::tarpc::serde::Serialize, ::tarpc::serde::Deserialize)]
+                   #[serde(crate = "::tarpc::serde")])
+              };
+              _ => {};
+          }
+          let (($derives:tokens)) = settings
+          let request = { ${concat($name, Request)} }
+          let response = { ${concat($name, Response)} }
+          let client = { ${concat($name, Client)} }
+          let server = { ${concat(Serve, $name)} }
+          let stub = { ${concat($name, Stub)} }
+          let stub_bound = { ::tarpc::client::stub::Stub<Req = $request, Resp = $response> }
+          {
+              $(#[$attr])*
+              $vis trait $name: ::core::marker::Sized {
+                  $(
+                      $(#[$method_attr])*
+                      async fn $method(self, context: ::tarpc::context::Context, $($param: $ty),*) -> ($($ret)?);
+                  )*
+
+                  fn serve(self) -> $server<Self> { $server { service: self } }
+              }
+
+              $vis trait $stub: $stub_bound {}
+              impl<S> $stub for S where S: $stub_bound {}
+
+              #[derive(Clone)]
+              $vis struct $server<S> {
+                  service: S,
+              }
+
+              impl<S> ::tarpc::server::Serve for $server<S> where S: $name {
+                  type Req = $request;
+                  type Resp = $response;
+
+                  async fn serve(self, ctx: ::tarpc::context::Context, req: $request)
+                      -> ::core::result::Result<$response, ::tarpc::ServerError> {
+                      unimplemented!()
+                  }
+              }
+
+              // Tarpc has its own capitalization rules for the variants.
+              // Keep the two wire types available for the service signatures.
+              #[derive(Debug)]
+              $derives
+              $vis enum $request {}
+
+              impl ::tarpc::RequestName for $request {
+                  fn name(&self) -> &str { unimplemented!() }
+              }
+
+              #[derive(Debug)]
+              $derives
+              $vis enum $response {}
+
+              #[derive(Clone, Debug)]
+              $vis struct $client<Stub = ::tarpc::client::Channel<$request, $response>>(Stub);
+
+              impl $client {
+                  $vis fn new<T>(config: ::tarpc::client::Config, transport: T)
+                      -> ::tarpc::client::NewClient<Self, ::tarpc::client::RequestDispatch<$request, $response, T>>
+                  where T: ::tarpc::Transport<::tarpc::ClientMessage<$request>, ::tarpc::Response<$response>> {
+                      unimplemented!()
+                  }
+              }
+
+              impl<Stub> ::core::convert::From<Stub> for $client<Stub> where Stub: $stub_bound {
+                  fn from(stub: Stub) -> Self { $client(stub) }
+              }
+
+              impl<Stub> $client<Stub> where Stub: $stub_bound {
+                  $(
+                      ${let written = { $($ret)? }
+                        let result = match written { () => { () }; _ => { $written }; }
+                        {
+                            $(#[$method_attr])*
+                            $vis fn $method(&self, ctx: ::tarpc::context::Context, $($param: $ty),*)
+                                -> impl ::core::future::Future<
+                                    Output = ::core::result::Result<$result, ::tarpc::client::RpcError>
+                                > + '_ {
+                                unimplemented!()
+                            }
+                        }}
+                  )*
+              }
+          }}
+    } reads {
+        ${for opt in args.entries((derive_serde = $value:literal)) { note(${opt.value}, serde); }}
+        ${for opt in args.entries((derive = [$paths:tokens])) { note(${opt.head}, derive); }}
+    };
+}

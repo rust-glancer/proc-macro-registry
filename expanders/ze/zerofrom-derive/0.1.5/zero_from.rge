@@ -1,34 +1,54 @@
 macro_rules! ZeroFrom {
     derive() ($d:struct_or_enum) => {
         ${let [] = d.options(zerofrom, (may_borrow($($params:ident),* $(,)?)))
-          let declarations = match d.impl_generics {
-              (< $rest:tokens) => { <'zf, $rest };
-              _ => {};
-          }
-          let trait_bound = {
-              ${when any {
-                    for f in d.all_fields
-                    for opt in f.options(zerofrom, (clone))
-                } { ::core::clone::Clone }}
-              ${when none {
-                    for f in d.all_fields
-                    for opt in f.options(zerofrom, (clone))
-                } { ::core::marker::Copy }}
-          }
+          when none { for p in d.generics.params let (const) = p.kind }
+          when none { for p in d.generics.params let (#[$attr:meta] $rest:tokens) = p }
           let params = match d.type_generics {
-              () => { (<'zf>) (${d.name}) (${d.name}) () };
               (<$lifetime:lifetime>) => {
                   (<'zf, 'zf_inner>) (${d.name}<'zf_inner>) (${d.name}<'zf>) ()
               };
-              (<$param:ident>) => {
-                  ($declarations) (${d.name}<$param>) (${d.name}<$param>)
-                  (where $param: $trait_bound + 'static)
+              // The derive adds predicates only for fields that use a type
+              // parameter. Match T in both places so that e.g. ZeroVec<'a, u16>
+              // is never mistaken for a field using the parameter.
+              (<$lifetime:lifetime, T>) => {
+                  ${let () = d.where_clause
+                    let (<$lt:lifetime, $tail:tokens) = d.impl_generics
+                    let [_, t] = d.generics.params
+                    let fields = {
+                        ${for f in d.all_fields let [] = f.options(zerofrom, (clone))
+                          match f.ty {
+                              (&'static T) => { unsupported };
+                              ($wrapper:ident<'static, T>) => { unsupported };
+                              (T) => { (${t.name}: ::zerofrom::ZeroFrom<'zf, ${t.name}>) };
+                              (&$lt:lifetime T) => { (&'zf ${t.name}: ::zerofrom::ZeroFrom<'zf, &'zf_inner ${t.name}>) };
+                              ($wrapper:ident<$lt:lifetime, T>) => {
+                                  ($wrapper<'zf, ${t.name}>: ::zerofrom::ZeroFrom<'zf, $wrapper<'zf_inner, ${t.name}>>)
+                              };
+                              ($name:ident) => {};
+                              (&$lt:lifetime $name:ident) => {};
+                              ($wrapper:ident<$lt:lifetime, $name:ident>) => {};
+                              _ => { unsupported };
+                          }}
+                    }
+                    let ($(($bound:tokens))*) = fields
+                    {
+                        (<'zf, 'zf_inner, $tail) (${d.name}<'zf_inner, ${t.name}>) (${d.name}<'zf, ${t.name}>)
+                        (${d.where_clause($($bound),*)})
+                    }}
               };
-              (<$left:ident, $right:ident>) => {
-                  ($declarations) (${d.name}<$left, $right>) (${d.name}<$left, $right>)
-                  (where $left: $trait_bound + 'static, $right: $trait_bound + 'static)
+              _ => {
+                  ${when none { for p in d.generics.params let (lifetime) = p.kind }
+                    let trait_bound = match {
+                        when any { for f in d.all_fields when any f.options(zerofrom, (clone)) } => { ::core::clone::Clone };
+                        _ => { ::core::marker::Copy };
+                    }
+                    {
+                        (${d.impl_generics('zf)}) (${d.ty}) (${d.ty})
+                        (${when any d.generics.params {
+                            where ${for p in d.generics.params sep(,) { ${p.name}: $trait_bound + 'static }}
+                        }})
+                    }}
               };
-              _ => {};
           }
           let [imp] = params.entries((($params:tokens) ($source:ty) ($target:ty) ($bounds:tokens)))
           {

@@ -1,0 +1,250 @@
+macro_rules! DeriveModelEx {
+    derive() ($s:named_struct) => {
+        ${let (ModelEx) = s.name
+          let () = s.impl_generics
+          let scalar = select {
+              for f in s.fields
+              when none {
+                  let ($kind:ident <$t:ty>) = f.ty.last_segment
+                  when any kind.entries((BelongsTo), (HasOne), (HasMany))
+              }
+              yield f
+          }
+          let related = select {
+              for f in s.fields
+              let ($kind:ident <$t:ty>) = f.ty.last_segment
+              when any kind.entries((BelongsTo), (HasOne), (HasMany))
+              yield f
+          }
+          let unique = select { for f in scalar when any f.options(sea_orm, (unique)) yield f }
+          {
+              impl Model {
+                  pub fn into_ex(self) -> ModelEx { self.into() }
+              }
+              impl ::core::convert::From<Model> for ModelEx {
+                  fn from(model: Model) -> Self { unimplemented!() }
+              }
+              impl ::core::convert::From<ModelEx> for Model {
+                  fn from(model: ModelEx) -> Self { unimplemented!() }
+              }
+              impl ::core::cmp::PartialEq<ModelEx> for Model {
+                  fn eq(&self, other: &ModelEx) -> bool { unimplemented!() }
+              }
+              impl ::core::cmp::PartialEq<Model> for ModelEx {
+                  fn eq(&self, other: &Model) -> bool { unimplemented!() }
+              }
+              impl ::sea_orm::ModelTrait for ModelEx {
+                  type Entity = Entity;
+                  fn get(&self, c: Column) -> ::sea_orm::Value { unimplemented!() }
+                  fn get_value_type(c: Column) -> ::sea_orm::sea_query::ArrayType { unimplemented!() }
+                  fn try_set(&mut self, c: Column, v: ::sea_orm::Value)
+                      -> ::core::result::Result<(), ::sea_orm::DbErr> { unimplemented!() }
+              }
+
+              // The compact form expects a handwritten Relation. A regular
+              // model names each direct relation after its target module,
+              // unless relation_enum was supplied on the field.
+              ${when none s.options(sea_orm, (compact_model))
+                let relations = {
+                    ${for f in related
+                      when any f.options(sea_orm, (belongs_to), (has_one), (has_many))
+                      when none f.options(sea_orm, (self_ref))
+                      let target = match f.ty.last_segment {
+                          (BelongsTo<Option<$entity:path>>) => { $entity };
+                          (BelongsTo<$entity:path>) => { $entity };
+                          (HasOne<$entity:path>) => { $entity };
+                          (HasMany<$entity:path>) => { $entity };
+                          _ => {};
+                      }
+                      let module = match target {
+                          ($m:ident :: Entity) => { $m };
+                          ($a:ident :: $m:ident :: Entity) => { $m };
+                          ($a:ident :: $b:ident :: $m:ident :: Entity) => { $m };
+                          _ => {};
+                      }
+                      let name = match {
+                          when any f.options(sea_orm, (relation_enum = $name:literal)) => {
+                              ${let [item] = f.options(sea_orm, (relation_enum = $v:literal)) { ${concat("", ${item.v})} }}
+                          };
+                          _ => { $module };
+                      }
+                      let ($variant:ident) = name {
+                          ${match {
+                              when any {
+                                  when any f.options(sea_orm, (has_many))
+                                  when any f.options(sea_orm, (via = $junction:literal))
+                              } => { via };
+                              _ => { direct };
+                          }} ${upper_camel_case(variant)},
+                      }}
+                } {
+                  #[derive(Copy, Clone, Debug, ::sea_orm::EnumIter)]
+                  ${s.vis} enum Relation {
+                      ${for r in relations.entries((direct $v:ident), (via $v:ident))
+                        let (direct) = r.head { ${r.v}, }}
+                  }
+                  impl ::sea_orm::RelationTrait for Relation {
+                      fn def(&self) -> ::sea_orm::RelationDef { unimplemented!() }
+                  }
+                  #[derive(Copy, Clone, Debug, ::sea_orm::EnumIter)]
+                  ${s.vis} enum RelatedEntity {
+                      ${for r in relations.entries((direct $v:ident), (via $v:ident)) { ${r.v}, }}
+                  }
+              }}
+
+              // An explicit database type takes precedence over the Rust type.
+              // Leave unfamiliar spellings out rather than guess a wrapper.
+              ${s.vis} struct TypedColumn {
+                  ${for f in scalar
+                    when none f.options(sea_orm, (ignore))
+                    let column = f.options(sea_orm, (column_type = $db:literal))
+                    let ty = match f.ty.last_segment {
+                        (Option<$inner:ty>) => { $inner };
+                        _ => { ${f.ty} };
+                    }
+                    let nullable = match f.ty.last_segment {
+                        (Option<$inner:ty>) => { Nullable };
+                        _ => { "" };
+                    }
+                    let wrapper = match {
+                        when any column => {
+                            ${let [c] = column
+                              match c.db {
+                                  ("Text") => { ${concat(StringColumn, $nullable)} };
+                                  ("String") => { ${concat(StringColumn, $nullable)} };
+                                  ("Json") => { JsonColumn };
+                                  ("JsonBinary") => { JsonColumn };
+                                  ("Boolean") => { BoolColumn };
+                                  ("DateTime") => { DateTimeLikeColumn };
+                                  ("Timestamp") => { DateTimeLikeColumn };
+                                  ("TimestampWithTimeZone") => { DateTimeLikeColumn };
+                                  ("Date") => { DateLikeColumn };
+                                  ("Time") => { TimeLikeColumn };
+                                  ("Uuid") => { UuidColumn };
+                                  ("Blob") => { BytesColumn };
+                                  ("Binary") => { BytesColumn };
+                                  ("VarBinary") => { BytesColumn };
+                                  _ => {};
+                              }}
+                        };
+                        when any {
+                            let ($t:ident) = ty
+                            when any t.entries((i8), (i16), (i32), (i64), (u8), (u16), (u32), (u64),
+                                (f32), (f64), (Decimal), (BigDecimal), (ChronoUnixTimestamp),
+                                (ChronoUnixTimestampMillis), (TimeUnixTimestamp), (TimeUnixTimestampMillis))
+                        } => {
+                            ${concat(NumericColumn, $nullable)}
+                        };
+                        when any { let (String) = ty } => { ${concat(StringColumn, $nullable)} };
+                        when any {
+                            let ($t:ident) = ty
+                            when any t.entries((DateTime), (DateTimeUtc), (DateTimeLocal), (DateTimeWithTimeZone),
+                                (ChronoDateTime), (ChronoDateTimeUtc), (ChronoDateTimeLocal),
+                                (ChronoDateTimeWithTimeZone), (TimeDateTime), (TimeDateTimeWithTimeZone))
+                        } => { DateTimeLikeColumn };
+                        _ => {
+                            ${match ty {
+                                (bool) => { BoolColumn };
+                                (Vec<u8>) => { BytesColumn };
+                                (Vec<$t:ty>) => {
+                                    ${match {
+                                        when any {
+                                            let ($id:ident) = t
+                                            when any id.entries((i8), (i16), (i32), (i64), (u8), (u16), (u32), (u64),
+                                                (f32), (f64), (Decimal), (BigDecimal))
+                                        } => { NumericArrayColumn };
+                                        _ => { GenericArrayColumn };
+                                    }}
+                                };
+                                (Uuid) => { UuidColumn };
+                                (TextUuid) => { TextUuidColumn };
+                                (IpNetwork) => { IpNetworkColumn };
+                                (Json) => { JsonColumn };
+                                (serde_json::Value) => { JsonColumn };
+                                (Date) => { DateLikeColumn };
+                                (Time) => { TimeLikeColumn };
+                                _ => {};
+                            }}
+                        };
+                    }
+                    let ($name:ident) = wrapper {
+                        pub ${f.name}: ::sea_orm::$name<Entity>,
+                    }}
+              }
+              ${s.vis} const COLUMN: TypedColumn = unimplemented!();
+
+              #[derive(Clone)]
+              ${s.vis} struct EntityLoader {
+                  select: ::sea_orm::Select<Entity>,
+                  with: EntityLoaderWith,
+                  nest: EntityLoaderNest,
+              }
+              // A loader has one flag per relation. The nested loader uses
+              // the flags of the entity on the other end of that relation.
+              #[derive(Debug, Default, Clone, PartialEq, Eq)]
+              ${s.vis} struct EntityLoaderWith {
+                  ${for f in related { pub ${f.name}: bool, }}
+              }
+              #[derive(Debug, Default, Clone, PartialEq, Eq)]
+              ${s.vis} struct EntityLoaderNest {
+                  ${for f in related
+                    let target = match f.ty.last_segment {
+                        (BelongsTo<Option<$entity:path>>) => { $entity };
+                        ($kind:ident <$entity:path>) => { $entity };
+                        _ => {};
+                    }
+                    let loader = match target {
+                        (Entity) => { EntityLoaderWith };
+                        ($m:ident :: Entity) => { $m::EntityLoaderWith };
+                        ($a:ident :: $m:ident :: Entity) => { $a::$m::EntityLoaderWith };
+                        ($a:ident :: $b:ident :: $m:ident :: Entity) => { $a::$b::$m::EntityLoaderWith };
+                        _ => {};
+                    }
+                    let ($ty:ty) = loader { pub ${f.name}: $ty, }}
+              }
+              ${s.vis} trait EntityLoaderWithParam {
+                  fn into_with_param(self) -> (::sea_orm::compound::LoadTarget, Option<::sea_orm::compound::LoadTarget>);
+              }
+              impl EntityLoaderWith {
+                  pub fn is_empty(&self) -> bool { unimplemented!() }
+                  pub fn set(&mut self, target: ::sea_orm::compound::LoadTarget) { unimplemented!() }
+              }
+              #[derive(Debug, Default, Clone, PartialEq, Eq)]
+              ${s.vis} struct EntityReverse;
+              impl ::sea_orm::compound::EntityReverse for EntityReverse {
+                  type Entity = Entity;
+              }
+              impl Entity {
+                  pub const COLUMN: TypedColumn = COLUMN;
+                  pub const REVERSE: EntityReverse = EntityReverse;
+                  pub fn load() -> EntityLoader { unimplemented!() }
+
+                  ${for f in unique {
+                      pub fn ${concat(find_by_, ${f.name})}(v: impl Into<${f.ty}>) -> ::sea_orm::Select<Entity> {
+                          unimplemented!()
+                      }
+                      pub fn ${concat(delete_by_, ${f.name})}(v: impl Into<${f.ty}>) -> ::sea_orm::ValidatedDeleteOne<Entity> {
+                          unimplemented!()
+                      }
+                  }}
+              }
+              impl EntityLoader {
+                  pub fn with<T: EntityLoaderWithParam>(self, param: T) -> Self { unimplemented!() }
+                  ${for f in unique {
+                      pub fn ${concat(filter_by_, ${f.name})}(self, v: impl Into<${f.ty}>) -> Self { unimplemented!() }
+                  }}
+              }
+              impl ::sea_orm::QueryFilter for EntityLoader {
+                  type QueryStatement = <::sea_orm::Select<Entity> as ::sea_orm::QueryFilter>::QueryStatement;
+                  fn query(&mut self) -> &mut Self::QueryStatement { unimplemented!() }
+              }
+              impl ::sea_orm::QueryOrder for EntityLoader {
+                  type QueryStatement = <::sea_orm::Select<Entity> as ::sea_orm::QueryOrder>::QueryStatement;
+                  fn query(&mut self) -> &mut Self::QueryStatement { unimplemented!() }
+              }
+          }}
+    } reads {
+        ${for f in s.fields for a in f.attrs(#[sea_orm($opts:tokens)])
+          for opt in a.opts.entries((unique)) { note(${opt.head}, unique); }}
+    };
+}

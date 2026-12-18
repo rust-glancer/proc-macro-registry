@@ -18,3 +18,20 @@ impl Intercept for Probe {
 pub fn flags() -> OverriddenHooks {
     Probe.overridden_hooks()
 }
+
+#[derive(Debug)]
+struct Named<T>(T);
+
+#[dyn_dispatch_hint]
+impl<T> Intercept for Named<T>
+where
+    T: std::fmt::Debug + Send + Sync + 'static,
+{
+    fn name(&self) -> &'static str {
+        "Named"
+    }
+}
+
+pub fn generic_flags() -> OverriddenHooks {
+    Named(1u32).overridden_hooks()
+}

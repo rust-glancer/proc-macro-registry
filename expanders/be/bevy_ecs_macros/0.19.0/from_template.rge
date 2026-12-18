@@ -1,0 +1,39 @@
+macro_rules! FromTemplate {
+    derive() ($d:named_struct) => {
+        // Only plain public and private visibility agree across releases.
+        ${let ($(pub)?) = d.vis
+          when none { for f in d.fields when none { let ($(pub)?) = f.vis } }
+          let name = { ${concat(${d.name}, Template)} }
+          {
+              ${d.vis} struct $name ${d.impl_generics} ${d.where_clause} {
+                  ${for f in d.fields {
+                      ${f.vis} ${f.name}: ${match {
+                          when any f.attrs(#[template(built_in)]) => {
+                              <${f.ty} as bevy_ecs::template::BuiltInTemplate>::Template
+                          };
+                          when any f.attrs(#[template($path:path)]) => { ${for custom in f.attrs(#[template($path:path)]) { ${custom.path} }} };
+                          _ => { <${f.ty} as bevy_ecs::template::FromTemplate>::Template };
+                      }},
+                  }}
+              }
+              impl ${d.impl_generics} bevy_ecs::template::FromTemplate for ${d.ty} ${d.where_clause} {
+                  type Template = $name ${d.type_generics};
+              }
+              impl ${d.impl_generics} bevy_ecs::template::Template for $name ${d.type_generics} ${d.where_clause} {
+                  type Output = ${d.ty};
+                  fn build_template(&self, context: &mut bevy_ecs::template::TemplateContext)
+                      -> bevy_ecs::error::Result<Self::Output> { unimplemented!() }
+                  fn clone_template(&self) -> Self { unimplemented!() }
+              }
+              impl ${d.impl_generics} ::core::default::Default for $name ${d.type_generics} ${d.where_clause} {
+                  fn default() -> Self { unimplemented!() }
+              }
+          }}
+    } reads {
+        ${for f in d.fields for attr in f.attrs(#[$head:ident($path:path)]) let (template) = attr.head
+          match attr.path {
+              (built_in) => { note(${attr.head}, template_built_in, bevy_ecs::template::BuiltInTemplate); };
+              _ => { note(${attr.head}, template_type); ty(${attr.path}); };
+          }}
+    };
+}

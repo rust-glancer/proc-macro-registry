@@ -1,0 +1,40 @@
+macro_rules! Display {
+    derive() ($s:struct_or_enum) => {
+        // Without a format the macro prints the unit name or its single
+        // field. A custom format can use different traits for each argument.
+        ${when none s.options(display, (bound = $v:literal))
+          when none { when any s.attrs(display) when none s.options(display, (fmt = $fmt:literal)) }
+          when none {
+              for f in s.all_fields
+              when none s.options(display, (fmt = $fmt:literal))
+              when none f.parent.options(display, (fmt = $fmt:literal))
+              when none { let [_] = f.parent.fields }
+          }
+          let generic = select { for p in s.generics.params let (type) = p.kind yield p }
+          when none { when any generic when any s.attrs(display) }
+          when none { when any generic for f in s.all_fields when any f.parent.attrs(display) }
+          let bounds = {
+              ${when any generic for f in s.all_fields sep(,) {
+                  ${match f.ty {
+                      (& $($lt:lifetime)? $(mut)? $ty:ty) => { $ty };
+                      _ => { ${f.ty} };
+                  }}: ::core::fmt::Display
+              }}
+          } {
+              impl ${s.impl_generics} ::core::fmt::Display for ${s.ty} ${s.where_clause($bounds)} {
+                  fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result { unimplemented!() }
+              }
+          }}
+    } reads {
+        ${for a in s.attrs(#[display($args:tokens)]) {
+            ${for opt in a.args.entries((fmt = $v:literal)) { note(${opt.head}, fmt); }}
+            ${for opt in a.args.entries((bound = $v:literal)) {
+                note(${opt.head}, bound);
+                where_in_string(${opt.v});
+            }}
+        }}
+        ${let ($(#[$a:meta])* $vis:vis enum $name:ident $rest:tokens) = s
+          for v in s.variants for a in v.attrs(#[display($args:tokens)])
+          for opt in a.args.entries((fmt = $v:literal)) { note(${opt.head}, fmt); }}
+    };
+}

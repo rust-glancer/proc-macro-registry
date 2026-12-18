@@ -1,38 +1,55 @@
 macro_rules! function {
     attr($args:tokens) ($f:fn_item) => keep {
-        ${when any { let ($(#[$attr:meta])* $vis:vis $(async)? fn $name:ident $($rest:tt)*) = f }
-          let [] = args.entries((prefix = $value:literal))
-          let [] = args.entries((crate = $alias:literal))
-          let [] = f.options(qjs, (prefix = $value:literal))
-          let [] = f.options(qjs, (crate = $alias:literal))
-          let simple_parameters = match f {
-              ($(#[$attr:meta])* $vis:vis $(async)? fn $name:ident () $(-> $ret:ty)? $body:block)
-                  => { (()) };
-              ($(#[$attr:meta])* $vis:vis $(async)? fn $name:ident ($arg:ident : $ty:ident $(,)?) $(-> $ret:ty)? $body:block)
-                  => { (($ty,)) };
-              ($(#[$attr:meta])* $vis:vis $(async)? fn $name:ident
-                  ($a:ident : $ty_a:ident, $b:ident : $ty_b:ident $(,)?) $(-> $ret:ty)? $body:block)
-                  => { (($ty_a, $ty_b)) };
+        ${let qualifiers = match f.qualifiers { () => { ok }; (async) => { ok }; _ => {}; }
+          let (ok) = qualifiers
+          let () = f.receiver
+          when none { for p in f.params when none { let (typed) = p.kind } }
+          // A qjs helper takes precedence over the outer attribute.
+          let options = { ${for a in f.attrs(#[qjs($opts:tokens)]) { ${a.opts}, }} $args }
+          let prefix = match options.entry(value, (prefix = $value:literal)) {
+              () => { js_ };
+              ($text:literal) => { $text };
               _ => {};
           }
+          let runtime = match options.entry(value, (crate = $value:literal)) {
+              ($alias:literal) => { ${concat("", $alias)} };
+              _ => { ::rquickjs };
+          }
+          let wrapper = { ${concat($prefix, ${f.name})} }
           {
-              ${f.vis} struct ${concat(js_, ${f.name})};
-              ${let [params] = simple_parameters.entries((($tuple:ty))) {
-                  impl<'js> ::rquickjs::function::IntoJsFunc<'js, ${params.tuple}> for ${concat(js_, ${f.name})} {
-                      fn param_requirements() -> ::rquickjs::function::ParamRequirement { unimplemented!() }
+              ${f.vis} struct $wrapper;
+              ${let () = f.impl_generics
+                let inputs = {
+                    ${for p in f.params
+                      match p.ty {
+                          (& $($lt:lifetime)? mut $t:ty) => { $runtime::class::OwnedBorrowMut<'js, $t>, };
+                          (& $($lt:lifetime)? $t:ty) => { $runtime::class::OwnedBorrow<'js, $t>, };
+                          _ => { ${p.ty}, };
+                      }}
+                } {
+                  impl<'js> $runtime::function::IntoJsFunc<'js, ($inputs)> for $wrapper {
+                      fn param_requirements() -> $runtime::function::ParamRequirement { unimplemented!() }
 
-                      fn call<'a>(&self, _: ::rquickjs::function::Params<'a, 'js>)
-                          -> ::rquickjs::Result<::rquickjs::Value<'js>> { unimplemented!() }
+                      fn call<'a>(&self, params: $runtime::function::Params<'a, 'js>)
+                          -> $runtime::Result<$runtime::Value<'js>> { unimplemented!() }
                   }
               }}
-              impl<'js> ::rquickjs::IntoJs<'js> for ${concat(js_, ${f.name})} {
-                  fn into_js(self, _: &::rquickjs::Ctx<'js>) -> ::rquickjs::Result<::rquickjs::Value<'js>> { unimplemented!() }
+              impl<'js> $runtime::IntoJs<'js> for $wrapper {
+                  fn into_js(self, ctx: &$runtime::Ctx<'js>) -> $runtime::Result<$runtime::Value<'js>> { unimplemented!() }
               }
           }}
     } reads {
         ${for opt in args.entries((prefix = $value:literal)) { note(${opt.head}, prefix); }}
         ${for opt in args.entries((rename = $value:literal)) { note(${opt.head}, rename); }}
+        ${for opt in args.entries((crate = $alias:literal)) {
+            path_in_string(${opt.alias}, module);
+            note(${opt.head}, crate_root);
+        }}
         ${for attr in f.attrs(#[qjs($options:tokens)]) {
+            ${for opt in attr.options.entries((crate = $alias:literal)) {
+                path_in_string(${opt.alias}, module);
+                note(${opt.head}, crate_root);
+            }}
             ${for opt in attr.options.entries((prefix = $value:literal)) { note(${opt.head}, prefix); }}
             ${for opt in attr.options.entries((rename = $value:literal)) { note(${opt.head}, rename); }}
         }}

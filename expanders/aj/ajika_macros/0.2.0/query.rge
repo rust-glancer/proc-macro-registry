@@ -1,0 +1,153 @@
+macro_rules! query {
+    // An impl supplies the default runtime for its methods. Leave other qualified
+    // attributes to name resolution. Another crate may also export a query macro.
+    attr($args:tokens) ($i:impl_item) => match {
+        when any {
+            let () = i.trait_path
+            let () = i.generics.tokens
+            let () = i.where_clause
+            for m in i.members let (method) = m.kind
+            for a in m.attrs(#[$attr:tokens])
+            let kind = match a.attr {
+                (query $rest:tokens) => { query };
+                ($(::)? ajika :: query $rest:tokens) => { query };
+                _ => {};
+            }
+            let (query) = kind
+        } => {
+            ${let runtime = match args.entry(path, (crate = $path:path)) {
+                  ($path:path) => { $path };
+                  _ => { ::ajika };
+              } {
+                ${i.outer_attrs}
+                impl ${i.self_ty} {
+                    ${for m in i.members match {
+                        when any { let (method) = m.kind } => {
+                            ${for a in m.attrs(#[$attr:tokens])
+                              let query = match a.attr {
+                                  (query $rest:tokens) => { method $rest };
+                                  ($(::)? ajika :: query $rest:tokens) => { method $rest };
+                                  _ => {};
+                              }
+                              match query {
+                                  (method $tail:tokens) => {
+                                      // Only free functions publish a same-name provider type.
+                                      // This private marker keeps that type out of the impl.
+                                      ${let opts = match tail { (($options:tokens)) => { $options }; _ => {}; } {
+                                          #[$runtime::query(__ajika_method,
+                                              ${when none opts.entries((crate = $alias:path)) { crate = $runtime, }}
+                                              $opts)]
+                                      }}
+                                  };
+                                  _ => { #[${a.attr}] };
+                              }}
+                            ${m.signature} ${m.body}
+                        };
+                        _ => { $m };
+                    }}
+                }
+            }}
+        };
+        _ => keep;
+    } reads {
+        ${for opt in args.entries((crate = $path:path)) { note(${opt.head}, runtime); }}
+    };
+
+    attr($args:tokens) ($f:fn_item) => match {
+        when any {
+            let () = f.qualifiers
+            let () = f.generics.tokens
+            let () = f.where_clause
+            let (($db:ident : &$context:ty $(, $rest:tokens)?)) = f.params_tokens
+            let ($written:ty) = f.return_ty
+            let ($body:block) = f.body
+        } => {
+            // Once a qualified attribute resolves to Ajika, a return type such as
+            // engine::Result<Self> identifies a method and names the runtime.
+            // A provider struct would be invalid inside the impl.
+            ${let method = match f.return_ty {
+                  ($(::)? $alias:ident :: Result<Self $(,)?>) => { $alias };
+                  _ => {};
+              }
+              let runtime = match args.entry(path, (crate = $path:path)) {
+                  ($path:path) => { $path };
+                  _ => {
+                      ${match method {
+                          ($alias:ident) => { $alias };
+                          _ => { ::ajika };
+                      }}
+                  };
+              }
+              // A local alias such as type Result<T> = ajika::Result<Vec<T>> can
+              // change the payload. Resolve it the same way as the ? operator.
+              let result = match f.return_ty {
+                  ($(::)? ajika::Result<$t:ty $(,)?>) => { $t };
+                  _ => { <${f.return_ty} as ::core::ops::Try>::Output };
+              }
+              let value = match {
+                  when none args.entries((forward)) => { $result };
+                  _ => {
+                      ${match result {
+                          ($(::)? std::sync::Arc<$t:ty>) => { $t };
+                          _ => { <$result as ::core::ops::Deref>::Target };
+                      }}
+                  };
+              }
+              let answer = match {
+                  when any args.entries((returns(ref))) => { &$value };
+                  _ => { ::std::sync::Arc<$value> };
+              } {
+                ${match {
+                    when any { when any args.entries((forward)) when none args.entries((returns(ref))) } => { $f };
+                    _ => {
+                        ${f.outer_attrs}
+                        ${f.vis} fn ${f.name}${f.params_tokens} -> $runtime::Result<$answer> {
+                            // Early returns in the query body still use the written type.
+                            let _ = || -> ${f.return_ty} ${f.body};
+                            unimplemented!()
+                        }
+                    };
+                }}
+
+                // db.query::<lookup>(key) uses lookup as a type, while lookup(db, key)
+                // calls the function above. The provider stores the unwrapped value.
+                ${let () = method
+                  when none args.entries((__ajika_method))
+                  let (($db:ident : &$context:ty $(, $(mut)? $key:ident : $ty:ty)* $(,)?)) = f.params_tokens
+                  // A query key has to be owned, even for a static reference.
+                  let borrowed = { $(${let (& $rest:tokens) = ty { borrowed }})* }
+                  let () = borrowed {
+                    #[doc(hidden)]
+                    ${f.vis} struct ${f.name} { _private: () }
+                    impl $runtime::Query for ${f.name} {
+                        type Services = <fn(&$context) as $runtime::__private::DbType>::Services;
+                        type Key = ($($ty),*);
+                        type Value = $value;
+                        const NAME: &'static str = stringify!(${f.name});
+                        fn execute(_: &$runtime::Db<'_, Self::Services>, _: Self::Key)
+                            -> $runtime::Result<::std::sync::Arc<Self::Value>> { unimplemented!() }
+                        fn storage() -> $runtime::Storage<Self::Value> { unimplemented!() }
+                    }
+                }}
+            }}
+        };
+        _ => keep;
+    } reads {
+        ${for opt in args.entries((crate = $path:path)) { note(${opt.head}, runtime); }}
+        ${for opt in args.entries((name = $name:literal)) { note(${opt.head}, query_name); }}
+        ${for opt in args.entries((transient)) { note(${opt.head}, transient); }}
+        ${for opt in args.entries((forward)) { note(${opt.head}, forward); }}
+        ${for opt in args.entries((validate = $path:path)) {
+            note(${opt.head}, validate);
+            expr(${opt.path});
+        }}
+        ${for opt in args.entries((returns($mode:ident))) {
+            note(${opt.head}, returns);
+            ${match opt.mode {
+                (arc) => { note(${opt.mode}, arc); };
+                (ref) => { note(${opt.mode}, borrow); };
+                _ => {};
+            }}
+        }}
+    };
+}

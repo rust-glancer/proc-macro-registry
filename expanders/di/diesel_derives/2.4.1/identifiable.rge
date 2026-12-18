@@ -1,0 +1,49 @@
+macro_rules! Identifiable {
+    derive() ($s:named_struct) => {
+        ${let [table] = s.options(diesel, (table_name = $path:path)) {
+            impl ${s.impl_generics} ::diesel::associations::HasTable for ${s.ty} ${s.where_clause} {
+                type Table = ${table.path}::table;
+                fn table() -> Self::Table { ${table.path}::table }
+            }
+
+            // Look up the default key by its column name, even if the Rust field was renamed.
+            ${when none {
+                  for opt in s.options(diesel, (primary_key($keys:tokens)))
+                  when none { let (id $(,)?) = opt.keys }
+              }
+              let [key] = select {
+                  for f in s.fields
+                  let column = {
+                      ${let [col] = f.options(diesel, (column_name = $name:ident)) { ${col.name} }}
+                      ${when none f.options(diesel, (column_name = $name:expr)) { ${f.name} }}
+                  }
+                  let (id) = column
+                  yield f
+              }
+              let id = {
+                  ${let [codec] = key.options(diesel, (serialize_as = $ty:ty)) { ${codec.ty} }}
+                  ${when none key.options(diesel, (serialize_as = $ty:ty)) { &'ident ${key.ty} }}
+              }
+              let refs = { (&'ident), (&'_ &'ident) }
+              for borrow in refs.entries((($prefix:tokens))) {
+                impl ${s.impl_generics('ident)} ::diesel::associations::Identifiable
+                    for ${borrow.prefix} ${s.ty} ${s.where_clause} {
+                    type Id = $id;
+                    fn id(self) -> Self::Id { unimplemented!() }
+                }
+            }}
+        }}
+    } reads {
+        ${for helper in s.attrs(#[diesel($args:tokens)]) {
+            ${for opt in helper.args.entries((table_name = $path:path)) {
+                note(${opt.head}, table_name);
+                expr(${opt.path}::table);
+            }}
+            ${for opt in helper.args.entries((primary_key($keys:tokens))) { note(${opt.head}, primary_key); }}
+        }}
+        ${for f in s.fields for helper in f.attrs(#[diesel($args:tokens)]) {
+            ${for opt in helper.args.entries((column_name = $name:ident)) { note(${opt.head}, column_name); }}
+            ${for opt in helper.args.entries((serialize_as = $ty:ty)) { note(${opt.head}, serialize_as); ty(${opt.ty}); }}
+        }}
+    };
+}

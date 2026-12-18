@@ -40,3 +40,21 @@ fn renamed(pair: Pair, payload: Payload) {
     let _: (u8, String) = pair.into_parts();
     let _: String = payload.into_inner();
 }
+
+#[derive(DeriveGetters, Dissolve)]
+#[dissolve(rename = "split")]
+pub struct Record<'a, T>
+where
+    T: Clone,
+{
+    #[getter(rename = "label")]
+    text: String,
+    #[getter(rename = "source")]
+    part: &'a T,
+}
+
+pub fn rename(record: Record<'_, u32>) {
+    let _: &String = record.label();
+    let parts = record.split();
+    let _: (String, &u32) = parts;
+}

@@ -56,3 +56,33 @@ pub fn new_gadget(spec: GadgetSpec) -> Gadget {
 
 fn has_gadget_spec<T: kube::core::object::HasSpec<Spec = GadgetSpec>>() {}
 const _: fn() = has_gadget_spec::<Gadget>;
+
+pub fn widget_status(widget: &WidgetRoot) -> Option<&WidgetStatus> {
+    use kube::core::object::HasStatus;
+    widget.status()
+}
+
+pub fn widget_metadata(widget: &mut WidgetRoot) -> &mut ObjectMeta {
+    widget.meta_mut()
+}
+
+pub fn gadget_name() -> &'static str {
+    use kube::CustomResourceExt;
+    Gadget::crd_name()
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize, JsonSchema, CustomResource)]
+#[kube(kind = "Job", version = "v1")]
+#[kube(group = "example.test", status = WidgetStatus, cel, derive = "Default")]
+pub struct JobSpec {
+    pub priority: u32,
+}
+
+pub fn validate_job(job: &Job) -> Result<(), kube::core::cel::ValidationErrors> {
+    job.validate_cel_update(&Job::default())
+}
+
+pub fn update_job(job: &mut Job, ready: bool) {
+    use kube::core::object::HasStatus;
+    *job.status_mut() = Some(WidgetStatus { ready });
+}

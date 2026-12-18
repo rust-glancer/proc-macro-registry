@@ -1,7 +1,6 @@
 macro_rules! new {
     derive() ($s:struct_or_enum) => {
-        ${when any { let ($(#[$a:meta])* $vis:vis struct $name:ident $($tail:tt)*) = s }
-        let visibility = {
+        ${let visibility = {
             ${let [] = s.options(new, (visibility = $lit:literal)) { (pub) }}
             ${let [opt] = s.options(new, (visibility = $lit:literal))
               match opt.lit {
@@ -14,16 +13,35 @@ macro_rules! new {
               }}
         }
         let [visibility] = visibility.entries((($vis:vis)))
+        // Collect one parameter list per constructor. Both structs and enum
+        // variants accept the same field options and omit PhantomData.
+        let constructors = match s {
+            ($(#[$a:meta])* $vis:vis struct $name:ident $tail:tokens) => {
+                new(${for f in s.fields {
+                    field([$f] [${f.ty}] [${f.ty.last_segment}]
+                          [${for a in f.attrs(#[new($opts:tokens)]) { ${a.opts} }}]),
+                }}),
+            };
+            _ => {
+                ${when none { for item in s.variants when none { let () = item.discriminant } }
+                  for v in s.variants {
+                    ${concat(new_, ${snake_case(v.name)})}(${for f in v.fields {
+                        field([$f] [${f.ty}] [${f.ty.last_segment}]
+                              [${for a in f.attrs(#[new($opts:tokens)]) { ${a.opts} }}]),
+                    }}),
+                }}
+            };
+        }
+        for constructor in constructors.entries(($method:ident($fields:tokens)))
         let parameters = {
-            ${for f in s.fields
-              let name = match f {
+            ${for f in constructor.fields.entries((field([$field:tokens] [$ty:ty] [$last:tokens] [$args:tokens])))
+              let name = match f.field {
                   ($(#[$a:meta])* $vis:vis $name:ident: $ty:ty) => { $name };
                   _ => { _ };
               }
               let kind = {
-                  ${let [] = f.attrs(new) { (plain) }}
-                  ${for a in f.attrs(#[new($args:tokens)])
-                    for opt in a.args.entries((default), (value = $value:literal), (into), (into_iter = $ty:literal), ($other:meta))
+                  ${let () = f.args { (plain) }}
+                  ${for opt in f.args.entries((default), (value = $value:literal), (into), (into_iter = $ty:literal), ($other:meta))
                     match opt.head {
                         (default) => { (omit) };
                         (value) => { (omit) };
@@ -57,7 +75,7 @@ macro_rules! new {
                         _ => { (unknown) };
                     }}
               }
-              let parameter = match f.ty.last_segment {
+              let parameter = match f.last {
                   (PhantomData) => { (omit) };
                   (PhantomData<$ty:ty>) => { (omit) };
                   _ => {
@@ -76,7 +94,7 @@ macro_rules! new {
             let (unknown) = row.kind
         } {
             impl ${s.impl_generics} ${s.ty} ${s.where_clause} {
-                ${visibility.vis} fn new(
+                ${visibility.vis} fn ${constructor.method}(
                     ${for row in parameters.entries((($kind:ident $args:tokens)))
                       let parameter = match row.kind {
                           (parameter) => { ${row.args} };

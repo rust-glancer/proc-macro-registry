@@ -1,100 +1,113 @@
-macro_rules! Type {
-    // The single field supplies the codec bounds. Container transparency also adds Type.
-    derive() ($s:tuple_struct) => {
-        ${let [f] = s.fields
-          let [] = s.options(sqlx, (rename_all = $rename:literal))
-          let [] = f.options(sqlx, (rename = $rename:literal))
-          let params = match s.impl_generics {
-              () => { () };
-              (<DB>) => {};
-              (<r#DB>) => {};
-              (<$t:ident>) => { (, $t) };
-              _ => {};
-          }
-          let [generic] = params.entries((($args:tokens)))
-          let written = match s.where_clause {
-              (where $($predicates:tt)+) => { $($predicates)+ };
-              _ => {};
-          } {
-              impl<'q, DB: ::sqlx::Database${generic.args}> ::sqlx::Encode<'q, DB> for ${s.ty}
-              where ${f.ty}: ::sqlx::Encode<'q, DB>, $written
-              {
-                  fn encode_by_ref(&self, buf: &mut DB::ArgumentBuffer<'q>)
-                      -> ::core::result::Result<::sqlx::encode::IsNull, ::sqlx::error::BoxDynError>
-                  { unimplemented!() }
-                  fn produces(&self) -> ::core::option::Option<DB::TypeInfo> { unimplemented!() }
-                  fn size_hint(&self) -> usize { unimplemented!() }
-              }
-
-              impl<'r, DB: ::sqlx::Database${generic.args}> ::sqlx::Decode<'r, DB> for ${s.ty}
-              where ${f.ty}: ::sqlx::Decode<'r, DB>, $written
-              {
-                  fn decode(value: DB::ValueRef<'r>)
-                      -> ::core::result::Result<Self, ::sqlx::error::BoxDynError>
-                  { unimplemented!() }
-              }
-
-              ${when any s.options(sqlx, (transparent)) {
-                  impl<DB: ::sqlx::Database${generic.args}> ::sqlx::Type<DB> for ${s.ty}
-                  where ${f.ty}: ::sqlx::Type<DB>, $written
-                  {
-                      fn type_info() -> DB::TypeInfo { unimplemented!() }
-                      fn compatible(ty: &DB::TypeInfo) -> bool { unimplemented!() }
-                  }
-              }}
-          }}
-
-    } reads {
-        ${for helper in s.attrs(#[sqlx($args:tokens)]) {
-            ${for opt in helper.args.entries((transparent)) { note(${opt.head}, transparent); }}
-            ${for opt in helper.args.entries((no_pg_array)) { note(${opt.head}, no_pg_array); }}
-        }}
-};
+macro_rules! {
+    // Type includes both codecs. A standalone derive only adds its own trait.
+    exports $derive { Type, Encode, Decode }
 
     derive() ($s:enum_item) => {
-        ${let [repr] = s.attrs(#[repr($ty:ident)])
-          let allowed = match repr.ty {
-              (i8) => { i8 }; (i16) => { i16 }; (i32) => { i32 }; (i64) => { i64 };
-              (i128) => { i128 }; (isize) => { isize };
-              (u8) => { u8 }; (u16) => { u16 }; (u32) => { u32 }; (u64) => { u64 };
-              (u128) => { u128 }; (usize) => { usize };
-              _ => {};
-          }
-          let [_] = allowed.entries(($integer:ident))
-          let [] = s.options(sqlx, (transparent))
-          let [] = s.options(sqlx, (rename_all = $rename:literal))
-          when none {
-              for v in s.variants
-              for rename in v.options(sqlx, (rename = $name:literal))
-          }
+        ${let export = { $derive }
+          let () = s.impl_generics
+          when none s.options(sqlx, (transparent))
           when none {
               for v in s.variants
               when none { let ($(#[$attrs:tokens])* $name:ident $(= $value:expr)?) = v }
           }
-          {
-              impl<'q, DB: ::sqlx::Database> ::sqlx::Encode<'q, DB> for ${s.name}
-              where ${repr.ty}: ::sqlx::Encode<'q, DB>
-              {
-                  fn encode_by_ref(&self, buf: &mut DB::ArgumentBuffer<'q>)
-                      -> ::core::result::Result<::sqlx::encode::IsNull, ::sqlx::error::BoxDynError>
-                  { unimplemented!() }
-                  fn size_hint(&self) -> usize { unimplemented!() }
-              }
+          when none {
+              when any s.attrs(repr)
+              when any s.options(sqlx, (rename_all = $value:literal))
+          }
+          when none {
+              when any s.attrs(repr)
+              for v in s.variants
+              when any v.options(sqlx, (rename = $name:literal))
+          }
+          let storage = {
+              ${when none s.attrs(repr) { &'q ::std::primitive::str }}
+              ${let [repr] = s.attrs(#[repr($ty:ident)]) match repr.ty {
+                  (i8) => { i8 }; (i16) => { i16 }; (i32) => { i32 }; (i64) => { i64 };
+                  (i128) => { i128 }; (isize) => { isize };
+                  (u8) => { u8 }; (u16) => { u16 }; (u32) => { u32 }; (u64) => { u64 };
+                  (u128) => { u128 }; (usize) => { usize };
+                  _ => {};
+              }}
+          }
+          let ($ty:ty) = storage {
+            // String enums have one generic encoder. Their decoders and database
+            // type impls are backend-specific. Only integer enums forward all three.
+            ${when none { let (Decode) = export } {
+                impl<'q, DB: ::sqlx::Database> ::sqlx::Encode<'q, DB> for ${s.name}
+                where $ty: ::sqlx::Encode<'q, DB> {
+                    fn encode_by_ref(&self, buf: &mut DB::ArgumentBuffer<'q>)
+                        -> ::core::result::Result<::sqlx::encode::IsNull, ::sqlx::error::BoxDynError>
+                    { unimplemented!() }
+                    fn size_hint(&self) -> usize { unimplemented!() }
+                }
+            }}
+            ${when any s.attrs(repr) when none { let (Encode) = export } {
+                impl<'r, DB: ::sqlx::Database> ::sqlx::Decode<'r, DB> for ${s.name}
+                where $ty: ::sqlx::Decode<'r, DB> {
+                    fn decode(value: DB::ValueRef<'r>)
+                        -> ::core::result::Result<Self, ::sqlx::error::BoxDynError>
+                    { unimplemented!() }
+                }
+            }}
+            ${when any s.attrs(repr) let (Type) = export {
+                impl<DB: ::sqlx::Database> ::sqlx::Type<DB> for ${s.name}
+                where $ty: ::sqlx::Type<DB> {
+                    fn type_info() -> DB::TypeInfo { unimplemented!() }
+                    fn compatible(ty: &DB::TypeInfo) -> bool { unimplemented!() }
+                }
+            }}
+        }}
+    } reads {
+        ${for helper in s.attrs(#[sqlx($args:tokens)]) {
+            ${for opt in helper.args.entries((rename_all = $value:literal)) { note(${opt.head}, enum_case); }}
+            ${for opt in helper.args.entries((type_name = $value:literal)) { note(${opt.head}, type_name); }}
+            ${for opt in helper.args.entries((no_pg_array)) { note(${opt.head}, no_pg_array); }}
+        }}
+        ${for v in s.variants for helper in v.attrs(#[sqlx($args:tokens)])
+          for opt in helper.args.entries((rename = $value:literal)) { note(${opt.head}, enum_name); }}
+    };
 
-              impl<'r, DB: ::sqlx::Database> ::sqlx::Decode<'r, DB> for ${s.name}
-              where ${repr.ty}: ::sqlx::Decode<'r, DB>
-              {
-                  fn decode(value: DB::ValueRef<'r>)
-                      -> ::core::result::Result<Self, ::sqlx::error::BoxDynError>
-                  { unimplemented!() }
-              }
-
-              impl<DB: ::sqlx::Database> ::sqlx::Type<DB> for ${s.name}
-              where ${repr.ty}: ::sqlx::Type<DB>
-              {
-                  fn type_info() -> DB::TypeInfo { unimplemented!() }
-                  fn compatible(ty: &DB::TypeInfo) -> bool { unimplemented!() }
-              }
-          }}
+    derive() ($s:tuple_struct) => {
+        ${let export = { $derive }
+          let [f] = s.fields
+          when none s.options(sqlx, (rename_all = $rename:literal))
+          when none f.options(sqlx, (rename = $rename:literal))
+          when none { for p in s.generics.params let (DB) = p.name }
+          when none { for p in s.generics.params let (r#DB) = p.name }
+          when none { when none { let (Decode) = export } for p in s.generics.params let ('q) = p.name }
+          when none { when none { let (Encode) = export } for p in s.generics.params let ('r) = p.name } {
+            ${when none { let (Decode) = export } {
+                impl ${s.impl_generics('q, DB: ::sqlx::Database)} ::sqlx::Encode<'q, DB> for ${s.ty}
+                ${s.where_clause(${f.ty}: ::sqlx::Encode<'q, DB>)} {
+                    fn encode_by_ref(&self, buf: &mut DB::ArgumentBuffer<'q>)
+                        -> ::core::result::Result<::sqlx::encode::IsNull, ::sqlx::error::BoxDynError>
+                    { unimplemented!() }
+                    fn produces(&self) -> ::core::option::Option<DB::TypeInfo> { unimplemented!() }
+                    fn size_hint(&self) -> usize { unimplemented!() }
+                }
+            }}
+            ${when none { let (Encode) = export } {
+                impl ${s.impl_generics('r, DB: ::sqlx::Database)} ::sqlx::Decode<'r, DB> for ${s.ty}
+                ${s.where_clause(${f.ty}: ::sqlx::Decode<'r, DB>)} {
+                    fn decode(value: DB::ValueRef<'r>)
+                        -> ::core::result::Result<Self, ::sqlx::error::BoxDynError>
+                    { unimplemented!() }
+                }
+            }}
+            ${let (Type) = export when any s.options(sqlx, (transparent)) {
+                impl ${s.impl_generics(DB: ::sqlx::Database)} ::sqlx::Type<DB> for ${s.ty}
+                ${s.where_clause(${f.ty}: ::sqlx::Type<DB>)} {
+                    fn type_info() -> DB::TypeInfo { unimplemented!() }
+                    fn compatible(ty: &DB::TypeInfo) -> bool { unimplemented!() }
+                }
+            }}
+        }}
+    } reads {
+        ${let export = { $derive } let (Type) = export
+          for helper in s.attrs(#[sqlx($args:tokens)]) {
+            ${for opt in helper.args.entries((transparent)) { note(${opt.head}, transparent); }}
+            ${for opt in helper.args.entries((type_name = $name:literal)) { note(${opt.head}, type_name); }}
+            ${for opt in helper.args.entries((no_pg_array)) { note(${opt.head}, no_pg_array); }}
+        }}
     };
 }

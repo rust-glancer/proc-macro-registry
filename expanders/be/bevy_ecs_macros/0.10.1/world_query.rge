@@ -1,0 +1,98 @@
+macro_rules! WorldQuery {
+    derive() ($d:named_struct) => {
+        ${when none {
+              for opt in d.options(world_query, ($arg:meta))
+              when none opt.arg.entries((mutable), (derive($traits:tokens)))
+          }
+          when none {
+              for f in d.fields
+              when any f.attrs(world_query)
+              when none f.options(world_query, (ignore))
+          }
+          let mutable = d.options(world_query, (mutable))
+          let shared = match {
+              when any mutable => { ${concat(${d.name}, ReadOnly)} };
+              _ => { ${d.name} };
+          }
+          let fields = select {
+              for f in d.fields
+              when none f.options(world_query, (ignore))
+              yield f
+          }
+          let ignored = select {
+              for f in d.fields
+              when any f.options(world_query, (ignore))
+              yield f
+          }
+          let queries = {
+              original(${d.name}) ${when any mutable { , shared($shared) }}
+          }
+          {
+              ${when any mutable {
+                  ${d.vis} struct $shared ${d.impl_generics} ${d.where_clause} {
+                      ${for f in fields {
+                          ${f.vis} ${f.name}: <${f.ty} as bevy_ecs::query::WorldQuery>::ReadOnly,
+                      }}
+                      ${for f in ignored { ${f.vis} ${f.name}: ${f.ty}, }}
+                  }
+              }}
+              unsafe impl ${d.impl_generics} bevy_ecs::query::ReadOnlyWorldQuery
+                  for $shared ${d.type_generics} ${d.where_clause} {}
+
+              // The two queries share the cache, but their fetched fields differ.
+              ${d.vis} struct ${concat(${d.name}, State)} ${d.impl_generics} ${d.where_clause} {
+                  ${for f in fields { ${f.name}: <${f.ty} as bevy_ecs::query::WorldQuery>::State, }}
+                  ${for f in ignored { ${f.name}: ::core::marker::PhantomData<fn() -> ${f.ty}>, }}
+              }
+              ${for q in queries.entries(($kind:ident($name:ident))) {
+                  unsafe impl ${d.impl_generics} bevy_ecs::query::WorldQuery
+                      for ${q.name} ${d.type_generics} ${d.where_clause} {
+                      type Item<'__w> = ${concat(${q.name}, Item)} ${d.type_generics('__w)};
+                      type Fetch<'__w> = ${concat(${q.name}, Fetch)} ${d.type_generics('__w)};
+                      type State = ${concat(${d.name}, State)} ${d.type_generics};
+                      type ReadOnly = $shared ${d.type_generics};
+
+                      ${let flags = { IS_DENSE, IS_ARCHETYPAL }
+                        for flag in flags.entries(($name:ident)) {
+                            const ${flag.name}: bool = true
+                                ${for f in fields
+                                  let ty = match q.kind {
+                                      (original) => { ${f.ty} };
+                                      _ => { <${f.ty} as bevy_ecs::query::WorldQuery>::ReadOnly };
+                                  } { && <$ty as bevy_ecs::query::WorldQuery>::${flag.name} }};
+                        }}
+                  }
+
+                  // Only the item exposes the original field visibility and derives.
+                  ${let outputs = { Item, Fetch }
+                    for part in outputs.entries(($suffix:ident)) {
+                        ${let (Item) = part.suffix for opt in d.options(world_query, (derive($traits:tokens))) {
+                            #[derive(${opt.traits})]
+                        }}
+                        ${d.vis} struct ${concat(${q.name}, ${part.suffix})}
+                            ${d.impl_generics('__w)} ${d.where_clause} {
+                            ${for f in fields
+                              let ty = match q.kind {
+                                  (original) => { ${f.ty} };
+                                  _ => { <${f.ty} as bevy_ecs::query::WorldQuery>::ReadOnly };
+                              } {
+                                  ${let (Item) = part.suffix { ${f.vis} }}
+                                  ${f.name}: <$ty as bevy_ecs::query::WorldQuery>::${part.suffix}<'__w>,
+                              }}
+                            ${for f in ignored {
+                                ${let (Item) = part.suffix { ${f.vis} }}
+                                ${f.name}: ${f.ty},
+                            }}
+                        }
+                    }}
+              }}
+          }}
+    } reads {
+        ${for attr in d.attrs(#[world_query($args:tokens)]) {
+            ${for opt in attr.args.entries((mutable)) { note(${opt.head}, query_mutable); }}
+            ${for opt in attr.args.entries((derive($traits:tokens))) { note(${opt.head}, query_derive); }}
+        }}
+        ${for field in d.fields for attr in field.attrs(#[world_query($args:tokens)])
+          for opt in attr.args.entries((ignore)) { note(${opt.head}, query_ignore); }}
+    };
+}

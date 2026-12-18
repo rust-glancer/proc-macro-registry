@@ -1,72 +1,157 @@
 macro_rules! proxy {
-    attr(interface = $interface:literal $(,)?) (
-        $(#[doc = $doc:literal])* $vis:vis trait $trait_name:ident {
-            $( $(#[doc = $method_doc:literal])* fn $method:ident(&self $(, $arg:ident: $ty:ty)* $(,)?) -> $ret:ty; )+
-        }
-    ) => {
-        $(#[doc = $doc])*
-        #[derive(Clone, Debug)]
-        $vis struct ${concat($trait_name, Proxy)}<'p>(::zbus::Proxy<'p>);
+    attr($args:tokens) ($t:trait_item) => {
+        ${when none args.entries((crate_path = $path:literal))
+          when none { when any args.entries((name = $n:literal)) when any args.entries((interface = $n:literal)) }
+          let proxy = match {
+              when any args.entries((async_name = $name:literal)) => {
+                  ${concat(${args.entry(name, (async_name = $name:literal))}, "")}
+              };
+              _ => { ${concat(${t.name}, Proxy)} };
+          }
+          let service = args.entries((default_service = $name:literal), (assume_defaults = true))
+          let path = args.entries((default_path = $path:literal), (assume_defaults = true))
+          let methods = select { for m in t.members let (method) = m.kind yield m }
+          let signals = select { for m in methods when any m.options(zbus, (signal)) yield m }
+          {
+              ${t.outer_attrs}
+              #[derive(Clone, Debug)]
+              ${t.vis} struct $proxy<'p>(::zbus::Proxy<'p>);
 
-        impl<'p> ::zbus::proxy::Defaults for ${concat($trait_name, Proxy)}<'p> {
-            const INTERFACE: &'static Option<::zbus::names::InterfaceName<'static>> =
-                &Some(::zbus::names::InterfaceName::from_static_str_unchecked($interface));
-            const DESTINATION: &'static Option<::zbus::names::BusName<'static>> = &None;
-            const PATH: &'static Option<::zbus::ObjectPath<'static>> = &None;
-            const HAS_PROPERTIES: bool = false;
-        }
+              impl<'p> ::zbus::proxy::Defaults for $proxy<'p> {
+                  const INTERFACE: &'static Option<::zbus::names::InterfaceName<'static>> = unimplemented!();
+                  const DESTINATION: &'static Option<::zbus::names::BusName<'static>> = unimplemented!();
+                  const PATH: &'static Option<::zbus::ObjectPath<'static>> = unimplemented!();
+                  const HAS_PROPERTIES: bool = ${match {
+                      when any { for m in methods when any m.options(zbus, (property), (property($opts:tokens))) } => { true };
+                      _ => { false };
+                  }};
+              }
 
-        impl<'p> ${concat($trait_name, Proxy)}<'p> {
-            pub async fn new<D, P>(conn: &::zbus::Connection, destination: D, path: P) -> ::zbus::Result<Self>
-            where
-                D: ::std::convert::TryInto<::zbus::names::BusName<'p>>,
-                D::Error: ::std::convert::Into<::zbus::Error>,
-                P: ::std::convert::TryInto<::zbus::ObjectPath<'p>>,
-                P::Error: ::std::convert::Into<::zbus::Error>,
-            {
-                let path = path.try_into().map_err(::std::convert::Into::into)?;
-                let destination = destination.try_into().map_err(::std::convert::Into::into)?;
-                Self::builder(conn).path(path).destination(destination).build().await
-            }
+              impl<'p> $proxy<'p> {
+                  // Each missing default adds one constructor argument and its conversion bounds.
+                  pub async fn new${match {
+                      when any { when any service when any path } => {};
+                      when any service => { <P> };
+                      when any path => { <D> };
+                      _ => { <D, P> };
+                  }}(
+                      conn: &::zbus::Connection
+                      ${when none service { , destination: D }}
+                      ${when none path { , path: P }}
+                  ) -> ::zbus::Result<Self>
+                  ${when none { when any service when any path } {
+                      where
+                          ${when none service {
+                              D: ::std::convert::TryInto<::zbus::names::BusName<'p>>,
+                              D::Error: ::std::convert::Into<::zbus::Error>,
+                          }}
+                          ${when none path {
+                              P: ::std::convert::TryInto<::zbus::ObjectPath<'p>>,
+                              P::Error: ::std::convert::Into<::zbus::Error>,
+                          }}
+                  }}
+                  { unimplemented!() }
 
-            pub fn builder(conn: &::zbus::Connection) -> ::zbus::proxy::Builder<'p, Self> {
-                ::zbus::proxy::Builder::new(conn).cache_properties(::zbus::proxy::CacheProperties::No)
-            }
+                  pub fn builder(conn: &::zbus::Connection) -> ::zbus::proxy::Builder<'p, Self> {
+                      unimplemented!()
+                  }
+                  pub fn into_inner(self) -> ::zbus::Proxy<'p> { self.0 }
+                  pub fn inner(&self) -> &::zbus::Proxy<'p> { &self.0 }
+                  pub fn inner_mut(&mut self) -> &mut ::zbus::Proxy<'p> { &mut self.0 }
 
-            pub fn into_inner(self) -> ::zbus::Proxy<'p> { self.0 }
-            pub fn inner(&self) -> &::zbus::Proxy<'p> { &self.0 }
-            pub fn inner_mut(&mut self) -> &mut ::zbus::Proxy<'p> { &mut self.0 }
+                  // An object result is itself a proxy, so copying the written
+                  // return type would give callers the wrong type.
+                  ${for m in methods
+                    when none m.options(zbus, (signal), (object = $t:literal), (object_vec))
+                    let [] = m.generics.params
+                    let () = m.qualifiers
+                    let (&self) = m.receiver
+                    {
+                        ${for doc in m.attrs(#[doc = $text:literal]) { #[doc = ${doc.text}] }}
+                        pub async ${m.signature} { unimplemented!() }
 
-            $(
-                $(#[doc = $method_doc])*
-                pub async fn $method(&self $(, $arg: $ty)*) -> $ret { unimplemented!() }
-            )+
-        }
+                        ${let [_] = m.params
+                          when any m.options(zbus, (property), (property($opts:tokens)))
+                          when none m.options(zbus, property, (emits_changed_signal = "false"))
+                          {
+                              pub fn ${concat(cached_, ${m.name})}(&self) -> ::std::result::Result<
+                                  ::std::option::Option<<${m.return_ty} as ::zbus::ResultAdapter>::Ok>,
+                                  <${m.return_ty} as ::zbus::ResultAdapter>::Err,
+                              > { unimplemented!() }
 
-        impl<'p> ::zbus::proxy::ProxyImpl<'p> for ${concat($trait_name, Proxy)}<'p> {
-            fn builder(conn: &::zbus::Connection) -> ::zbus::proxy::Builder<'p, Self> {
-                Self::builder(conn)
-            }
+                              ${when none m.options(zbus, property, (emits_changed_signal = "const")) {
+                                  pub async fn ${concat(receive_, ${m.name}, _changed)}(&self)
+                                      -> ::zbus::proxy::PropertyStream<'p, <${m.return_ty} as ::zbus::ResultAdapter>::Ok>
+                                  { unimplemented!() }
+                              }}
+                          }}
+                    }}
+              }
 
-            fn into_inner(self) -> ::zbus::Proxy<'p> { self.into_inner() }
-            fn inner(&self) -> &::zbus::Proxy<'p> { self.inner() }
-        }
+              // Signal payload and stream names follow the wire name.
+              // Subscription methods keep the Rust name even after a rename.
+              ${for m in signals
+                let signal = match {
+                    when any m.options(zbus, (name = $name:literal)) => {
+                        ${for opt in m.options(zbus, (name = $name:literal)) { ${concat(${opt.name}, "")} }}
+                    };
+                    _ => { ${upper_camel_case(m.name)} };
+                }
+                let stream = { ${concat($signal, Stream)} }
+                let inputs = select { for p in m.params let (typed) = p.kind yield p }
+                {
+                    #[derive(Debug)]
+                    ${t.vis} struct $stream(::zbus::proxy::SignalStream<'static>);
+                    impl ::zbus::export::futures_core::stream::Stream for $stream {
+                        type Item = $signal;
+                    }
+                    #[derive(Debug, Clone)]
+                    ${t.vis} struct $signal(::zbus::message::Body);
+                    impl $signal {
+                        pub fn message(&self) -> &::zbus::message::Message { unimplemented!() }
+                    }
+                    impl<'p> $proxy<'p> {
+                        pub async fn ${concat(receive_, ${m.name})}(&self) -> ::zbus::Result<$stream> {
+                            unimplemented!()
+                        }
+                        ${when any inputs {
+                            pub async fn ${concat(receive_, ${m.name}, _with_args)}(&self, args: &[(u8, &str)])
+                                -> ::zbus::Result<$stream> { unimplemented!() }
+                        }}
+                    }
+                }}
 
-        impl<'p> ::core::convert::From<::zbus::Proxy<'p>> for ${concat($trait_name, Proxy)}<'p> {
-            fn from(proxy: ::zbus::Proxy<'p>) -> Self { Self(proxy) }
-        }
+              impl<'p> ::zbus::proxy::ProxyImpl<'p> for $proxy<'p> {
+                  fn builder(conn: &::zbus::Connection) -> ::zbus::proxy::Builder<'p, Self> { Self::builder(conn) }
+                  fn into_inner(self) -> ::zbus::Proxy<'p> { self.into_inner() }
+                  fn inner(&self) -> &::zbus::Proxy<'p> { self.inner() }
+              }
 
-        impl<'p> ::core::convert::AsRef<::zbus::Proxy<'p>> for ${concat($trait_name, Proxy)}<'p> {
-            fn as_ref(&self) -> &::zbus::Proxy<'p> { self.inner() }
-        }
-        impl<'p> ::core::convert::AsMut<::zbus::Proxy<'p>> for ${concat($trait_name, Proxy)}<'p> {
-            fn as_mut(&mut self) -> &mut ::zbus::Proxy<'p> { self.inner_mut() }
-        }
-
-        impl<'p> ::zbus::Type for ${concat($trait_name, Proxy)}<'p> {
-            const SIGNATURE: &'static ::zbus::Signature = &::zbus::Signature::ObjectPath;
-        }
+              impl<'p> ::core::convert::From<::zbus::Proxy<'p>> for $proxy<'p> {
+                  fn from(proxy: ::zbus::Proxy<'p>) -> Self { Self(proxy) }
+              }
+              impl<'p> ::core::convert::AsRef<::zbus::Proxy<'p>> for $proxy<'p> {
+                  fn as_ref(&self) -> &::zbus::Proxy<'p> { self.inner() }
+              }
+              impl<'p> ::core::convert::AsMut<::zbus::Proxy<'p>> for $proxy<'p> {
+                  fn as_mut(&mut self) -> &mut ::zbus::Proxy<'p> { self.inner_mut() }
+              }
+              impl<'p> ::zbus::Type for $proxy<'p> {
+                  const SIGNATURE: &'static ::zbus::Signature = &::zbus::Signature::ObjectPath;
+              }
+          }}
     } reads {
-        note($interface, proxy_interface);
+        ${for opt in args.entries((interface = $name:literal), (name = $name:literal)) { note(${opt.name}, proxy_interface); }}
+        ${for opt in args.entries((async_name = $name:literal)) { note(${opt.head}, async_name); }}
+        ${for opt in args.entries((default_service = $name:literal)) { note(${opt.head}, default_service); }}
+        ${for opt in args.entries((default_path = $path:literal)) { note(${opt.head}, default_path); }}
+        ${for opt in args.entries((assume_defaults = $value:literal)) { note(${opt.head}, assume_defaults); }}
+        ${for opt in args.entries((crate_path = $path:literal)) { path_in_string(${opt.path}, module); }}
+        ${for m in t.members let (method) = m.kind for a in m.attrs(#[zbus($opts:tokens)]) {
+            ${for opt in a.opts.entries((property), (property($args:tokens))) { note(${opt.head}, property); }}
+            ${for opt in a.opts.entries((property($args:tokens)))
+              for flag in opt.args.entries((emits_changed_signal = $value:literal)) { note(${flag.head}, emits_changed_signal); }}
+            ${for opt in a.opts.entries((signal)) { note(${opt.head}, signal); }}
+        }}
     };
 }

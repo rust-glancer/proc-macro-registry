@@ -31,3 +31,9 @@ pub enum External {
 
 #[external_interrupt(External::Button)]
 fn button() {}
+
+pub fn interrupt_number(interrupt: External) -> usize {
+    <External as riscv::InterruptNumber>::number(interrupt)
+}
+
+pub const LAST_INTERRUPT: usize = <External as riscv::InterruptNumber>::MAX_INTERRUPT_NUMBER;

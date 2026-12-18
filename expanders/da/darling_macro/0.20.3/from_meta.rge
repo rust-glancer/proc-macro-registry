@@ -1,23 +1,58 @@
 macro_rules! FromMeta {
-    derive() ($s:named_struct) => {
+    derive() ($s:struct_or_enum) => {
         ${let () = s.impl_generics
           let [] = s.options(darling, (crate $tail:tokens))
           let [] = s.options(darling, (transparent $tail:tokens))
           let [] = s.options(darling, (derive_syn_parse $tail:tokens))
-          {
+          let shape = match s {
+              ($(#[$attr:meta])* $vis:vis struct $name:ident ;) => { unit };
+              ($(#[$attr:meta])* $vis:vis struct $name:ident ($fields:tokens) $rest:tokens) => {
+                  ${let [_] = s.fields { delegated }}
+              };
+              ($(#[$attr:meta])* $vis:vis enum $name:ident $rest:tokens) => {
+                  ${when none {
+                      for v in s.variants
+                      when none v.options(darling, (skip), (skip = true))
+                      let ($(#[$a:meta])* $variant:ident ($fields:tokens) $tail:tokens) = v
+                      when none { let [_] = v.fields }
+                  } { enumeration }}
+              };
+              _ => { named };
+          }
+          let ($kind:ident) = shape {
               impl ::darling::FromMeta for ${s.name} ${s.where_clause} {
-                  fn from_list(items: &[::darling::export::NestedMeta]) -> ::darling::Result<Self> { unimplemented!() }
+                  ${match shape {
+                      (unit) => { fn from_word() -> ::darling::Result<Self> { unimplemented!() } };
+                      (delegated) => {
+                          fn from_meta(item: &::darling::export::syn::Meta) -> ::darling::Result<Self> { unimplemented!() }
+                      };
+                      _ => {
+                          fn from_list(items: &[::darling::export::NestedMeta]) -> ::darling::Result<Self> { unimplemented!() }
+                      };
+                  }}
+                  ${let (enumeration) = shape {
+                      fn from_string(value: &str) -> ::darling::Result<Self> { unimplemented!() }
+                  }}
               }
           }}
     } reads {
-        ${for f in s.fields
-          for attr in f.attrs(#[darling($args:tokens)]) {
-              ${for opt in attr.args.entries((with = $path:literal)) {
-                  path_in_string(${opt.path}, value);
-                  note(${opt.head}, with);
-              }}
-              ${for opt in attr.args.entries((rename = $name:literal)) {
-                  note(${opt.head}, rename);
+        ${let helpers = {
+              ${for attr in s.attrs(#[darling($args:tokens)]) { (${attr.args}), }}
+              ${for f in s.all_fields for attr in f.attrs(#[darling($args:tokens)]) { (${attr.args}), }}
+          }
+          for attr in helpers.entries((($args:tokens))) {
+              ${for opt in attr.args.entries(
+                    (with = $callback:expr), (map = $callback:expr),
+                    (and_then = $callback:expr), (default = $callback:expr)
+                ) let reference = match opt.callback {
+                    ($path:literal) => { path_in_string($path, value); };
+                    _ => { expr(${opt.callback}); };
+                } {
+                    $reference
+                    note(${opt.head}, ${opt.head});
+                }}
+              ${for opt in attr.args.entries((rename = $value:literal), (default), (skip), (multiple)) {
+                  note(${opt.head}, ${opt.head});
               }}
           }}
     };

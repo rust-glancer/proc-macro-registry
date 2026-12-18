@@ -40,9 +40,9 @@ notes = ["deserialize_as deserialize_as"]
 
 [[case]]
 export = "Queryable"
-name = "seven columns leave the SQL type parameters unknown"
-input = "struct Wide(i32, i32, i32, i32, i32, i32, i32);"
-excludes = ["Queryable"]
+name = "generic row keeps the seventh column and its where clause"
+input = "struct Wide<T: Clone>(i32, i32, i32, i32, i32, i32, T) where T: Send;"
+contains = ["__ST5,__ST6,),__DB>forWide<T>", "typeRow=(i32,i32,i32,i32,i32,i32,T,);", "T:Send"]
 
 [[case]]
 export = "QueryId"
@@ -51,7 +51,7 @@ input = "struct Wrapper<T>(T);"
 contains = [
     "T:::diesel::query_builder::QueryId",
     "typeQueryId=Wrapper<<Tas::diesel::query_builder::QueryId>::QueryId>;",
-    "constHAS_STATIC_QUERY_ID:bool=(<Tas::diesel::query_builder::QueryId>::HAS_STATIC_QUERY_ID);",
+    "constHAS_STATIC_QUERY_ID:bool=<Tas::diesel::query_builder::QueryId>::HAS_STATIC_QUERY_ID&&true;",
 ]
 
 [[case]]
@@ -135,7 +135,7 @@ export = "table_proc"
 name = "conditionally declared columns need a varying tuple type"
 position = "items"
 input = "books (id) { id -> Integer, #[cfg(feature = \"title\")] title -> Text, }"
-miss = true
+excludes = ["pubmodbooks"]
 
 [[case]]
 export = "table_proc"
@@ -157,7 +157,7 @@ export = "table_proc"
 name = "a missing default key does not publish a table"
 position = "items"
 input = "authors { name -> Text, }"
-miss = true
+excludes = ["pubmodauthors"]
 
 [[case]]
 export = "allow_tables_to_appear_in_same_query"
@@ -193,3 +193,371 @@ input = "struct Price;"
 contains = ["impl<__Rhs>::core::ops::Add<__Rhs>forPrice", "impl<__Rhs>::core::ops::Sub<__Rhs>forPrice",
     "impl<__Rhs>::core::ops::Mul<__Rhs>forPrice", "impl<__Rhs>::core::ops::Div<__Rhs>forPrice",
     "typeOutput=::diesel::internal::derives::numeric_ops::Add<Self,__Rhs::Expression>"]
+
+[[case]]
+export = "QueryId"
+name = "mixed parameters retain their order and drop defaults"
+input = "struct Mixed<'a, T: Sized, const N: usize, U = i32>(&'a T, [U; N]) where T: 'a;"
+contains = [
+    "impl<'a,T:Sized,constN:usize,U>",
+    "QueryIdforMixed<'a,T,N,U>",
+    "typeQueryId=Mixed<'static,<Tas::diesel::query_builder::QueryId>::QueryId,N,<Uas::diesel::query_builder::QueryId>::QueryId>;",
+    "T:'a",
+]
+excludes = ["<Nas::diesel::query_builder::QueryId>", "U=i32"]
+
+[[case]]
+export = "DieselNumericOps"
+name = "operator implementations keep generic expressions and existing bounds"
+input = "struct Amount<T: Copy = i32>(T) where T: Clone;"
+contains = ["impl<T:Copy,__Rhs>", "Mul<__Rhs>forAmount<T>", "T:Clone"]
+
+[[case]]
+export = "view_proc"
+name = "views have relation fields and no primary key"
+position = "items"
+input = "titles { title -> Text, copies -> BigInt, }"
+contains = ["pubmodtitles", "pubstructview;", "pubuseself::viewastable;", "pubusesuper::viewastitles;", "QueryRelationforview", "Viewforview", "QueryRelationFieldfortitle{typeQueryRelation=super::view;", "pubtypeBoxedCloneQuery"]
+excludes = ["Tableforview", "typePrimaryKey", "Columnfortitle"]
+
+[[case]]
+export = "table_proc"
+name = "schema-qualified table with explicit imports and a non-leading id"
+position = "items"
+input = '''
+use diesel::sql_types::*;
+use super::types::Code;
+#[sql_name = "User"]
+tenant.users {
+    #[sql_name = "Name"]
+    #[max_length = 32]
+    name -> Text,
+    id -> Integer,
+    code -> Code,
+}
+'''
+contains = ["pubmodusers", "typePrimaryKey=id;", "InfixNode<", "usesuper::super::types::Code;", "typeSqlType=Code;", "pubtypeAllColumns=(name,id,code,);", "constNAME:&'staticstr=\"Name\";"]
+excludes = ["pubmodtenant", "use::diesel::sql_types::*;"]
+
+[[case]]
+export = "SqlType"
+name = "custom SQL type is a non-null single value"
+input = '#[diesel(sqlite_type(name = "Text"))] struct Label;'
+contains = ["SqlTypeforLabel", "typeIsNull=::diesel::sql_types::is_nullable::NotNull", "constIS_ARRAY:bool=false;", "SingleValueforLabel"]
+excludes = ["EnumSqlType"]
+notes = ["backend_type sqlite_type"]
+
+[[case]]
+export = "SqlType"
+name = "database enum supports the backend mapping trait"
+input = "#[diesel(enum_type)] struct Status;"
+contains = ["EnumSqlType<__ANYWAY,__DB>forStatus", "EnumTypeMapping"]
+notes = ["enum_type enum_type"]
+
+[[case]]
+export = "AsExpression"
+name = "custom expression implements owned, borrowed and nullable forms"
+input = "#[diesel(sql_type = types::Integer)] struct Key(pub i32);"
+contains = ["AsExpression<types::Integer>forKey", "AsExpression<types::Integer>for&'__exprKey", "AsExpression<::diesel::sql_types::Nullable<types::Integer>>for&'__expr2&'__exprKey", "ToSql<::diesel::sql_types::Nullable<types::Integer>,__DB>forKey"]
+reads = ["ty types::Integer"]
+notes = ["sql_type sql_type"]
+
+[[case]]
+export = "AsExpression"
+name = "borrowed-only expressions work with more than one SQL type"
+input = '''
+#[diesel(not_sized, sql_type = Text)]
+#[diesel(sql_type = Binary)]
+struct Name(str);
+'''
+contains = ["AsExpression<Text>for&'__exprName", "AsExpression<Binary>for&'__exprName"]
+excludes = ["AsExpression<Text>forName", "AsExpression<Binary>forName"]
+reads = ["ty Text", "ty Binary"]
+notes = ["sql_type sql_type", "not_sized not_sized", "sql_type sql_type"]
+
+[[case]]
+export = "QueryableByName"
+name = "named query combines table columns, decoding overrides and embedded records"
+input = '''
+#[diesel(table_name = schema::books)]
+struct Book<T: Clone> {
+    #[diesel(column_name = title, deserialize_as = String)]
+    label: Box<str>,
+    #[diesel(embed)] extra: T,
+    #[diesel(sql_type = types::BigInt)] count: i64,
+}
+'''
+contains = ["QueryableByName<__DB>forBook<T>", "String:::diesel::deserialize::FromSql<::diesel::dsl::SqlTypeOf<schema::books::title>,__DB>", "T:::diesel::deserialize::QueryableByName<__DB>", "i64:::diesel::deserialize::FromSql<types::BigInt,__DB>", "fnbuild<'__a>(row:&impl::diesel::row::NamedRow<'__a,__DB>)"]
+reads = ["expr schema::books", "ty String", "ty types::BigInt"]
+notes = ["table_name table_name", "column_name column_name", "deserialize_as deserialize_as", "embed_query embed", "sql_type sql_type"]
+
+[[case]]
+export = "QueryableByName"
+name = "explicit query column types need no table"
+input = "struct Count { #[diesel(sql_type = BigInt)] total: i64 }"
+contains = ["QueryableByName<__DB>forCount", "FromSql<BigInt,__DB>"]
+excludes = ["SqlTypeOf"]
+reads = ["ty BigInt"]
+notes = ["sql_type sql_type"]
+
+[[case]]
+export = "Identifiable"
+name = "renamed id column determines the borrowed key type"
+input = "#[diesel(table_name = books)] struct Book { #[diesel(column_name = id)] key: i32 }"
+contains = ["HasTableforBook{typeTable=books::table;", "Identifiablefor&'identBook{typeId=&'identi32;", "Identifiablefor&'_&'identBook"]
+reads = ["expr books"]
+notes = ["table_name table_name", "column_name column_name"]
+
+[[case]]
+export = "Identifiable"
+name = "an explicit key prevents the default id from being used"
+input = "#[diesel(table_name = books, primary_key(isbn))] struct Book { id: i32, isbn: String }"
+contains = ["HasTableforBook"]
+excludes = ["Identifiable"]
+reads = ["expr books"]
+notes = ["table_name table_name", "primary_key primary_key"]
+
+[[case]]
+export = "Insertable"
+name = "default values unwrap optional fields in both owned and borrowed inserts"
+input = '''
+#[diesel(table_name = books)]
+struct Draft<'a> {
+    #[diesel(column_name = title)] name: Option<&'a str>,
+    #[diesel(skip_insertion)] scratch: Scratch,
+    #[diesel(embed)] key: Key,
+}
+'''
+contains = [
+    "Insertable<books::table>forDraft<'a>",
+    "Insertable<books::table>for&'insertDraft<'a>",
+    "::std::option::Option<::diesel::dsl::Eq<books::title,&'astr>>,Key,",
+    "::std::option::Option<::diesel::dsl::Eq<books::title,&'insert&'astr>>,&'insertKey,",
+    "&'astr:::diesel::expression::AsExpression<<books::titleas::diesel::Expression>::SqlType>",
+]
+excludes = ["Scratch", "books::name", "books::key"]
+reads = ["expr books"]
+notes = ["table_name table_name", "column_name column_name", "skip_insertion skip_insertion", "embed_insert embed"]
+
+[[case]]
+export = "Insertable"
+name = "serialization consumes the value and a disabled default preserves Option"
+input = '''
+#[diesel(table_name = books, treat_none_as_default_value = false)]
+struct Draft { #[diesel(serialize_as = String)] title: Label, id: Option<i32> }
+'''
+contains = ["Insertable<books::table>forDraft", "Eq<books::title,String>", "Eq<books::id,Option<i32>>"]
+excludes = ["&'insert", "Label", "std::option::Option"]
+reads = ["expr books", "ty String"]
+notes = ["table_name table_name", "none_default treat_none_as_default_value", "serialize_as serialize_as"]
+
+[[case]]
+export = "define_sql_function"
+position = "items"
+name = "SQL functions convert Rust arguments into typed expressions"
+input = '''
+#[sql_name = "LOWER"]
+fn lower_text(value: Text) -> Text;
+'''
+contains = [
+    "pubfnlower_text<value,>(value:value)->lower_text<value,>wherevalue:::diesel::expression::AsExpression<Text>",
+    "pubtypelower_text<value,>=lower_text_utils::lower_text<<valueas::diesel::expression::AsExpression<Text>>::Expression,>",
+    "impl<value,>::diesel::expression::Expressionforlower_text<value,>",
+    "typeSqlType=Text",
+]
+
+[[case]]
+export = "define_sql_function"
+position = "items"
+name = "generic aggregate takes the written SQL type and its Rust argument"
+input = "#[aggregate] fn total<ST: Foldable>(expr: ST) -> ST::Sum;"
+contains = ["pubfntotal<ST:Foldable,expr,>(expr:expr)->total<ST,expr,>", "typeSqlType=ST::Sum"]
+
+[[case]]
+export = "define_sql_function"
+position = "items"
+name = "a parameterless function can have no selectable return value"
+input = "fn refresh()"
+contains = ["pubfnrefresh()->refresh", "typeSqlType=::diesel::expression::expression_types::NotSelectable"]
+
+[[case]]
+export = "define_sql_function"
+position = "items"
+name = "a variadic family does not claim the fixed arity signature"
+input = "#[variadic(1)] fn concat_values(value: Text) -> Text;"
+excludes = ["pubfnconcat_values"]
+
+[[case]]
+export = "declare_sql_function"
+name = "each function in an extern SQL block gets its own expression"
+input = '''
+extern "SQL" {
+    #[sql_name = "LOWER"]
+    fn lower_text(value: Text) -> Text;
+    fn string_size(value: Text) -> Integer;
+}
+'''
+forward = false
+contains = [
+    '::diesel::define_sql_function!{#[sql_name="LOWER"]fnlower_text(value:Text)->Text;',
+    "::diesel::define_sql_function!{fnstring_size(value:Text)->Integer;",
+]
+
+[[case]]
+export = "Enum"
+name = "a text enum gets row decoding, SQL conversion and expression support"
+input = '''
+#[diesel(sql_type = Text, rename_all = "snake_case")]
+enum State { InProgress, #[diesel(rename = "done")] Closed }
+'''
+contains = [
+    "::diesel::deserialize::Queryable<__ST,__DB>forState",
+    "::diesel::deserialize::FromSql<Text,__DB>forState",
+    "::diesel::serialize::ToSql<Text,__DB>forState",
+    "Text:::diesel::sql_types::EnumSqlType<false,__DB>",
+    "::diesel::expression::AsExpression<::diesel::sql_types::Nullable<Text>>forState",
+]
+reads = ["ty Text"]
+notes = ["rename_all rename_all", "rename rename", "sql_type sql_type"]
+
+[[case]]
+export = "Enum"
+name = "all explicit discriminants permit an integer mapping"
+input = "#[diesel(sql_type = Integer)] enum Status { Ready = 1, Done = 2 }"
+contains = ["Integer:::diesel::sql_types::EnumSqlType<true,__DB>"]
+reads = ["ty Integer"]
+notes = ["sql_type sql_type"]
+
+[[case]]
+export = "Enum"
+name = "an enum payload cannot be mapped to one database label"
+input = "#[diesel(sql_type = Text)] enum Invalid { Message(String) }"
+excludes = ["impl"]
+reads = ["ty Text"]
+notes = ["sql_type sql_type"]
+
+[[case]]
+export = "HasQuery"
+name = "the table supplies a base query and the row can be selected and read"
+input = "#[diesel(table_name = books)] struct Title { #[diesel(column_name = title)] name: String }"
+contains = [
+    "::diesel::HasQuery<__DB>forTitle",
+    "typeBaseQuery=<books::tableas::diesel::query_builder::AsQuery>::Query;",
+    "fnbase_query()->Self::BaseQuery",
+    "typeSelectExpression=(books::title,)",
+    "typeRow=(String,)",
+]
+notes = ["table_name table_name", "column_name column_name"]
+reads = ["expr books"]
+
+[[case]]
+export = "HasQuery"
+name = "a supplied base query type takes precedence over the table"
+input = '''
+#[diesel(table_name = books)]
+#[diesel(base_query = sorted(), base_query_type = SortedBooks)]
+struct Title { title: String }
+'''
+contains = ["typeBaseQuery=SortedBooks", "typeSelectExpression=(books::title,)"]
+notes = ["table_name table_name", "base_query base_query", "base_query_type base_query_type"]
+reads = ["expr books", "expr sorted()", "ty SortedBooks"]
+
+[[case]]
+export = "HasQuery"
+name = "a custom base expression without a type cannot use the default table query"
+input = "#[diesel(table_name = books, base_query = sorted())] struct Title { title: String }"
+contains = ["typeSelectExpression=(books::title,)", "typeRow=(String,)"]
+excludes = ["typeBaseQuery="]
+notes = ["table_name table_name", "base_query base_query"]
+reads = ["expr books", "expr sorted()"]
+
+[[case]]
+export = "AsChangeset"
+name = "an update leaves out the key and skipped fields and borrows the rest"
+input = """
+#[diesel(table_name = books)]
+struct EditBook<'a> {
+    #[diesel(column_name = id)] key: i32,
+    #[diesel(column_name = title)] name: Option<&'a str>,
+    #[diesel(skip_update)] scratch: Vec<String>,
+}
+"""
+contains = [
+    "impl<'a>::diesel::query_builder::AsChangesetforEditBook<'a>",
+    "typeTarget=books::table", "::std::option::Option<::diesel::dsl::Eq<books::title,&'astr>>",
+    "for&'updateEditBook<'a>where", "Eq<books::title,&'update&'astr>",
+]
+excludes = ["books::id", "scratch", "Eq<books::name"]
+reads = ["expr books"]
+notes = ["table_name table_name", "column_name column_name", "column_name column_name", "skip_update skip_update"]
+
+[[case]]
+export = "AsChangeset"
+name = "an optional field can skip the update even when other fields write null"
+input = """
+#[diesel(table_name = books, treat_none_as_null = true)]
+struct Change {
+    title: Option<String>,
+    #[diesel(treat_none_as_null = false)] editor: Option<i32>,
+    #[diesel(serialize_as = String)] summary: Box<str>,
+    #[diesel(embed)] meta: Metadata,
+}
+"""
+contains = [
+    "typeChangeset=<(::diesel::dsl::Eq<books::title,Option<String>>,",
+    "::std::option::Option<::diesel::dsl::Eq<books::editor,i32>>",
+    "::diesel::dsl::Eq<books::summary,String>,Metadata,",
+]
+excludes = ["&'update", "books::meta"]
+reads = ["expr books", "ty String"]
+notes = ["table_name table_name", "none_null treat_none_as_null", "none_null treat_none_as_null", "serialize_as serialize_as", "embed_update embed"]
+
+[[case]]
+export = "AsChangeset"
+name = "a primary key alone cannot be updated"
+input = "#[diesel(table_name = books)] struct Book { id: i32 }"
+excludes = ["impl"]
+reads = ["expr books"]
+notes = ["table_name table_name"]
+
+[[case]]
+export = "Associations"
+name = "the same column links owned and borrowed parents"
+input = """
+#[diesel(table_name = schema::translations)]
+#[diesel(belongs_to(crate::BookRecord, foreign_key = text_id))]
+struct Translation { text_id: i32, locale: String }
+"""
+contains = [
+    "impl<__FK>::diesel::associations::BelongsTo<crate::BookRecord>forTranslation",
+    "BelongsTo<&'_crate::BookRecord>forTranslation",
+    "typeForeignKey=__FK", "typeForeignKeyColumn=schema::translations::text_id",
+    "fnforeign_key(&self)->::std::option::Option<&Self::ForeignKey>",
+]
+reads = ["expr schema::translations", "ty crate::BookRecord", "expr schema::translations text_id"]
+notes = ["table_name table_name", "belongs_to belongs_to"]
+
+[[case]]
+export = "Associations"
+name = "a conventional relation still points to the parent type"
+input = "#[diesel(belongs_to(User))] struct Comment { user_id: i32 }"
+reads = ["ty User"]
+notes = ["belongs_to belongs_to"]
+
+[[case]]
+export = "Insertable"
+name = "qualified options are recognized by their final segment during insert"
+input = "#[diesel(table_name = books)] struct Title { title: ::std::option::Option<String,>, editor: prelude::Option<i32> }"
+contains = ["Eq<books::title,String>", "Eq<books::editor,i32>", "Eq<books::title,&'insertString>", "Eq<books::editor,&'inserti32>"]
+excludes = ["Option<String>", "Option<i32>"]
+notes = ["table_name table_name"]
+reads = ["expr books"]
+
+[[case]]
+export = "AsChangeset"
+name = "qualified options are recognized by their final segment during update"
+input = "#[diesel(table_name = books)] struct Title { title: ::std::option::Option<String,>, editor: prelude::Option<i32> }"
+contains = ["Eq<books::title,String>", "Eq<books::editor,i32>", "Eq<books::title,&'updateString>", "Eq<books::editor,&'updatei32>"]
+excludes = ["Option<String>", "Option<i32>"]
+notes = ["table_name table_name"]
+reads = ["expr books"]

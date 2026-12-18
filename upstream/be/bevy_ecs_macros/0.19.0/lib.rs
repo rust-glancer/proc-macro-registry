@@ -230,3 +230,58 @@ fn entity_events_use_the_written_target() {
     assert_eq!(event.event_target(), second);
     assert_eq!(Ping(first).event_target(), first);
 }
+
+#[derive(bevy_ecs::query::QueryData)]
+#[query_data(mutable, contiguous(all))]
+struct ConfigQuery {
+    setting: &'static mut Config,
+}
+
+#[derive(bevy_ecs::query::QueryFilter)]
+struct Tagged(bevy_ecs::query::With<Tag>);
+
+#[test]
+fn filtered_queries_have_shared_and_mutable_items() {
+    use bevy_ecs::query::{QueryData, QueryFilter};
+
+    fn read_only<D: QueryData<ReadOnly = ConfigQueryReadOnly>>() {}
+    read_only::<ConfigQuery>();
+    assert!(Tagged::IS_ARCHETYPAL);
+
+    let mut world = World::new();
+    world.spawn((Config(1), Tag));
+    world.spawn(Config(2));
+    let mut query = world.query_filtered::<ConfigQuery, Tagged>();
+    let mut item: ConfigQueryItem<'_, '_> = query.single_mut(&mut world).unwrap();
+    item.setting.0 = 7;
+    let shared: ConfigQueryReadOnlyItem<'_, '_> = query.single(&world).unwrap();
+    assert_eq!(shared.setting.0, 7);
+}
+
+#[allow(dead_code)]
+fn contiguous_items(
+    _: ConfigQueryContiguousItem<'_, '_>,
+    _: ConfigQueryReadOnlyContiguousItem<'_, '_>,
+) {
+}
+
+use bevy_ecs::template::{EntityTemplate, Template};
+
+#[derive(bevy_ecs::template::FromTemplate)]
+struct Link {
+    #[template(built_in)]
+    parent: Option<Entity>,
+    #[template(EntityTemplate)]
+    child: Entity,
+    order: u32,
+}
+
+#[test]
+fn templates_use_the_selected_field_types() {
+    use bevy_ecs::template::{FromTemplate, OptionTemplate};
+
+    let link: LinkTemplate = <Link as FromTemplate>::Template::default();
+    let _: &OptionTemplate<EntityTemplate> = &link.parent;
+    let _: &EntityTemplate = &link.child;
+    assert_eq!(link.clone_template().order, 0);
+}

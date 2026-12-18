@@ -1,54 +1,58 @@
 macro_rules! assert_type_match {
-    attr($foreign:path $(, $options:tokens)?) ($d:named_struct) => {
-        ${let () = d.impl_generics
-          when none { for field in d.fields for attr in field.attrs(assert_type_match) }
-          let flags = { $($options)? }
-          let conversion = {
-              ${for option in flags.entries((from), (from = true)) { yes, }}
-          }
-          let test_only = {
-              ${for option in flags.entries((test_only), (test_only = true)) { yes, }}
-          }
-          let skip_types = {
-              ${for option in flags.entries((skip_types), (skip_types = true)) { yes, }}
-          }
-          let local_type = {
-              ${let [] = test_only.entries((yes)) { ${d.name} }}
-              ${let [_] = test_only.entries((yes)) { ${concat(__Assert, ${d.name})} }}
-          }
-          {
-              ${let [] = test_only.entries((yes)) { $d }}
-              const _: () = {
-                  ${let [_] = test_only.entries((yes)) {
-                      struct ${local_type} {
-                          ${for field in d.fields { ${field.name}: ${field.ty}, }}
-                      }
-                  }}
+    attr($foreign:path $(, $options:tokens)?) ($d:struct_or_enum) => match {
+        // In test-only mode the derive gives the type a temporary name inside
+        // an anonymous constant. The written name can refer to an import.
+        when any {
+            let flags = { $($options)? }
+            when any flags.entries((test_only), (test_only = true))
+        } => remove;
 
-                  ${let [] = skip_types.entries((yes)) {
-                      fn __assert_typed_fields_match(this: ${local_type}) -> $foreign {
-                          $foreign { ${for field in d.fields { ${field.name}: this.${field.name}, }} }
-                      }
-                  }}
-                  ${let [_] = skip_types.entries((yes)) {
-                      fn __assert_untyped_fields_match(this: $foreign) -> $foreign {
-                          $foreign { ${for field in d.fields { ${field.name}: this.${field.name}, }} }
-                      }
-                  }}
-
-                  ${let [_] = conversion.entries((yes)) {
-                      impl ::core::convert::From<${local_type}> for $foreign {
-                          fn from(this: ${local_type}) -> Self {
-                              Self { ${for field in d.fields { ${field.name}: this.${field.name}.into(), }} }
-                          }
-                      }
-                      impl ::core::convert::From<$foreign> for ${local_type} {
-                          fn from(this: $foreign) -> Self {
-                              Self { ${for field in d.fields { ${field.name}: this.${field.name}.into(), }} }
-                          }
-                      }
-                  }}
-              };
+        _ => keep {
+            ${when none { for field in d.all_fields when any field.attrs(assert_type_match) }
+              when none {
+                  let ($(#[$attrs:meta])* $vis:vis enum $rest:tokens) = d
+                  for v in d.variants when any v.attrs(assert_type_match)
+              }
+              let flags = { $($options)? }
+              {
+                ${let ($(#[$attrs:meta])* $vis:vis struct $name:ident { $fields:tokens }) = d {
+                    const _: () = {
+                        ${match {
+                            when any flags.entries((skip_types), (skip_types = true)) => {
+                                fn __assert_untyped_fields_match(this: $foreign) -> $foreign {
+                                    $foreign { ${for f in d.fields { ${f.name}: this.${f.name}, }} }
+                                }
+                            };
+                            _ => {
+                                fn __assert_typed_fields_match(this: $name) -> $foreign {
+                                    $foreign { ${for f in d.fields { ${f.name}: this.${f.name}, }} }
+                                }
+                            };
+                        }}
+                    };
+                }}
+                ${when any flags.entries((from), (from = true)) {
+                    impl ${d.impl_generics} ::core::convert::From<${d.ty}>
+                        for $foreign ${d.type_generics} ${d.where_clause} {
+                        fn from(this: ${d.ty}) -> Self { unimplemented!() }
+                    }
+                    impl ${d.impl_generics} ::core::convert::From<$foreign ${d.type_generics}>
+                        for ${d.ty} ${d.where_clause} {
+                        fn from(this: $foreign ${d.type_generics}) -> Self { unimplemented!() }
+                    }
+                }}
+              }}
+        };
+    } reads {
+        ty($foreign);
+        ${let flags = { $($options)? }
+          for opt in flags.entries(($key:ident $(= $value:literal)?))
+          match opt.key {
+              (test_only) => { note(${opt.key}, test_only); };
+              (from) => { note(${opt.key}, from); };
+              (skip_name) => { note(${opt.key}, skip_name); };
+              (skip_types) => { note(${opt.key}, skip_types); };
+              _ => {};
           }}
     };
 }

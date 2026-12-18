@@ -47,3 +47,19 @@ async fn work() {
 
 #[derive(MessageResponse)]
 struct GenericReply<T: Clone>(T);
+
+#[derive(MessageResponse)]
+struct Batch<'a, T: Clone, const N: usize = 4>(&'a [T; N])
+where
+    T: Send;
+
+struct Fetch;
+
+impl Message for Fetch {
+    type Result = Batch<'static, u8>;
+}
+
+fn assert_batch_response() {
+    fn responds<T: actix::dev::MessageResponse<A, Fetch>>() {}
+    responds::<Batch<'static, u8>>();
+}

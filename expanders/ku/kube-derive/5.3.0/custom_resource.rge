@@ -1,59 +1,95 @@
 macro_rules! CustomResource {
-    // The ordinary matcher can join a plain string into one identifier. Only
-    // select an exact helper shape so unhandled options cannot change the type.
-    derive() (
-        #[kube(group = $group:literal, version = $version:literal, kind = $kind:literal $(, namespaced)? $(,)?)]
-        $vis:vis struct $spec:ident { $($fields:tt)* }
-    ) => {
-        $vis struct ${concat($kind, "")} {
-            $vis metadata: ::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta,
-            $vis spec: $spec,
-        }
+    derive() ($s:struct_or_enum) => {
+        ${let () = s.impl_generics
+          let [group] = s.options(kube, (group = $value:literal))
+          let [version] = s.options(kube, (version = $value:literal))
+          let [kind] = s.options(kube, (kind = $value:literal))
+          when none s.options(kube, (crates($paths:tokens)))
+          let root = match {
+              when any s.options(kube, (root = $name:literal)) => {
+                  ${let [opt] = s.options(kube, (root = $name:literal)) { ${concat(${opt.name}, "")} }}
+              };
+              _ => { ${concat(${kind.value}, "")} };
+          }
+          let ($name:ident) = root
+          let cel = s.options(kube, (cel), (cel = true))
+          when none { when any cel when any s.options(kube, (schema = "manual")) }
+          // A quoted status can be a whole path. Keep its navigation and
+          // refer to the associated type until the path itself is available.
+          let status = s.options(kube, (status = $value:literal), (status = $value:path))
+          let ty = match {
+              when any s.options(kube, (status = $path:path)) => {
+                  ${let [opt] = s.options(kube, (status = $path:path)) { ${opt.path} }}
+              };
+              _ => { <$name as ::kube::core::object::HasStatus>::Status };
+          }
+          let metadata = { ::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta }
+          {
+              // no_spec controls the serialized layout. The Rust field remains.
+              #[derive(Clone, Debug, ::serde::Deserialize)]
+              ${s.vis} struct $name {
+                  ${s.vis} metadata: $metadata,
+                  ${s.vis} spec: ${s.name},
+                  ${let [_] = status { ${s.vis} status: ::core::option::Option<$ty>, }}
+              }
 
-        impl ${concat($kind, "")} {
-            pub fn new(name: &str, spec: $spec) -> Self { ::core::unimplemented!() }
-        }
+              impl $name {
+                  pub fn new(name: &str, spec: ${s.name}) -> Self { unimplemented!() }
+                  ${when any cel {
+                      pub fn validate_cel(&self) -> ::core::result::Result<(), ::kube::core::cel::ValidationErrors> {
+                          unimplemented!()
+                      }
+                      pub fn validate_cel_update(&self, old: &Self)
+                          -> ::core::result::Result<(), ::kube::core::cel::ValidationErrors> { unimplemented!() }
+                  }}
+              }
 
-        impl ::kube::core::object::HasSpec for ${concat($kind, "")} {
-            type Spec = $spec;
+              impl ::kube::core::object::HasSpec for $name {
+                  type Spec = ${s.name};
+                  fn spec(&self) -> &${s.name} { &self.spec }
+                  fn spec_mut(&mut self) -> &mut ${s.name} { &mut self.spec }
+              }
+              ${let [_] = status {
+                  impl ::kube::core::object::HasStatus for $name {
+                      ${let [opt] = s.options(kube, (status = $path:path)) { type Status = ${opt.path}; }}
+                      fn status(&self) -> ::core::option::Option<&Self::Status> { self.status.as_ref() }
+                      fn status_mut(&mut self) -> &mut ::core::option::Option<Self::Status> { &mut self.status }
+                  }
+              }}
 
-            fn spec(&self) -> &$spec { &self.spec }
-            fn spec_mut(&mut self) -> &mut $spec { &mut self.spec }
-        }
+              impl ::kube::core::Resource for $name {
+                  type DynamicType = ();
+                  type Scope = ${match {
+                      when any s.options(kube, (namespaced), (namespaced = true)) => {
+                          ::kube::core::NamespaceResourceScope
+                      };
+                      _ => { ::kube::core::ClusterResourceScope };
+                  }};
+                  fn group(_: &()) -> ::std::borrow::Cow<'_, str> { ${group.value}.into() }
+                  fn kind(_: &()) -> ::std::borrow::Cow<'_, str> { ${kind.value}.into() }
+                  fn version(_: &()) -> ::std::borrow::Cow<'_, str> { ${version.value}.into() }
+                  fn api_version(_: &()) -> ::std::borrow::Cow<'_, str> { unimplemented!() }
+                  fn plural(_: &()) -> ::std::borrow::Cow<'_, str> { unimplemented!() }
+                  fn meta(&self) -> &$metadata { &self.metadata }
+                  fn meta_mut(&mut self) -> &mut $metadata { &mut self.metadata }
+              }
+
+              impl ::kube::core::crd::v1::CustomResourceExt for $name {
+                  fn crd() -> ::k8s_openapi::apiextensions_apiserver::pkg::apis::apiextensions::v1::CustomResourceDefinition {
+                      unimplemented!()
+                  }
+                  fn crd_name() -> &'static str { unimplemented!() }
+                  fn api_resource() -> ::kube::core::dynamic::ApiResource { unimplemented!() }
+                  fn shortnames() -> &'static [&'static str] { unimplemented!() }
+              }
+
+              ${when any s.options(kube, (derive = "Default")) {
+                  impl ::core::default::Default for $name {
+                      fn default() -> Self { unimplemented!() }
+                  }
+              }}
+          }}
     } reads {
-        note($group, group);
-        note($version, version);
-        note($kind, kind);
-    };
-
-    derive() (
-        #[kube(group = $group:literal, version = $version:literal, kind = $kind:literal, root = $root:literal $(, namespaced)? $(,)?)]
-        $vis:vis struct $spec:ident { $($fields:tt)* }
-    ) => {
-        $vis struct ${concat($root, "")} {
-            $vis metadata: ::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta,
-            $vis spec: $spec,
-        }
-
-        impl ${concat($root, "")} {
-            pub fn new(name: &str, spec: $spec) -> Self { ::core::unimplemented!() }
-        }
-
-        impl ::kube::core::object::HasSpec for ${concat($root, "")} {
-            type Spec = $spec;
-
-            fn spec(&self) -> &$spec { &self.spec }
-            fn spec_mut(&mut self) -> &mut $spec { &mut self.spec }
-        }
-    } reads {
-        note($group, group);
-        note($version, version);
-        note($kind, kind);
-        note($root, root);
-    };
-
-    derive() ($s:struct_or_enum) => {} reads {
-        // Other helper layouts still expose their options and references.
         ${for helper in s.attrs(#[kube($args:tokens)]) {
             ${for opt in helper.args.entries((kind = $value:literal)) { note(${opt.head}, kind); }}
             ${for opt in helper.args.entries((root = $value:literal)) { note(${opt.head}, root); }}

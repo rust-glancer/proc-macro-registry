@@ -1,0 +1,100 @@
+macro_rules! Snafu {
+    derive() ($s:struct_or_enum) => {
+        ${when none {
+              for f in s.fields let ($(#[$a:meta])* $vis:vis $ty:ty) = f
+              when none { let [_] = s.fields }
+          }
+          let root = {
+              ${let [p] = s.options(snafu, (crate_root($path:path))) { ${p.path} }}
+              ${let [] = s.options(snafu, (crate_root($path:path))) { ::snafu }}
+          } {
+            impl ${s.impl_generics} ::core::fmt::Display for ${s.ty} ${s.where_clause} {
+                fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result { unimplemented!() }
+            }
+            impl ${s.impl_generics} $root::Error for ${s.ty} ${s.where_clause} {
+                fn source(&self) -> ::core::option::Option<&(dyn $root::Error + 'static)> { unimplemented!() }
+            }
+            impl ${s.impl_generics} $root::ErrorCompat for ${s.ty} ${s.where_clause} {
+                fn backtrace(&self) -> ::core::option::Option<&$root::Backtrace> { unimplemented!() }
+            }
+            // Tuple wrappers and errors without a context selector accept
+            // the exact source type, including an explicit source transform.
+            ${for f in s.all_fields
+              let incoming = match {
+                  when any { let [_] = s.fields let ($(#[$a:meta])* $vis:vis $ty:ty) = f } => {
+                      ${let [] = s.options(snafu, (source($args:tokens))) { ${f.ty} }}
+                      ${let [a] = s.options(snafu, (source(from($ty:ty, $map:expr $(,)?)))) { ${a.ty} }}
+                  };
+                  when any f.parent.options(snafu, (transparent), (transparent(true)), (context(false))) => {
+                      ${match {
+                          when any f.options(snafu, (source(false))) => {};
+                          when any f.options(snafu, (source(from($ty:ty, $map:expr $(,)?)))) => {
+                              ${let [a] = f.options(snafu, (source(from($ty:ty, $map:expr $(,)?)))) { ${a.ty} }}
+                          };
+                          when any f.options(snafu, (source), (source(true))) => { ${f.ty} };
+                          when any { let ($(#[$a:meta])* $vis:vis source: $ty:ty) = f } => { ${f.ty} };
+                          _ => {};
+                      }}
+                  };
+                  _ => {};
+              }
+              let ($ty:ty) = incoming {
+                impl ${s.impl_generics} ::core::convert::From<$ty> for ${s.ty} ${s.where_clause} {
+                    fn from(error: $ty) -> Self { unimplemented!() }
+                }
+            }}
+            // Explicit names avoid guessing which trailing Error suffixes
+            // the derive removed. Each user field accepts an Into conversion.
+            ${let ($(#[$a:meta])* $vis:vis enum $name:ident $rest:tokens) = s
+              let () = s.type_generics
+              when none s.options(snafu, (module), (module($args:tokens)))
+              for v in s.variants
+              let [ctx] = v.options(snafu, (context(name($name:ident))))
+              when none { for f in v.fields when any f.attrs(snafu) }
+              when none { for f in v.fields let (source) = f.name }
+              when none { for f in v.fields let (backtrace) = f.name }
+              let vis = {
+                  ${let [a] = v.options(snafu, (visibility($vis:vis))) { ${a.vis} }}
+                  ${let [] = v.options(snafu, (visibility($vis:vis)))
+                    let [a] = s.options(snafu, (visibility($vis:vis))) { ${a.vis} }}
+              }
+              let params = { ${when any v.fields { <${for f in v.fields sep(,) { ${concat(__Arg_, ${f.name})} }}> }} }
+              let bounds = { ${when any v.fields {
+                  where ${for f in v.fields { ${concat(__Arg_, ${f.name})}: ::core::convert::Into<${f.ty}>, }}
+              }} } {
+                #[derive(Debug, Copy, Clone)]
+                $vis struct ${ctx.name} $params
+                ${match {
+                    when none v.fields => { ; };
+                    _ => { { ${for f in v.fields { $vis ${f.name}: ${concat(__Arg_, ${f.name})}, }} } };
+                }}
+                impl $params ${ctx.name} $params $bounds {
+                    $vis fn build(self) -> ${s.name} { unimplemented!() }
+                    $vis fn fail<T>(self) -> ::core::result::Result<T, ${s.name}> { unimplemented!() }
+                }
+                impl $params $root::IntoError<${s.name}> for ${ctx.name} $params $bounds {
+                    type Source = $root::NoneError;
+                    fn into_error(self, error: Self::Source) -> ${s.name} { unimplemented!() }
+                }
+            }}
+        }}
+    } reads {
+        ${let attrs = {
+              ${for a in s.attrs(#[snafu($args:tokens)]) { (${a.args}), }}
+              ${for f in s.all_fields for a in f.attrs(#[snafu($args:tokens)]) { (${a.args}), }}
+              ${let ($(#[$a:meta])* $vis:vis enum $name:ident $rest:tokens) = s
+                for v in s.variants for a in v.attrs(#[snafu($args:tokens)]) { (${a.args}), }}
+          }
+          for attr in attrs.entries((($args:tokens))) {
+            ${for opt in attr.args.entries((display($args:tokens))) { note(${opt.head}, display); }}
+            ${for opt in attr.args.entries((visibility($vis:vis))) { note(${opt.head}, visibility); }}
+            ${for opt in attr.args.entries((context($args:tokens))) { note(${opt.head}, context); }}
+            ${for opt in attr.args.entries((transparent), (transparent(true))) { note(${opt.head}, transparent); }}
+            ${for opt in attr.args.entries((source), (source($args:tokens))) { note(${opt.head}, source); }}
+            ${for opt in attr.args.entries((source(from($ty:ty, $map:expr $(,)?)))) {
+                ty(${opt.ty});
+                expr(${opt.map});
+            }}
+        }}
+    };
+}

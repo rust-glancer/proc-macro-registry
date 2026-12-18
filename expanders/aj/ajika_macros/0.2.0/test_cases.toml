@@ -53,3 +53,132 @@ args = "initialize = defaults::load, key = u32"
 reads = ["expr defaults::load", "expr Settings::load"]
 notes = ["key key", "initialize initialize", "initialize initialize"]
 contains = ["fnat(key:u32)->Self", "::ajika::Result<::std::sync::Arc<Vec<String>>>"]
+
+[[case]]
+export = "output"
+version = "0.2.0"
+name = "required and optional slots keep their constructor positions"
+input = '''
+pub struct Parts {
+    tree: Tree,
+    #[output(optional, name = "extra")]
+    notes: Vec<String>,
+    state: Option<u32>,
+}
+'''
+notes = ["slot name", "optional optional"]
+contains = [
+    "pubtree:::ajika::Output<Tree>",
+    "pubnotes:::core::option::Option<::ajika::Output<Vec<String>>>",
+    "pubstate:::ajika::Output<Option<u32>>",
+    "pubfnnew",
+    "tree:impl::core::convert::Into<::std::sync::Arc<Tree>>,notes:::core::option::Option<::std::sync::Arc<Vec<String>>>,state:impl::core::convert::Into<::std::sync::Arc<Option<u32>>>",
+    "->::ajika::Result<Self>",
+]
+excludes = ["pubextra:"]
+
+[[case]]
+export = "output"
+name = "renamed Ajika import and extra derive"
+args = "crate = engine"
+input = "#[derive(Hash)] pub(crate) struct Slots { pub text: String }"
+notes = ["runtime crate"]
+contains = ["#[derive(Hash)]", "pub(crate)structSlots", "pubtext:engine::Output<String>", "engine::Db<", "engine::Result<Self>"]
+excludes = ["::ajika"]
+
+[[case]]
+export = "output"
+name = "a tuple struct is not an output declaration"
+input = "struct Pair(u32, u32);"
+miss = true
+
+[[case]]
+export = "query"
+version = "0.2.0"
+name = "owned result with validation and a renamed runtime"
+input = "pub fn parts(db: &Context<'_>, id: u32) -> engine::Result<Parts> { read(db, id) }"
+args = 'name = "parts", crate = engine, validate = checks::parts, returns(arc)'
+reads = ["expr checks::parts"]
+notes = ["runtime crate", "query_name name", "validate validate", "returns returns", "arc arc"]
+contains = ["pubfnparts(db:&Context<'_>,id:u32)->engine::Result<::std::sync::Arc<<engine::Result<Parts>as::core::ops::Try>::Output>>", "read(db,id)"]
+
+[[case]]
+export = "query"
+name = "borrow a nested result without losing the body"
+args = "transient, returns(ref)"
+input = "fn lookup(db: &Db, id: u32) -> ajika::Result<Option<Row>> { Ok(find(id)) }"
+notes = ["transient transient", "returns returns", "borrow ref"]
+contains = ["->::ajika::Result<&Option<Row>>", "find(id)"]
+
+[[case]]
+export = "query"
+name = "forwarded Arc is already the owned answer"
+args = "forward"
+input = "fn shared(db: &Db) -> Result<Arc<Row>> { cached(db) }"
+notes = ["forward forward"]
+contains = ["fnshared(db:&Db)->Result<Arc<Row>>", "impl::ajika::Queryforshared", "typeKey=()"]
+
+[[case]]
+export = "query"
+name = "borrow the payload of a forwarded Arc"
+args = "returns(ref), forward"
+input = "fn borrowed(db: &Db) -> ajika::Result<std::sync::Arc<Row>> { cached(db) }"
+notes = ["forward forward", "returns returns", "borrow ref"]
+contains = ["->::ajika::Result<&Row>"]
+excludes = ["Result<&std::sync::Arc"]
+
+[[case]]
+export = "query"
+name = "an Arc payload without forward is wrapped again"
+input = "fn nested(db: &Db) -> ajika::Result<Arc<Row>> { cached(db) }"
+contains = ["->::ajika::Result<::std::sync::Arc<Arc<Row>>>"]
+
+[[case]]
+export = "query"
+name = "a method taking self is not a query"
+input = "fn lookup(&self, db: &Db) -> Result<Row> { self.lookup_row(db) }"
+forward = true
+
+[[case]]
+export = "query"
+name = "the impl qualifies only the query method"
+args = "crate = engine"
+notes = ["runtime crate"]
+input = '''
+impl Files {
+    #[query(returns(ref))]
+    fn lookup(db: &Db) -> Result<Row> { cached(db) }
+    fn plain(&self) -> bool { true }
+}
+'''
+contains = ["#[engine::query(__ajika_method,crate=engine,returns(ref))]fnlookup", "fnplain(&self)->bool"]
+
+[[case]]
+export = "query"
+name = "indirect requests use a tuple key and the stored value"
+args = "returns(ref)"
+input = "pub fn body(db: &Db, file: File, id: Id) -> ajika::Result<Option<Body>> { load(file, id) }"
+contains = ["pubstructbody{", "impl::ajika::Queryforbody", "typeKey=(File,Id)", "typeValue=Option<Body>"]
+notes = ["returns returns", "borrow ref"]
+
+[[case]]
+export = "query"
+name = "another query macro keeps its path and arguments"
+args = "crate = engine"
+input = "impl Files { #[other::query(mode)] fn read() {} #[query(crate = other)] fn write(db: &Db) -> Result<()> { Ok(()) } }"
+notes = ["runtime crate"]
+contains = ["#[other::query(mode)]fnread", "crate=other)]fnwrite"]
+excludes = ["crate=engine,crate=other"]
+
+[[case]]
+export = "query"
+name = "a qualified query returning Self can only emit an associated function"
+input = "fn read(db: &engine::Db) -> engine::Result<Self> { load(db) }"
+contains = ["->engine::Result<::std::sync::Arc<"]
+excludes = ["structread", "implengine::Query"]
+
+[[case]]
+export = "query"
+name = "references cannot be stored as provider keys"
+input = "fn lookup(db: &Db, id: u32, value: &'static str) -> ajika::Result<Row> { read(id, value) }"
+excludes = ["structlookup", "impl::ajika::Query"]

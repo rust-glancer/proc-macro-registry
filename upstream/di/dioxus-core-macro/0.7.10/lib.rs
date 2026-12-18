@@ -24,9 +24,12 @@ pub struct SkippedProps {
 #[component]
 pub fn Counter(mut count: u32) -> Element {
     count += 1;
-    rsx! { {count.to_string()} }
+    let _ = count;
+    dioxus_core::VNode::empty()
 }
 
+// In debug builds rsx! also needs the signals feature for hot reloading.
+#[cfg(not(debug_assertions))]
 #[component]
 pub fn Label(props: LabelProps) -> Element {
     let class_name = "note";
@@ -55,4 +58,15 @@ pub fn optional_props() -> (OptionalProps, OptionalProps) {
 
 pub fn component_props() -> CounterProps {
     CounterProps::builder().count(1).build()
+}
+
+#[component]
+pub fn Caption(#[props(default = initial_label())] text: String) -> Element {
+    let _ = text;
+    dioxus_core::VNode::empty()
+}
+
+pub fn default_caption() -> String {
+    let props = CaptionProps::builder().build();
+    props.text
 }

@@ -19,7 +19,7 @@ contains = [
     "typeValue;fncurrent(&self)->&Self::Value;#[must_use]fnready<'life0,'async_trait>(&'life0self)",
     "::core::future::Future<Output=(Self::Value)>+::core::marker::Send+'async_trait",
     "fnupdate<'life0,'async_trait>(&'life0mutself,value:T)",
-    "whereSelf:Sized,'life0:'async_trait,Self:'async_trait;",
+    "whereSelf:Sized,'life0:'async_trait,Self:'async_trait,;",
 ]
 excludes = ["asyncfn", "Self:::core::marker::Sync"]
 
@@ -68,10 +68,11 @@ excludes = ["marker::Send", "asyncfnclear"]
 
 [[case]]
 export = "async_trait"
-name = "an extra borrow keeps the whole trait intact and still explains the local option"
+name = "an extra borrow has its own future lifetime and still explains the local option"
 input = "trait Reader { async fn ready(&self); async fn read(&self, bytes: &[u8]) -> usize; }"
 args = "?Send"
-forward = true
+contains = ["fnread<'life0,'life1,'async_trait>(&'life0self,bytes:&'life1[u8])", "'life1:'async_trait,Self:'async_trait"]
+excludes = ["marker::Send"]
 notes = ["local_future Send"]
 
 [[case]]
@@ -93,3 +94,160 @@ export = "async_trait"
 name = "inherent impls are left alone"
 input = "impl Reader { async fn read(&self) {} }"
 forward = true
+
+[[case]]
+export = "async_trait"
+name = "Borrowed trait objects and slices keep independent lifetimes across owned values"
+input = '''
+impl Reader for Data {
+    async fn scan(&self, session: &dyn Session, limit: usize, bytes: &[u8], out: &mut Vec<u8>) -> Count {
+        process(session, limit, bytes, out).await
+    }
+}
+'''
+contains = [
+    "fnscan<'life0,'life1,'life2,'life3,'async_trait>(&'life0self,session:&'life1dynSession,limit:usize,bytes:&'life2[u8],out:&'life3mutVec<u8>)",
+    "'life0:'async_trait,'life1:'async_trait,'life2:'async_trait,'life3:'async_trait,Self:'async_trait",
+    "Box::pin(asyncmove{process(session,limit,bytes,out).await})",
+]
+
+[[case]]
+export = "async_trait"
+name = "A generic static reader moves its type bound into the future's where clause"
+input = '''
+trait Decode: Sized {
+    async fn decode<T: Source + Send>(source: &mut T) -> io::Result<Self>;
+}
+'''
+contains = [
+    "fndecode<'life0,'async_trait,T>(source:&'life0mutT)",
+    "Future<Output=(io::Result<Self>)>",
+    "whereT:'async_trait+Source+Send,'life0:'async_trait,Self:'async_trait",
+]
+
+[[case]]
+export = "async_trait"
+name = "A static impl with no Self in its result does not add a receiver bound"
+input = '''
+impl Decode for Packet {
+    async fn decode<T: Source + Send>(source: &mut T) -> io::Result<Packet> {
+        source.next().await
+    }
+}
+'''
+contains = ["fndecode<'life0,'async_trait,T>(source:&'life0mutT)", "whereT:'async_trait+Source+Send,'life0:'async_trait,"]
+excludes = ["Self:'async_trait"]
+
+[[case]]
+export = "async_trait"
+name = "Default methods have extra bounds depending on their receiver"
+input = '''
+trait Read {
+    async fn length(&self) -> usize { 0 }
+    async fn clear(&mut self) {}
+}
+'''
+contains = ["Self:::core::marker::Sync+'async_trait,", "Self:::core::marker::Send+'async_trait,", "Box::pin(asyncmove{0})"]
+
+[[case]]
+export = "async_trait"
+name = "A named input lifetime is not rewritten as an elided lifetime"
+input = "trait View<'a> { async fn read(&self, bytes: &'a [u8]); async fn ready(&self); }"
+contains = ["asyncfnread(&self,bytes:&'a[u8]);", "fnready<'life0,'async_trait>"]
+
+[[case]]
+export = "async_trait"
+name = "A borrow inside Option takes its place in the lifetime sequence"
+input = '''
+trait TableProvider {
+    async fn scan(&self, state: &dyn Session, projection: Option<&[usize]>, filters: &[Expr], limit: Option<usize>) -> Plan;
+}
+'''
+contains = [
+    "fnscan<'life0,'life1,'life2,'life3,'async_trait>",
+    "projection:Option<&'life2[usize]>,filters:&'life3[Expr],limit:Option<usize>",
+]
+
+[[case]]
+export = "async_trait"
+name = "Two nested borrows cannot share an invented lifetime"
+input = "trait View { async fn read(&self, item: &&str); async fn ready(&self); }"
+contains = ["asyncfnread(&self,item:&&str);", "fnready<'life0,'async_trait>"]
+
+[[case]]
+export = "async_trait"
+name = "A service default already inherits the receiver bound"
+input = "trait Service: Sync + Send + Sized + 'static { async fn send(&self, item: Request<Message>) -> Response { handle(item).await } }"
+contains = ["fnsend<'life0,'async_trait>(&'life0self,item:Request<Message>)", "Box::pin(asyncmove{handle(item).await})"]
+excludes = ["Self:::core::marker::Sync"]
+
+[[case]]
+export = "async_trait"
+name = "Consuming the receiver needs no receiver lifetime"
+input = "trait Build: Sized { async fn build(self) -> Output; async fn lookup(self, state: &dyn Session) -> Table; }"
+contains = [
+    "fnbuild<'async_trait>(self)", "Self:'async_trait",
+    "fnlookup<'life0,'async_trait>(self,state:&'life0dynSession)",
+]
+
+[[case]]
+export = "async_trait"
+name = "An ignored owned argument still occupies its parameter slot"
+input = "impl Table for Provider { async fn lookup(&self, args: &[u8], _: Option<usize>) { collect(args).await } }"
+contains = ["fnlookup<'life0,'life1,'async_trait>(&'life0self,args:&'life1[u8],_:Option<usize>)"]
+
+[[case]]
+export = "async_trait"
+name = "A nested slice needs independent lifetimes for both references"
+input = "impl Planner for Query { async fn plan(&self, inputs: &[&Plan]) {} }"
+forward = true
+
+[[case]]
+export = "async_trait"
+name = "a large service boxes every method and keeps the implementation bodies"
+args = "?Send"
+input = '''
+impl<T> Store for Client<T> where T: Backend {
+    type Error = Error;
+    fn available(&self) -> bool { self.inner.available() }
+    async fn ping(&self, _: Ping) { self.inner.ping().await }
+    async fn lookup(&mut self, key: &api::Key) -> Row { self.inner.lookup(key).await }
+    async fn open(&mut self, arg: rpc::Request<api::Open>) -> Reply { self.open.send(arg).await }
+    async fn close(&mut self, arg: rpc::Request<api::Close>) -> Reply { self.close.send(arg).await }
+    async fn create(&mut self, arg: rpc::Request<api::Create>) -> Reply { self.create.send(arg).await }
+    async fn delete(&mut self, arg: rpc::Request<api::Delete>) -> Reply { self.delete.send(arg).await }
+    async fn get(&mut self, arg: rpc::Request<api::Get>) -> Reply { self.get.send(arg).await }
+    async fn put(&mut self, arg: rpc::Request<api::Put>) -> Reply { self.put.send(arg).await }
+    async fn replace(&mut self, arg: rpc::Request<api::Replace>) -> Reply { self.replace.send(arg).await }
+    async fn insert(&mut self, arg: rpc::Request<api::Insert>) -> Reply { self.insert.send(arg).await }
+    async fn update(&mut self, arg: rpc::Request<api::Update>) -> Reply { self.update.send(arg).await }
+    async fn remove(&mut self, arg: rpc::Request<api::Remove>) -> Reply { self.remove.send(arg).await }
+    async fn list(&mut self, arg: rpc::Request<api::List>) -> Reply { self.list.send(arg).await }
+    async fn count(&mut self, arg: rpc::Request<api::Count>) -> Reply { self.count.send(arg).await }
+    async fn scan(&mut self, arg: rpc::Request<api::Scan>) -> Reply { self.scan.send(arg).await }
+    async fn watch(&mut self, arg: rpc::Request<api::Watch>) -> Reply { self.watch.send(arg).await }
+    async fn lock(&mut self, arg: rpc::Request<api::Lock>) -> Reply { self.lock.send(arg).await }
+    async fn unlock(&mut self, arg: rpc::Request<api::Unlock>) -> Reply { self.unlock.send(arg).await }
+    async fn snapshot(&mut self, arg: rpc::Request<api::Snapshot>) -> Reply { self.snapshot.send(arg).await }
+    async fn restore(&mut self, arg: rpc::Request<api::Restore>) -> Reply { self.restore.send(arg).await }
+    async fn compact(&mut self, arg: rpc::Request<api::Compact>) -> Reply { self.compact.send(arg).await }
+    async fn flush(&mut self, arg: rpc::Request<api::Flush>) -> Reply { self.flush.send(arg).await }
+    async fn begin(&mut self, arg: rpc::Request<api::Begin>) -> Reply { self.begin.send(arg).await }
+    async fn commit(&mut self, arg: rpc::Request<api::Commit>) -> Reply { self.commit.send(arg).await }
+    async fn rollback(&mut self, arg: rpc::Request<api::Rollback>) -> Reply { self.rollback.send(arg).await }
+    async fn cancel(&mut self, arg: rpc::Request<api::Cancel>) -> Reply { self.cancel.send(arg).await }
+    async fn status(&mut self, arg: rpc::Request<api::Status>) -> Reply { self.status.send(arg).await }
+    async fn shutdown(&mut self, arg: rpc::Request<api::Shutdown>) -> Reply { self.shutdown.send(arg).await }
+}
+'''
+contains = [
+    "impl<T>StoreforClient<T>whereT:Backend",
+    "typeError=Error;fnavailable(&self)->bool",
+    "fnping<'life0,'async_trait>(&'life0self,_:Ping)",
+    "fnlookup<'life0,'life1,'async_trait>(&'life0mutself,key:&'life1api::Key)",
+    "'life1:'async_trait,Self:'async_trait,",
+    "fnshutdown<'life0,'async_trait>(&'life0mutself,arg:rpc::Request<api::Shutdown>)",
+    "Box::pin(asyncmove{self.shutdown.send(arg).await})",
+]
+excludes = ["asyncfn", "marker::Send"]
+notes = ["local_future Send"]

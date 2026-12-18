@@ -49,7 +49,7 @@ pub struct Report {
 }
 '''
 contains = [
-    "pubstructReportFactory{}",
+    "pubstructReportFactory<S:report_factory::State=report_factory::Empty>",
     "pubfnbegin(title:String)->ReportFactory",
     "pubfnfinish(self,copies:u32)->Report",
 ]
@@ -60,10 +60,10 @@ notes = ["start_fn start_fn", "finish_fn finish_fn", "skip skip", "default defau
 export = "Builder"
 name = "a required Option cannot finish at the initial state"
 input = "pub struct Report { #[builder(required, with = |value: u8| convert(value))] data: Option<u8> }"
-contains = ["pubfnbuilder()->ReportBuilder"]
-excludes = ["fnbuild("]
+contains = ["pubfnbuilder()->ReportBuilder", "fnbuild(self)->ReportwhereS:report_builder::IsComplete", "IsCompleteforSwhereS::Data:IsSet", "fndata(self,value:u8)"]
+excludes = ["fndata(self,value:Option", "fnmaybe_data("]
 reads = ["expr |value: u8| convert( value)"]
-notes = ["with with"]
+notes = ["required required", "with with"]
 
 [[case]]
 export = "builder"
@@ -93,10 +93,11 @@ contains = ["pubfnnew()->Self", "pubfncreate()->ReportFactory", "pubfnbuild(self
 
 [[case]]
 export = "bon"
-name = "crate path is Rust"
+name = "the default associated builder hides new, including with an explicit crate path"
 args = "crate = ::facade::bon"
 input = "impl Report { #[builder] fn new() -> Self { Self {} } }"
-forward = true
+contains = ["fn__orig_new()->Self", "fnbuilder()->ReportBuilder", "fnbuild(self)->Report"]
+excludes = ["fnnew("]
 reads = ["ty ::facade::bon"]
 
 [[case]]
@@ -105,3 +106,107 @@ name = "into changes the input type for each positional argument"
 input = "#[builder(start_fn = begin, finish_fn = finish)] pub struct Report { #[builder(start_fn, into)] title: String, #[builder(finish_fn, into)] copies: u32, note: Option<String> }"
 contains = ["pubfnbegin(title:implInto<String>)->ReportBuilder", "pubfnfinish(self,copies:implInto<u32>)->Report"]
 notes = ["into into", "start_fn start_fn", "into into", "finish_fn finish_fn"]
+
+[[case]]
+export = "Builder"
+name = "generic setters record state, including optional and defaulted fields"
+input = '''
+pub struct Request<T = u32> where T: Clone {
+    #[builder(into)]
+    user_name: String,
+    data: T,
+    page: Option<u16>,
+    #[builder(default, setters(name = retry))]
+    retries: u8,
+}
+'''
+contains = [
+    "pubstructRequestBuilder<T=u32,S:request_builder::State=request_builder::Empty>whereT:Clone",
+    "pubfnbuilder()->RequestBuilder<T>",
+    "impl<T,S:request_builder::State>RequestBuilder<T,S>whereT:Clone",
+    "pubfnuser_name(self,value:implInto<String>)->RequestBuilder<T,request_builder::SetUserName<S>>whereS::UserName:request_builder::IsUnset",
+    "pubfnpage(self,value:u16)",
+    "pubfnmaybe_page(self,value:::core::option::Option<u16>)",
+    "pubfnretry(self,value:u8)->RequestBuilder<T,request_builder::SetRetries<S>>",
+    "pubfnmaybe_retry(self,value:::core::option::Option<u8>)",
+    "pubfnbuild(self)->Request<T>whereS:request_builder::IsComplete",
+    "impl<S:State>IsCompleteforSwhereS::UserName:IsSet,S::Data:IsSet,",
+    "impl<S:State>StateforSetPage<S>{typePage=::bon::__::Set<members::page>;typeUserName=S::UserName;",
+]
+excludes = ["fnmaybe_data(", "fnretries(", "S::Page:IsSet"]
+notes = ["into into", "default default", "setter_name name"]
+
+[[case]]
+export = "Builder"
+name = "positional and skipped values have no setter, a required Option stays wrapped"
+input = '''
+#[builder(state_mod = fields)]
+struct Job {
+    #[builder(start_fn)]
+    id: u32,
+    #[builder(required)]
+    item: Option<String>,
+    #[builder(skip)]
+    done: bool,
+}
+'''
+contains = ["fnbuilder(id:u32)->JobBuilder", "fnitem(self,value:Option<String>)->JobBuilder<fields::SetItem<S>>"]
+excludes = ["fnid(", "fndone(", "fnmaybe_item(", "SetDone", "SetId"]
+notes = ["state_mod state_mod", "start_fn start_fn", "required required", "skip skip"]
+
+[[case]]
+export = "Builder"
+name = "custom setter names keep the field state and the closure input"
+input = '''
+pub struct Counter {
+    #[builder(with = |n: u8| n as u32, setters(some_fn = count, option_fn(name = optional_count)))]
+    value: Option<u32>,
+    #[builder(required, with = Some)]
+    total: Option<u16>,
+}
+'''
+contains = [
+    "fncount(self,n:u8)->CounterBuilder<counter_builder::SetValue<S>>",
+    "fnoptional_count(self,value:::core::option::Option<u8>)->CounterBuilder<counter_builder::SetValue<S>>",
+    "fntotal(self,value:u16)",
+]
+excludes = ["fnvalue(", "fnmaybe_value(", "fnmaybe_total("]
+reads = ["expr |n: u8| n as u32", "expr Some"]
+notes = ["setter_name some_fn", "setter_name option_fn", "with with", "required required", "with with"]
+
+[[case]]
+export = "Builder"
+name = "fallible conversions do not pretend to return a bare builder"
+input = '''
+struct Port {
+    #[builder(with = |s: &str| -> Result<_, std::num::ParseIntError> { s.parse() })]
+    number: u16,
+    secure: bool,
+}
+'''
+contains = ["fnsecure(self,value:bool)"]
+excludes = ["fnnumber("]
+reads = ["expr |s: &str| -> Result<_, std::num::ParseIntError> { } s.parse()"]
+notes = ["with with"]
+
+[[case]]
+export = "builder"
+name = "the free function name determines the default builder type"
+input = 'pub fn report_title() -> String { "done".into() }'
+contains = ["fn__orig_report_title()->String", "pubfnreport_title()->ReportTitleBuilder", "pubfncall(self)->String"]
+excludes = ["pubfnreport_title()->String"]
+
+[[case]]
+export = "Builder"
+name = "renames affect the member or just its setters and Self still denotes the original type"
+input = 'pub struct Node<T> { #[builder(name = "text", getter)] body: T, #[builder(setters(name = "child"), getter)] next: Option<Box<Self>> }'
+contains = ["fntext(self,value:T)", "fnget_text(&self)->&T", "fnchild(self,value:Box<Node<T>>)", "fnmaybe_child(self,value:::core::option::Option<Box<Node<T>>>)", "fnget_next(&self)->Option<&Box<Node<T>>>", "whereS::Next:node_builder::IsSet"]
+excludes = ["fnbody(", "fnnext(", "Box<Self>"]
+notes = ["member_name name", "getter getter", "getter getter", "setter_name name"]
+
+[[case]]
+export = "Builder"
+name = "tuple elements in a getter and finish argument still refer to the owner"
+input = "pub struct Tree { #[builder(finish_fn)] parent: Option<(u8, Box<Self>)>, #[builder(getter)] children: Vec<(String, Self)> }"
+contains = ["fnget_children(&self)->&Vec<(String,Tree)>", "fnchildren(self,value:Vec<(String,Tree)>)", "fnbuild(self,parent:Option<(u8,Box<Tree>)>)"]
+notes = ["finish_fn finish_fn", "getter getter"]

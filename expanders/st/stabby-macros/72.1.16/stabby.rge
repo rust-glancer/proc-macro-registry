@@ -1,0 +1,53 @@
+macro_rules! stabby {
+    attr($($key:ident $(= $value:expr)?),* $(,)?) ($d:struct_or_enum) => keep {
+        ${let ($(#[$attr:meta])* $vis:vis struct $name:ident $rest:tokens) = d
+          when none d.options(repr, (packed), (packed($n:literal)), (align($n:literal)))
+          let options = { $(($key $(= $value)?),)* }
+          when none {
+              for opt in options.entries((($entry:tokens)))
+              when none opt.entry.entries((no_opt), (version = $v:literal), (module = $m:expr))
+          }
+          let types = { ${for f in d.fields { (${f.ty}), }} }
+          // For A, B, C the layout is Struct<FieldPair<FieldPair<A, B>, C>>.
+          let layout = match types {
+              (($first:ty), $(($next:ty),)*) => {
+                  ::stabby::abi::Struct<
+                      $(${ignore($next)} ::stabby::abi::FieldPair<)*
+                      $first $(, $next >)*
+                  >
+              };
+              _ => { () };
+          }
+          let bounds = {
+              ${d.where_clause(
+                  $layout: ::stabby::abi::IStable,
+                  ${for f in d.fields { ${f.ty}: ::stabby::abi::IStable, }}
+              )}
+          } {
+            unsafe impl ${d.impl_generics} ::stabby::abi::IStable for ${d.ty} $bounds {
+                type ForbiddenValues = <$layout as ::stabby::abi::IStable>::ForbiddenValues;
+                type UnusedBits = <$layout as ::stabby::abi::IStable>::UnusedBits;
+                type Size = <$layout as ::stabby::abi::IStable>::Size;
+                type Align = <$layout as ::stabby::abi::IStable>::Align;
+                type HasExactlyOneNiche = <$layout as ::stabby::abi::IStable>::HasExactlyOneNiche;
+                type ContainsIndirections = <$layout as ::stabby::abi::IStable>::ContainsIndirections;
+                const REPORT: &'static ::stabby::abi::report::TypeReport = unimplemented!();
+                const ID: u64 = unimplemented!();
+            }
+
+            impl ${d.impl_generics} ${d.ty} $bounds {
+                pub const fn has_optimal_layout() -> bool { unimplemented!() }
+            }
+        }}
+    } reads {
+        ${let ($(#[$attr:meta])* $vis:vis struct $name:ident $rest:tokens) = d
+          let args = { $($key $(= $value)?,)* } {
+            ${for opt in args.entries((no_opt)) { note(${opt.head}, no_opt); }}
+            ${for opt in args.entries((version = $v:literal)) { note(${opt.head}, version); }}
+            ${for opt in args.entries((module = $m:expr)) {
+                note(${opt.head}, module);
+                expr(${opt.m});
+            }}
+        }}
+    };
+}

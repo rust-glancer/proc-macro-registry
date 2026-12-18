@@ -19,7 +19,8 @@ pub fn types() {
 
 #[wasm_bindgen(module = "/helpers.js")]
 unsafe extern "C" {
-    #[wasm_bindgen(js_name = Buffer)]
+    #[wasm_bindgen(js_name = Buffer,)]
+    #[derive(Clone, Debug)]
     pub type JsBuffer;
 
     #[wasm_bindgen(method)]
@@ -31,3 +32,48 @@ unsafe extern "C" {
 
 const _: fn(&JsBuffer) -> u32 = JsBuffer::len;
 const _: fn(&JsBuffer, u32) -> u32 = JsBuffer::with_value;
+
+#[wasm_bindgen]
+#[derive(Clone, Copy)]
+pub enum Priority {
+    Normal = 0,
+    High = 1,
+}
+
+pub fn as_js_value(priority: Priority) -> bridge::JsValue {
+    priority.into()
+}
+
+#[wasm_bindgen]
+/// Expose the JavaScript console.
+unsafe extern "C" {
+    #[wasm_bindgen(js_namespace = console,)]
+    pub fn log(message: &str);
+}
+
+#[wasm_bindgen(module = "/helpers.js")]
+unsafe extern "C" {
+    #[wasm_bindgen(extends = JsBuffer)]
+    #[derive(Clone, Debug)]
+    pub type Queue;
+
+    #[wasm_bindgen(constructor,)]
+    pub fn new(size: u32) -> Queue;
+
+    #[wasm_bindgen(static_method_of = Queue)]
+    pub fn empty() -> Queue;
+
+    #[wasm_bindgen(getter, method)]
+    pub fn size(this: &Queue) -> u32;
+
+    #[wasm_bindgen(method, setter)]
+    pub fn set_size(this: &Queue, size: u32);
+}
+
+pub fn queue_size() -> u32 {
+    log("measuring queue");
+    let queue = Queue::new(1);
+    queue.set_size(Queue::empty().size());
+    let _: &JsBuffer = &queue;
+    queue.size()
+}

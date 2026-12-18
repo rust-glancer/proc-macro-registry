@@ -16,21 +16,39 @@ macro_rules! UninitBuilder {
             ((crate = $path:path)) => { $path };
             _ => {};
         }
-        let owner = match d.type_generics { () => { $runtime }; _ => {}; }
-        let ($r:path) = owner {
+        let ($r:path) = runtime {
             ${when any d.fields
-              let [] = d.options(wincode, (context $rest:tokens)) {
-                ${d.vis} struct ${concat(${d.name}, UninitBuilder)}<'a, Config: $r::config::Config> {
-                    inner: &'a mut ::core::mem::MaybeUninit<${d.name}>,
-                    config: ::core::marker::PhantomData<Config>,
+              let [] = d.options(wincode, (context $rest:tokens))
+              // Label<'a> becomes LabelUninitBuilder<'a, '_wincode_inner, Config>.
+              // The storage lifetime goes after all lifetimes of the original type.
+              let lifetimes = select { for p in d.generics.params let (lifetime) = p.kind yield p }
+              let params = select { for p in d.generics.params when none { let (lifetime) = p.kind } yield p }
+              let header = {
+                  <${for lt in lifetimes { $lt, }} '_wincode_inner,
+                   ${for p in params match p.kind {
+                       (const) => { const ${p.name}: ${p.ty}, };
+                       _ => { ${p.name} ${when none { let () = p.bounds } { : ${p.bounds} }}, };
+                   }}
+                   __WincodeConfig: $r::config::Config>
+              }
+              let args = {
+                  <${for lt in lifetimes { ${lt.name}, }} '_wincode_inner,
+                   ${for p in params { ${p.name}, }} __WincodeConfig>
+              } {
+                ${d.vis} struct ${concat(${d.name}, UninitBuilder)}
+                    $header ${d.where_clause} {
+                    inner: &'_wincode_inner mut ::core::mem::MaybeUninit<${d.ty}>,
+                    config: ::core::marker::PhantomData<__WincodeConfig>,
                 }
-                impl<'a, Config: $r::config::Config> ${concat(${d.name}, UninitBuilder)}<'a, Config> {
-                    ${d.vis} const fn from_maybe_uninit_mut(inner: &'a mut ::core::mem::MaybeUninit<${d.name}>) -> Self {
+                impl $header
+                    ${concat(${d.name}, UninitBuilder)}$args
+                    ${d.where_clause} {
+                    ${d.vis} const fn from_maybe_uninit_mut(inner: &'_wincode_inner mut ::core::mem::MaybeUninit<${d.ty}>) -> Self {
                         unimplemented!()
                     }
                     ${d.vis} const fn is_init(&self) -> bool { unimplemented!() }
                     ${d.vis} const fn finish(self) { unimplemented!() }
-                    ${d.vis} unsafe fn into_assume_init_mut(self) -> &'a mut ${d.name} { unimplemented!() }
+                    ${d.vis} unsafe fn into_assume_init_mut(self) -> &'_wincode_inner mut ${d.ty} { unimplemented!() }
                     ${for field in d.fields {
                         ${d.vis} const fn ${concat(uninit_, ${field.name}, _mut)}(&mut self)
                             -> &mut ::core::mem::MaybeUninit<${field.ty}> { unimplemented!() }
@@ -39,6 +57,17 @@ macro_rules! UninitBuilder {
                         ${d.vis} fn ${concat(write_, ${field.name})}(&mut self, value: ${field.ty}) -> &mut Self {
                             unimplemented!()
                         }
+                        ${when none field.options(wincode, (with $rest:tokens)) {
+                            ${d.vis} fn ${concat(read_, ${field.name})}<'de>(&mut self, reader: impl $r::io::Reader<'de>)
+                                -> $r::ReadResult<&mut Self>
+                            where ${field.ty}: $r::SchemaRead<'de, __WincodeConfig, Dst = ${field.ty}> {
+                                unimplemented!()
+                            }
+                        }}
+                        ${d.vis} unsafe fn ${concat(init_, ${field.name}, _with)}(
+                            &mut self,
+                            initializer: impl FnMut(&mut ::core::mem::MaybeUninit<${field.ty}>) -> $r::ReadResult<()>
+                        ) -> $r::ReadResult<&mut Self> { unimplemented!() }
                         ${d.vis} const unsafe fn ${concat(assume_init_, ${field.name})}(&mut self)
                             -> &mut Self { unimplemented!() }
                     }}

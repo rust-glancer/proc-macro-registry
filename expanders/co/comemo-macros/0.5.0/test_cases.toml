@@ -13,14 +13,93 @@ contains = [
     "->u32{value*2}",
 ]
 reads = ["expr cache::ready()"]
+notes = ["enabled enabled"]
 
 [[case]]
 export = "track"
 name = "tracked views expose the inherent method"
 input = "impl Files { pub fn read(&self, key: &str) -> String { load(key) } }"
+forward = true
 contains = [
-    "implFiles{pubfnread(&self,key:&str)->String{load(key)}}",
     "impl::comemo::TrackforFiles",
-    "typeSurface<'a>=__ComemoSurface<'a>whereSelf:'a",
-    "impl<'a>__ComemoSurface<'a>{pubfnread(&self,key:&str)->String",
+    "typeSurface<'__comemo_tracked>=__ComemoSurface<'__comemo_tracked>whereSelf:'__comemo_tracked",
+    "impl<'__comemo_tracked>__ComemoSurface<'__comemo_tracked>{pubfnread(&self,key:&str)->String",
 ]
+
+[[case]]
+export = "track"
+name = "tracked impls can borrow data and strip references when recording a call"
+input = "impl<'a> Context<'a> { pub fn check(&self, key: &str) -> bool { self.key == key } }"
+forward = true
+contains = ["impl<'a>::comemo::TrackforContext<'a>", "pubfncheck(&self,key:&str)->bool", "check(<stras::std::borrow::ToOwned>::Owned)", "Tracked<'__comemo_tracked,Context<'a>>"]
+
+[[case]]
+export = "track"
+name = "only the mutable surface records mutating calls"
+input = "impl Sink { pub fn warn(&mut self, message: String) { self.0.push(message); } }"
+forward = true
+contains = ["impl::comemo::TrackforSink", "__ComemoSurfaceMut<'__comemo_tracked>{pubfnwarn(&mutself,message:String)"]
+excludes = ["__ComemoSurface<'__comemo_tracked>{pubfnwarn"]
+
+[[case]]
+export = "track"
+name = "a trait object has both views and they implement the written trait"
+input = "pub trait World: Send + Sync { fn main(&self) -> u32; fn file(&self, id: u32) -> &str; }"
+forward = true
+contains = [
+    "impl<'__comemo_dynamic>::comemo::TrackfordynWorld+'__comemo_dynamic",
+    "Worldfor__ComemoSurface<'__comemo_dynamic,'__comemo_tracked>",
+    "Worldfor__ComemoSurfaceMut<'__comemo_dynamic,'__comemo_tracked>",
+    "fnfile(&self,id:u32)->&str",
+]
+
+[[case]]
+export = "track"
+name = "mixed access cannot be tracked together"
+input = "impl Sink { fn warn(&mut self) {} fn len(&self) -> usize { 0 } }"
+excludes = ["::comemo::Track", "__ComemoSurface"]
+
+[[case]]
+export = "track"
+name = "tracked type parameters are unsupported"
+input = "impl<T> Context<T> { fn get(&self) -> &T { &self.0 } }"
+excludes = ["::comemo::Track", "__ComemoSurface"]
+
+[[case]]
+export = "track"
+name = "mutable methods cannot return a value"
+input = "impl Sink { fn take(&mut self) -> String { todo!() } }"
+excludes = ["::comemo::Track", "__ComemoSurface"]
+
+[[case]]
+export = "track"
+name = "mutable arguments are not allowed"
+input = "trait World { fn file(&self, output: &mut String); }"
+excludes = ["::comemo::Track", "__ComemoSurface"]
+
+[[case]]
+export = "memoize"
+name = "mutable bindings move into the closure without changing the call type"
+input = "fn eval(source: &str, mut args: Args) -> usize { args.count(source) }"
+contains = ["fneval(source:&str,args:Args)->usize", "Multi((source,args,))", "Multi((source,mutargs,))|->usize{args.count(source)}"]
+
+[[case]]
+export = "memoize"
+name = "a method hashes its receiver and keeps unit output"
+args = "enabled = self.ready()"
+input = "fn record(&self, mut sink: TrackedMut<Sink>) { sink.warn(self.0.clone()); }"
+contains = ["fnrecord(&self,sink:TrackedMut<Sink>)", "Multi((::comemo::internal::hash(&self),sink,))", "Multi((_,mutsink,))|->()"]
+reads = ["expr self.ready()"]
+notes = ["enabled enabled"]
+
+[[case]]
+export = "memoize"
+name = "a mutable reference is not a mutable binding"
+input = "fn eval(input: &mut String) -> usize { input.len() }"
+excludes = ["__CACHE"]
+
+[[case]]
+export = "track"
+name = "a private tracked reader is still accessible from the original module"
+input = "impl<'a> Locator<'a> { fn resolve(&self) -> ResultId { self.id } }"
+contains = ["pub(super)fnresolve(&self)->ResultId"]

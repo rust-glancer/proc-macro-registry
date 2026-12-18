@@ -1,0 +1,64 @@
+macro_rules! newtype_index {
+    (
+        $(#[$attr:meta])* $vis:vis struct $name:ident {
+            $($(#[$outer:meta])* const $constant:ident = $value:expr;)*
+        }
+    ) => {
+        // The index uses the visibility of the struct for both methods and constants.
+        ${let attrs = { $($attr,)* } {
+            $(${match attr {
+                (gate_rustc_only) => {};
+                (encodable) => {};
+                (orderable) => {};
+                (stable_hash) => {};
+                (max = $v:literal) => {};
+                (debug_format = $fmt:literal) => {};
+                (default) => {};
+                _ => { #[$attr] };
+            }})*
+            ${when any attrs.entries((orderable)) { #[derive(Ord, PartialOrd)] }}
+            #[derive(Clone, Copy, Debug, Hash, PartialEq, Eq)]
+            $vis struct $name { private_use_as_methods_instead: u32 }
+
+            // These are siblings of the struct. MAX and ZERO belong to the type.
+            $($(#[$outer])* $vis const $constant: $name = $name::from_u32($value);)*
+            impl $name {
+                $vis const MAX_AS_U32: u32 =
+                    ${when none attrs.entries((max = $v:literal)) { 0xFFFF_FF00 }}
+                    ${for limit in attrs.entries((max = $v:literal)) { ${limit.v} }};
+                $vis const MAX: Self = Self::from_u32(Self::MAX_AS_U32);
+                $vis const ZERO: Self = Self::from_u32(0);
+                $vis const fn from_usize(value: usize) -> Self { unimplemented!() }
+                $vis const fn from_u32(value: u32) -> Self { unimplemented!() }
+                $vis const fn from_u16(value: u16) -> Self { unimplemented!() }
+                $vis const unsafe fn from_u32_unchecked(value: u32) -> Self { unimplemented!() }
+                $vis const fn index(self) -> usize { unimplemented!() }
+                $vis const fn as_u32(self) -> u32 { unimplemented!() }
+                $vis const fn as_usize(self) -> usize { unimplemented!() }
+            }
+            impl ::rustc_index::Idx for $name {
+                fn new(value: usize) -> Self { Self::from_usize(value) }
+                fn index(self) -> usize { self.as_usize() }
+            }
+            impl ::core::ops::Add<usize> for $name {
+                type Output = Self;
+                fn add(self, other: usize) -> Self { Self::from_usize(self.index() + other) }
+            }
+            impl ::core::ops::AddAssign<usize> for $name {
+                fn add_assign(&mut self, other: usize) { *self = *self + other; }
+            }
+            impl ::core::convert::From<$name> for usize {
+                fn from(v: $name) -> Self { v.as_usize() }
+            }
+            impl ::core::convert::From<$name> for u32 {
+                fn from(v: $name) -> Self { v.as_u32() }
+            }
+            impl ::core::convert::From<usize> for $name {
+                fn from(value: usize) -> Self { Self::from_usize(value) }
+            }
+            impl ::core::convert::From<u32> for $name {
+                fn from(value: u32) -> Self { Self::from_u32(value) }
+            }
+        }}
+    };
+}

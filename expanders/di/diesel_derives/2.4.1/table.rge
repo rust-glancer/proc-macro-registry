@@ -1,222 +1,185 @@
-macro_rules! table_proc {
-    ($table:ident ($key:ident $(, $other_key:ident)* $(,)?) { $($column:ident -> $sql:path),+ $(,)? }) => {
-        pub mod $table {
-            pub use self::columns::*;
+macro_rules! {
+    exports $export($source, $field_trait, $relation) {
+        table_proc(table, Column, Table),
+        view_proc(view, QueryRelationField, QueryRelation),
+    }
 
-            pub mod dsl {
-                $(pub use super::columns::$column;)+
-                pub use super::table as $table;
-            }
+    ($args:tokens) => {
+        // Isolate the imports so the first identifier of a table cannot consume "use".
+        ${let input = match args {
+              ($a:item $b:item $c:item $d:item $rest:tokens) => { ($a $b $c $d) ($rest) };
+              ($a:item $b:item $c:item $rest:tokens) => { ($a $b $c) ($rest) };
+              ($a:item $b:item $rest:tokens) => { ($a $b) ($rest) };
+              ($a:item $rest:tokens) => { ($a) ($rest) };
+              _ => { () ($args) };
+          }
+          let (($(use $start:ident $(:: $part:tt)*;)*) (
+              $(#[doc = $doc:literal])* $(#[sql_name = $table_sql:literal])?
+              $first:ident $(. $second:ident)? $(($key:ident $(, $other_key:ident)* $(,)?))? {
+                  $(
+                      $(#[doc = $column_doc:literal])*
+                      $(#[sql_name = $column_sql:literal])?
+                      $(#[max_length = $length:literal])?
+                      $column:ident -> $sql:path
+                  ),+ $(,)?
+              }
+          )) = input
+          let kind = { $export }
+          let suffix = { $($second)? }
+          let name = match suffix { () => { $first }; _ => { $suffix }; }
+          let columns = { $($column),+ }
+          let written = { $($key $(, $other_key)*)? }
+          let imports = { $($start)* }
+          // Only tables need a primary key. The default id can occur in any position.
+          when none { let (table_proc) = kind let () = written when none columns.entries((id)) }
+          let pk = match written {
+              () => { id };
+              ($one:ident) => { $one };
+              _ => { ($written) };
+          }
+          let sql_name = { $($table_sql)? } {
+            $(#[doc = $doc])*
+            pub mod $name {
+                pub use self::columns::*;
 
-            #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
-            pub struct table;
-
-            impl table {
-                pub fn star(&self) -> star { star }
-            }
-
-            pub type AllColumns = ($($column,)+);
-            pub const all_columns: AllColumns = ($($column,)+);
-            pub type SqlType = <AllColumns as ::diesel::Expression>::SqlType;
-
-            pub type BoxedQuery<'a, DB, ST = SqlType> =
-                ::diesel::internal::table_macro::BoxedSelectStatement<
-                    'a, ST, ::diesel::internal::table_macro::FromClause<table>, DB>;
-
-            impl ::diesel::internal::table_macro::StaticQueryFragment for table {
-                type Component = ::diesel::internal::table_macro::Identifier<'static>;
-                const STATIC_COMPONENT: &'static Self::Component =
-                    &::diesel::internal::table_macro::Identifier(stringify!($table));
-            }
-
-            impl ::diesel::internal::table_macro::PlainQuerySource for table {}
-
-            impl ::diesel::query_source::AppearsInFromClause<table> for table {
-                type Count = ::diesel::query_source::Once;
-            }
-
-            impl ::diesel::query_builder::QueryId for table {
-                type QueryId = table;
-                const HAS_STATIC_QUERY_ID: bool = true;
-            }
-
-            impl ::diesel::QuerySource for table {
-                type FromClause = ::diesel::internal::table_macro::StaticQueryFragmentInstance<table>;
-                type DefaultSelection = AllColumns;
-
-                fn from_clause(&self) -> Self::FromClause {
-                    ::diesel::internal::table_macro::StaticQueryFragmentInstance::new()
-                }
-                fn default_selection(&self) -> Self::DefaultSelection { all_columns }
-            }
-
-            impl ::diesel::Table for table {
-                type PrimaryKey = ($key $(, $other_key)*);
-                type AllColumns = AllColumns;
-
-                fn primary_key(&self) -> Self::PrimaryKey { ($key $(, $other_key)*) }
-                fn all_columns() -> Self::AllColumns { all_columns }
-            }
-
-            impl ::diesel::query_builder::AsQuery for table {
-                type SqlType = SqlType;
-                type Query = ::diesel::internal::table_macro::SelectStatement<
-                    ::diesel::internal::table_macro::FromClause<Self>>;
-
-                fn as_query(self) -> Self::Query { unimplemented!() }
-            }
-
-            pub mod columns {
-                use ::diesel::sql_types::*;
-
-                #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-                pub struct star;
-
-                impl ::diesel::Expression for star {
-                    type SqlType = ::diesel::expression::expression_types::NotSelectable;
-                }
-
-                $(
-                    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
-                    pub struct $column;
-
-                    impl ::diesel::Expression for $column {
-                        type SqlType = $sql;
-                    }
-
-                    impl ::diesel::AppearsOnTable<super::table> for $column {}
-                    impl ::diesel::SelectableExpression<super::table> for $column {}
-
-                    impl ::diesel::expression::ValidGrouping<()> for $column {
-                        type IsAggregate = ::diesel::expression::is_aggregate::No;
-                    }
-
-                    impl ::diesel::query_source::Column for $column {
-                        type Table = super::table;
-                        const NAME: &'static str = stringify!($column);
-                    }
-                )+
-            }
-        }
-    };
-    ($table:ident { id -> $id_type:path $(, $column:ident -> $sql:path)* $(,)? }) => {
-        pub mod $table {
-            pub use self::columns::*;
-
-            pub mod dsl {
-                pub use super::columns::id;
-                $(pub use super::columns::$column;)*
-                pub use super::table as $table;
-            }
-
-            #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
-            pub struct table;
-
-            impl table {
-                pub fn star(&self) -> star { star }
-            }
-
-            pub type AllColumns = (id, $($column,)*);
-            pub const all_columns: AllColumns = (id, $($column,)*);
-            pub type SqlType = <AllColumns as ::diesel::Expression>::SqlType;
-
-            pub type BoxedQuery<'a, DB, ST = SqlType> =
-                ::diesel::internal::table_macro::BoxedSelectStatement<
-                    'a, ST, ::diesel::internal::table_macro::FromClause<table>, DB>;
-
-            impl ::diesel::internal::table_macro::StaticQueryFragment for table {
-                type Component = ::diesel::internal::table_macro::Identifier<'static>;
-                const STATIC_COMPONENT: &'static Self::Component =
-                    &::diesel::internal::table_macro::Identifier(stringify!($table));
-            }
-
-            impl ::diesel::internal::table_macro::PlainQuerySource for table {}
-
-            impl ::diesel::query_source::AppearsInFromClause<table> for table {
-                type Count = ::diesel::query_source::Once;
-            }
-
-            impl ::diesel::query_builder::QueryId for table {
-                type QueryId = table;
-                const HAS_STATIC_QUERY_ID: bool = true;
-            }
-
-            impl ::diesel::QuerySource for table {
-                type FromClause = ::diesel::internal::table_macro::StaticQueryFragmentInstance<table>;
-                type DefaultSelection = AllColumns;
-
-                fn from_clause(&self) -> Self::FromClause {
-                    ::diesel::internal::table_macro::StaticQueryFragmentInstance::new()
-                }
-                fn default_selection(&self) -> Self::DefaultSelection { all_columns }
-            }
-
-            impl ::diesel::Table for table {
-                type PrimaryKey = id;
-                type AllColumns = AllColumns;
-
-                fn primary_key(&self) -> Self::PrimaryKey { id }
-                fn all_columns() -> Self::AllColumns { all_columns }
-            }
-
-            impl ::diesel::query_builder::AsQuery for table {
-                type SqlType = SqlType;
-                type Query = ::diesel::internal::table_macro::SelectStatement<
-                    ::diesel::internal::table_macro::FromClause<Self>>;
-
-                fn as_query(self) -> Self::Query { unimplemented!() }
-            }
-
-            pub mod columns {
-                use ::diesel::sql_types::*;
-
-                #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-                pub struct star;
-
-                impl ::diesel::Expression for star {
-                    type SqlType = ::diesel::expression::expression_types::NotSelectable;
+                pub mod dsl {
+                    $(pub use super::columns::$column;)+
+                    pub use super::$source as $name;
                 }
 
                 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
-                pub struct id;
+                pub struct $source;
 
-                impl ::diesel::Expression for id {
-                    type SqlType = $id_type;
+                impl $source {
+                    pub fn star(&self) -> star { star }
                 }
 
-                impl ::diesel::AppearsOnTable<super::table> for id {}
-                impl ::diesel::SelectableExpression<super::table> for id {}
+                pub type AllColumns = ($($column,)+);
+                pub const all_columns: AllColumns = ($($column,)+);
+                pub type SqlType = <AllColumns as ::diesel::Expression>::SqlType;
 
-                impl ::diesel::expression::ValidGrouping<()> for id {
-                    type IsAggregate = ::diesel::expression::is_aggregate::No;
+                pub type BoxedQuery<'a, DB, ST = SqlType> =
+                    ::diesel::internal::table_macro::BoxedSelectStatement<
+                        'a, ST, ::diesel::internal::table_macro::FromClause<$source>, DB>;
+                pub type BoxedCloneQuery<'a, DB, ST = SqlType> =
+                    ::diesel::internal::table_macro::BoxedCloneSelectStatement<
+                        'a, ST, ::diesel::internal::table_macro::FromClause<$source>, DB>;
+
+                impl ::diesel::internal::table_macro::StaticQueryFragment for $source {
+                    type Component = ${match suffix {
+                        () => { ::diesel::internal::table_macro::Identifier<'static> };
+                        _ => {
+                            ::diesel::internal::table_macro::InfixNode<
+                                ::diesel::internal::table_macro::Identifier<'static>,
+                                ::diesel::internal::table_macro::Identifier<'static>, &'static str>
+                        };
+                    }};
+                    const STATIC_COMPONENT: &'static Self::Component = ${match suffix {
+                        () => {
+                            &::diesel::internal::table_macro::Identifier(
+                                ${match sql_name { () => { stringify!($name) }; _ => { $sql_name }; }}
+                            )
+                        };
+                        _ => {
+                            &::diesel::internal::table_macro::InfixNode::new(
+                                ::diesel::internal::table_macro::Identifier(stringify!($first)),
+                                ::diesel::internal::table_macro::Identifier(
+                                    ${match sql_name { () => { stringify!($name) }; _ => { $sql_name }; }}
+                                ), ".")
+                        };
+                    }};
                 }
 
-                impl ::diesel::query_source::Column for id {
-                    type Table = super::table;
-                    const NAME: &'static str = "id";
+                impl ::diesel::internal::table_macro::PlainQuerySource for $source {}
+
+                impl ::diesel::query_source::AppearsInFromClause<$source> for $source {
+                    type Count = ::diesel::query_source::Once;
                 }
 
-                $(
-                    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
-                    pub struct $column;
+                impl ::diesel::query_builder::QueryId for $source {
+                    type QueryId = $source;
+                    const HAS_STATIC_QUERY_ID: bool = true;
+                }
 
-                    impl ::diesel::Expression for $column {
-                        type SqlType = $sql;
+                impl ::diesel::QuerySource for $source {
+                    type FromClause = ::diesel::internal::table_macro::StaticQueryFragmentInstance<$source>;
+                    type DefaultSelection = AllColumns;
+                    fn from_clause(&self) -> Self::FromClause { unimplemented!() }
+                    fn default_selection(&self) -> Self::DefaultSelection { all_columns }
+                }
+
+                ${match kind {
+                    (table_proc) => {
+                        impl ::diesel::Table for table {
+                            type PrimaryKey = $pk;
+                            type AllColumns = AllColumns;
+                            fn primary_key(&self) -> Self::PrimaryKey { $pk }
+                            fn all_columns() -> Self::AllColumns { all_columns }
+                        }
+                        impl ::diesel::associations::HasTable for table {
+                            type Table = Self;
+                            fn table() -> Self::Table { table }
+                        }
+                    };
+                    _ => {
+                        pub use self::view as table;
+                        impl ::diesel::query_source::QueryRelation for view {
+                            type AllColumns = AllColumns;
+                            fn all_columns() -> Self::AllColumns { all_columns }
+                        }
+                        impl ::diesel::internal::table_macro::Sealed for view {}
+                        impl ::diesel::query_source::View for view {}
+                    };
+                }}
+
+                impl ::diesel::query_builder::AsQuery for $source {
+                    type SqlType = SqlType;
+                    type Query = ::diesel::internal::table_macro::SelectStatement<
+                        ::diesel::internal::table_macro::FromClause<Self>>;
+                    fn as_query(self) -> Self::Query { unimplemented!() }
+                }
+
+                pub mod columns {
+                    // Diesel adds the SQL type prelude only in the absence of explicit imports.
+                    ${let () = imports { use ::diesel::sql_types::*; }}
+                    $(
+                        use ${let (super) = start { super:: }} $start $(:: $part)*;
+                    )*
+
+                    #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+                    pub struct star;
+                    impl ::diesel::Expression for star {
+                        type SqlType = ::diesel::expression::expression_types::NotSelectable;
                     }
 
-                    impl ::diesel::AppearsOnTable<super::table> for $column {}
-                    impl ::diesel::SelectableExpression<super::table> for $column {}
+                    $(
+                        $(#[doc = $column_doc])*
+                        #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+                        pub struct $column;
 
-                    impl ::diesel::expression::ValidGrouping<()> for $column {
-                        type IsAggregate = ::diesel::expression::is_aggregate::No;
-                    }
-
-                    impl ::diesel::query_source::Column for $column {
-                        type Table = super::table;
-                        const NAME: &'static str = stringify!($column);
-                    }
-                )*
+                        impl ::diesel::Expression for $column {
+                            type SqlType = $sql;
+                        }
+                        $(impl ::diesel::query_source::SizeRestrictedColumn for $column {
+                            const MAX_LENGTH: usize = $length;
+                        })?
+                        impl<QS> ::diesel::AppearsOnTable<QS> for $column
+                        where QS: ::diesel::query_source::AppearsInFromClause<
+                            super::$source, Count = ::diesel::query_source::Once> {}
+                        impl ::diesel::SelectableExpression<super::$source> for $column {}
+                        impl ::diesel::expression::ValidGrouping<()> for $column {
+                            type IsAggregate = ::diesel::expression::is_aggregate::No;
+                        }
+                        impl ::diesel::query_source::$field_trait for $column {
+                            type $relation = super::$source;
+                            const NAME: &'static str = ${let alias = { $($column_sql)? } match alias {
+                                () => { stringify!($column) };
+                                _ => { $alias };
+                            }};
+                        }
+                    )+
+                }
             }
-        }
+          }}
     };
 }

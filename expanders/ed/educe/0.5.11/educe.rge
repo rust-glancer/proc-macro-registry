@@ -1,0 +1,78 @@
+macro_rules! Educe {
+    derive() ($s:enum_item) => {};
+    derive() ($s:struct_or_enum) => {
+        ${for a in s.attrs(#[educe($opts:tokens)])
+          for flag in a.opts.entries(($name:ident $(($args:tokens))?))
+          let args = { $(${flag.args})? }
+          let path = match flag.name {
+              (Debug) => { ::core::fmt::Debug };
+              (Default) => { ::core::default::Default };
+              _ => {};
+          }
+          let ($trait:path) = path
+          let infer = match {
+              when any args.entries((bound(false)), (bound = false)) => { no };
+              when any args.entries((bound($rest:tokens)), (bound = $v:expr)) => {};
+              _ => { yes };
+          }
+          let ($known:ident) = infer
+          // A field initialized by an expression does not need Default.
+          // Debug(ignore) also removes the field from bound inference.
+          let fields = select {
+              when any s.generics.params
+              let (yes) = infer
+              for f in s.fields
+              let skip = match flag.name {
+                  (Debug) => {
+                      ${when any f.options(educe, Debug, (ignore), (method($v:tokens)), (method = $v:expr)) { yes }}
+                  };
+                  _ => {
+                      ${when any f.options(educe, (Default($opts:tokens))) { yes }}
+                      ${when any args.entries((expression = $v:expr), (expr = $v:expr), (expression($v:expr)), (expr($v:expr))) { yes }}
+                  };
+              }
+              let () = skip
+              yield f
+          }
+          // In 0.5 a direct field T can require T: Debug or T: Default,
+          // but PhantomData<T> and Option<T> do not add a bound on T.
+          let bounds = {
+              ${for f in fields let ($ty:ident) = f.ty { $ty: $trait, }}
+          }
+          when none { for f in fields when none { let ($ty:path) = f.ty } }
+          match flag.name {
+              (Debug) => {
+                  impl ${s.impl_generics} $trait for ${s.ty} ${s.where_clause($bounds)} {
+                      fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result { unimplemented!() }
+                  }
+              };
+              _ => {
+                  impl ${s.impl_generics} $trait for ${s.ty} ${s.where_clause($bounds)} {
+                      fn default() -> Self { unimplemented!() }
+                  }
+                  ${when any args.entries((new), (new = true), (new(true))) {
+                      impl ${s.impl_generics} ${s.ty} ${s.where_clause($bounds)} {
+                          pub fn new() -> Self { unimplemented!() }
+                      }
+                  }}
+              };
+          }}
+    } reads {
+        ${for a in s.attrs(#[educe($opts:tokens)])
+          for flag in a.opts.entries((Debug($args:tokens)), (Default($args:tokens)))
+          for opt in flag.args.entries((new), (new = true), (new(true)), (bound($rest:tokens)), (bound = $v:expr))
+          match opt.head {
+              (new) => { note(${opt.head}, new); };
+              _ => { note(${opt.head}, bound); };
+          }}
+        ${for f in s.fields {
+            ${for flag in f.options(educe, (Debug($args:tokens)))
+              for opt in flag.args.entries((ignore)) { note(${opt.head}, ignore); }}
+            ${for flag in f.options(educe, (Default($args:tokens)))
+              for opt in flag.args.entries((expression = $e:expr), (expr = $e:expr), (expression($e:expr)), (expr($e:expr))) {
+                note(${opt.head}, expression);
+                expr(${opt.e});
+            }}
+        }}
+    };
+}

@@ -1,46 +1,75 @@
 macro_rules! Error {
     derive() ($d:struct_or_enum) => {
-        ${let () = d.impl_generics
-          let owner = match d {
-              ($(#[$attr:meta])* $vis:vis enum $name:ident $($rest:tt)*) => { enumeration };
-              _ => { structure };
+        ${let types = select { for p in d.generics.params let (type) = p.kind yield p }
+          let fields = d.all_fields
+          let has_source = match {
+              when any d.attrs(#[error(transparent)]) => { yes };
+              when any { for f in fields when any f.attrs(#[from]) } => { yes };
+              when any { for f in fields when any f.attrs(#[source]) } => { yes };
+              when any { for f in fields when any f.parent.attrs(#[error(transparent)]) } => { yes };
+              when any {
+                  for f in fields
+                  let ($(#[$attr:meta])* $vis:vis $name:ident : $ty:ty) = f
+                  when any name.entries((source), (r#source))
+              } => { yes };
+              _ => {};
+          }
+          let transparent = match {
+              when any d.attrs(#[error(transparent)]) => { yes };
+              when any { let [f] = fields when any f.parent.attrs(#[error(transparent)]) } => { yes };
+              _ => {};
+          }
+          // In a single-field wrapper such as Error<E>(Box<E>) we know
+          // the source uses E. An optional source is unwrapped, except
+          // when a transparent error delegates to the entire field.
+          let single = {
+              ${let [_] = types let [f] = fields let (yes) = has_source
+                match f.ty.last_segment {
+                    (Option<$inner:ident $(,)?>) => {
+                        ${match transparent {
+                            (yes) => { ${f.ty} };
+                            _ => { $inner };
+                        }}
+                    };
+                    ($wrapper:ident < $inner:ident $(,)? >) => { ${f.ty} };
+                    _ => { ${let ($name:ident) = f.ty { $name }} };
+                }}
           }
           {
-              impl ::core::error::Error for ${d.name} ${d.where_clause} {
-                  ${let has_source = {
-                      ${for _ in d.attrs(#[error(transparent)]) { source, }}
-                      ${let [_] = owner.entries((enumeration))
-                        for variant in d.variants for _ in variant.attrs(#[error(transparent)])
-                        { source, }}
-                      ${for field in d.all_fields {
-                          ${for _ in field.attrs(#[from]) { source, }}
-                          ${for _ in field.attrs(#[source]) { source, }}
-                          ${let member = match field {
-                              ($(#[$attr:meta])* $vis:vis $name:ident : $ty:ty) => { $name };
-                              _ => {};
+              ${when none { when any types let (yes) = has_source let () = single } {
+                  impl ${d.impl_generics} ::core::error::Error for ${d.ty}
+                  ${d.where_clause(
+                      ${let ($ty:ty) = single {
+                          $ty: ::core::error::Error ${let () = transparent { + 'static }},
+                      }}
+                      ${when any types { Self: ::core::fmt::Debug + ::core::fmt::Display }}
+                  )} {
+                      ${let (yes) = has_source {
+                          fn source(&self) -> ::core::option::Option<&(dyn ::core::error::Error + 'static)> {
+                              unimplemented!()
                           }
-                          when any member.entries((source), (r#source))
-                          { source, }}
                       }}
                   }
-                  when any has_source.entries((source))
-                  {
-                      fn source(&self) -> ::core::option::Option<&(dyn ::core::error::Error + 'static)> {
-                          unimplemented!()
-                      }
-                  }}
+              }}
+              // Format strings can imply different traits for generic
+              // fields. A transparent wrapper always delegates to Display.
+              ${let display = match {
+                  when any d.attrs(#[error($message:literal $args:tokens)]) => { yes };
+                  when any d.attrs(#[error(transparent)]) => { yes };
+                  _ => {
+                      // Only structs and enums reach this rule. Ruling out a struct
+                      // lets the matcher stop before copying a large enum body.
+                      ${when none { let ($(#[$attr:tokens])* $vis:vis struct $rest:tokens) = d }
+                        when none { for v in d.variants let [] = v.attrs(error) } { yes }}
+                  };
               }
-
-              ${let display = {
-                  ${for _ in d.attrs(#[error($message:literal $($args:tt)*)]) { display, }}
-                  ${for _ in d.attrs(#[error(transparent)]) { display, }}
-                  ${let [_] = owner.entries((enumeration))
-                    when none { for variant in d.variants let [] = variant.attrs(error) }
-                    { display, }}
-              }
-              when any display.entries((display))
-              {
-                  impl ::core::fmt::Display for ${d.name} ${d.where_clause} {
+              let (yes) = display
+              when none {
+                  when any types
+                  when none { let (yes) = transparent let ($ty:ty) = single }
+              } {
+                  impl ${d.impl_generics} ::core::fmt::Display for ${d.ty}
+                  ${d.where_clause(${let ($ty:ty) = single { $ty: ::core::fmt::Display }})} {
                       fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
                           unimplemented!()
                       }
@@ -48,9 +77,25 @@ macro_rules! Error {
               }}
           }}
 
+        // A separate backtrace can be captured by the conversion. Any
+        // other extra data would have to come from the caller.
         ${for f in d.all_fields
-          let [_] = f.parent.fields
           let [_] = f.attrs(#[from])
+          let supported = match {
+              when any { let [_] = f.parent.fields } => { yes };
+              _ => {
+                  ${let [_, _] = f.parent.fields
+                    let [] = f.attrs(#[backtrace])
+                    for other in f.parent.fields
+                    let [] = other.attrs(#[from])
+                    match {
+                        when any other.attrs(#[backtrace]) => { yes };
+                        when any { let (Backtrace) = other.ty.last_segment } => { yes };
+                        _ => {};
+                    }}
+              };
+          }
+          let (yes) = supported
           let source = match f.ty.last_segment {
               (Option $(::)? < $inner:ty $(,)? >) => { $inner };
               _ => { ${f.ty} };
@@ -60,6 +105,36 @@ macro_rules! Error {
                   for ${d.ty} ${d.where_clause} {
                   fn from(_: ${source}) -> Self { unimplemented!() }
               }
+          }}
+    } reads {
+        ${for f in d.all_fields
+          for a in f.attrs(#[$key:ident])
+          match a.key {
+              (from) => { note(${a.key}, from, ::core::convert::From); };
+              (source) => { note(${a.key}, source, ::core::error::Error::source); };
+              (backtrace) => { note(${a.key}, backtrace); };
+              _ => {};
+          }}
+        ${let messages = {
+              ${for a in d.attrs(#[error($args:tokens)]) { (${a.args}), }}
+              ${when none { let ($(#[$attr:tokens])* $vis:vis struct $rest:tokens) = d }
+                // A message with no extra arguments has no expressions to read.
+                // Leave those out of the second pass over large error enums.
+                for v in d.variants for a in v.attrs(#[error($args:tokens)])
+                when none { let ($plain:literal $(,)?) = a.args } { (${a.args}), }}
+          }
+          for message in messages.entries((($args:tokens))) {
+              ${for opt in message.args.entries((transparent)) { note(${opt.head}, transparent); }}
+              // Only the callee is ordinary Rust in e.g. describe(*.kind).
+              // The dotted arguments refer to fields in thiserror's scope.
+              ${let ($text:literal, $args:tokens) = message.args {
+                  ${for call in args.entries(($($name:ident)::+($values:tokens))) {
+                      expr($(${call.name})::+);
+                  }}
+                  ${for call in args.entries(($label:ident = $($name:ident)::+($values:tokens))) {
+                      expr($(${call.name})::+);
+                  }}
+              }}
           }}
     };
 }

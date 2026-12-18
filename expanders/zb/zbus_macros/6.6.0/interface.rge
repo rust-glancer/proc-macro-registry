@@ -1,0 +1,52 @@
+macro_rules! interface {
+    attr($args:tokens) ($i:impl_item) => keep {
+        ${let () = i.trait_path
+          let ($ty:path) = i.self_ty
+          when none args.entries((crate_path = $path:literal))
+          when none { when any args.entries((name = $n:literal)) when any args.entries((interface = $n:literal)) }
+          {
+              impl ${i.impl_generics} ::zbus::object_server::Interface for $ty ${i.where_clause} {
+                  fn name() -> ::zbus::names::InterfaceName<'static> { unimplemented!() }
+                  fn spawn_tasks_for_methods(&self) -> bool {
+                      ${match {
+                          when any args.entries((spawn = false)) => { false };
+                          _ => { true };
+                      }}
+                  }
+              }
+
+              // Only the getter creates a notification method. Its name is
+              // based on the D-Bus property, which a rename can change.
+              impl ${i.impl_generics} $ty ${i.where_clause} {
+                  ${for m in i.members let (method) = m.kind
+                    let [receiver] = m.params let (receiver) = receiver.kind
+                    when any m.options(zbus, (property), (property($opts:tokens)))
+                    when none m.options(zbus, (name = $custom:literal))
+                    let method = match {
+                        when any m.options(zbus, property, (emits_changed_signal = "invalidates")) => {
+                            ${concat(${m.name}, _invalidate)}
+                        };
+                        when none m.options(zbus, property, (emits_changed_signal = "false"), (emits_changed_signal = "const")) => {
+                            ${concat(${m.name}, _changed)}
+                        };
+                        _ => {};
+                    }
+                    let ($helper:ident) = method {
+                        pub async fn $helper(
+                            &self, __zbus__signal_emitter: &::zbus::object_server::SignalEmitter<'_>,
+                        ) -> ::zbus::Result<()> { unimplemented!() }
+                    }}
+              }
+          }}
+    } reads {
+        ${for opt in args.entries((interface = $n:literal), (name = $n:literal)) { note(${opt.head}, interface_name); }}
+        ${for opt in args.entries((spawn = $value:literal)) { note(${opt.head}, spawn); }}
+        ${for opt in args.entries((crate_path = $path:literal)) { path_in_string(${opt.path}, module); }}
+        ${for m in i.members let (method) = m.kind for a in m.attrs(#[zbus($opts:tokens)]) {
+            ${for opt in a.opts.entries((property), (property($args:tokens))) { note(${opt.head}, property); }}
+            ${for opt in a.opts.entries((property($args:tokens)))
+              for flag in opt.args.entries((emits_changed_signal = $value:literal)) { note(${flag.head}, emits_changed_signal); }}
+            ${for opt in a.opts.entries((signal)) { note(${opt.head}, signal); }}
+        }}
+    };
+}

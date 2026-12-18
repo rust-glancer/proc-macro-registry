@@ -1,0 +1,108 @@
+macro_rules! {
+    exports $derive { AsExpression, Enum }
+
+    derive() ($s:struct_or_enum) => {
+        ${let mode = { $derive }
+          when none {
+              let (Enum) = mode
+              when none {
+                  let ($(#[$a:meta])* $vis:vis enum $name:ident { $items:tokens }) = s
+                  let () = s.impl_generics
+                  when any s.options(diesel, (sql_type = $ty:path))
+                  when none s.options(diesel, (foreign_derive), (not_sized))
+                  when none {
+                      for variant in s.variants
+                      when none { let ($(#[$attr:meta])* $v:ident $(= $n:literal)?) = variant }
+                  }
+              }
+          } {
+            ${let (Enum) = mode {
+                impl<__DB, __ST> ::diesel::deserialize::Queryable<__ST, __DB> for ${s.name}
+                where
+                    __DB: ::diesel::backend::Backend,
+                    __ST: ::diesel::sql_types::SingleValue,
+                    Self: ::diesel::deserialize::FromSql<__ST, __DB>,
+                {
+                    type Row = Self;
+                    fn build(row: Self) -> ::diesel::deserialize::Result<Self> { unimplemented!() }
+                }
+            }}
+            ${for helper in s.attrs(#[diesel($args:tokens)])
+            for sql in helper.args.entries((sql_type = $ty:ty))
+            let targets = {
+                ${when none s.options(diesel, (foreign_derive)) { (${s.ty}) }}
+                ${when any s.options(diesel, (foreign_derive)) let [f] = s.fields { (${f.ty}) }}
+            }
+            let (($target:ty)) = targets
+            let types = { (${sql.ty}), (::diesel::sql_types::Nullable<${sql.ty}>) } {
+              // Integer mapping is available only when every variant has a
+              // discriminant. The mapping strategy is chosen by the SQL type.
+              ${let (Enum) = mode
+                let numbered = match {
+                    when any { for v in s.variants let () = v.discriminant } => { false };
+                    _ => { true };
+                }
+                let predicate = {
+                    where
+                        __DB: ::diesel::backend::Backend,
+                        ${sql.ty}: ::diesel::sql_types::EnumSqlType<$numbered, __DB>,
+                        <${sql.ty} as ::diesel::sql_types::EnumSqlType<$numbered, __DB>>::Strategy:
+                            ::diesel::internal::derives::enum_::EnumMapping<__DB>
+                } {
+                    impl<__DB> ::diesel::deserialize::FromSql<${sql.ty}, __DB> for $target $predicate {
+                        fn from_sql(value: <__DB as ::diesel::backend::Backend>::RawValue<'_>)
+                            -> ::diesel::deserialize::Result<Self> { unimplemented!() }
+                    }
+                    impl<__DB> ::diesel::serialize::ToSql<${sql.ty}, __DB> for $target $predicate {
+                        fn to_sql<'b>(&'b self, output: &mut ::diesel::serialize::Output<'b, '_, __DB>)
+                            -> ::diesel::serialize::Result { unimplemented!() }
+                    }
+              }}
+
+              // Each SQL type also gets a nullable form. Unsized targets only have
+              // the borrowed impls, including the double reference used by inserts.
+              ${for st in types.entries((($ty:ty))) {
+                  ${when none s.options(diesel, (not_sized)) {
+                      impl ${s.impl_generics} ::diesel::expression::AsExpression<${st.ty}> for $target ${s.where_clause} {
+                          type Expression = ::diesel::internal::derives::as_expression::Bound<${st.ty}, Self>;
+                          fn as_expression(self) -> Self::Expression { unimplemented!() }
+                      }
+                  }}
+                  impl ${s.impl_generics('__expr)} ::diesel::expression::AsExpression<${st.ty}>
+                      for &'__expr $target ${s.where_clause} {
+                      type Expression = ::diesel::internal::derives::as_expression::Bound<${st.ty}, Self>;
+                      fn as_expression(self) -> Self::Expression { unimplemented!() }
+                  }
+                  impl ${s.impl_generics('__expr, '__expr2)} ::diesel::expression::AsExpression<${st.ty}>
+                      for &'__expr2 &'__expr $target ${s.where_clause} {
+                      type Expression = ::diesel::internal::derives::as_expression::Bound<${st.ty}, Self>;
+                      fn as_expression(self) -> Self::Expression { unimplemented!() }
+                  }
+              }}
+              impl ${s.impl_generics(__DB)} ::diesel::serialize::ToSql<::diesel::sql_types::Nullable<${sql.ty}>, __DB>
+                  for $target
+              ${s.where_clause(__DB: ::diesel::backend::Backend, Self: ::diesel::serialize::ToSql<${sql.ty}, __DB>)} {
+                  fn to_sql<'__b>(&'__b self, out: &mut ::diesel::serialize::Output<'__b, '_, __DB>)
+                      -> ::diesel::serialize::Result { unimplemented!() }
+              }
+            }}
+        }}
+    } reads {
+        ${let mode = { $derive }
+          let (Enum) = mode
+          let ($(#[$a:meta])* $vis:vis enum $name:ident { $items:tokens }) = s {
+            ${for a in s.attrs(#[diesel($opts:tokens)])
+              for opt in a.opts.entries((rename_all = $v:literal)) { note(${opt.head}, rename_all); }}
+            ${for v in s.variants for a in v.attrs(#[diesel($opts:tokens)])
+              for opt in a.opts.entries((rename = $v:literal)) { note(${opt.head}, rename); }}
+        }}
+        ${for helper in s.attrs(#[diesel($args:tokens)]) {
+            ${for opt in helper.args.entries((sql_type = $ty:ty)) {
+                note(${opt.head}, sql_type);
+                ty(${opt.ty});
+            }}
+            ${for opt in helper.args.entries((not_sized)) { note(${opt.head}, not_sized); }}
+            ${for opt in helper.args.entries((foreign_derive)) { note(${opt.head}, foreign_derive); }}
+        }}
+    };
+}

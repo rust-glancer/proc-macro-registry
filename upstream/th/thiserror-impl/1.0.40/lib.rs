@@ -27,3 +27,39 @@ pub struct LoadFailure {
 pub fn source(error: &LoadFailure) -> Option<&(dyn std::error::Error + 'static)> {
     std::error::Error::source(error)
 }
+
+fn describe(name: &&str) -> String {
+    name.to_uppercase()
+}
+
+fn label(code: u8) -> String {
+    code.to_string()
+}
+
+#[derive(Debug, thiserror::Error)]
+#[error("unknown {}", describe(.name))]
+pub struct Unknown<'a> {
+    name: &'a str,
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum InputError {
+    #[error("expected {kind}", kind = crate::label(*.code))]
+    Invalid { code: u8 },
+}
+
+#[derive(Debug, thiserror::Error)]
+#[error(transparent)]
+pub struct Wrapper<E>(#[from] E);
+
+pub fn wrap(error: std::io::Error) -> impl std::error::Error {
+    Wrapper::from(error)
+}
+
+#[derive(Debug, thiserror::Error)]
+#[error(transparent)]
+pub struct Boxed<E>(Box<E>);
+
+pub fn boxed(error: std::io::Error) -> impl std::error::Error {
+    Boxed(Box::new(error))
+}

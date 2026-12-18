@@ -1,0 +1,113 @@
+macro_rules! {
+    exports $export { Pread, Pwrite, SizeWith, IOread, IOwrite }
+
+    derive() ($item:struct_or_enum) => {
+        ${let mode = { $export }
+          when none { let ($(#[$attr:meta])* $vis:vis enum $rest:tokens) = item }
+          when none { let ($(#[$attr:meta])* $vis:vis struct $name:ident;) = item }
+          // This version builds the target arguments from type parameter names.
+          when none { for p in item.generics.params when none { let (type) = p.kind let () = p.default } }
+          when none { for f in item.fields when any f.attrs(scroll) }
+          // Only IOwrite uses the array's length directly.
+          when none {
+              when none { let (IOwrite) = mode }
+              for f in item.fields
+              let ([$element:ty; $len:expr]) = f.ty
+              when none { let ($count:literal) = len }
+          }
+          match mode {
+              (Pread) => {
+                  ${let bounds = {
+                      ${for p in item.generics.params {
+                          ${p.name}: ::scroll::ctx::TryFromCtx<'a, ::scroll::Endian>
+                              + ::std::convert::From<u8> + ::std::marker::Copy,
+                          ::scroll::Error: ::std::convert::From<
+                              <${p.name} as ::scroll::ctx::TryFromCtx<'a, ::scroll::Endian>>::Error>,
+                          <${p.name} as ::scroll::ctx::TryFromCtx<'a, ::scroll::Endian>>::Error:
+                              ::std::convert::From<::scroll::Error>,
+                      }}
+                      ${item.ty}: 'a,
+                  } {
+                      impl ${item.impl_generics('a)} ::scroll::ctx::TryFromCtx<'a, ::scroll::Endian>
+                      for ${item.ty} ${item.where_clause($bounds)} {
+                          type Error = ::scroll::Error;
+
+                          fn try_from_ctx(src: &'a [u8], ctx: ::scroll::Endian)
+                              -> ::scroll::export::result::Result<(Self, usize), Self::Error> {
+                              ::core::unimplemented!()
+                          }
+                      }
+                  }}
+              };
+              (Pwrite) => {
+                  // The borrowed writer checks &T. The owned writer checks T and requires Copy.
+                  ${let writers = { (&'a), () }
+                    for writer in writers.entries((($borrow:tokens)))
+                    let generics = match writer.borrow {
+                        () => { ${item.impl_generics} };
+                        _ => { ${item.impl_generics('a)} };
+                    }
+                    let bounds = {
+                        ${let () = writer.borrow when any item.generics.params { Self: ::std::marker::Copy, }}
+                        ${for p in item.generics.params {
+                            ${writer.borrow} ${p.name}: ::scroll::ctx::TryIntoCtx<::scroll::Endian>,
+                            ::scroll::Error: ::std::convert::From<
+                                <${writer.borrow} ${p.name} as ::scroll::ctx::TryIntoCtx<::scroll::Endian>>::Error>,
+                            <${writer.borrow} ${p.name} as ::scroll::ctx::TryIntoCtx<::scroll::Endian>>::Error:
+                                ::std::convert::From<::scroll::Error>,
+                        }}
+                    } {
+                        impl $generics ::scroll::ctx::TryIntoCtx<::scroll::Endian>
+                        for ${writer.borrow} ${item.ty} ${item.where_clause($bounds)} {
+                            type Error = ::scroll::Error;
+
+                            fn try_into_ctx(self, dst: &mut [u8], ctx: ::scroll::Endian)
+                                -> ::scroll::export::result::Result<usize, Self::Error> {
+                                ::core::unimplemented!()
+                            }
+                        }
+                    }}
+              };
+              (SizeWith) => {
+                  ${let bounds = {
+                      ${for p in item.generics.params { ${p.name}: ::scroll::ctx::SizeWith<::scroll::Endian>, }}
+                  } {
+                      impl ${item.impl_generics} ::scroll::ctx::SizeWith<::scroll::Endian>
+                      for ${item.ty} ${item.where_clause($bounds)} {
+                          fn size_with(ctx: &::scroll::Endian) -> usize { ::core::unimplemented!() }
+                      }
+                  }}
+              };
+              (IOread) => {
+                  ${let bounds = {
+                      ${for p in item.generics.params {
+                          ${p.name}: ::scroll::ctx::FromCtx<::scroll::Endian>
+                              + ::std::convert::From<u8> + ::std::marker::Copy,
+                      }}
+                  } {
+                      impl ${item.impl_generics} ::scroll::ctx::FromCtx<::scroll::Endian>
+                      for ${item.ty} ${item.where_clause($bounds)} {
+                          fn from_ctx(src: &[u8], ctx: ::scroll::Endian) -> Self { ::core::unimplemented!() }
+                      }
+                  }}
+              };
+              _ => {
+                  ${let bounds = {
+                      ${for p in item.generics.params {
+                          ${p.name}: ::scroll::ctx::IntoCtx<::scroll::Endian> + ::std::marker::Copy,
+                      }}
+                  } {
+                      impl ${item.impl_generics('a)} ::scroll::ctx::IntoCtx<::scroll::Endian>
+                      for &'a ${item.ty} ${item.where_clause($bounds)} {
+                          fn into_ctx(self, dst: &mut [u8], ctx: ::scroll::Endian) { ::core::unimplemented!() }
+                      }
+
+                      impl ${item.impl_generics} ::scroll::ctx::IntoCtx<::scroll::Endian>
+                      for ${item.ty} ${item.where_clause($bounds)} {
+                          fn into_ctx(self, dst: &mut [u8], ctx: ::scroll::Endian) { ::core::unimplemented!() }
+                      }
+                  }}
+              };
+          }}
+    };
+}

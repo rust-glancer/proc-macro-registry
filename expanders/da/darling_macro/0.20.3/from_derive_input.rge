@@ -1,18 +1,51 @@
-macro_rules! FromDeriveInput {
+macro_rules! {
+    exports $Trait($method, $node) {
+        FromDeriveInput(from_derive_input, DeriveInput),
+        FromField(from_field, Field),
+        FromVariant(from_variant, Variant),
+        FromTypeParam(from_type_param, TypeParam),
+        FromAttributes(from_attributes, Attribute),
+    }
+
     derive() ($s:named_struct) => {
         ${let () = s.impl_generics
           let [] = s.options(darling, (crate $tail:tokens))
           let [] = s.options(darling, (transparent $tail:tokens))
           let [] = s.options(darling, (derive_syn_parse $tail:tokens))
-          {
-              impl ::darling::FromDeriveInput for ${s.name} ${s.where_clause} {
-                  fn from_derive_input(input: &::darling::export::syn::DeriveInput) -> ::darling::Result<Self> { unimplemented!() }
+          let export = { $Trait }
+          let input = match export {
+              (FromAttributes) => {
+                  ${let [_] = s.options(darling, (attributes($($name:path),+ $(,)?)))
+                    { [::darling::export::syn::Attribute] }}
+              };
+              _ => { ::darling::export::syn::$node };
+          }
+          let ($ty:ty) = input {
+              impl ::darling::$Trait for ${s.name} ${s.where_clause} {
+                  fn $method(input: &$ty) -> ::darling::Result<Self> { unimplemented!() }
               }
           }}
     } reads {
         ${for attr in s.attrs(#[darling($args:tokens)])
-          for opt in attr.args.entries((attributes($($name:path),+ $(,)?))) {
-              note(${opt.head}, attributes);
+          for opt in attr.args.entries((attributes($($name:path),+ $(,)?))) { note(${opt.head}, attributes); }}
+        ${let helpers = {
+              ${for attr in s.attrs(#[darling($args:tokens)]) { (${attr.args}), }}
+              ${for f in s.all_fields for attr in f.attrs(#[darling($args:tokens)]) { (${attr.args}), }}
+          }
+          for attr in helpers.entries((($args:tokens))) {
+              ${for opt in attr.args.entries(
+                    (with = $callback:expr), (map = $callback:expr),
+                    (and_then = $callback:expr), (default = $callback:expr)
+                ) let reference = match opt.callback {
+                    ($path:literal) => { path_in_string($path, value); };
+                    _ => { expr(${opt.callback}); };
+                } {
+                    $reference
+                    note(${opt.head}, ${opt.head});
+                }}
+              ${for opt in attr.args.entries((rename = $value:literal), (default), (skip), (multiple)) {
+                  note(${opt.head}, ${opt.head});
+              }}
           }}
     };
 }

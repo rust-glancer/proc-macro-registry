@@ -32,3 +32,21 @@ fn check() {
 #[derive(displaydoc::Display)]
 #[displaydoc("pair {_0}, {_1}")]
 pub struct Pair<L, R>(pub L, pub R);
+
+#[derive(DocDisplay)]
+#[displaydoc("{key} {value} {debug:?}")]
+struct Row<'a, T: 'a, D: std::fmt::Debug + Clone, const N: usize> {
+    key: &'a str,
+    value: T,
+    debug: D,
+}
+
+#[test]
+fn mixed_bounds() {
+    let row = Row::<_, _, 3> {
+        key: "row",
+        value: 3,
+        debug: vec![4],
+    };
+    assert_eq!(row.to_string(), "row 3 [4]");
+}

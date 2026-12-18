@@ -10,20 +10,31 @@ macro_rules! db {
               }}
         }}
     };
-    attr() ($(#[$attr:meta])* $vis:vis trait $name:ident : $base:path { $($body:tt)* }) => {
-        $(#[$attr])* $vis trait $name : $base {
-            $($body)*
-            fn zalsa_register_downcaster(&self) -> &::salsa::plumbing::DatabaseDownCaster<dyn $name>;
-            fn downcast(&self) -> &dyn $name where Self: Sized;
-        }
-    };
-    attr() (impl $database:path for $target:ty { $($body:tt)* }) => {
-        impl $database for $target {
-            $($body)*
-            fn zalsa_register_downcaster(&self) -> &::salsa::plumbing::DatabaseDownCaster<dyn $database> {
-                ::salsa::plumbing::views(self).add::<Self, dyn $database>(|db| db)
+    // Database traits often have several bounds, e.g. Database + Debug.
+    attr() ($t:trait_item) => match {
+        when any { let () = t.generics.tokens } => {
+            ${t.outer_attrs}
+            ${t.vis} ${t.qualifiers} trait ${t.name}
+            ${when none { let () = t.supertraits } { : ${t.supertraits} }}
+            ${t.where_clause} {
+                ${for m in t.members { $m }}
+                fn zalsa_register_downcaster(&self) -> &::salsa::plumbing::DatabaseDownCaster<dyn ${t.name}>;
+                fn downcast(&self) -> &dyn ${t.name} where Self: Sized;
             }
-            fn downcast(&self) -> &dyn $database where Self: Sized { self }
-        }
+        };
+        _ => keep;
+    };
+    attr() ($i:impl_item) => match {
+        when none { let () = i.trait_path } => {
+            ${i.outer_attrs}
+            ${i.qualifiers} impl ${i.impl_generics} ${i.trait_path} for ${i.self_ty} ${i.where_clause} {
+                ${for m in i.members { $m }}
+                fn zalsa_register_downcaster(&self) -> &::salsa::plumbing::DatabaseDownCaster<dyn ${i.trait_path}> {
+                    unimplemented!()
+                }
+                fn downcast(&self) -> &dyn ${i.trait_path} where Self: Sized { self }
+            }
+        };
+        _ => keep;
     };
 }

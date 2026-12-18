@@ -3,43 +3,26 @@ macro_rules! RlpMaxEncodedLen {
 
     derive() ($d:struct_or_enum) => {
         ${
-          let params = match d.impl_generics {
-              () => { () };
-              (<$a:ident $(: $ra:path)? $(,)?>) => { ($a,) };
-              (<$a:ident $(: $ra:path)?, $b:ident $(: $rb:path)? $(,)?>) => { ($a, $b,) };
-              (<$($l:lifetime),+ $(,)?>) => { () };
-              (<$(const $n:ident : $t:ty),+ $(,)?>) => { () };
-              _ => {};
-          }
-          let [shape] = params.entries((($tokens:tokens)))
-          let written = match d.where_clause {
-              (where $preds:tokens) => { $preds };
-              _ => {};
-          }
-          let where_clause = match shape.tokens {
-              () => { ${d.where_clause} };
-              _ => { where ${for t in shape.tokens.entries(($name:ident)) { ${t.name}: ::alloy_rlp::MaxEncodedLenAssoc, }} ${written} };
+          let bounds = {
+              ${for p in d.generics.params let (type) = p.kind sep(,) {
+                  ${p.name}: ::alloy_rlp::MaxEncodedLenAssoc
+              }}
           }
           let len = {
               {
                   let size = 0usize ${for f in d.fields
-                      when none { for a in f.attrs(#[rlp($args:tokens)]) for opt in a.args.entries((skip), (skip $($tail:tt)*)) }
+                      when none f.options(rlp, (skip))
                       { + <${f.ty} as ::alloy_rlp::MaxEncodedLenAssoc>::LEN }};
                   size + ::alloy_rlp::length_of_length(size)
               }
           }
           {
-            unsafe impl ${d.impl_generics} ::alloy_rlp::MaxEncodedLenAssoc for ${d.ty} ${where_clause} {
+            unsafe impl ${d.impl_generics} ::alloy_rlp::MaxEncodedLenAssoc for ${d.ty} ${d.where_clause($bounds)} {
                 const LEN: usize = ${len};
             }
-            ${let lifetime_only = match d.impl_generics {
-                  () => { yes };
-                  (<$($l:lifetime),+ $(,)?>) => { yes };
-                  _ => {};
-              }
-              let [_] = lifetime_only.entries((yes)) {
+            ${when none { for p in d.generics.params when none { let (lifetime) = p.kind } } {
                 unsafe impl ${d.impl_generics} ::alloy_rlp::MaxEncodedLen<{ ${len} }>
-                    for ${d.ty} ${where_clause} {}
+                    for ${d.ty} ${d.where_clause($bounds)} {}
             }}
           }}
     } reads {

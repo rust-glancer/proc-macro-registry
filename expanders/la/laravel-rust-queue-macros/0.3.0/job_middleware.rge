@@ -1,0 +1,43 @@
+macro_rules! job_middleware {
+    attr() ($f:fn_item) => {
+        ${let (async) = f.qualifiers
+          let () = f.receiver
+          let () = f.impl_generics
+          let () = f.where_clause
+          let ($ret:ty) = f.return_ty
+          let ($body:block) = f.body
+          // The queue supplies services and an optional attempt before
+          // Next. Owned parameters after Next form the constructor.
+          let params = {
+              ${for p in f.params match p.ty {
+                  ($(::)? $(laravel::)? $(queue::)? Next) => { next };
+                  (&$(::)? $(laravel::)? $(queue::)? Attempt) => { attempt };
+                  ($(::)? $(laravel::)? $(container::)? Inject<$t:ty>) => { service };
+                  ($(::)? $(laravel::)? $(config::)? Section<$t:ty>) => { service };
+                  (&'static $t:ty) => { (${p.ty}) };
+                  (&$($lt:lifetime)? $(mut)? $t:ty) => { borrowed };
+                  _ => { (${p.ty}) };
+              }}
+          }
+          let ($(service)* $(attempt $(service)*)? next $tail:tokens) = params
+          let ($(($ty:ty))*) = tail {
+              ${for d in f.attrs(#[doc = $text:literal]) { #[doc = ${d.text}] }}
+              #[allow(non_camel_case_types)]
+              ${match tail {
+                  () => {
+                      #[derive(Debug, Clone, Copy, Default)]
+                      ${f.vis} struct ${f.name};
+                  };
+                  _ => { ${f.vis} struct ${f.name}($(${f.vis} $ty),*); };
+              }}
+
+              impl ::laravel::queue::Middleware for ${f.name} {
+                  async fn handle(self, attempt: &::laravel::queue::Attempt, next: ::laravel::queue::Next)
+                      -> ::laravel::Result<()> {
+                      async fn ${f.name}${f.params_tokens} -> $ret $body
+                      unimplemented!()
+                  }
+              }
+          }}
+    };
+}

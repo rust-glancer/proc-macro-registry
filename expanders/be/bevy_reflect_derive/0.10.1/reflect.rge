@@ -1,0 +1,79 @@
+macro_rules! {
+    exports $export { Reflect, FromReflect }
+
+    derive() ($d:struct_or_enum) => {
+        ${let mode = { $export }
+          let shape = match {
+              when any d.attrs(reflect_value) => { Value };
+              when any { let ($(#[$a:meta])* $vis:vis enum $rest:tokens) = d } => { Enum };
+              when any { for f in d.fields let ($(#[$a:meta])* $vis:vis $ty:ty) = f } => { TupleStruct };
+              when any { let ($(#[$a:meta])* $vis:vis struct $name:ident () ;) = d } => { TupleStruct };
+              _ => { Struct };
+          }
+          // Changing an enum variant reconstructs all its fields, even in Reflect::apply.
+          let active = match shape {
+              (Enum) => { bevy_reflect::FromReflect };
+              _ => { bevy_reflect::$export };
+          }
+          let ignored = match {
+              when any { let (Reflect) = mode } => {
+                  ::core::any::Any + ::core::marker::Send + ::core::marker::Sync
+                  ${let (Enum) = shape { + ::core::default::Default }}
+              };
+              when any { let (Enum) = shape } => { ::core::default::Default };
+              when any d.options(reflect, (Default)) => {};
+              _ => { ::core::default::Default };
+          }
+          let bounds = {
+              ${when none { let (Value) = shape } for f in d.all_fields
+                match {
+                    when none f.options(reflect, (ignore)) => { ${f.ty}: $active, };
+                    when none { let () = ignored } => { ${f.ty}: $ignored, };
+                    _ => {};
+                }}
+          }
+          {
+              ${let (Reflect) = mode {
+                  ${when none { let (Value) = shape } {
+                      impl ${d.impl_generics} bevy_reflect::$shape for ${d.ty} ${d.where_clause($bounds)} {
+                          ${let (Enum) = shape { fn variant_name(&self) -> &str { unimplemented!() } }}
+                          fn field(&self, ${match shape {
+                              (TupleStruct) => { index: usize };
+                              _ => { name: &str };
+                          }}) -> ::core::option::Option<&dyn bevy_reflect::Reflect> { unimplemented!() }
+                          fn field_len(&self) -> usize { unimplemented!() }
+                      }
+                  }}
+                  impl ${d.impl_generics} bevy_reflect::Reflect for ${d.ty} ${d.where_clause($bounds)} {
+                      fn type_name(&self) -> &str { unimplemented!() }
+                      fn get_type_info(&self) -> &'static bevy_reflect::TypeInfo { unimplemented!() }
+                      fn clone_value(&self) -> ::std::boxed::Box<dyn bevy_reflect::Reflect> { unimplemented!() }
+                  }
+                  impl ${d.impl_generics} bevy_reflect::Typed for ${d.ty} ${d.where_clause($bounds)} {
+                      fn type_info() -> &'static bevy_reflect::TypeInfo { unimplemented!() }
+                  }
+                  impl ${d.impl_generics} bevy_reflect::GetTypeRegistration for ${d.ty} ${d.where_clause($bounds)} {
+                      fn get_type_registration() -> bevy_reflect::TypeRegistration { unimplemented!() }
+                  }
+              }}
+              ${let (FromReflect) = mode {
+                  impl ${d.impl_generics} bevy_reflect::FromReflect for ${d.ty} ${d.where_clause($bounds)} {
+                      fn from_reflect(value: &dyn bevy_reflect::Reflect) -> ::core::option::Option<Self> {
+                          unimplemented!()
+                      }
+                  }
+              }}
+          }}
+    } reads {
+        ${for f in d.all_fields for attr in f.attrs(#[reflect($args:tokens)]) {
+            ${for opt in attr.args.entries((ignore)) { note(${opt.head}, ignore); }}
+            ${for opt in attr.args.entries((skip_serializing)) { note(${opt.head}, skip_serializing); }}
+            ${for opt in attr.args.entries((default), (default = $callback:literal)) {
+                note(${opt.head}, default);
+            }}
+            ${for opt in attr.args.entries((default = $callback:literal)) {
+                path_in_string(${opt.callback}, value);
+            }}
+        }}
+    };
+}

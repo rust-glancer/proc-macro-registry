@@ -1,9 +1,27 @@
 macro_rules! apply {
-    attr(crate = $path:literal, $($target:ty => $(#[$($attribute:tt)*])*),+ $(,)?) ($d:item) => keep
-      reads {
-        path_in_string($path, module);
-        $(ty($target);)+
-      };
-    attr($($target:ty => $(#[$($attribute:tt)*])*),+ $(,)?) ($d:item) => keep
-      reads { $(ty($target);)+ };
+    attr($args:tokens) ($d:struct_or_enum) => keep reads {
+        ${for opt in args.entries((crate = $path:literal)) {
+            path_in_string(${opt.path}, module);
+            note(${opt.head}, crate_path);
+        }}
+        ${for rule in args.entries(($target:ty => $(#[$attribute:tokens])*)) {
+            ty(${rule.target});
+            ${let attributes = { $((${rule.attribute}),)* }
+              for helper in attributes.entries(((serde($options:tokens)))) {
+                  ${for opt in helper.options.entries(
+                      (default = $path:literal), (serialize_with = $path:literal),
+                      (deserialize_with = $path:literal), (skip_serializing_if = $path:literal)
+                  ) { path_in_string(${opt.path}, value); }}
+                  ${for opt in helper.options.entries((with = $path:literal)) {
+                      path_in_string(${opt.path}, module);
+                  }}
+                  ${for opt in helper.options.entries((bound = $predicates:literal))
+                    when none { let ("") = opt.predicates } { where_in_string(${opt.predicates}); }}
+              }}
+        }}
+        ${for f in d.all_fields for attr in f.attrs(#[serde_with($opts:tokens)])
+          for opt in attr.opts.entries((skip_apply)) {
+            note(${opt.head}, skip_apply);
+        }}
+    };
 }

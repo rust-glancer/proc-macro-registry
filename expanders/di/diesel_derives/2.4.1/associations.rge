@@ -1,0 +1,37 @@
+macro_rules! Associations {
+    derive() ($s:named_struct) => {
+        // For concrete rows the parent's Id determines __FK. A generic row
+        // would also need the bound on the type of the matching Rust field.
+        ${let () = s.impl_generics
+          let [table] = s.options(diesel, (table_name = $path:path))
+          for assoc in s.options(diesel, (belongs_to($parent:path, foreign_key = $key:ident $(,)?)))
+          let ($($part:ident)::+) = assoc.parent
+          let forms = { (), (&'_) }
+          for form in forms.entries((($ref:tokens))) {
+              impl<__FK> ::diesel::associations::BelongsTo<${form.ref} ${assoc.parent}> for ${s.name}
+              where
+                  __FK: ::std::hash::Hash + ::std::cmp::Eq,
+                  for<'__a> &'__a ${assoc.parent}: ::diesel::associations::Identifiable<Id = &'__a __FK>,
+              {
+                  type ForeignKey = __FK;
+                  type ForeignKeyColumn = ${table.path}::${assoc.key};
+                  fn foreign_key(&self) -> ::std::option::Option<&Self::ForeignKey> { unimplemented!() }
+                  fn foreign_key_column() -> Self::ForeignKeyColumn { ${table.path}::${assoc.key} }
+              }
+          }}
+    } reads {
+        ${for helper in s.attrs(#[diesel($args:tokens)]) {
+            ${for opt in helper.args.entries((table_name = $path:path)) {
+                note(${opt.head}, table_name);
+                expr(${opt.path}::table);
+            }}
+            ${for opt in helper.args.entries((belongs_to($parent:path $(, foreign_key = $key:ident)? $(,)?))) {
+                note(${opt.head}, belongs_to);
+                ty(${opt.parent});
+                ${let [table] = s.options(diesel, (table_name = $path:path)) {
+                    $(expr(${table.path}::${opt.key});)?
+                }}
+            }}
+        }}
+    };
+}

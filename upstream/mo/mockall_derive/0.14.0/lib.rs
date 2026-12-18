@@ -56,3 +56,73 @@ pub fn mock_clock() -> MockClock {
     mock.expect_reset().returning(|time| time == 0);
     mock
 }
+
+#[automock]
+#[allow(async_fn_in_trait)]
+pub trait Tasks {
+    async fn save(&self, title: String) -> core::result::Result<i64, String>;
+    async fn list(&self) -> core::result::Result<(), String>;
+}
+
+mockall::mock! {
+    pub Cache {
+        pub fn fetch(&self, id: u64) -> Option<Vec<u8>>;
+    }
+}
+
+pub fn more_mocks() {
+    let mut tasks = MockTasks::new();
+    tasks
+        .expect_save()
+        .times(1)
+        .with(mockall::predicate::eq(String::from("task")))
+        .returning(|title| Ok(title.len() as i64));
+    tasks.expect_list().return_const(Ok(()));
+    let mut cache = MockCache::new();
+    cache
+        .expect_fetch()
+        .withf(|id| *id == 42)
+        .return_once(|_| Some(vec![1u8]));
+    cache.expect_fetch().never();
+}
+
+pub struct Options {
+    pub port: u16,
+}
+
+pub mod nested {
+    #[mockall::automock]
+    pub trait Connector: Send + Sync + 'static {
+        /// Return the peer if the port is occupied.
+        fn link(&self, remote: Box<Self>, options: super::Options) -> Option<Box<Self>>;
+        fn close(&mut self);
+        fn alive(&self) -> bool;
+    }
+
+    pub fn connect() {
+        let mut connection = MockConnector::new();
+        connection.expect_link().returning(|remote, opts| {
+            (remote.alive() && opts.port != 0).then_some(remote)
+        });
+        connection.expect_close().returning(|| ());
+    }
+}
+
+mockall::mock! {
+    pub Peer {
+        pub fn set(&self, remote: Option<(u8, Box<Self>)>);
+    }
+}
+
+pub fn set_peer() {
+    MockPeer::new().expect_set().returning(|_: Option<(u8, Box<MockPeer>)>| ());
+}
+
+#[mockall::automock]
+pub trait Group: Sized {
+    fn add(&self, peers: Vec<(String, Self)>);
+}
+
+pub fn add_peers() {
+    MockGroup::new().expect_add().returning(|_: Vec<(String, MockGroup)>| ());
+}

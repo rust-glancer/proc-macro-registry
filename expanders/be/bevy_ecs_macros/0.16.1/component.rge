@@ -1,0 +1,64 @@
+macro_rules! Component {
+    derive() ($d:struct_or_enum) => {
+        ${when none d.attrs(#[component])
+          when none d.attrs(#[component = $invalid:expr])
+          when none {
+              for item in d.options(component, ($opt:meta))
+              when none item.opt.entries(
+                  (storage = "Table"), (storage = "SparseSet"),
+                  (on_add = $hook:expr), (on_insert = $hook:expr),
+                  (on_replace = $hook:expr), (on_remove = $hook:expr), (on_despawn = $hook:expr),
+                  (immutable), (clone_behavior = $behavior:expr), (map_entities), (map_entities = $f:path)
+              )
+          }
+          when none {
+              when any d.options(component, (storage = "Table"))
+              when any d.options(component, (storage = "SparseSet"))
+          } {
+              impl ${d.impl_generics} bevy_ecs::component::Component for ${d.ty}
+                  ${d.where_clause(Self: ::core::marker::Send + ::core::marker::Sync + 'static)} {
+                  const STORAGE_TYPE: bevy_ecs::component::StorageType =
+                      bevy_ecs::component::StorageType::${match {
+                          when any d.options(component, (storage = "SparseSet")) => { SparseSet };
+                          _ => { Table };
+                      }};
+                  type Mutability = bevy_ecs::component::${match {
+                      when any d.options(component, (immutable)) => { Immutable };
+                      when any d.attrs(relationship) => { Immutable };
+                      _ => { Mutable };
+                  }};
+                  fn clone_behavior() -> bevy_ecs::component::ComponentCloneBehavior { unimplemented!() }
+              }
+          }}
+    } reads {
+        ${for attr in d.attrs(#[component($args:tokens)]) {
+            ${for opt in attr.args.entries((storage = $value:literal)) {
+                note(${opt.head}, storage, bevy_ecs::component::StorageType);
+                ${match opt.value {
+                    ("Table") => { note(${opt.value}, table, bevy_ecs::component::StorageType::Table); };
+                    ("SparseSet") => { note(${opt.value}, sparse, bevy_ecs::component::StorageType::SparseSet); };
+                    _ => {};
+                }}
+            }}
+            ${for opt in attr.args.entries((immutable)) {
+                note(${opt.head}, immutable, bevy_ecs::component::Immutable);
+            }}
+            ${for opt in attr.args.entries(
+                (on_add = $f:expr), (on_insert = $f:expr), (on_replace = $f:expr),
+                (on_remove = $f:expr), (on_despawn = $f:expr)
+            ) { note(${opt.head}, hook); expr(${opt.f}); }}
+            ${for opt in attr.args.entries((clone_behavior = $value:expr)) {
+                expr(bevy_ecs::component::ComponentCloneBehavior::${opt.value});
+            }}
+            ${for opt in attr.args.entries((map_entities = $f:path)) { expr(${opt.f}); }}
+        }}
+        ${for attr in d.attrs(#[require($args:tokens)]) {
+            ${for item in attr.args.entries(($name:ident), ($name:ident = $init:expr), ($name:ident($init:expr))) { ty(${item.name}); }}
+            ${for item in attr.args.entries(($name:ident = $init:expr), ($name:ident($init:expr))) { expr(${item.init}); }}
+        }}
+        ${for attr in d.attrs(#[relationship($args:tokens)])
+          for opt in attr.args.entries((relationship_target = $ty:ty)) { ty(${opt.ty}); }}
+        ${for attr in d.attrs(#[relationship_target($args:tokens)])
+          for opt in attr.args.entries((relationship = $ty:ty)) { ty(${opt.ty}); }}
+    };
+}

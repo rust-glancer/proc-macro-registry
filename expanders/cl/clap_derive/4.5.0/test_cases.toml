@@ -88,7 +88,7 @@ struct Limits {
 '''
 contains = ["implclap::FromArgMatchesforLimits", "implclap::ArgsforLimits", "fnaugment_args(command:clap::Command)->clap::Command"]
 reads = ["expr GROUP", "expr parse", "expr DEFAULT", "expr clap::ArgAction::Set"]
-notes = ["group_id id", "value_parser value_parser", "default_value_t default_value_t", "action action"]
+notes = ["group_id id", "long long", "value_parser value_parser", "default_value_t default_value_t", "action action"]
 
 [[case]]
 export = "Args"
@@ -101,7 +101,7 @@ notes = ["group_skip skip"]
 export = "Args"
 name = "tuple structs are unsupported"
 input = "struct Limit(u32);"
-miss = true
+excludes = ["impl"]
 
 [[case]]
 export = "Subcommand"
@@ -144,7 +144,7 @@ contains = [
 ]
 excludes = ["implclap::SubcommandforCli"]
 reads = ["expr GROUP", "expr parse", "expr DEFAULT"]
-notes = ["group_id id", "value_parser value_parser", "default_value_t default_value_t"]
+notes = ["group_id id", "long long", "value_parser value_parser", "default_value_t default_value_t"]
 
 [[case]]
 export = "Parser"
@@ -180,7 +180,7 @@ excludes = ["implclap::SubcommandforCli"]
 export = "Parser"
 name = "tuple parsers are rejected upstream"
 input = "struct Cli(u32);"
-miss = true
+excludes = ["impl"]
 
 [[case]]
 version = "4.5.0"
@@ -209,3 +209,93 @@ input = "enum Operation { #[clap(name = RESET)] Reset { #[clap(value_parser(pars
 contains = ["implclap::SubcommandforOperation"]
 reads = ["expr RESET", "expr parse"]
 notes = ["command_name name", "value_parser value_parser"]
+
+[[case]]
+export = "Args"
+name = "a command enum cannot implement Args"
+input = "enum Operation { Run }"
+excludes = ["impl"]
+
+[[case]]
+version = "4.5.0"
+export = "Parser"
+name = "a legacy CLI uses the package metadata and explicit parser, short flag and help"
+input = '''
+#[clap(author, version, about, long_about = None)]
+struct Cli {
+    #[clap(short = 'b', long, num_args = 0.., help = help_text(), value_parser(parse_batch_size))]
+    batch: Vec<usize>,
+}
+'''
+reads = ["expr None", "expr 'b'", "expr 0..", "expr help_text()", "expr parse_batch_size"]
+notes = [
+    "author author", "version version", "about about", "long_about long_about",
+    "short short", "long long", "num_args num_args", "arg_help help", "value_parser value_parser",
+]
+
+[[case]]
+export = "Parser"
+name = "command metadata and delegation use different helper scopes"
+input = '''
+#[command(name = NAME, version = build_version(), rename_all = "snake_case")]
+struct Cli {
+    #[command(flatten)]
+    options: Options,
+    #[command(subcommand)]
+    mode: Mode,
+    #[arg(skip = default_state())]
+    state: State,
+}
+'''
+reads = ["expr NAME", "expr build_version()", "expr default_state()"]
+notes = ["command_name name", "version version", "command_case rename_all", "flatten_args flatten", "subcommand subcommand", "arg_skip skip"]
+
+[[case]]
+export = "Subcommand"
+name = "named fields inside subcommands get argument defaults, flags and raw method inputs"
+input = '''
+enum Mode {
+    Run {
+        #[arg(short, long = FLAG, value_enum, default_value_t = ModeKind::Quiet, required_if_eq(MODE, EXPECTED))]
+        kind: ModeKind,
+    },
+    #[command(external_subcommand)]
+    External(Vec<String>),
+}
+'''
+reads = ["expr FLAG", "expr ModeKind::Quiet", "expr MODE", "expr EXPECTED"]
+notes = ["external_subcommand external_subcommand", "short short", "long long", "value_enum value_enum", "default_value_t default_value_t"]
+
+[[case]]
+export = "Args"
+name = "group constraints, environment and typed lists can be Rust expressions"
+input = '''
+#[group(required = REQUIRED, multiple(false))]
+struct Limits {
+    #[arg(env = LIMITS, long, default_values_t = limits())]
+    limits: Vec<usize>,
+}
+'''
+reads = ["expr REQUIRED", "expr false", "expr LIMITS", "expr limits()"]
+notes = ["required required", "multiple multiple", "env env", "long long", "default_values_t default_values_t"]
+
+[[case]]
+export = "Parser"
+name = "Parser still accepts the structopt helper"
+input = "struct Cli { #[structopt(short, long, value_parser = parse)] count: u32 }"
+reads = ["expr parse"]
+notes = ["short short", "long long", "value_parser value_parser"]
+
+[[case]]
+export = "Args"
+name = "argument values and dependencies accept both assignments and methods"
+input = '''
+struct Reuse {
+    #[arg(long, conflicts_with = "build", requires = "archive", value_name = "DIR")]
+    extract_to: Option<PathBuf>,
+    #[arg(groups(["input"]), conflicts_with_all = ["build"], requires_all(["manifest"]))]
+    archive: Option<PathBuf>,
+}
+'''
+reads = ['expr "build"', 'expr "archive"', 'expr "DIR"', 'expr [ "input"]', 'expr [ "build"]', 'expr [ "manifest"]']
+notes = ["long long", "conflicts_with conflicts_with", "requires requires", "value_name value_name", "groups groups", "conflicts_with_all conflicts_with_all", "requires_all requires_all"]

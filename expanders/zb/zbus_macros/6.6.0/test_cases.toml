@@ -151,8 +151,103 @@ notes = ['proxy_interface "org.example.Counter"']
 
 [[case]]
 export = "proxy"
-name = "withholds ordinary client methods for a property member"
+name = "Getters have cache and stream helpers while setters and ordinary calls do not"
 features = ["proxy"]
-args = 'interface = "org.example.Counter"'
-input = 'pub trait Counter { #[zbus(property)] fn value(&self) -> zbus::Result<u32>; }'
-miss = true
+args = 'interface = "org.example.Counter", default_path = "/org/example/Counter", async_name = "Client"'
+input = """
+pub trait Counter {
+    #[zbus(property)]
+    fn value(&self) -> zbus::Result<u32>;
+    #[zbus(property)]
+    fn set_value(&self, value: u32) -> zbus::Result<()>;
+    fn reset(&self) -> zbus::Result<()>;
+}
+"""
+contains = [
+    "pubstructClient<'p>", "constHAS_PROPERTIES:bool=true;",
+    "fnnew<D>(conn:&::zbus::Connection,destination:D)",
+    "pubasyncfnset_value(&self,value:u32)->zbus::Result<()>",
+    "pubfncached_value(&self)->::std::result::Result<::std::option::Option<<zbus::Result<u32>as::zbus::ResultAdapter>::Ok>",
+    "pubasyncfnreceive_value_changed(&self)->::zbus::proxy::PropertyStream<'p,<zbus::Result<u32>as::zbus::ResultAdapter>::Ok>",
+]
+excludes = ["CounterProxy", "cached_set_value", "cached_reset", "receive_set_value_changed", "path:P"]
+notes = ['proxy_interface "org.example.Counter"', "async_name async_name", "default_path default_path", "property property", "property property"]
+
+[[case]]
+export = "proxy"
+name = "Const, uncached and invalidating properties have different helpers"
+features = ["proxy"]
+args = 'assume_defaults = true'
+input = '''
+trait Data {
+    #[zbus(property(emits_changed_signal = "const"))]
+    fn version(&self) -> Result<u32>;
+    #[zbus(property(emits_changed_signal = "false"))]
+    fn time(&self) -> Result<u32>;
+    #[zbus(property(emits_changed_signal = "invalidates"))]
+    fn size(&self) -> Result<u32>;
+}
+'''
+contains = ["fnnew(conn:&::zbus::Connection)", "fncached_version", "fncached_size", "fnreceive_size_changed", "fntime"]
+excludes = ["receive_version_changed", "cached_time", "receive_time_changed"]
+notes = ["assume_defaults assume_defaults", "property property", "emits_changed_signal emits_changed_signal", "property property", "emits_changed_signal emits_changed_signal", "property property", "emits_changed_signal emits_changed_signal"]
+
+[[case]]
+export = "proxy"
+name = "Signals generate receivers instead of calls and honor custom wire names"
+features = ["proxy"]
+args = 'default_service = "org.example.Clock"'
+input = '''
+pub trait Clock {
+    #[zbus(signal)]
+    fn clock_reset(&self) -> Result<()>;
+    #[zbus(signal, name = "Tick")]
+    fn updated(&self, seconds: u64) -> Result<()>;
+    #[zbus(object = "Child")]
+    fn child(&self) -> Result<ObjectPath>;
+}
+'''
+contains = [
+    "fnnew<P>(conn:&::zbus::Connection,path:P)",
+    "pubstructClockResetStream", "fnreceive_clock_reset(&self)->::zbus::Result<ClockResetStream>",
+    "pubstructTick(", "pubstructTickStream(", "fnreceive_updated_with_args(&self,args:&[(u8,&str)])->::zbus::Result<TickStream>",
+]
+excludes = ["fnclock_reset", "receive_clock_reset_with_args", "fnupdated", "fnchild", "UpdatedStream"]
+notes = ["default_service default_service", "signal signal", "signal signal"]
+
+[[case]]
+export = "interface"
+name = "Getter notifications follow the selected change mode"
+features = ["service"]
+args = 'name = "org.example.Device", spawn = false'
+input = '''
+impl Device {
+    #[zbus(property)]
+    fn value(&self) -> u32 { 1 }
+    #[zbus(property)]
+    fn set_value(&mut self, n: u32) {}
+    #[zbus(property(emits_changed_signal = "invalidates"))]
+    fn serial_number(&self) -> u32 { 2 }
+    #[zbus(property(emits_changed_signal = "const"))]
+    fn version(&self) -> u32 { 3 }
+}
+'''
+forward = true
+contains = [
+    "impl::zbus::object_server::InterfaceforDevice",
+    "fnspawn_tasks_for_methods(&self)->bool{false}",
+    "pubasyncfnvalue_changed(&self,__zbus__signal_emitter:&::zbus::object_server::SignalEmitter<'_>,)->::zbus::Result<()>",
+    "fnserial_number_invalidate",
+]
+excludes = ["fnset_value_changed", "fnserial_number_changed", "fnversion_changed"]
+notes = ["interface_name name", "spawn spawn", "property property", "property property", "property property", "emits_changed_signal emits_changed_signal", "property property", "emits_changed_signal emits_changed_signal"]
+
+[[case]]
+export = "interface"
+name = "Custom runtime paths do not receive impls referring to zbus"
+features = ["service"]
+args = 'crate_path = "crate::bus"'
+input = 'impl Service {}'
+forward = true
+excludes = ["impl"]
+reads = ['module "crate::bus"']

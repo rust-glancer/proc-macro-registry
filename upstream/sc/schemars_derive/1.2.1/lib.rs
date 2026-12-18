@@ -62,3 +62,26 @@ fn reply_default() -> Reply {
 fn code_default() -> String {
     sample().to_string()
 }
+
+pub struct Extensions;
+
+#[derive(SchemaDerive)]
+pub struct Request<M = String, P = String, X = Extensions> {
+    pub method: M,
+    pub params: Option<P>,
+    #[schemars(skip)]
+    pub extensions: X,
+}
+
+#[derive(SchemaDerive)]
+pub enum Message<R, N>
+where
+    R: Clone,
+{
+    Request(Request<R>),
+    Notify(N),
+}
+
+pub fn request_schema(generator: &mut SchemaGenerator) -> Schema {
+    Request::<String, u32, Extensions>::json_schema(generator)
+}

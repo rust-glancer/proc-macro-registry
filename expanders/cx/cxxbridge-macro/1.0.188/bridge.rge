@@ -1,52 +1,94 @@
 macro_rules! bridge {
-    // CXX writes its own error type for fallible imported functions.
     attr($(namespace = $namespace:literal $(,)?)?) (
         $(#[$module_attr:meta])* $vis:vis mod $module:ident {
             $(struct $name:ident { $($field:ident: $ty:ident),+ $(,)? })*
             $(unsafe extern "C++" {
                 $(include!($header:literal);)*
+                $(type $opaque:ident;)*
                 $(
                     $(#[cxx_name = $cxx_name:tt])?
-                    fn $function:ident ($($argument:ident: $argument_type:ident),* $(,)?)
-                        -> Result<$result:ty>;
-                )+
-            })+
-        }
-    ) => {
-        $(#[$module_attr])* $vis mod $module {
-            $(#[repr(C)] pub struct $name { $(pub $field: $ty,)+ })*
-            $($(pub fn $function ($($argument: $argument_type),*)
-                -> ::cxx::core::result::Result<$result, ::cxx::Exception> {
-                    ::core::unimplemented!()
-                }
-            )+)+
-        }
-    } reads {
-        $(note($namespace, namespace);)?
-        $($(note($header, include);)* $($(note($cxx_name, cxx_name);)?)+)+
-    };
-
-    // Plain shared structs and non-throwing imported free functions need no ABI types in their Rust signatures.
-    attr($(namespace = $namespace:literal $(,)?)?) (
-        $(#[$module_attr:meta])* $vis:vis mod $module:ident {
-            $(struct $name:ident { $($field:ident: $ty:ident),+ $(,)? })*
-            $(unsafe extern "C++" {
-                $(include!($header:literal);)*
-                $(
-                    $(#[cxx_name = $cxx_name:tt])?
-                    fn $function:ident ($($argument:ident: $argument_type:ident),* $(,)?) $(-> $result:ident)?;
+                    $(#[rust_name = $rust_name:tt])?
+                    fn $function:ident ($args:tokens) $(-> $result:ty)?;
                 )*
             })*
         }
     ) => {
         $(#[$module_attr])* $vis mod $module {
             $(#[repr(C)] pub struct $name { $(pub $field: $ty,)+ })*
-            $($(pub fn $function ($($argument: $argument_type),*) $(-> $result)? {
-                ::core::unimplemented!()
-            })*)*
+            $(
+                $(
+                    #[repr(C)]
+                    pub struct $opaque { _private: ::cxx::private::Opaque }
+                    unsafe impl ::cxx::ExternType for $opaque {
+                        type Kind = ::cxx::kind::Opaque;
+                    }
+                )*
+
+                // CXX can fill in Self only when this block has a single type.
+                ${let types = { $($opaque)* } {
+                    $(${let rename = { $($rust_name)? }
+                        let symbol = match rename {
+                            () => { $function };
+                            _ => { ${concat($rename, "")} };
+                        }
+                        let output = { $($result)? }
+                        let value = match output {
+                            (Result<$ok:ty>) => { $ok };
+                            _ => { $output };
+                        }
+                        // Separate the parameter names first. A parameter can itself
+                        // be called UniquePtr, but only the type names refer to CXX.
+                        let signature = match args {
+                            (&self $(, $rest:tokens)?) => { (Self) (&self) ($($rest)?) };
+                            (self: &$owner:ident $(, $rest:tokens)?) => { ($owner) (&self) ($($rest)?) };
+                            (self: Pin<&mut $owner:ident> $(, $rest:tokens)?) => {
+                                ($owner) (self: ::cxx::core::pin::Pin<&mut Self>) ($($rest)?)
+                            };
+                            (self $rest:tokens) => {};
+                            _ => { () () ($args) };
+                        }
+                        let (($owner:tokens) ($receiver:tokens) ($($arg:ident : $param:ty),* $(,)?)) = signature
+                        // Builtins such as CxxString may be inside a smart pointer.
+                        let types_to_qualify = { () ($value) $(($arg) ($param))* }
+                        let ($(($label:tokens) ($($part:tt)*))*) = types_to_qualify
+                        let qualified = {
+                            $(($label) ( $(${match part {
+                                (CxxString) => { ::cxx::CxxString };
+                                (CxxVector) => { ::cxx::CxxVector };
+                                (UniquePtr) => { ::cxx::UniquePtr };
+                                (SharedPtr) => { ::cxx::SharedPtr };
+                                (WeakPtr) => { ::cxx::WeakPtr };
+                                _ => { $part };
+                            }})* ))*
+                        }
+                        let (() ($ty:tokens) $(($label:ident) ($arg_ty:ty))*) = qualified
+                        let ret = match output {
+                            () => {};
+                            (Result<$ok:ty>) => { -> ::cxx::core::result::Result<$ty, ::cxx::Exception> };
+                            _ => { -> $ty };
+                        }
+                        match owner {
+                            () => { pub fn $symbol($($label: $arg_ty),*) $ret { unimplemented!() } };
+                            _ => {
+                                ${let target = match owner { (Self) => { $types }; _ => { $owner }; }
+                                  let ($name:ident) = target {
+                                    impl $name {
+                                        pub fn $symbol($receiver $(, $label: $arg_ty)*) $ret { unimplemented!() }
+                                    }
+                                }}
+                            };
+                        }})*
+                }}
+            )*
         }
     } reads {
         $(note($namespace, namespace);)?
-        $($(note($header, include);)* $($(note($cxx_name, cxx_name);)?)*)*
+        $(
+            $(note($header, include);)*
+            $(
+                $(note($cxx_name, cxx_name);)?
+                $(note($rust_name, rust_name);)?
+            )*
+        )*
     };
 }

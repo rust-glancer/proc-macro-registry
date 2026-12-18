@@ -1,0 +1,84 @@
+macro_rules! {
+    exports $Trait($op) {
+        AsRef(as_ref),
+        AsMut(as_mut),
+    }
+
+    derive() ($s:struct_or_enum) => {
+        // Once a field requests a conversion, unmarked fields get none.
+        // With only skip or ignore, every other field gets a direct impl.
+        ${let kind = { $Trait }
+          let borrow = match kind {
+              (AsMut) => { &mut };
+              _ => { & };
+          }
+          let explicit = select {
+              for f in s.fields
+              when any f.attrs($op)
+              when none f.options($op, (ignore), (skip))
+              yield f
+          }
+          // A marker selecting a field cannot be combined with skip.
+          when none { when any explicit for f in s.fields when any f.options($op, (ignore), (skip)) }
+          for f in s.fields
+          let mode = match {
+              when any s.attrs($op) => {
+                  ${let [_] = s.fields let [] = f.attrs($op)
+                    let [a] = s.attrs(#[$op($args:tokens)]) { (${a.args}) }}
+              };
+              when any f.attrs(#[$op]) => { direct };
+              when none explicit => { ${when none f.attrs($op) { direct }} };
+              _ => {
+                  ${let [a] = f.attrs(#[$op($args:tokens)]) { (${a.args}) }}
+              };
+          }
+          match mode {
+              (direct) => {
+                  impl ${s.impl_generics} ::core::convert::$Trait<${f.ty}>
+                      for ${s.ty} ${s.where_clause} {
+                      fn $op($borrow self) -> $borrow ${f.ty} { unimplemented!() }
+                  }
+              };
+              ((forward)) => {
+                  impl ${s.impl_generics(__Target: ?Sized)} ::core::convert::$Trait<__Target> for ${s.ty}
+                  ${s.where_clause(${f.ty}: ::core::convert::$Trait<__Target>)} {
+                      fn $op($borrow self) -> $borrow __Target { unimplemented!() }
+                  }
+              };
+              (($($target:ty),+ $(,)?)) => {
+                  $(
+                      // For a generic wrapper, forwarding needs a bound while
+                      // returning the field itself does not. Only distinguish
+                      // cases where the two type shapes differ, e.g. Box<T> vs T.
+                      ${let target = { $target }
+                        let forward = match {
+                            when none s.generics.params => { no };
+                            when any { let ($t:ident) = target when none { let ($f:ident) = f.ty } } => { yes };
+                            when any { let ([$t:ty]) = target when none { let ([$f:ty]) = f.ty } } => { yes };
+                            when any { let ($f:ident) = f.ty when none { let ($t:ident) = target } } => { yes };
+                            _ => {};
+                        }
+                        let ($known:ident) = forward
+                        let bound = {
+                            ${let (yes) = forward { ${f.ty}: ::core::convert::$Trait<$target> }}
+                        } {
+                            impl ${s.impl_generics} ::core::convert::$Trait<$target>
+                                for ${s.ty} ${s.where_clause($bound)} {
+                                fn $op($borrow self) -> $borrow $target { unimplemented!() }
+                            }
+                        }}
+                  )+
+              };
+              _ => {};
+          }}
+    } reads {
+        ${for a in s.attrs(#[$op($opts:tokens)])
+          for opt in a.opts.entries((forward)) { note(${opt.head}, forward); }}
+        ${for f in s.fields for a in f.attrs(#[$op($opts:tokens)])
+          for opt in a.opts.entries((ignore), (skip), (forward))
+          match opt.head {
+              (forward) => { note(${opt.head}, forward); };
+              _ => { note(${opt.head}, skip_field); };
+          }}
+    };
+}

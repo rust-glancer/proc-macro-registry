@@ -17,9 +17,15 @@ pub struct Input {
     pub enabled: bool,
 }
 
+fn normalize(name: String) -> String {
+    name.to_uppercase()
+}
+
 #[derive(FromField)]
 #[darling(attributes(settings))]
 pub struct FieldOptions {
+    #[darling(map = "normalize")]
+    pub name: String,
     pub enabled: bool,
 }
 
@@ -47,4 +53,28 @@ pub fn field(item: &syn::Field) -> darling::Result<FieldOptions> {
 
 pub fn input(item: &syn::DeriveInput) -> darling::Result<Input> {
     Input::from_derive_input(item)
+}
+
+#[derive(FromMeta)]
+pub enum Mode {
+    Default,
+    Value(String),
+}
+
+#[derive(FromMeta)]
+pub struct Enabled;
+
+#[derive(FromMeta)]
+pub struct Label(pub String);
+
+pub fn parse_mode(value: &str) -> darling::Result<Mode> {
+    Mode::from_string(value)
+}
+
+#[test]
+fn parse_flags_and_values() {
+    Enabled::from_word().unwrap();
+    let label = Label::from_meta(&syn::parse_quote!(name = "example")).unwrap();
+    assert_eq!(label.0, "example");
+    assert!(matches!(parse_mode("default"), Ok(Mode::Default)));
 }

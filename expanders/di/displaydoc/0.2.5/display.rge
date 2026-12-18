@@ -1,7 +1,12 @@
 macro_rules! Display {
     derive() ($s:struct_or_enum) => {
+        // An explicit format replaces the docs before displaydoc checks
+        // their length. The enum's own docs only matter for a prefix.
         ${let allowed = {
             ${when any s.attrs(ignore_extra_doc_attributes) { yes, }}
+            ${when any s.attrs(#[displaydoc($text:literal)]) { yes, }}
+            ${let ($(#[$a:meta])* $vis:vis enum $name:ident $rest:tokens) = s
+              let [] = s.attrs(prefix_enum_doc_attributes) { yes, }}
             ${let docs = { ${for _ in s.attrs(#[doc = $text:literal]) { @ }} }
               let single = match docs {
                   () => { yes };
@@ -16,6 +21,7 @@ macro_rules! Display {
                 ${when none {
                     for v in s.variants
                     let [] = s.attrs(ignore_extra_doc_attributes)
+                    let [] = v.attrs(#[displaydoc($text:literal)])
                     let docs = { ${for _ in v.attrs(#[doc = $text:literal]) { @ }} }
                     let (@ @ $rest:tokens) = docs
                 }
@@ -37,19 +43,26 @@ macro_rules! Display {
             };
         }
         when any documented.entries((yes))
-        let bounds = match s.impl_generics {
-            () => { (${s.where_clause}) };
-            (<$name:ident $(,)?>) => {
-                ${let () = s.where_clause { (where $name: ::core::fmt::Display) }}
-            };
-            (<$first:ident, $second:ident $(,)?>) => {
-                ${let () = s.where_clause { (where $first: ::core::fmt::Display, $second: ::core::fmt::Display) }}
-            };
-            (<$name:ident: $bound:path>) => { (${s.where_clause}) };
-            _ => {};
+        // Any written trait bound suppresses the automatic Display bound.
+        // A lifetime alone does not. Avoid guessing which parameters a
+        // separate where predicate constrains.
+        let unconstrained = select {
+            for p in s.generics.params
+            let (type) = p.kind
+            let needs_display = match p.bounds {
+                () => { yes };
+                ($first:lifetime $(+ $lt:lifetime)* $(+)?) => { yes };
+                _ => {};
+            }
+            let (yes) = needs_display yield p
         }
-        let [bounds] = bounds.entries((($where:tokens))) {
-            impl ${s.impl_generics} ::core::fmt::Display for ${s.ty} ${bounds.where} {
+        when none {
+            when any unconstrained
+            for predicate in s.generics.predicates
+            when none { let ($lt:lifetime : $rest:tokens) = predicate }
+        } {
+            impl ${s.impl_generics} ::core::fmt::Display for ${s.ty}
+            ${s.where_clause(${for p in unconstrained sep(,) { ${p.name}: ::core::fmt::Display }})} {
                 fn fmt(&self, formatter: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
                     unimplemented!()
                 }

@@ -1,0 +1,54 @@
+macro_rules! EnumString {
+    derive() ($e:enum_item) => {
+        ${when none e.options(strum, (crate = $p:literal))
+          let defaults = select {
+              for v in e.variants
+              when any v.options(strum, (default))
+              when none v.options(strum, (disabled))
+              yield v
+          }
+          // A default variant must be unique and store the unmatched string in one field.
+          when none {
+              when any defaults
+              when none { let [v] = defaults let [_] = v.fields }
+          }
+          let errors = e.options(strum, (parse_err_ty = $ty:path))
+          let callbacks = e.options(strum, (parse_err_fn = $f:path))
+          when none { when any callbacks when none errors }
+          when none { when any errors when none callbacks }
+          // A fallback variant still uses ParseError, even with a custom parser.
+          let error = match {
+              when any defaults => { ::strum::ParseError };
+              when any errors => { ${let [custom] = errors { ${custom.ty} }} };
+              _ => { ::strum::ParseError };
+          }
+          let ($err:path) = error {
+            impl ${e.impl_generics} ::core::str::FromStr for ${e.ty} ${e.where_clause} {
+                type Err = $err;
+                fn from_str(s: &str) -> ::core::result::Result<Self, Self::Err> { unimplemented!() }
+            }
+            impl ${e.impl_generics} ::core::convert::TryFrom<&str> for ${e.ty} ${e.where_clause} {
+                type Error = $err;
+                fn try_from(s: &str) -> ::core::result::Result<Self, Self::Error> { unimplemented!() }
+            }
+        }}
+    } reads {
+        ${for attr in e.attrs(#[strum($opts:tokens)])
+          for opt in attr.opts.entries((crate = $p:literal)) {
+            note(${opt.head}, runtime);
+            path_in_string(${opt.p}, module);
+        }}
+        ${for attr in e.attrs(#[strum($opts:tokens)]) {
+            ${for opt in attr.opts.entries((parse_err_ty = $v:path)) { note(${opt.head}, parse_err_ty); }}
+            ${for opt in attr.opts.entries((parse_err_fn = $v:path)) { note(${opt.head}, parse_err_fn); }}
+            ${for opt in attr.opts.entries((serialize_all = $v:literal)) { note(${opt.head}, serialize_all); }}
+        }}
+        ${for v in e.variants for attr in v.attrs(#[strum($opts:tokens)]) {
+            ${for opt in attr.opts.entries((default)) { note(${opt.head}, default_variant); }}
+            ${for opt in attr.opts.entries((serialize = $v:literal)) { note(${opt.head}, serialize); }}
+            ${for opt in attr.opts.entries((disabled)) { note(${opt.head}, disabled); }}
+        }}
+        ${for ty in e.options(strum, (parse_err_ty = $p:path)) { ty(${ty.p}); }}
+        ${for callback in e.options(strum, (parse_err_fn = $p:path)) { expr(${callback.p}); }}
+    };
+}

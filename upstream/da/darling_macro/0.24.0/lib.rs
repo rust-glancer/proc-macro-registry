@@ -48,8 +48,27 @@ mod tests {
 
     #[derive(ParseOptions)]
     enum Mode {
+        #[darling(word)]
         Fast,
-        Named { name: String },
+        Named {
+            name: String,
+        },
+    }
+
+    fn fallback() -> Option<Label> {
+        Some(Label {
+            value: "none".into(),
+        })
+    }
+
+    fn read_expr(expr: &syn::Expr) -> darling::Result<Label> {
+        String::from_expr(expr).map(|value| Label { value })
+    }
+
+    #[derive(ParseOptions)]
+    #[darling(from_none = fallback, from_expr = read_expr)]
+    struct Label {
+        value: String,
     }
 
     #[derive(ParseOptions)]
@@ -93,6 +112,9 @@ mod tests {
         };
         assert_eq!(name, "example");
 
+        assert!(matches!(Mode::from_word(), Ok(Mode::Fast)));
+        assert_eq!(Label::from_none().unwrap().value, "none");
+        assert_eq!(Label::from_expr(&parse_quote!("ok")).unwrap().value, "ok");
         Enabled::from_word().unwrap();
         let wrapped = Wrapped::from_meta(&parse_quote!(name = "wrapped")).unwrap();
         assert_eq!(wrapped.0, "wrapped");

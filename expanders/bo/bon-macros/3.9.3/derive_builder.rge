@@ -1,75 +1,251 @@
 macro_rules! Builder {
     derive() ($s:named_struct) => {
-        ${let implementation = match s.type_generics {
-            () => {
-                ${let [] = s.options(builder, (const))
-                  let [] = s.options(builder, (on($options:tokens)))
-                  let [] = s.options(builder, builder_type, (vis = $vis:literal))
-                  let [] = s.options(builder, start_fn, (vis = $vis:literal))
-                  let [] = s.options(builder, finish_fn, (vis = $vis:literal))
-                  let builder = {
-                      ${for opt in s.options(builder, (builder_type = $name:ident)) { ${opt.name} }}
-                      ${for opt in s.options(builder, builder_type, (name = $name:ident)) { ${opt.name} }}
-                      ${let [] = s.options(builder, (builder_type = $name:ident))
-                        let [] = s.options(builder, builder_type, (name = $name:ident)) {
-                            ${concat(${s.name}, Builder)}
-                        }}
-                  }
-                  let start = {
-                      ${for opt in s.options(builder, (start_fn = $name:ident)) { ${opt.name} }}
-                      ${for opt in s.options(builder, start_fn, (name = $name:ident)) { ${opt.name} }}
-                      ${let [] = s.options(builder, (start_fn = $name:ident))
-                        let [] = s.options(builder, start_fn, (name = $name:ident)) { builder }}
-                  } {
-                      ${s.vis} struct ${builder} {}
-                      impl ${s.name} {
-                          ${s.vis} fn ${start}(
-                              ${for f in s.fields let [_] = f.options(builder, (start_fn))
-                                sep(,) {
-                                  ${f.name}:
-                                  ${when any f.options(builder, (into)) { impl Into<${f.ty}> }}
-                                  ${when none f.options(builder, (into)) { ${f.ty} }}
-                              }}
-                          ) -> ${builder} { unimplemented!() }
-                      }
-
-                      // The initial builder can finish only when it has no required setters.
-                      ${when none {
-                          for f in s.fields
-                          let [] = f.options(builder, (start_fn), (finish_fn))
-                          let [] = f.options(builder, (field $(= $init:expr)?))
-                          let [] = f.options(builder, (skip $(= $value:expr)?))
-                          let [] = f.options(builder, (default $(= $value:expr)?))
-                          let required = match f.ty.last_segment {
-                              (Option $(::)? < $ty:ty $(,)? >) => {
-                                  ${when any f.options(builder, (required)) { required }}
-                              };
-                              _ => { required };
-                          }
-                          for marker in required.entries((required))
-                      }
-                        let finish = {
-                            ${for opt in s.options(builder, (finish_fn = $name:ident)) { ${opt.name} }}
-                            ${for opt in s.options(builder, finish_fn, (name = $name:ident)) { ${opt.name} }}
-                            ${let [] = s.options(builder, (finish_fn = $name:ident))
-                              let [] = s.options(builder, finish_fn, (name = $name:ident)) { build }}
-                        } {
-                            impl ${builder} {
-                                ${s.vis} fn ${finish}(self ${for f in s.fields let [_] = f.options(builder, (finish_fn)) {
-                                    , ${f.name}:
-                                    ${when any f.options(builder, (into)) { impl Into<${f.ty}> }}
-                                    ${when none f.options(builder, (into)) { ${f.ty} }}
-                                }}) -> ${s.name} { unimplemented!() }
-                            }
+        ${when none s.options(builder, (const), (on($opts:tokens)), (generics($opts:tokens)), (crate = $path:path))
+          when none s.options(builder, builder_type, (vis = $vis:literal))
+          when none s.options(builder, start_fn, (vis = $vis:literal))
+          when none s.options(builder, finish_fn, (vis = $vis:literal))
+          when none s.options(builder, state_mod, (vis = $vis:literal))
+          when none { for f in s.fields when any f.options(builder, (overwritable)) }
+          when none { for p in s.generics.params let (S) = p.name }
+          let builder = match {
+              when any s.options(builder, (builder_type = $name:ident)) => {
+                  ${for n in s.options(builder, (builder_type = $name:ident)) { ${n.name} }}
+              };
+              when any s.options(builder, builder_type, (name = $name:ident)) => {
+                  ${for n in s.options(builder, builder_type, (name = $name:ident)) { ${n.name} }}
+              };
+              _ => { ${concat(${s.name}, Builder)} };
+          }
+          let module = match {
+              when any s.options(builder, (state_mod = $name:ident)) => {
+                  ${for n in s.options(builder, (state_mod = $name:ident)) { ${n.name} }}
+              };
+              when any s.options(builder, state_mod, (name = $name:ident)) => {
+                  ${for n in s.options(builder, state_mod, (name = $name:ident)) { ${n.name} }}
+              };
+              _ => { ${snake_case(builder)} };
+          }
+          let start = match {
+              when any s.options(builder, (start_fn = $name:ident)) => {
+                  ${for n in s.options(builder, (start_fn = $name:ident)) { ${n.name} }}
+              };
+              when any s.options(builder, start_fn, (name = $name:ident)) => {
+                  ${for n in s.options(builder, start_fn, (name = $name:ident)) { ${n.name} }}
+              };
+              _ => { builder };
+          }
+          let finish = match {
+              when any s.options(builder, (finish_fn = $name:ident)) => {
+                  ${for n in s.options(builder, (finish_fn = $name:ident)) { ${n.name} }}
+              };
+              when any s.options(builder, finish_fn, (name = $name:ident)) => {
+                  ${for n in s.options(builder, finish_fn, (name = $name:ident)) { ${n.name} }}
+              };
+              _ => { build };
+          }
+          // Each named member has a state, even if its setter has a custom
+          // signature we cannot describe. Finish arguments use the same field
+          // types inside the builder, but have no state of their own.
+          let slots = select {
+              for f in s.fields
+              when none f.options(builder, (start_fn), (field $(= $v:expr)?), (skip $(= $v:expr)?))
+              let rename = { ${for n in f.options(builder, (name = $id:tt)) { ${n.id} }} }
+              let name = match rename {
+                  ($id:literal) => { ${concat("", $id)} };
+                  ($id:ident) => { $id };
+                  _ => { ${f.name} };
+              }
+              let input = match {
+                  when any f.options(builder, (finish_fn)) => { finish ${f.ty} };
+                  when any f.options(builder, (default), (default = $v:expr)) => { optional ${f.ty} };
+                  when any f.options(builder, (required)) => { required ${f.ty} };
+                  _ => {
+                      ${match f.ty.last_segment {
+                          (Option $(::)? < $ty:ty $(,)? >) => { optional $ty };
+                          _ => { required ${f.ty} };
                       }}
+                  };
+              }
+              // Self in a field such as Option<Box<Self>> names the original
+              // struct. In these methods it would refer to the builder.
+              let ($kind:ident $($part:tt)*) = input
+              let ty = {
+                  $(${match part {
+                      (Self) => { ${s.ty} };
+                      (($($inner:tt)*)) => {
+                          ($(${match inner { (Self) => { ${s.ty} }; _ => { $inner }; }})*)
+                      };
+                      ([$($inner:tt)*]) => {
+                          [$(${match inner { (Self) => { ${s.ty} }; _ => { $inner }; }})*]
+                      };
+                      _ => { $part };
+                  }})*
+              }
+              // An infallible one-argument conversion changes both inputs.
+              // A fallible closure would also change the return type.
+              let value = match {
+                  when any f.options(builder, (with = Some)) => {
+                      ${let (Option<$inner:ty>) = ty { value: $inner }}
+                  };
+                  when any f.options(builder, (with = $v:expr)) => {
+                      ${for opt in f.options(builder, (with = |$arg:ident : $input:ty| $body:expr)) {
+                          ${opt.arg}: ${opt.input}
+                      }}
+                  };
+                  when any f.options(builder, (into)) => { value: impl Into<$ty> };
+                  _ => { value: $ty };
+              }
+              let slot = match kind {
+                  (finish) => {
+                      finish ${f.name}: ${match {
+                          when any f.options(builder, (into)) => { impl Into<$ty> };
+                          _ => { $ty };
+                      }}
+                  };
+                  _ => {
+                      ($name ${upper_camel_case(name)} $kind)
+                      (${when any f.options(builder, (getter)) {
+                          ${match kind {
+                              (optional) => { Option<&$ty> };
+                              _ => { &$ty };
+                          }}
+                      }})
+                      ${let ($arg:ident : $input:ty) = value
+                        when none f.options(builder, setters, (vis = $v:literal))
+                        when none f.options(builder, setters, some_fn, (vis = $v:literal))
+                        when none f.options(builder, setters, option_fn, (vis = $v:literal))
+                        let rename = { ${for n in f.options(builder, setters, (name = $id:tt)) { ${n.id} }} }
+                        let base = match rename {
+                            ($id:literal) => { ${concat("", $id)} };
+                            ($id:ident) => { $id };
+                            _ => { $name };
+                        }
+                        let some = {
+                            ${for n in f.options(builder, setters, (some_fn = $id:tt)) { ${n.id} }}
+                            ${for n in f.options(builder, setters, some_fn, (name = $id:tt)) { ${n.id} }}
+                        }
+                        let option = {
+                            ${for n in f.options(builder, setters, (option_fn = $id:tt)) { ${n.id} }}
+                            ${for n in f.options(builder, setters, option_fn, (name = $id:tt)) { ${n.id} }}
+                        } {
+                            ${match some {
+                                () => { $base };
+                                ($id:literal) => { ${concat("", $id)} };
+                                _ => { $some };
+                            }}($arg: $input)
+                            ${let (optional) = kind {
+                                ${match option {
+                                    () => { ${concat(maybe_, $base)} };
+                                    ($id:literal) => { ${concat("", $id)} };
+                                    _ => { $option };
+                                }}(value: ::core::option::Option<$input>)
+                            }}
+                        }}
+                  };
+              }
+              yield slot
+          }
+          let names = {
+              ${for slot in slots let (($name:ident $assoc:ident $kind:ident) $rest:tokens) = slot {
+                  ($name $assoc $kind)
+              }}
+          } {
+              ${s.vis} struct $builder<
+                  ${for p in s.generics.params { $p, }}
+                  S: $module::State = $module::Empty
+              > ${s.where_clause} {
+                  __unsafe_private_phantom: ::core::marker::PhantomData<fn() -> (${s.ty}, S)>,
+              }
+
+              impl ${s.impl_generics} ${s.ty} ${s.where_clause} {
+                  ${s.vis} fn $start(
+                      ${for f in s.fields when any f.options(builder, (start_fn)) sep(,) {
+                          ${f.name}: ${match {
+                              when any f.options(builder, (into)) => { impl Into<${f.ty}> };
+                              _ => { ${f.ty} };
+                          }}
+                      }}
+                  ) -> $builder${s.type_generics} { unimplemented!() }
+              }
+
+              // Each setter records its field in the return type. Both
+              // limit(3) and maybe_limit(Some(3)) lead to SetLimit<S>.
+              impl ${s.impl_generics(S: $module::State)} $builder${s.type_generics(S)} ${s.where_clause} {
+                  ${for slot in slots
+                    let (($name:ident $assoc:ident $kind:ident) ($getter:tokens) $($method:ident($param:ident : $arg:ty))*) = slot
+                    let state = { $module::${concat(Set, $assoc)}<S> } {
+                      ${let ($output:ty) = getter {
+                          ${s.vis} fn ${concat(get_, $name)}(&self) -> $output
+                              where S::$assoc: $module::IsSet { unimplemented!() }
+                      }}
+                      $(${s.vis} fn $method(self, $param: $arg) -> $builder${s.type_generics($state)}
+                          where S::$assoc: $module::IsUnset { unimplemented!() })*
                   }}
-            };
-            _ => {};
-        } { $implementation }}
+
+                  ${s.vis} fn $finish(self ${for slot in slots let (finish $arg:tokens) = slot {
+                      , $arg
+                  }}) -> ${s.ty} where S: $module::IsComplete { unimplemented!() }
+              }
+
+              mod $module {
+                  pub use ::bon::__::{IsSet, IsUnset};
+                  pub trait State {
+                      ${let ($(($name:ident $assoc:ident $kind:ident))*) = names { $(type $assoc;)* }}
+                  }
+                  pub struct Empty(());
+                  impl State for Empty {
+                      ${let ($(($name:ident $assoc:ident $kind:ident))*) = names {
+                          $(type $assoc = ::bon::__::Unset<members::$name>;)*
+                      }}
+                  }
+                  mod members {
+                      ${let ($(($name:ident $assoc:ident $kind:ident))*) = names { $(pub struct $name(());)* }}
+                  }
+
+                  // Carry the other member states through each transition.
+                  // For larger builders only project the changed member.
+                  ${let transitions = match names {
+                        ($a:tt) => { ($a), };
+                        ($a:tt $b:tt) => { ($a $b), ($b $a), };
+                        ($a:tt $b:tt $c:tt) => { ($a $b $c), ($b $a $c), ($c $a $b), };
+                        ($a:tt $b:tt $c:tt $d:tt) => { ($a $b $c $d), ($b $a $c $d), ($c $a $b $d), ($d $a $b $c), };
+                        _ => { ${let ($($a:tt)*) = names { $(($a),)* }} };
+                    }
+                    for transition in transitions.entries((($item:tokens)))
+                    let (($name:ident $assoc:ident $kind:ident) $(($other:ident $inherited:ident $k:ident))*) = transition.item
+                    let state = { ${concat(Set, $assoc)} } {
+                      pub struct $state<S: State = Empty>(::core::marker::PhantomData<fn() -> S>);
+                      impl<S: State> State for $state<S> {
+                          type $assoc = ::bon::__::Set<members::$name>;
+                          $(type $inherited = S::$inherited;)*
+                      }
+                  }}
+
+                  pub trait IsComplete: State {}
+                  impl<S: State> IsComplete for S
+                  ${when any { for slot in slots let (($n:ident $id:ident required) $rest:tokens) = slot } {
+                      where ${for slot in slots let (($n:ident $id:ident required) $rest:tokens) = slot {
+                          S::$id: IsSet,
+                      }}
+                  }} {}
+              }
+          }}
     } reads {
+        ${for a in s.attrs(#[builder($opts:tokens)])
+          for opt in a.opts.entries((state_mod = $name:ident), (state_mod($options:tokens))) {
+            note(${opt.head}, state_mod);
+        }}
         ${for f in s.fields for attr in f.attrs(#[builder($options:tokens)]) {
             ${for opt in attr.options.entries((default), (default = $value:expr)) { note(${opt.head}, default); }}
             ${for opt in attr.options.entries((default = $value:expr)) { expr(${opt.value}); }}
+            ${for opt in attr.options.entries((required)) { note(${opt.head}, required); }}
+            ${for opt in attr.options.entries((name = $name:tt)) { note(${opt.head}, member_name); }}
+            ${for opt in attr.options.entries((getter)) { note(${opt.head}, getter); }}
+            ${for a in attr.options.entries((setters($opts:tokens)))
+              for opt in a.opts.entries((name = $id:tt), (some_fn = $id:tt), (option_fn = $id:tt),
+                                        (some_fn(name = $id:tt)), (option_fn(name = $id:tt))) {
+                  note(${opt.head}, setter_name);
+              }}
             ${for opt in attr.options.entries((with = $value:expr)) { note(${opt.head}, with); expr(${opt.value}); }}
             ${for opt in attr.options.entries((into)) { note(${opt.head}, into); }}
             ${for opt in attr.options.entries((start_fn)) { note(${opt.head}, start_fn); }}

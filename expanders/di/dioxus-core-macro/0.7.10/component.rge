@@ -1,44 +1,33 @@
 macro_rules! component {
     attr($args:tokens) ($f:fn_item) => {
-        ${let ordinary = match args {
-            () => { ordinary };
-            (no_case_check $(,)?) => { ordinary };
-            _ => {};
-        }
-        match ordinary {
-            (ordinary) => {
-                ${match f {
-                    ($(#[$attr:meta])* $vis:vis fn $name:ident ($inputs:tokens) -> $output:ty $body:block) => {
-                        ${let shape = match inputs {
-                            (props: $p:ty $(,)?) => {};
-                            (mut props: $p:ty $(,)?) => {};
-                            (mut $first:ident : $type:ty $(, $param:ident : $pty:ty)* $(,)?) => { inline };
-                            ($($param:ident : $pty:ty),+ $(,)?) => { inline };
-                            _ => {};
-                        }
-                        match shape {
-                            (inline) => {
-                                #[derive(Props, Clone, PartialEq)]
-                                ${f.vis} struct ${concat(${f.name}, Props)} {
-                                    ${for param in inputs.entries((mut $name:ident : $ty:ty), ($name:ident : $ty:ty)) {
-                                        ${f.vis} ${param.name}: ${param.ty},
-                                    }}
-                                }
-                                ${f.outer_attrs}
-                                ${f.vis} fn ${f.name}(
-                                    ${concat(${f.name}, Props)} {
-                                        ${for param in inputs.entries((mut $name:ident : $ty:ty), ($name:ident : $ty:ty)) { mut ${param.name}, }}
-                                    }: ${concat(${f.name}, Props)}
-                                ) -> $output $body
-                            };
-                            _ => { $f };
-                        }}
-                    };
-                    _ => { $f };
+        // An explicit props argument already names the caller's own props struct.
+        // For inline arguments carry the field attributes into the nested Props derive.
+        ${let inline = {
+              ${let ($(no_case_check $(,)?)?) = args
+                let () = f.qualifiers
+                let (-> $output:ty) = f.return_clause
+                let ($body:block) = f.body
+                for p in f.params match p {
+                    ($(#[$a:meta])* mut $name:ident : $ty:ty) => { ($(#[$a])*) $name: $ty, };
+                    ($(#[$a:meta])* $name:ident : $ty:ty) => { ($(#[$a])*) $name: $ty, };
+                    _ => { unsupported };
                 }}
-            };
-            _ => { $f };
-        }}
+          }
+          let props = { ${concat(${f.name}, Props)} }
+          match inline {
+              (($attrs:tokens) props: $ty:ty, $rest:tokens) => { $f };
+              ($(($attrs:tokens) $name:ident : $ty:ty,)+) => {
+                  #[derive(Props, Clone, PartialEq)]
+                  ${f.vis} struct $props ${f.impl_generics} ${f.where_clause} {
+                      $($attrs ${f.vis} $name: $ty,)+
+                  }
+                  ${f.outer_attrs}
+                  ${f.vis} fn ${f.name} ${f.impl_generics} (
+                      $props { $(mut $name,)+ }: $props ${f.type_generics}
+                  ) ${f.return_clause} ${f.where_clause} ${f.body}
+              };
+              _ => { $f };
+          }}
     } reads {
         ${for opt in args.entries((lazy)) { note(${opt.head}, lazy); }}
     };

@@ -47,10 +47,16 @@ pub struct Wire {
     pub explicit: Option<u32>,
 }
 
-#[apply(u64 => #[serde(default)])]
+fn default_count() -> u64 {
+    3
+}
+
+#[apply(u64 => #[serde(default = "default_count")])]
 #[derive(Deserialize)]
 pub struct Settings {
     pub value: u64,
+    #[serde_with(skip_apply)]
+    pub priority: u64,
 }
 
 #[test]
@@ -71,7 +77,9 @@ fn callers_can_use_the_serde_impls_and_attributes() {
         serde_json::to_value(wire).unwrap(),
         serde_json::json!({"numeric": "1", "explicit": null})
     );
-    assert_eq!(serde_json::from_str::<Settings>("{}").unwrap().value, 0);
+    let settings = serde_json::from_str::<Settings>(r#"{"priority":5}"#).unwrap();
+    assert_eq!(settings.value, 3);
+    assert!(serde_json::from_str::<Settings>("{}").is_err());
 }
 
 #[derive(FromText)]

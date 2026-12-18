@@ -2,43 +2,33 @@ macro_rules! RlpEncodable {
     derive() ($d:enum_item) => {};
 
     derive() ($d:struct_or_enum) => {
-        ${
-          let optional = {
-              ${for f in d.fields when none { for a in f.attrs(#[rlp($args:tokens)]) for opt in a.args.entries((skip), (skip $($tail:tt)*)) }
-                let (Option<$inner:ty>) = f.ty { optional, }}
+        // Only the encoded fields need to put all their optional values last.
+        ${let fields = {
+              ${for f in d.fields when none f.options(rlp, (skip))
+                match f.ty {
+                    (Option<$inner:ty>) => { optional };
+                    _ => { required };
+                }}
           }
-          let owner = select {
-              for a in d.attrs(#[rlp($args:tokens)]) for opt in a.args.entries((trailing), (trailing($($opts:tt)*)))
-              yield a
-          }
-          let valid = match optional {
-              () => { yes };
-              _ => { ${when any owner { yes }} };
-          }
-          let [_] = valid.entries((yes))
-          let params = match d.impl_generics {
-              () => { () };
-              (<$a:ident $(: $ra:path)? $(,)?>) => { ($a,) };
-              (<$a:ident $(: $ra:path)?, $b:ident $(: $rb:path)? $(,)?>) => { ($a, $b,) };
-              (<$($l:lifetime),+ $(,)?>) => { () };
-              (<$(const $n:ident : $t:ty),+ $(,)?>) => { () };
+          let valid = match fields {
+              ($(required)*) => { yes };
+              ($(required)* $(optional)+) => {
+                  ${when any d.options(rlp, (trailing), (trailing($options:tokens))) { yes }}
+              };
               _ => {};
           }
-          let [shape] = params.entries((($tokens:tokens)))
-          let written = match d.where_clause {
-              (where $preds:tokens) => { $preds };
-              _ => {};
-          }
-          let where_clause = match shape.tokens {
-              () => { ${d.where_clause} };
-              _ => { where ${for t in shape.tokens.entries(($name:ident)) { ${t.name}: ::alloy_rlp::Encodable, }} ${written} };
+          let (yes) = valid
+          let bounds = {
+              ${for p in d.generics.params let (type) = p.kind sep(,) {
+                  ${p.name}: ::alloy_rlp::Encodable
+              }}
           }
           {
-            impl ${d.impl_generics} ::alloy_rlp::Encodable for ${d.ty} ${where_clause} {
+            impl ${d.impl_generics} ::alloy_rlp::Encodable for ${d.ty} ${d.where_clause($bounds)} {
                 fn length(&self) -> usize { unimplemented!() }
                 fn encode(&self, out: &mut dyn ::alloy_rlp::BufMut) { unimplemented!() }
             }
-            impl ${d.impl_generics} ${d.ty} ${where_clause} {
+            impl ${d.impl_generics} ${d.ty} ${d.where_clause($bounds)} {
                 fn _alloy_rlp_payload_length(&self) -> usize { unimplemented!() }
             }
           }}

@@ -37,3 +37,26 @@ pub struct Items<T> {
 pub fn from_array() -> Items<u32> {
     Items::new([2, 3])
 }
+
+#[derive(New)]
+#[new(visibility = "pub(crate)")]
+enum Target<T = u16>
+where
+    T: Clone,
+{
+    Idle,
+    SomeValue(T, #[new(default)] usize),
+    HTTPReply {
+        #[new(into)]
+        text: String,
+        #[new(into_iter = "T")]
+        codes: Vec<T>,
+    },
+}
+
+fn enum_constructors() {
+    let _: Target = Target::new_idle();
+    let _: Target<u8> = Target::new_some_value(1);
+    let reply = Target::new_http_reply("ready", [200u16]);
+    let _: Target<u16> = reply;
+}

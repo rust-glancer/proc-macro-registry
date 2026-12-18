@@ -1,0 +1,67 @@
+macro_rules! {
+    exports $attr { sea_orm_model, sea_orm_compact_model }
+
+    attr() ($s:named_struct) => {
+        ${let () = s.impl_generics
+          let mode = { $attr }
+          let base = select {
+              for a in s.attrs(#[$tokens:tokens])
+              when none { let (sea_orm($opts:tokens)) = a.tokens }
+              yield a
+          }
+          let shared = {
+              ${for a in s.attrs(#[sea_orm($opts:tokens)])
+                let ordinary = {
+                    ${for opt in a.opts.entries(($meta:meta))
+                      when none opt.meta.entries((model_attrs($m:tokens)), (model_ex_attrs($m:tokens)), (arrow_schema))
+                      sep(,) { ${opt.meta} }}
+                }
+                when none { let () = ordinary } { #[sea_orm($ordinary)] }}
+          } {
+              // The database model contains only ordinary fields. The extended
+              // model owns the relation fields and has its own pair of derives.
+              ${for a in base { #[${a.tokens}] }}
+              ${for opt in s.options(sea_orm, (model_attrs($attrs:tokens)))
+                for a in opt.attrs.entries(($meta:meta)) { #[${a.meta}] }}
+              $shared
+              ${when any s.options(sea_orm, (arrow_schema)) { #[derive(DeriveArrowSchema)] }}
+              #[sea_orm(model_ex)]
+              ${s.vis} struct ${s.name} {
+                  ${for f in s.fields
+                    let kind = match f.ty.last_segment {
+                        (BelongsTo<$t:ty>) => { relation };
+                        (HasOne<$t:ty>) => { relation };
+                        (HasMany<$t:ty>) => { relation };
+                        _ => { scalar };
+                    }
+                    let (scalar) = kind
+                    let ($(#[$a:meta])* $vis:vis $name:ident: $ty:ty) = f {
+                      ${for a in f.attrs(#[$opts:tokens]) { #[${a.opts}] }}
+                      $vis ${f.name}: ${f.ty},
+                  }}
+              }
+
+              ${for a in base match a.tokens {
+                  (derive($derives:tokens)) => {
+                      #[derive(${for item in derives.entries(($path:path)) sep(,) match item.path {
+                          (Eq) => {};
+                          (DeriveEntityModel) => { DeriveModelEx, DeriveActiveModelEx };
+                          _ => { ${item.path} };
+                      }})]
+                  };
+                  _ => { #[${a.tokens}] };
+              }}
+              $shared
+              ${for opt in s.options(sea_orm, (model_ex_attrs($attrs:tokens)))
+                for a in opt.attrs.entries(($meta:meta)) { #[${a.meta}] }}
+              ${let (sea_orm_compact_model) = mode { #[sea_orm(compact_model)] }}
+              ${s.vis} struct ${concat(${s.name}, Ex)} {
+                  ${for f in s.fields
+                    let ($(#[$a:meta])* $vis:vis $name:ident: $ty:ty) = f {
+                      ${for a in f.attrs(#[$opts:tokens]) { #[${a.opts}] }}
+                      $vis ${f.name}: ${f.ty},
+                  }}
+              }
+          }}
+    };
+}

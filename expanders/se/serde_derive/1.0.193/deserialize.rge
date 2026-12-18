@@ -1,71 +1,213 @@
 macro_rules! Deserialize {
     derive() ($d:struct_or_enum) => {
         ${
-          // Type parameters require field-by-field bound inference. A single
-          // lifetime or const parameter can reuse its written declaration.
-          let parameters = match d.impl_generics {
-              () => {};
-              (<$lt:lifetime>) => { , $lt };
-              (<const $name:ident : $ty:ty>) => { , const $name: $ty };
-              _ => { unsupported };
-          }
-          when none { let (unsupported) = parameters }
+          let [] = d.options(serde, (crate = $path:literal), (bound($args:tokens)))
+          // A remote derive emits inherent functions. The special path
+          // "Self" points to the written type, including its arguments.
           when none {
-              for attr in d.attrs(#[serde($args:tokens)])
-              for opt in attr.args.entries(
-                  (remote = $name:literal), (crate = $path:literal),
-                  (bound = $value:literal), (bound($bounds:tokens))
-              )
+              for r in d.options(serde, (remote = $path:literal))
+              when none { let ("Self") = r.path }
+          }
+          let remote = match {
+              when any d.options(serde, (remote = "Self")) => { yes };
+              _ => {};
           }
           when none {
-              for field in d.all_fields
-              for attr in field.attrs(#[serde($args:tokens)])
-              for opt in attr.args.entries((bound = $value:literal), (bound($bounds:tokens)), (borrow), (borrow = $lifetimes:literal))
+              for bound in d.options(serde, (bound = $value:literal))
+              when none { let ("") = bound.value }
           }
           when none {
-              when any { let ($(#[$attr:tokens])* $vis:vis enum $name:ident $rest:tokens) = d }
-              for variant in d.variants
-              for attr in variant.attrs(#[serde($args:tokens)])
-              for opt in attr.args.entries((bound = $value:literal), (bound($bounds:tokens)), (borrow), (borrow = $lifetimes:literal))
+              for f in d.all_fields
+              when any f.options(serde, (bound = $pred:literal), (bound($args:tokens)))
+          }
+          let is_enum = match d {
+              ($(#[$attr:meta])* $vis:vis enum $name:ident $rest:tokens) => { yes };
+              _ => {};
           }
           when none {
-              when none { let () = parameters }
-              for attr in d.attrs(#[serde($args:tokens)])
-              for opt in attr.args.entries((default))
+              let (yes) = is_enum
+              for v in d.variants
+              when any v.options(serde, (bound = $pred:literal), (bound($args:tokens)))
           }
-          let borrows = {
-              ${for field in d.all_fields
-                when none {
-                    for attr in field.attrs(#[serde($args:tokens)])
-                    for opt in attr.args.entries((skip), (skip_deserializing))
-                }
-                let direct = match field.ty {
-                    (& $lt:lifetime str) => { $lt, };
-                    (& $lt:lifetime [u8]) => { $lt, };
-                    _ => {};
-                }
-                let optional = match field.ty.last_segment {
-                    (Option<& $lt:lifetime str>) => { $lt, };
-                    (Option<& $lt:lifetime [u8]>) => { $lt, };
-                    _ => {};
-                } { $direct $optional }}
+          // Each type parameter must appear in the data. With ordinary
+          // fields, Serde adds a bound for every one. A skipped field,
+          // PhantomData<T> or a custom codec can change which ones it uses.
+          let parameters = select {
+              let [] = d.options(serde, (bound = ""))
+              for p in d.generics.params let (type) = p.kind yield p
           }
-          let static_borrow = { ${for lt in borrows.entries(($value:lifetime))
-          let ('static) = lt.value { yes, }} }
-          let de = match static_borrow { () => { 'de }; _ => { 'static }; }
-          let impl_generics = match static_borrow {
-              () => {
-                  ${let lifetime = match borrows.entry(lt, ($lt:lifetime)) {
-                      ($lt:lifetime) => { : $lt };
-                      _ => {};
-                  } { <'de $lifetime $parameters> }}
+          let inferred = select {
+              when any parameters
+              when any {
+                  for f in d.all_fields
+                  when none { let (PhantomData<$args:tokens) = f.ty.last_segment }
+                  when none { let (Option<PhantomData<$args:tokens) = f.ty.last_segment }
+                  // A custom reader needs no Deserialize bound. A field
+                  // default or a skip can still require Default.
+                  when none {
+                      when any f.options(serde, (with = $path:literal), (deserialize_with = $path:literal))
+                      when none f.options(serde, (default), (skip), (skip_deserializing))
+                  }
+              }
+              for p in parameters yield p
+          }
+          // A path such as context::Context can also be T::Item when
+          // the parameter has a trait bound. Serde treats those differently.
+          let ambiguous = match {
+              when any d.generics.predicates => { yes };
+              when any { for p in inferred when none { let () = p.bounds } } => { yes };
+              _ => {};
+          }
+          when none {
+              when any inferred
+              let (yes) = is_enum
+              for v in d.variants
+              when any v.options(serde, (skip), (skip_deserializing), (with = $path:literal), (deserialize_with = $path:literal))
+          }
+          when none {
+              when any inferred
+              for f in d.all_fields
+              when any f.options(serde, (skip), (skip_deserializing), (with = $path:literal), (deserialize_with = $path:literal), (default))
+          }
+          // In Entry<T, U> { value: T, marker: PhantomData<U> } only T
+          // needs the trait. In a field like T::Item the bound belongs to
+          // the associated type. For these records, read the bounds from
+          // the fields and stop if a wrapper could hide another parameter.
+          let by_field = match {
+              when any { when any inferred for f in d.all_fields let (PhantomData<$args:tokens) = f.ty.last_segment } => { yes };
+              when any {
+                  when any inferred let (yes) = ambiguous
+                  for f in d.all_fields let ($base:ident::$item:ident) = f.ty
+                  when none { let (crate) = base }
+              } => { yes };
+              _ => {};
+          }
+          let targets = select {
+              let (yes) = by_field
+              for f in d.all_fields
+              when none { let (PhantomData<$args:tokens) = f.ty.last_segment }
+              let target = match f.ty {
+                  // In Tree<T>, Vec<Self> contributes a bound on T. A bound
+                  // on Self would make this impl depend on itself.
+                  (Vec<Self>) => { ${let [p] = inferred { ${p.name} }} };
+                  ($name:ident) => { $name };
+                  ($base:ident::$item:ident) => { $base::$item };
+                  (Vec<$name:ident>) => { $name };
+                  _ => {};
+              }
+              yield target
+          }
+          when none { for target in targets let () = target }
+          when none {
+              when any inferred let () = by_field
+              for f in d.all_fields
+              let unsupported = match f.ty {
+                  ($wrapper:ident < PhantomData<$args:tokens) => { yes };
+                  ($wrapper:ident < [PhantomData<$args:tokens] >) => { yes };
+                  ($name:ident) => {};
+                  (crate::$name:ident) => {};
+                  ($module:ident::$name:ident) => { $ambiguous };
+                  ($outer:ident < crate::$name:ident >) => {};
+                  ($outer:ident < $module:ident::$name:ident >) => { $ambiguous };
+                  (Cow<$a:lifetime, [$value:ident<$b:lifetime>]>) => {};
+                  (Option<Cow<$a:lifetime, [$value:ident]>>) => {};
+                  ($outer:ident < $($arg:ident),+ $(,)? >) => {};
+                  ($outer:ident < $lt:lifetime $(, $arg:ident)* $(,)? >) => {};
+                  ($outer:ident < $inner:ident < $arg:ident >>) => {};
+                  ($outer:ident < $inner:ident < $lt:lifetime, $arg:ident >>) => {};
+                  ($outer:ident < [$arg:ident; $len:expr] >) => {};
+                  ($outer:ident < [$inner:ident < $arg:ident >] >) => {};
+                  ($outer:ident < $key:ident, ($($item:ident),+ $(,)?) >) => {};
+                  ($outer:ident < $key:ident, Vec<Box<dyn $object:ident>> >) => {};
+                  (Vec<Box<dyn $object:ident>>) => {};
+                  ($outer:ident < ($($arg:ident),+ $(,)?) >) => {};
+                  ([$item:ident; $len:expr]) => {};
+                  (($($item:ident),+ $(,)?)) => {};
+                  (& $lt:lifetime $name:ident) => {};
+                  (& $lt:lifetime [u8]) => {};
+                  (Option<& $lt:lifetime str>) => {};
+                  (Option<& $lt:lifetime [u8]>) => {};
+                  _ => { yes };
+              }
+              let (yes) = unsupported
+          }
+          // A borrow on a newtype variant applies to its single field.
+          // Keep explicit lists of lifetimes unknown. Only some of the
+          // lifetimes in a nested adapter may have been selected.
+          let borrows = select {
+              for f in d.all_fields
+              // Neither T nor Option<T> contains a written lifetime. Skip the
+              // attribute and reference checks for these common fields.
+              when none { let ($name:ident) = f.ty }
+              when none { let ($outer:ident < $inner:ident >) = f.ty }
+              let [] = f.options(serde, (skip), (skip_deserializing))
+              let explicit = match {
+                  when any f.options(serde, (borrow = $lifetimes:literal)) => { unknown };
+                  when any f.parent.options(serde, (borrow = $lifetimes:literal)) => { unknown };
+                  when any f.options(serde, (borrow)) => { borrow };
+                  when any f.parent.options(serde, (borrow)) => { borrow };
+                  _ => {};
+              }
+              let reference = match f.ty {
+                  (& $a:lifetime str) => { $a };
+                  (& $a:lifetime [u8]) => { $a };
+                  _ => {
+                      ${match f.ty.last_segment {
+                          (Option<& $a:lifetime str $(,)?>) => { $a };
+                          (Option<& $a:lifetime [u8] $(,)?>) => { $a };
+                          _ => {};
+                      }}
+                  };
+              }
+              let lt = match {
+                  when any { let (unknown) = explicit } => { unknown };
+                  when any { let ($a:lifetime) = reference } => { $reference };
+                  when any { let (borrow) = explicit } => {
+                      ${match f.ty.last_segment {
+                          ($adapter:ident < $a:lifetime $(, $t:ident)* $(,)? >) => { $a };
+                          ($adapter:ident < $a:lifetime, [u8] >) => { $a };
+                          ($outer:ident < & $a:lifetime $t:ident >) => { $a };
+                          ($outer:ident < (& 'static str, $inner:ident<$b:lifetime>) >) => { 'static };
+                          ($outer:ident < (& $a:lifetime str, $inner:ident<'static>) >) => { 'static };
+                          ($outer:ident < (& $a:lifetime str, $inner:ident<$b:lifetime>) >) => { $a + $b };
+                          ($outer:ident < $inner:ident < $a:lifetime $(, $t:ident)* >>) => { $a };
+                          _ => { unknown };
+                      }}
+                  };
+                  _ => {};
+              }
+              when none { let () = lt }
+              yield lt
+          }
+          when none { for lt in borrows let (unknown) = lt }
+          let lifetimes = select { for p in d.generics.params let (lifetime) = p.kind yield p }
+          let de = match {
+              when any { for lt in borrows let ('static) = lt } => { 'static };
+              _ => { 'de };
+          }
+          when none { let ('de) = de for p in lifetimes let ('de) = p.name }
+          let impl_generics = match de {
+              ('static) => { ${d.impl_generics} };
+              _ => {
+                  ${let bounds = match {
+                      when none borrows => {};
+                      when any { let [_] = lifetimes } => { : ${for p in lifetimes { ${p.name} }} };
+                      _ => { : ${for lt in borrows sep(+) { $lt }} };
+                  } { ${d.impl_generics('de $bounds)} }}
               };
-              _ => { ${d.impl_generics} };
           }
           {
-              impl $impl_generics ::serde::Deserialize<$de> for ${d.ty} ${d.where_clause} {
-                  fn deserialize<D>(deserializer: D) -> ::core::result::Result<Self, D::Error>
-                  where D: ::serde::Deserializer<$de>
+              impl $impl_generics ${let () = remote { ::serde::Deserialize<$de> for }} ${d.ty}
+              ${d.where_clause(
+                  ${let [] = d.options(serde, (bound = "")) when any d.options(serde, (default)) {
+                      Self: ::core::default::Default,
+                  }}
+                  ${let () = by_field for p in inferred sep(,) { ${p.name}: ::serde::Deserialize<$de> }}
+                  ${for target in targets sep(,) { $target: ::serde::Deserialize<$de> }}
+              )} {
+                  ${let (yes) = remote { ${d.vis} }}
+                  fn deserialize<__D>(deserializer: __D) -> ::core::result::Result<Self, __D::Error>
+                  where __D: ::serde::Deserializer<$de>
                   {
                       unimplemented!()
                   }
@@ -73,6 +215,21 @@ macro_rules! Deserialize {
           }}
     } reads {
         ${for attr in d.attrs(#[serde($args:tokens)]) {
+            ${for opt in attr.args.entries(
+                (rename = $value:literal), (rename($args:tokens)),
+                (rename_all = $value:literal), (rename_all($args:tokens)),
+                (transparent), (tag = $key:literal), (content = $name:literal), (untagged), (default), (deny_unknown_fields)
+            ) match opt.head {
+                (rename) => { note(${opt.head}, rename); };
+                (rename_all) => { note(${opt.head}, rename_all); };
+                (transparent) => { note(${opt.head}, transparent); };
+                (tag) => { note(${opt.head}, tag); };
+                (content) => { note(${opt.head}, content); };
+                (untagged) => { note(${opt.head}, untagged); };
+                (default) => { note(${opt.head}, default); };
+                (deny_unknown_fields) => { note(${opt.head}, deny_unknown_fields); };
+                _ => {};
+            }}
             ${for opt in attr.args.entries((bound = $predicates:literal)) {
                 where_in_string(${opt.predicates});
             }}
@@ -103,33 +260,55 @@ macro_rules! Deserialize {
         }}
         ${for f in d.all_fields
           for attr in f.attrs(#[serde($args:tokens)]) {
-              ${for opt in attr.args.entries((bound = $predicates:literal)) {
-                  where_in_string(${opt.predicates});
+              ${for opt in attr.args.entries(
+                  (rename = $value:literal), (rename($args:tokens)),
+                  (flatten), (skip), (skip_deserializing), (default), (alias = $alias:literal)
+              ) match opt.head {
+                  (rename) => { note(${opt.head}, rename); };
+                  (flatten) => { note(${opt.head}, flatten); };
+                  (skip) => { note(${opt.head}, skip); };
+                  (skip_deserializing) => { note(${opt.head}, skip_deserializing); };
+                  (default) => { note(${opt.head}, default); };
+                  (alias) => { note(${opt.head}, alias); };
+                  _ => {};
               }}
-              ${for list in attr.args.entries((bound($parts:tokens)))
-                for opt in list.parts.entries((serialize = $predicates:literal), (deserialize = $predicates:literal)) {
-                  where_in_string(${opt.predicates});
-              }}
-              ${for opt in attr.args.entries((with = $path:literal)) {
-                  path_in_string(${opt.path}, module);
-                  note(${opt.head}, with);
-              }}
-              ${for opt in attr.args.entries((deserialize_with = $path:literal)) {
-                  path_in_string(${opt.path}, value);
-                  note(${opt.head}, deserialize_with);
-              }}
-              ${for opt in attr.args.entries((default = $path:literal)) {
-                  path_in_string(${opt.path}, value);
-                  note(${opt.head}, default_value);
-              }}
-              ${for opt in attr.args.entries((borrow), (borrow = $lifetimes:literal)) {
-                  note(${opt.head}, borrow);
+              ${for opt in attr.args.entries(
+                  (bound = $value:literal), (bound($value:tokens)),
+                  (with = $value:literal), (deserialize_with = $value:literal),
+                  (default = $value:literal), (borrow), (borrow = $value:literal)
+              ) match opt.head {
+                  (bound) => {
+                      ${match opt.value {
+                          ($predicates:literal) => { where_in_string($predicates); };
+                          _ => {
+                              ${for member in opt.value.entries((serialize = $pred:literal), (deserialize = $pred:literal)) {
+                                  where_in_string(${member.pred});
+                              }}
+                          };
+                      }}
+                  };
+                  (with) => { path_in_string(${opt.value}, module); note(${opt.head}, with); };
+                  (deserialize_with) => { path_in_string(${opt.value}, value); note(${opt.head}, deserialize_with); };
+                  (default) => { path_in_string(${opt.value}, value); note(${opt.head}, default_value); };
+                  (borrow) => { note(${opt.head}, borrow); };
+                  _ => {};
               }}
           }}
         ${
           when any { let ($(#[$attr:tokens])* $vis:vis enum $name:ident $rest:tokens) = d }
           for variant in d.variants
           for attr in variant.attrs(#[serde($args:tokens)]) {
+              ${for opt in attr.args.entries(
+                  (rename = $value:literal), (rename($args:tokens)),
+                  (skip), (skip_deserializing), (other), (alias = $alias:literal)
+              ) match opt.head {
+                  (rename) => { note(${opt.head}, rename); };
+                  (skip) => { note(${opt.head}, skip); };
+                  (skip_deserializing) => { note(${opt.head}, skip_deserializing); };
+                  (other) => { note(${opt.head}, other); };
+                  (alias) => { note(${opt.head}, alias); };
+                  _ => {};
+              }}
               ${for opt in attr.args.entries((bound = $predicates:literal)) {
                   where_in_string(${opt.predicates});
               }}

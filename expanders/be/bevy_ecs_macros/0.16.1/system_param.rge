@@ -1,0 +1,55 @@
+macro_rules! SystemParam {
+    derive() ($d:struct_or_enum) => {
+        ${let ($(#[$a:meta])* $vis:vis struct $name:ident $rest:tokens) = d
+          when none {
+              for p in d.generics.params
+              let (lifetime) = p.kind
+              when none { let ('w) = p.name }
+              when none { let ('s) = p.name }
+          }
+          let params = select {
+              for p in d.generics.params
+              when none { let (lifetime) = p.kind }
+              yield p
+          }
+          when none { for p in params when none { let () = p.default } }
+          when none {
+              for f in d.fields
+              when any f.attrs(system_param)
+              when none f.options(system_param, (validation_message = $message:expr))
+          } {
+              // Each fetch gives the parameter fresh world and state lifetimes.
+              // The backing state lives inside an anonymous const.
+              unsafe impl ${when any params { <${for p in params sep(,) { $p }}> }}
+                  bevy_ecs::system::SystemParam for $name
+                  ${when any d.generics.params {
+                      <${for p in d.generics.params sep(,) match p.kind {
+                          (lifetime) => { '_ };
+                          _ => { ${p.name} };
+                      }}>
+                  }} ${d.where_clause} {
+                  type Item<'w, 's> = ${d.ty};
+                  fn apply(state: &mut Self::State, system_meta: &bevy_ecs::system::SystemMeta,
+                      world: &mut bevy_ecs::world::World) { unimplemented!() }
+                  fn queue(state: &mut Self::State, system_meta: &bevy_ecs::system::SystemMeta,
+                      world: bevy_ecs::world::DeferredWorld) { unimplemented!() }
+                  unsafe fn get_param<'w, 's>(
+                      state: &'s mut Self::State, system_meta: &bevy_ecs::system::SystemMeta,
+                      world: bevy_ecs::world::unsafe_world_cell::UnsafeWorldCell<'w>,
+                      change_tick: bevy_ecs::component::Tick,
+                  ) -> Self::Item<'w, 's> { unimplemented!() }
+              }
+              unsafe impl<'w, 's ${for p in params { , $p }}>
+                  bevy_ecs::system::ReadOnlySystemParam for ${d.ty}
+                  ${d.where_clause(
+                      ${for f in d.fields { ${f.ty}: bevy_ecs::system::ReadOnlySystemParam, }}
+                  )} {}
+          }}
+    } reads {
+        ${for f in d.fields for attr in f.attrs(#[system_param($args:tokens)])
+          for opt in attr.args.entries((validation_message = $message:expr)) {
+              note(${opt.head}, validation_message);
+              expr(${opt.message});
+          }}
+    };
+}

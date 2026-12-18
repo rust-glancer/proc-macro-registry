@@ -34,3 +34,16 @@ pub struct Envelope<T: Clone> {
 pub fn uses_generic_candid_type(value: Envelope<u32>) -> Vec<u8> {
     candid::encode_one(value).unwrap()
 }
+
+#[derive(WireType)]
+pub enum Reply<'a, T: Clone, S = String>
+where
+    S: Send,
+{
+    Ok(&'a T),
+    Error(S),
+}
+
+pub fn encode_reply(value: Reply<'_, u32>) -> Vec<u8> {
+    candid::encode_one(value).unwrap()
+}

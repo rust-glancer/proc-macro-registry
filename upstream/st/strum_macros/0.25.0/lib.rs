@@ -19,3 +19,53 @@ pub fn check() {
     assert_eq!(Color::COUNT, 2);
     let _ = format!("{iter:?}");
 }
+
+#[derive(
+    strum::FromRepr, strum::Display, strum::AsRefStr, strum::IntoStaticStr, strum::EnumVariantNames,
+)]
+#[repr(u16)]
+#[strum(serialize_all = "snake_case")]
+pub enum Level {
+    Low = 2,
+    #[strum(serialize = "high")]
+    High,
+}
+
+#[derive(strum::EnumString)]
+pub enum Entry {
+    Start,
+    #[strum(default)]
+    Unknown(String),
+}
+
+pub const LOW: Option<Level> = Level::from_repr(2);
+
+pub fn strings(level: Level) {
+    let _: &str = level.as_ref();
+    let _: &'static str = (&level).into();
+    let _: String = level.to_string();
+    let _: &'static str = level.into();
+    let _: &'static [&'static str] = <Level as strum::VariantNames>::VARIANTS;
+    let entry = Entry::try_from("other");
+    let _: Result<Entry, strum::ParseError> = entry;
+    let _: Result<Entry, strum::ParseError> = "Start".parse();
+}
+
+#[derive(strum::EnumIs, strum::EnumTryAs)]
+pub enum Reply {
+    OldPair(u16, String),
+    Done,
+    Record {
+        value: u16,
+    },
+    #[strum(disabled)]
+    Hidden(u16),
+}
+
+pub fn access(mut reply: Reply) {
+    let _: bool = reply.is_done();
+    let fields = reply.try_as_old_pair_ref();
+    let _: Option<(&u16, &String)> = fields;
+    let _: Option<(&mut u16, &mut String)> = reply.try_as_old_pair_mut();
+    let _: Option<(u16, String)> = reply.try_as_old_pair();
+}

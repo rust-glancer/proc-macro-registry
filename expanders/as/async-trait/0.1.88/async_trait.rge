@@ -1,43 +1,159 @@
 macro_rules! async_trait {
-    // Rewrite the whole item only if each async method fits. An extra reference
-    // such as `bytes: &[u8]` needs its own lifetime. A trait method with a
-    // default body can also need an extra Send or Sync bound on Self.
+    // Every elided input borrow gets a separate lifetime in source order.
+    // For example, (&self, n: u32, bytes: &[u8]) becomes
+    // borrow()(self) owned(n: u32) borrow(bytes:)([u8]).
+    // Copy the receiver after adding its lifetime so self in the body points to the parameter.
+    // Keep unsupported methods as written without dropping their neighbors.
     attr($(? $option:ident)?) ($t:trait_item) => {
         ${let mode = { $($option)? }
           let ($(Send)?) = mode
           let send = { ${let () = mode { + ::core::marker::Send }} }
-          let methods = select {
-              for m in t.members let (method) = m.kind let (async) = m.qualifiers yield m
+          // A default method inherits Send or Sync from a supertrait.
+          let ($($bound:tt)*) = t.supertraits
+          let inherited = {
+              $(${match bound { (Sync) => { Sync }; (Send) => { Send }; _ => {}; }})*
           }
-          when any methods
-          when none {
-              for m in methods
-              when none {
-                  let () = m.body
-                  let [] = m.generics.params
-                  let ((& $(mut)? self $(, $arg:ident : $ty:path)* $(,)?)) = m.params_tokens
-              }
-          } {
+          when any { for m in t.members let (method) = m.kind let (async) = m.qualifiers }
+          {
               ${t.outer_attrs}
               ${t.vis} ${t.qualifiers} trait ${t.name}${t.generics.tokens}
                   ${when none { let () = t.supertraits } { : ${t.supertraits} }}
                   ${t.where_clause}
               {
                   ${for m in t.members match {
-                      when any { let (method) = m.kind let (async) = m.qualifiers } => {
-                          ${m.outer_attrs}
-                          fn ${m.name}<'life0, 'async_trait>(
-                              ${for p in m.params sep(,) match p {
-                                  (& $receiver:tokens) => { &'life0 $receiver };
-                                  _ => { $p };
-                              }}
-                          ) -> ::core::pin::Pin<::std::boxed::Box<
-                              dyn ::core::future::Future<Output = (${m.return_ty})> $send + 'async_trait
-                          >>
-                          where
-                              ${for bound in m.generics.predicates { $bound, }}
-                              'life0: 'async_trait,
-                              Self: 'async_trait;
+                      when any {
+                          let (method) = m.kind
+                          let (async) = m.qualifiers
+                          when none { let () = m.receiver when none { let () = m.body } }
+                          when none { for g in m.generics.params when none { let (type) = g.kind } }
+                      } => {
+                          // Match common method signatures as a whole. Large service traits
+                          // can have dozens of methods with the same argument layout.
+                          ${let signature = match m.params_tokens {
+                              ((&$(mut)? self $(, $arg:ident: $($ty:ident)::+ $(< $($inner:ident)::+ >)?)* $(,)?)) => {
+                                  ('life0) (&'life0 ${let (& $receiver:tokens) = m.receiver { $receiver }} $(, $arg: $($ty)::+ $(< $($inner)::+ >)?)*)
+                              };
+                              ((&self, $arg:ident: &$($part:ident)::+ $(,)?)) => {
+                                  ('life0, 'life1) (&'life0 ${let (& $receiver:tokens) = m.receiver { $receiver }}, $arg: &'life1 $($part)::+)
+                              };
+                              ((&self, $x:ident: &$($a:ident)::+, $y:ident: &$($b:ident)::+ $(,)?)) => {
+                                  ('life0, 'life1, 'life2) (&'life0 ${let (& $receiver:tokens) = m.receiver { $receiver }}, $x: &'life1 $($a)::+, $y: &'life2 $($b)::+)
+                              };
+                              (($(mut)? self, mut $arg:ident: $ty:ident $(,)?)) => {
+                                  () (${m.receiver}, mut $arg: $ty)
+                              };
+                              (($(mut)? self $(, $arg:ident: $ty:ident)* $(,)?)) => {
+                                  () (${m.receiver} $(, $arg: $ty)*)
+                              };
+                              _ => {
+                                  ${let params = {
+                                          ${for p in m.params match p {
+                                              (&$(mut)? self) => { ${let (& $receiver:tokens) = p { borrow()($receiver) }} };
+                                              ($(mut)? self) => { owned($p) };
+                                              (mut $arg:ident: $ty:ident) => { owned($p) };
+                                              (_: &$rest:tokens) => { borrow(_:)($rest) };
+                                              (_: $ty:path) => { owned($p) };
+                                              // Split at the borrow. A wrapper like Option<&[u8]>
+                                              // keeps its angle brackets around the new lifetime.
+                                              ($arg:ident: &$rest:tokens) => { borrow($arg:)($rest) };
+                                              ($arg:ident: $wrapper:ident < &$rest:tokens) => {
+                                                  borrow($arg: $wrapper <)($rest)
+                                              };
+                                              ($arg:ident: $ty:path) => { owned($p) };
+                                              _ => { unsupported };
+                                          }}
+                                      }
+                                      // Leave explicit lifetimes and additional nested
+                                      // references alone. They need more than one split.
+                                      let unsupported = {
+                                          ${for p in m.params
+                                            let tail = match p {
+                                                ($arg:ident: &$rest:tokens) => { $rest };
+                                                (_: &$rest:tokens) => { $rest };
+                                                (_: $rest:tokens) => { $rest };
+                                                ($arg:ident: $wrapper:ident < &$rest:tokens) => { $rest };
+                                                ($arg:ident: $rest:tokens) => { $rest };
+                                                _ => {};
+                                            }
+                                            let ($($token:tt)*) = tail {
+                                                $(${match token {
+                                                    (&) => { unsupported };
+                                                    ([& $rest:tokens]) => { unsupported };
+                                                    ($lt:lifetime) => { unsupported };
+                                                    (impl) => { unsupported };
+                                                    _ => {};
+                                                }})*
+                                            }}
+                                      }
+                                      let () = unsupported
+                                      let (
+                                          $(owned($a:tokens))* borrow($p0:tokens)($t0:tokens) $(owned($b:tokens))*
+                                          $(borrow($p1:tokens)($t1:tokens) $(owned($c:tokens))*
+                                            $(borrow($p2:tokens)($t2:tokens) $(owned($d:tokens))*
+                                              $(borrow($p3:tokens)($t3:tokens) $(owned($e:tokens))*)?
+                                            )?
+                                          )?
+                                      ) = params
+                                      let lifetimes = {
+                                          'life0 $(, ${ignore($t1)} 'life1 $(, ${ignore($t2)} 'life2 $(, ${ignore($t3)} 'life3 )? )? )?
+                                      }
+                                      {
+                                          ($lifetimes)
+                                          (
+                                              $($a,)* $p0 &'life0 $t0 $(, $b)*
+                                              $(, $p1 &'life1 $t1 $(, $c)*
+                                                $(, $p2 &'life2 $t2 $(, $d)*
+                                                  $(, $p3 &'life3 $t3 $(, $e)*)?
+                                                )?
+                                              )?
+                                          )
+                                      }}
+                              };
+                          }
+                          match signature {
+                              (($($life:lifetime),*) ($inputs:tokens)) => {
+                                ${let self_bound = match m.receiver {
+                                    () => {
+                                        ${let inputs = { ${for p in m.params { $p }} ${m.return_ty} ${m.where_clause} }
+                                          let ($($token:tt)*) = inputs
+                                          let uses_self = { $(${let (Self) = token { yes }})* }
+                                          when none { let () = uses_self } { Self: 'async_trait, }}
+                                    };
+                                    _ => {
+                                        Self: ${let () = mode match inherited {
+                                            (Sync Send) => {};
+                                            (Send Sync) => {};
+                                            _ => {
+                                                ${when none { let () = m.body } match m.receiver {
+                                                    (&self) => { ${when none { let (Sync) = inherited } { ::core::marker::Sync + }} };
+                                                    _ => { ${when none { let (Send) = inherited } { ::core::marker::Send + }} };
+                                                }}
+                                            };
+                                        }} 'async_trait,
+                                    };
+                                }
+                                {
+                                    ${m.outer_attrs}
+                                    fn ${m.name}<$($life,)* 'async_trait ${for g in m.generics.params { , ${g.name} }}>(
+                                        $inputs
+                                    ) -> ::core::pin::Pin<::std::boxed::Box<
+                                        dyn ::core::future::Future<Output = (${m.return_ty})> $send + 'async_trait
+                                    >>
+                                    where
+                                        ${for bound in m.generics.predicates { $bound, }}
+                                        ${for g in m.generics.params {
+                                            ${g.name}: 'async_trait ${when none { let () = g.bounds } { + ${g.bounds} }},
+                                        }}
+                                        $($life: 'async_trait,)*
+                                        $self_bound
+                                    ${match m.body {
+                                        () => { ; };
+                                        _ => { { ::std::boxed::Box::pin(async move ${m.body}) } };
+                                    }}
+                                }}
+                              };
+                              _ => { $m };
+                          }}
                       };
                       _ => { $m };
                   }}
@@ -47,49 +163,196 @@ macro_rules! async_trait {
         $(${let (Send) = option { note($option, local_future); }})?
     };
 
-    // Mirror the signature checks on the impl and keep each body in its async block.
+    // An impl has the same lifetime rules, but never adds Send or Sync to Self.
+    // Only publish the impl when each async signature can be rewritten.
     attr($(? $option:ident)?) ($i:impl_item) => {
         ${let mode = { $($option)? }
           let ($(Send)?) = mode
           let send = { ${let () = mode { + ::core::marker::Send }} }
           when none { let () = i.trait_path }
-          let methods = select {
-              for m in i.members let (method) = m.kind let (async) = m.qualifiers yield m
-          }
-          when any methods
-          when none {
-              for m in methods
-              when none {
-                  let ($body:block) = m.body
-                  let [] = m.generics.params
-                  let ((& $(mut)? self $(, $arg:ident : $ty:path)* $(,)?)) = m.params_tokens
-              }
-          } {
-              ${i.outer_attrs}
-              ${i.qualifiers} impl${i.generics.tokens} ${i.trait_path} for ${i.self_ty} ${i.where_clause}
-              {
-                  ${for m in i.members match {
-                      when any { let (method) = m.kind let (async) = m.qualifiers } => {
-                          ${m.outer_attrs}
-                          fn ${m.name}<'life0, 'async_trait>(
-                              ${for p in m.params sep(,) match p {
-                                  (& $receiver:tokens) => { &'life0 $receiver };
-                                  _ => { $p };
-                              }}
-                          ) -> ::core::pin::Pin<::std::boxed::Box<
-                              dyn ::core::future::Future<Output = (${m.return_ty})> $send + 'async_trait
-                          >>
-                          where
-                              ${for bound in m.generics.predicates { $bound, }}
-                              'life0: 'async_trait,
-                              Self: 'async_trait,
-                          {
-                              ::std::boxed::Box::pin(async move ${m.body})
-                          }
-                      };
-                      _ => { $m };
+          when any { for m in i.members let (method) = m.kind let (async) = m.qualifiers }
+          // Large service impls often have only owned arguments after &self.
+          // Check these signatures before copying any method bodies. Otherwise
+          // checking the rendered methods would traverse each body again.
+          let complex = {
+              ${for m in i.members let (method) = m.kind let (async) = m.qualifiers {
+                  ${when any m.generics.params { generic }}
+                  ${when any m.generics.predicates { where_clause }}
+                  ${match m.params_tokens {
+                      ((&$(mut)? self $(, $arg:ident: $($ty:ident)::+ $(< $($inner:ident)::+ >)?)* $(,)?)) => {};
+                      ((&$(mut)? self, _: $($ty:ident)::+ $(,)?)) => {};
+                      ((&$(mut)? self, $arg:ident: &$($ty:ident)::+ $(,)?)) => {};
+                      _ => { complex };
                   }}
-              }
+              }}
+          }
+          match complex {
+              () => {
+                  ${i.outer_attrs}
+                  ${i.qualifiers} impl${i.generics.tokens} ${i.trait_path} for ${i.self_ty} ${i.where_clause}
+                  {
+                      ${for m in i.members match {
+                          when any { let (method) = m.kind let (async) = m.qualifiers } => {
+                              ${m.outer_attrs}
+                              fn ${m.name}${match m.params_tokens {
+                                  ((&$(mut)? self, $arg:ident: &$ty:tokens)) => {
+                                      <'life0, 'life1, 'async_trait>(&'life0 ${let (& $receiver:tokens) = m.receiver { $receiver }}, $arg: &'life1 $ty)
+                                  };
+                                  _ => {
+                                      ${let ((&$tail:tokens)) = m.params_tokens {
+                                          <'life0, 'async_trait>(&'life0 $tail)
+                                      }}
+                                  };
+                              }} -> ::core::pin::Pin<::std::boxed::Box<
+                                  dyn ::core::future::Future<Output = (${m.return_ty})> $send + 'async_trait
+                              >>
+                              where
+                                  'life0: 'async_trait,
+                                  ${let ((&$(mut)? self, $arg:ident: &$rest:tokens)) = m.params_tokens { 'life1: 'async_trait, }}
+                                  Self: 'async_trait,
+                              { ::std::boxed::Box::pin(async move ${m.body}) }
+                          };
+                          _ => { $m };
+                      }}
+                  }
+              };
+              _ => {
+                  ${let members = select {
+                      for m in i.members
+                      let member = match {
+                          when any {
+                              let (method) = m.kind
+                              let (async) = m.qualifiers
+                              when none { for g in m.generics.params when none { let (type) = g.kind } }
+                          } => {
+                              // Match common method signatures as a whole. Large service traits
+                              // can have dozens of methods with the same argument layout.
+                              ${let signature = match m.params_tokens {
+                                  ((&self $(, $arg:ident: $ty:ident $(< $inner:ident >)?)* $(,)?)) => {
+                                      ('life0) (&'life0 ${let (& $receiver:tokens) = m.receiver { $receiver }} $(, $arg: $ty $(< $inner >)?)*)
+                                  };
+                                  ((&self, $arg:ident: &$($part:ident)::+ $(,)?)) => {
+                                      ('life0, 'life1) (&'life0 ${let (& $receiver:tokens) = m.receiver { $receiver }}, $arg: &'life1 $($part)::+)
+                                  };
+                                  ((&self, $x:ident: &$($a:ident)::+, $y:ident: &$($b:ident)::+ $(,)?)) => {
+                                      ('life0, 'life1, 'life2) (&'life0 ${let (& $receiver:tokens) = m.receiver { $receiver }}, $x: &'life1 $($a)::+, $y: &'life2 $($b)::+)
+                                  };
+                                  (($(mut)? self, mut $arg:ident: $ty:ident $(,)?)) => {
+                                      () (${m.receiver}, mut $arg: $ty)
+                                  };
+                                  (($(mut)? self $(, $arg:ident: $ty:ident)* $(,)?)) => {
+                                      () (${m.receiver} $(, $arg: $ty)*)
+                                  };
+                                  _ => {
+                                      ${let params = {
+                                              ${for p in m.params match p {
+                                                  (&$(mut)? self) => { ${let (& $receiver:tokens) = p { borrow()($receiver) }} };
+                                                  ($(mut)? self) => { owned($p) };
+                                                  (mut $arg:ident: $ty:ident) => { owned($p) };
+                                                  (_: &$rest:tokens) => { borrow(_:)($rest) };
+                                                  (_: $ty:path) => { owned($p) };
+                                                  // Split at the borrow. A wrapper like Option<&[u8]>
+                                                  // keeps its angle brackets around the new lifetime.
+                                                  ($arg:ident: &$rest:tokens) => { borrow($arg:)($rest) };
+                                                  ($arg:ident: $wrapper:ident < &$rest:tokens) => {
+                                                      borrow($arg: $wrapper <)($rest)
+                                                  };
+                                                  ($arg:ident: $ty:path) => { owned($p) };
+                                                  _ => { unsupported };
+                                              }}
+                                          }
+                                          // Leave explicit lifetimes and additional nested
+                                          // references alone. They need more than one split.
+                                          let unsupported = {
+                                              ${for p in m.params
+                                                let tail = match p {
+                                                    ($arg:ident: &$rest:tokens) => { $rest };
+                                                    (_: &$rest:tokens) => { $rest };
+                                                    (_: $rest:tokens) => { $rest };
+                                                    ($arg:ident: $wrapper:ident < &$rest:tokens) => { $rest };
+                                                    ($arg:ident: $rest:tokens) => { $rest };
+                                                    _ => {};
+                                                }
+                                                let ($($token:tt)*) = tail {
+                                                    $(${match token {
+                                                        (&) => { unsupported };
+                                                        ([& $rest:tokens]) => { unsupported };
+                                                        ($lt:lifetime) => { unsupported };
+                                                        (impl) => { unsupported };
+                                                        _ => {};
+                                                    }})*
+                                                }}
+                                          }
+                                          let () = unsupported
+                                          let (
+                                              $(owned($a:tokens))* borrow($p0:tokens)($t0:tokens) $(owned($b:tokens))*
+                                              $(borrow($p1:tokens)($t1:tokens) $(owned($c:tokens))*
+                                                $(borrow($p2:tokens)($t2:tokens) $(owned($d:tokens))*
+                                                  $(borrow($p3:tokens)($t3:tokens) $(owned($e:tokens))*)?
+                                                )?
+                                              )?
+                                          ) = params
+                                          let lifetimes = {
+                                              'life0 $(, ${ignore($t1)} 'life1 $(, ${ignore($t2)} 'life2 $(, ${ignore($t3)} 'life3 )? )? )?
+                                          }
+                                          {
+                                              ($lifetimes)
+                                              (
+                                                  $($a,)* $p0 &'life0 $t0 $(, $b)*
+                                                  $(, $p1 &'life1 $t1 $(, $c)*
+                                                    $(, $p2 &'life2 $t2 $(, $d)*
+                                                      $(, $p3 &'life3 $t3 $(, $e)*)?
+                                                    )?
+                                                  )?
+                                              )
+                                          }}
+                                  };
+                              }
+                              match signature {
+                                  (($($life:lifetime),*) ($inputs:tokens)) => {
+                                    ${let self_bound = match m.receiver {
+                                        () => {
+                                            ${let inputs = { ${for p in m.params { $p }} ${m.return_ty} ${m.where_clause} }
+                                              let ($($token:tt)*) = inputs
+                                              let uses_self = { $(${let (Self) = token { yes }})* }
+                                              when none { let () = uses_self } { Self: 'async_trait, }}
+                                        };
+                                        _ => { Self: 'async_trait, };
+                                    }
+                                    {
+                                        ${m.outer_attrs}
+                                        fn ${m.name}<$($life,)* 'async_trait ${for g in m.generics.params { , ${g.name} }}>(
+                                            $inputs
+                                        ) -> ::core::pin::Pin<::std::boxed::Box<
+                                            dyn ::core::future::Future<Output = (${m.return_ty})> $send + 'async_trait
+                                        >>
+                                        where
+                                            ${for bound in m.generics.predicates { $bound, }}
+                                            ${for g in m.generics.params {
+                                                ${g.name}: 'async_trait ${when none { let () = g.bounds } { + ${g.bounds} }},
+                                            }}
+                                            $($life: 'async_trait,)*
+                                            $self_bound
+                                        { ::std::boxed::Box::pin(async move ${m.body}) }
+                                    }}
+                                  };
+                                  _ => {};
+                              }}
+                          };
+                          when any { let (method) = m.kind let (async) = m.qualifiers } => {};
+                          _ => { $m };
+                      }
+                      yield member
+                  }
+                  when none { for member in members let () = member }
+                  {
+                      ${i.outer_attrs}
+                      ${i.qualifiers} impl${i.generics.tokens} ${i.trait_path} for ${i.self_ty} ${i.where_clause}
+                      {
+                          ${for member in members { $member }}
+                      }
+                  }}
+              };
           }}
     } reads {
         $(${let (Send) = option { note($option, local_future); }})?

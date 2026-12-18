@@ -39,7 +39,7 @@ are labels. Rust Glancer selects rules by the package and export requirements.
 
 If several exports use the same logic, point their `rules` entries to the
 same file and [list the exports in the file](language-reference.md#sharing-a-rule-between-exports).
-The [assignment operators](../expanders/de/derive_more-impl/2.0.0/binary_assign.rge)
+The [assignment operators](../expanders/de/derive_more-impl/1.0.0/binary_assign.rge)
 share a rule that varies the trait and method names. The
 [Spring routes](../expanders/sp/spring-macros/0.4.11/routes.rge) share one body
 without any substitutions.

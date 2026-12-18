@@ -1,0 +1,123 @@
+macro_rules! DeriveActiveEnum {
+    derive() ($s:enum_item) => {
+        ${let () = s.impl_generics
+          when any s.variants
+          when none {
+              for v in s.variants
+              when none { let ($(#[$attr:meta])* $name:ident $(= $value:literal)?) = v }
+          }
+          let [db] = s.options(sea_orm, (db_type = $name:literal))
+          let rs = { ${for opt in s.options(sea_orm, (rs_type = $ty:literal)) { ${opt.ty} }} }
+          // Native enums use a tagged SeaQuery value unless the caller requests String.
+          let value = match db.name {
+              ("Enum") => {
+                  ${match rs {
+                      () => { ::sea_orm::sea_query::Enum };
+                      ("Enum") => { ::sea_orm::sea_query::Enum };
+                      ("String") => { String };
+                      _ => {};
+                  }}
+              };
+              _ => {
+                  ${match rs {
+                      ("String") => { String };
+                      ("i8") => { i8 }; ("i16") => { i16 }; ("i32") => { i32 }; ("i64") => { i64 };
+                      ("u8") => { u8 }; ("u16") => { u16 }; ("u32") => { u32 }; ("u64") => { u64 };
+                      _ => {};
+                  }}
+              };
+          }
+          let ($ty:ty) = value
+          let string = match value {
+              (::sea_orm::sea_query::Enum) => { yes };
+              (String) => { yes };
+              _ => {};
+          }
+          when none {
+              let (yes) = string
+              for v in s.variants
+              when none s.options(sea_orm, (rename_all = $case:literal))
+              when none v.options(sea_orm, (string_value = $val:literal), (rename = $case:literal))
+          }
+          when none {
+              let (yes) = string
+              for v in s.variants
+              when any v.options(sea_orm, (num_value = $num:literal))
+          }
+          when none { let () = string when any s.options(sea_orm, (rename_all = $case:literal)) }
+          when none {
+              let () = string
+              for v in s.variants
+              when any v.options(sea_orm, (string_value = $val:literal), (rename = $case:literal))
+          }
+          when none {
+              let () = string
+              for v in s.variants
+              let () = v.discriminant
+              when none v.options(sea_orm, (num_value = $num:literal))
+          } {
+            #[derive(Debug, Clone, PartialEq, Eq)]
+            pub struct ${concat(${s.name}, Enum)};
+            impl ::sea_orm::Iden for ${concat(${s.name}, Enum)} {
+                fn unquoted(&self) -> &str { unimplemented!() }
+            }
+            impl ::sea_orm::ActiveEnum for ${s.name} {
+                type Value = $ty;
+                type ValueVec = Vec<$ty>;
+                fn name() -> ::sea_orm::sea_query::DynIden { unimplemented!() }
+                fn to_value(&self) -> Self::Value { unimplemented!() }
+                fn try_from_value(v: &Self::Value) -> Result<Self, ::sea_orm::DbErr> { unimplemented!() }
+                fn db_type() -> ::sea_orm::ColumnDef { unimplemented!() }
+            }
+            ${let (yes) = string {
+                impl ${s.name} {
+                    pub fn iden_values() -> Vec<::sea_orm::sea_query::DynIden> { unimplemented!() }
+                }
+            }}
+            ${let ("Enum") = db.name {
+                impl ::core::convert::TryFrom<&str> for ${s.name} {
+                    type Error = ::sea_orm::DbErr;
+                    fn try_from(source: &str) -> Result<Self, Self::Error> { unimplemented!() }
+                }
+            }}
+            ${let (::sea_orm::sea_query::Enum) = value {
+                impl ::core::convert::From<${s.name}> for ::sea_orm::sea_query::Enum {
+                    fn from(source: ${s.name}) -> Self { unimplemented!() }
+                }
+            }}
+            impl ::core::convert::From<${s.name}> for ::sea_orm::sea_query::Value {
+                fn from(source: ${s.name}) -> Self { unimplemented!() }
+            }
+            impl ::sea_orm::IntoActiveValue<${s.name}> for ${s.name} {
+                fn into_active_value(self) -> ::sea_orm::ActiveValue<${s.name}> { unimplemented!() }
+            }
+            impl ::sea_orm::TryGetable for ${s.name} {
+                fn try_get_by<I: ::sea_orm::ColIdx>(res: &::sea_orm::QueryResult, idx: I)
+                    -> Result<Self, ::sea_orm::TryGetError> { unimplemented!() }
+            }
+            impl ::sea_orm::sea_query::ValueType for ${s.name} {
+                fn try_from(v: ::sea_orm::sea_query::Value) -> Result<Self, ::sea_orm::sea_query::ValueTypeErr> { unimplemented!() }
+                fn type_name() -> String { unimplemented!() }
+                fn array_type() -> ::sea_orm::sea_query::ArrayType { unimplemented!() }
+                fn column_type() -> ::sea_orm::sea_query::ColumnType { unimplemented!() }
+                fn enum_type_name() -> Option<&'static str> { unimplemented!() }
+            }
+            impl ::sea_orm::sea_query::Nullable for ${s.name} {
+                fn null() -> ::sea_orm::sea_query::Value { unimplemented!() }
+            }
+          }}
+    } reads {
+        ${for helper in s.attrs(#[sea_orm($args:tokens)]) {
+            ${for opt in helper.args.entries((rs_type = $name:literal)) { note(${opt.head}, rs_type); }}
+            ${for opt in helper.args.entries((db_type = $name:literal)) { note(${opt.head}, db_type); }}
+            ${for opt in helper.args.entries((enum_name = $name:literal)) { note(${opt.head}, enum_type_name); }}
+            ${for opt in helper.args.entries((rename_all = $name:literal)) { note(${opt.head}, enum_case); }}
+        }}
+        ${for v in s.variants for helper in v.attrs(#[sea_orm($args:tokens)]) {
+            ${for opt in helper.args.entries((string_value = $val:literal), (num_value = $val:literal)) {
+                note(${opt.head}, enum_value);
+            }}
+            ${for opt in helper.args.entries((rename = $name:literal)) { note(${opt.head}, enum_case); }}
+        }}
+    };
+}

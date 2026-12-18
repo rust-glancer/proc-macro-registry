@@ -1,41 +1,45 @@
 macro_rules! middleware {
-    attr() ($(#[doc = $doc:literal])* $vis:vis async fn $name:ident(
-        $request:ident : Request, $next:ident : Next $(,)?
-    ) -> $output:ty $body:block) => {
-        $(#[doc = $doc])*
-        #[allow(non_camel_case_types)]
-        #[derive(Debug, Clone, Copy, Default)]
-        $vis struct $name;
+    attr() ($f:fn_item) => {
+        ${let (async) = f.qualifiers
+          let () = f.receiver
+          let () = f.impl_generics
+          let () = f.where_clause
+          let ($ret:ty) = f.return_ty
+          let ($body:block) = f.body
+          // Earlier arguments are extracted from the request. Only those
+          // after the Request, Next pair belong in the constructor.
+          let params = {
+              ${for p in f.params match p.ty.last_segment {
+                  (Request) => { request };
+                  (Next) => { next };
+                  _ => { (${p.ty}) };
+              }}
+          }
+          let ($(($extract:ty))* request next $tail:tokens) = params {
+              ${for d in f.attrs(#[doc = $text:literal]) { #[doc = ${d.text}] }}
+              #[allow(non_camel_case_types)]
+              ${match tail {
+                  () => {
+                      #[derive(Debug, Clone, Copy, Default)]
+                      ${f.vis} struct ${f.name};
+                  };
+                  ($(($ty:ty))+) => {
+                      #[derive(Clone)]
+                      ${f.vis} struct ${f.name}($(${f.vis} $ty),+);
+                  };
+                  _ => {};
+              }}
 
-        impl ::laravel::http::Middleware for $name {
-            async fn handle(
-                &self,
-                request: ::laravel::http::Request,
-                next: ::laravel::http::Next,
-            ) -> ::laravel::Result<::laravel::http::Response> {
-                async fn $name($request: Request, $next: Next) -> $output $body
-                unimplemented!()
-            }
-        }
-    };
-
-    attr() ($(#[doc = $doc:literal])* $vis:vis async fn $name:ident(
-        $request:ident : Request, $next:ident : Next $(, $parameter:ident : $ty:ty)+ $(,)?
-    ) -> $output:ty $body:block) => {
-        $(#[doc = $doc])*
-        #[allow(non_camel_case_types)]
-        #[derive(Clone)]
-        $vis struct $name($($vis $ty),+);
-
-        impl ::laravel::http::Middleware for $name {
-            async fn handle(
-                &self,
-                request: ::laravel::http::Request,
-                next: ::laravel::http::Next,
-            ) -> ::laravel::Result<::laravel::http::Response> {
-                async fn $name($request: Request, $next: Next $(, $parameter: $ty)+) -> $output $body
-                unimplemented!()
-            }
-        }
+              impl ::laravel::http::Middleware for ${f.name} {
+                  async fn handle(
+                      &self,
+                      request: ::laravel::http::Request,
+                      next: ::laravel::http::Next,
+                  ) -> ::laravel::Result<::laravel::http::Response> {
+                      async fn ${f.name}${f.params_tokens} -> $ret $body
+                      unimplemented!()
+                  }
+              }
+          }}
     };
 }

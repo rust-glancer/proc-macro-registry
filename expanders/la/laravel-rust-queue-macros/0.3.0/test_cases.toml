@@ -12,7 +12,6 @@ contains = [
     "impl::laravel::workflow::WorkflowforImport",
     "typeOutput=<::laravel::Result<u32>as::laravel::workflow::__WorkflowResult>::Output;",
     "pubfnstart(self)->::laravel::workflow::PendingStart<Self>",
-    "process(run).await",
 ]
 
 [[case]]
@@ -27,7 +26,8 @@ notes = ['workflow_name "import"', 'workflow_queue "slow"']
 export = "workflow"
 name = "a synchronous handler cannot be a workflow"
 input = "impl Import { fn handle(self) -> () {} }"
-miss = true
+forward = true
+excludes = ["Workflow", "PendingStart"]
 
 [[case]]
 export = "Event"
@@ -54,3 +54,106 @@ export = "Queueable"
 name = "generic payloads do not receive a trait implementation"
 input = "struct Import<T>(T);"
 excludes = ["impl"]
+
+[[case]]
+export = "workflow"
+name = "a helper can precede a workflow without an explicit return type"
+input = "impl Update { fn key(&self) -> u32 { 1 } async fn handle(mut self) {} async fn failed(self, e: &laravel::Error) {} }"
+args = 'queue = "slow", name = "update"'
+forward = true
+contains = ["typeOutput=<()as::laravel::workflow::__WorkflowResult>::Output", "asyncfnfailed(self,error:&::laravel::Error)", "pubfnstart(self)"]
+notes = ['workflow_name "update"', 'workflow_queue "slow"']
+
+[[case]]
+export = "job"
+name = "job with attempt context exposes dispatch and retry options"
+input = "impl Export { async fn handle(self, attempt: &laravel::queue::Attempt) {} }"
+args = 'queue = "batch", tries = 3, timeout = limit()'
+forward = true
+contains = ["impl::laravel::queue::JobforExport", "fnoptions()->::laravel::queue::JobOptions", "pubfndispatch(self)->::laravel::queue::PendingDispatch<Self>", "pubfndispatch_sync(self)->impl::std::future::Future<Output=::laravel::Result<()>>"]
+excludes = ["fnfailed", "fnmiddleware", "fndebounce_id"]
+notes = ['job_queue "batch"', "tries tries"]
+reads = ["expr limit()"]
+
+[[case]]
+export = "job"
+name = "injected services and failure callback"
+input = """
+impl Export {
+    async fn handle(self, service: Inject<Service>) {}
+    async fn failed(self, error: &Error) {}
+    fn middleware(&self) -> Check { Check }
+}
+"""
+contains = ["asyncfnfailed(self,error:&::laravel::Error,attempt:&::laravel::queue::Attempt)", "fnmiddleware(&self)->::laravel::queue::MiddlewareGroup"]
+
+[[case]]
+export = "job"
+name = "the dispatch target must be a consuming method"
+input = "impl Export { async fn handle(&self) {} }"
+excludes = ["impl::laravel", "dispatch"]
+
+[[case]]
+export = "job"
+name = "a job cannot request workflow state"
+input = "impl Export { async fn handle(self, run: &Run) {} }"
+excludes = ["impl::laravel", "dispatch"]
+
+[[case]]
+export = "Mailable"
+name = "mail can be built or previewed as an HTTP response"
+input = '''
+#[mail(subject = "Order {number}", view = "mail.shipped")]
+struct Order<T> where T: Display {
+    #[mail(to)]
+    email: String,
+    number: T,
+    #[mail(attach)]
+    invoice: Attachment,
+}
+'''
+contains = ["impl<T>::laravel::mail::MailableforOrder<T>whereT:Display", "fnbuild(&self)->::laravel::Result<::laravel::mail::Message>", "impl<T>::laravel::http::IntoResponseforOrder<T>whereT:Display", "fninto_response(self)->::laravel::http::Response"]
+notes = ["subject subject", "mail_template view", "mail_recipient to", "attachment attach"]
+
+[[case]]
+export = "Mailable"
+name = "a unit struct can use the default view"
+input = "struct Welcome;"
+contains = ["MailableforWelcome", "IntoResponseforWelcome"]
+
+[[case]]
+export = "Mailable"
+name = "a tuple does not have named view data"
+input = "struct Welcome(String);"
+excludes = ["impl"]
+
+[[case]]
+export = "slack_markdown"
+name = "positional and named expressions produce formatted Slack text"
+input = '"*{}* for {total:.2}", mention(user), total = order.total,'
+opaque = true
+contains = ["::laravel::slack::Markdown"]
+reads = ["expr mention( user)", "expr order.total"]
+
+[[case]]
+export = "job_middleware"
+name = "injected services and attempts are not constructor parameters"
+input = """
+pub async fn limit(service: Inject<Cache>, attempt: &Attempt, next: Next, count: u32) -> laravel::Result<()> {
+    next.run().await
+}
+"""
+forward = false
+contains = ["pubstructlimit(pubu32);", "impl::laravel::queue::Middlewareforlimit", "asyncfnhandle(self,attempt:&::laravel::queue::Attempt,next:::laravel::queue::Next)", "asyncfnlimit(service:Inject<Cache>"]
+
+[[case]]
+export = "job_middleware"
+name = "a middleware without stored arguments becomes a unit struct"
+input = "async fn audit(next: laravel::queue::Next) -> laravel::Result<()> { next.run().await }"
+contains = ["#[derive(Debug,Clone,Copy,Default)]structaudit;"]
+
+[[case]]
+export = "job_middleware"
+name = "a middleware cannot store a borrowed argument"
+input = "async fn invalid(next: Next, name: &str) -> laravel::Result<()> { next.run().await }"
+excludes = ["structinvalid", "impl::laravel"]

@@ -37,12 +37,22 @@ fn callers_can_use_the_requested_traits() {
 }
 
 #[impl_with(Clone, PartialEq; T, U)]
-pub struct Pair<T, U>(T, U);
+pub struct Pair<T, U, Tag>(T, U, PhantomData<Tag>);
 
 #[impl_with(Clone;)]
 pub struct Marker<T>(PhantomData<T>);
 
 const _: fn() = || {
     fn check<T: Clone + PartialEq>() {}
-    check::<Pair<u8, String>>();
+    struct NoTraits;
+    check::<Pair<u8, String, NoTraits>>();
 };
+
+#[impl_with(Clone, Debug; T, U: Extra + Send, V)]
+pub struct Mixed<T, U, V>(T, U, V);
+
+impl Extra for u16 {}
+
+pub fn mixed(value: &Mixed<u8, u16, String>) -> Mixed<u8, u16, String> {
+    value.clone()
+}

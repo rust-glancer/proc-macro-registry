@@ -1,36 +1,143 @@
 macro_rules! Serialize {
     derive() ($d:struct_or_enum) => {
         ${
-          // Field and variant uses determine Serde's inferred bounds.
-          let generics = match d.impl_generics {
-              () => { ordinary };
-              (<$($l:lifetime),+ $(,)?>) => { ordinary };
-              (<$(const $n:ident : $ty:ty),+ $(,)?>) => { ordinary };
+          let [] = d.options(serde, (crate = $path:literal), (bound($args:tokens)))
+          // A remote derive emits inherent functions. The special path
+          // "Self" points to the written type, including its arguments.
+          when none {
+              for r in d.options(serde, (remote = $path:literal))
+              when none { let ("Self") = r.path }
+          }
+          let remote = match {
+              when any d.options(serde, (remote = "Self")) => { yes };
               _ => {};
           }
-          let [_] = generics.entries((ordinary))
           when none {
-              for attr in d.attrs(#[serde($args:tokens)])
-              for opt in attr.args.entries(
-                  (remote = $name:literal), (crate = $path:literal),
-                  (bound = $value:literal), (bound($bounds:tokens))
-              )
+              for bound in d.options(serde, (bound = $value:literal))
+              when none { let ("") = bound.value }
           }
           when none {
-              for field in d.all_fields
-              for attr in field.attrs(#[serde($args:tokens)])
-              for opt in attr.args.entries((bound = $value:literal), (bound($bounds:tokens)))
+              for f in d.all_fields
+              when any f.options(serde, (bound = $pred:literal), (bound($args:tokens)))
+          }
+          let is_enum = match d {
+              ($(#[$attr:meta])* $vis:vis enum $name:ident $rest:tokens) => { yes };
+              _ => {};
           }
           when none {
-              when any { let ($(#[$attr:tokens])* $vis:vis enum $name:ident $rest:tokens) = d }
-              for variant in d.variants
-              for attr in variant.attrs(#[serde($args:tokens)])
-              for opt in attr.args.entries((bound = $value:literal), (bound($bounds:tokens)))
+              let (yes) = is_enum
+              for v in d.variants
+              when any v.options(serde, (bound = $pred:literal), (bound($args:tokens)))
+          }
+          // Each type parameter must appear in the data. With ordinary
+          // fields, Serde adds a bound for every one. A skipped field,
+          // PhantomData<T> or a custom codec can change which ones it uses.
+          let parameters = select {
+              let [] = d.options(serde, (bound = ""))
+              for p in d.generics.params let (type) = p.kind yield p
+          }
+          let inferred = select {
+              when any parameters
+              when any {
+                  for f in d.all_fields
+                  when none { let (PhantomData<$args:tokens) = f.ty.last_segment }
+                  when none { let (Option<PhantomData<$args:tokens) = f.ty.last_segment }
+                  when none f.options(serde, (skip), (skip_serializing), (with = $path:literal), (serialize_with = $path:literal))
+              }
+              for p in parameters yield p
+          }
+          // A path such as context::Context can also be T::Item when
+          // the parameter has a trait bound. Serde treats those differently.
+          let ambiguous = match {
+              when any d.generics.predicates => { yes };
+              when any { for p in inferred when none { let () = p.bounds } } => { yes };
+              _ => {};
+          }
+          when none {
+              when any inferred
+              let (yes) = is_enum
+              for v in d.variants
+              when any v.options(serde, (skip), (skip_serializing), (with = $path:literal), (serialize_with = $path:literal))
+          }
+          when none {
+              when any inferred
+              for f in d.all_fields
+              when any f.options(serde, (skip), (skip_serializing), (with = $path:literal), (serialize_with = $path:literal))
+          }
+          // In Entry<T, U> { value: T, marker: PhantomData<U> } only T
+          // needs the trait. In a field like T::Item the bound belongs to
+          // the associated type. For these records, read the bounds from
+          // the fields and stop if a wrapper could hide another parameter.
+          let by_field = match {
+              when any { when any inferred for f in d.all_fields let (PhantomData<$args:tokens) = f.ty.last_segment } => { yes };
+              when any {
+                  when any inferred let (yes) = ambiguous
+                  for f in d.all_fields let ($base:ident::$item:ident) = f.ty
+                  when none { let (crate) = base }
+              } => { yes };
+              _ => {};
+          }
+          let targets = select {
+              let (yes) = by_field
+              for f in d.all_fields
+              when none { let (PhantomData<$args:tokens) = f.ty.last_segment }
+              let target = match f.ty {
+                  // In Tree<T>, Vec<Self> contributes a bound on T. A bound
+                  // on Self would make this impl depend on itself.
+                  (Vec<Self>) => { ${let [p] = inferred { ${p.name} }} };
+                  ($name:ident) => { $name };
+                  ($base:ident::$item:ident) => { $base::$item };
+                  (Vec<$name:ident>) => { $name };
+                  _ => {};
+              }
+              yield target
+          }
+          when none { for target in targets let () = target }
+          when none {
+              when any inferred let () = by_field
+              for f in d.all_fields
+              let unsupported = match f.ty {
+                  ($wrapper:ident < PhantomData<$args:tokens) => { yes };
+                  ($wrapper:ident < [PhantomData<$args:tokens] >) => { yes };
+                  ($name:ident) => {};
+                  (crate::$name:ident) => {};
+                  ($module:ident::$name:ident) => { $ambiguous };
+                  ($outer:ident < crate::$name:ident >) => {};
+                  ($outer:ident < $module:ident::$name:ident >) => { $ambiguous };
+                  (Cow<$a:lifetime, [$value:ident<$b:lifetime>]>) => {};
+                  (Option<Cow<$a:lifetime, [$value:ident]>>) => {};
+                  ($outer:ident < $($arg:ident),+ $(,)? >) => {};
+                  ($outer:ident < $lt:lifetime $(, $arg:ident)* $(,)? >) => {};
+                  ($outer:ident < $inner:ident < $arg:ident >>) => {};
+                  ($outer:ident < $inner:ident < $lt:lifetime, $arg:ident >>) => {};
+                  ($outer:ident < [$arg:ident; $len:expr] >) => {};
+                  ($outer:ident < [$inner:ident < $arg:ident >] >) => {};
+                  ($outer:ident < $key:ident, ($($item:ident),+ $(,)?) >) => {};
+                  ($outer:ident < $key:ident, Vec<Box<dyn $object:ident>> >) => {};
+                  (Vec<Box<dyn $object:ident>>) => {};
+                  ($outer:ident < ($($arg:ident),+ $(,)?) >) => {};
+                  ([$item:ident; $len:expr]) => {};
+                  (($($item:ident),+ $(,)?)) => {};
+                  (& $lt:lifetime $name:ident) => {};
+                  (& $lt:lifetime [u8]) => {};
+                  (Option<& $lt:lifetime str>) => {};
+                  (Option<& $lt:lifetime [u8]>) => {};
+                  _ => { yes };
+              }
+              let (yes) = unsupported
           }
           {
-              impl ${d.impl_generics} ::serde::Serialize for ${d.ty} ${d.where_clause} {
-                  fn serialize<S>(&self, serializer: S) -> ::core::result::Result<S::Ok, S::Error>
-                  where S: ::serde::Serializer
+              impl ${d.impl_generics} ${let () = remote { ::serde::Serialize for }} ${d.ty}
+              ${d.where_clause(
+                  ${let () = by_field for p in inferred sep(,) { ${p.name}: ::serde::Serialize }}
+                  ${for target in targets sep(,) { $target: ::serde::Serialize }}
+              )} {
+                  ${let (yes) = remote { ${d.vis} }}
+                  fn serialize<__S>(${match remote {
+                      (yes) => { __self: &${d.ty} };
+                      _ => { &self };
+                  }}, serializer: __S) -> ::core::result::Result<__S::Ok, __S::Error>
+                  where __S: ::serde::Serializer
                   {
                       unimplemented!()
                   }
@@ -38,6 +145,19 @@ macro_rules! Serialize {
           }}
     } reads {
         ${for attr in d.attrs(#[serde($args:tokens)]) {
+            ${for opt in attr.args.entries(
+                (rename = $value:literal), (rename($args:tokens)),
+                (rename_all = $value:literal), (rename_all($args:tokens)),
+                (transparent), (tag = $key:literal), (content = $name:literal), (untagged)
+            ) match opt.head {
+                (rename) => { note(${opt.head}, rename); };
+                (rename_all) => { note(${opt.head}, rename_all); };
+                (transparent) => { note(${opt.head}, transparent); };
+                (tag) => { note(${opt.head}, tag); };
+                (content) => { note(${opt.head}, content); };
+                (untagged) => { note(${opt.head}, untagged); };
+                _ => {};
+            }}
             ${for opt in attr.args.entries((bound = $predicates:literal)) {
                 where_in_string(${opt.predicates});
             }}
@@ -60,34 +180,51 @@ macro_rules! Serialize {
         }}
         ${for f in d.all_fields
           for attr in f.attrs(#[serde($args:tokens)]) {
-              ${for opt in attr.args.entries((bound = $predicates:literal)) {
-                  where_in_string(${opt.predicates});
+              ${for opt in attr.args.entries(
+                  (rename = $value:literal), (rename($args:tokens)),
+                  (flatten), (skip), (skip_serializing)
+              ) match opt.head {
+                  (rename) => { note(${opt.head}, rename); };
+                  (flatten) => { note(${opt.head}, flatten); };
+                  (skip) => { note(${opt.head}, skip); };
+                  (skip_serializing) => { note(${opt.head}, skip_serializing); };
+                  _ => {};
               }}
-              ${for list in attr.args.entries((bound($parts:tokens)))
-                for opt in list.parts.entries((serialize = $predicates:literal), (deserialize = $predicates:literal)) {
-                  where_in_string(${opt.predicates});
-              }}
-              ${for opt in attr.args.entries((with = $path:literal)) {
-                  path_in_string(${opt.path}, module);
-                  note(${opt.head}, with);
-              }}
-              ${for opt in attr.args.entries((serialize_with = $path:literal)) {
-                  path_in_string(${opt.path}, value);
-                  note(${opt.head}, serialize_with);
-              }}
-              ${for opt in attr.args.entries((skip_serializing_if = $path:literal)) {
-                  path_in_string(${opt.path}, value);
-                  note(${opt.head}, skip_serializing_if);
-              }}
-              ${for opt in attr.args.entries((getter = $path:literal)) {
-                  path_in_string(${opt.path}, value);
-                  note(${opt.head}, getter);
+              ${for opt in attr.args.entries(
+                  (bound = $value:literal), (bound($value:tokens)),
+                  (with = $value:literal), (serialize_with = $value:literal),
+                  (skip_serializing_if = $value:literal), (getter = $value:literal)
+              ) match opt.head {
+                  (bound) => {
+                      ${match opt.value {
+                          ($predicates:literal) => { where_in_string($predicates); };
+                          _ => {
+                              ${for member in opt.value.entries((serialize = $pred:literal), (deserialize = $pred:literal)) {
+                                  where_in_string(${member.pred});
+                              }}
+                          };
+                      }}
+                  };
+                  (with) => { path_in_string(${opt.value}, module); note(${opt.head}, with); };
+                  (serialize_with) => { path_in_string(${opt.value}, value); note(${opt.head}, serialize_with); };
+                  (skip_serializing_if) => { path_in_string(${opt.value}, value); note(${opt.head}, skip_serializing_if); };
+                  (getter) => { path_in_string(${opt.value}, value); note(${opt.head}, getter); };
+                  _ => {};
               }}
           }}
         ${
           when any { let ($(#[$attr:tokens])* $vis:vis enum $name:ident $rest:tokens) = d }
           for variant in d.variants
           for attr in variant.attrs(#[serde($args:tokens)]) {
+              ${for opt in attr.args.entries(
+                  (rename = $value:literal), (rename($args:tokens)),
+                  (skip), (skip_serializing)
+              ) match opt.head {
+                  (rename) => { note(${opt.head}, rename); };
+                  (skip) => { note(${opt.head}, skip); };
+                  (skip_serializing) => { note(${opt.head}, skip_serializing); };
+                  _ => {};
+              }}
               ${for opt in attr.args.entries((bound = $predicates:literal)) {
                   where_in_string(${opt.predicates});
               }}

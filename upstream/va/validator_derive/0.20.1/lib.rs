@@ -56,3 +56,21 @@ pub fn validate_config<T: Clone, U>(
 ) -> Result<(), ValidationErrors> {
     config.validate_with_args(context)
 }
+
+#[derive(Check)]
+#[validate(context = Context)]
+pub struct Contact<'a, const N: usize, T: Copy = u8>
+where
+    T: Send,
+{
+    #[validate(required, email)]
+    pub email: Option<String>,
+    pub values: &'a [T; N],
+}
+
+pub fn validate_contact(
+    contact: &Contact<'_, 3>,
+    context: &Context,
+) -> Result<(), ValidationErrors> {
+    contact.validate_with_args(context)
+}

@@ -5,7 +5,7 @@ export = "SchemaRead"
 name = "plain read trait uses a configurable reader and MaybeUninit destination"
 input = "struct Message { #[wincode(skip)] temporary: u32, code: u32 }"
 contains = [
-    "unsafeimpl<'de,Config:::wincode::config::Config>::wincode::SchemaRead::<'de,Config>forMessage",
+    "unsafeimpl<'de,__WincodeConfig:::wincode::config::Config>::wincode::SchemaRead::<'de,__WincodeConfig>forMessage",
     "typeDst=Self",
     "fnread(reader:impl::wincode::io::Reader<'de>,dst:&mut::core::mem::MaybeUninit<Self::Dst>)",
 ]
@@ -14,16 +14,17 @@ notes = ["skip skip"]
 [[case]]
 export = "SchemaRead"
 name = "context path selects the contextual read method"
-input = "#[wincode(context = Context)] struct Message { code: u32 }"
-contains = ["SchemaReadContext::<'de,Config,Context>forMessage", "fnread_with_context(context:Context,"]
+input = "#[wincode(context = \"Context\")] struct Message { code: u32 }"
+contains = ["SchemaReadContext::<'de,__WincodeConfig,Context>forMessage", "fnread_with_context(context:Context,"]
 excludes = ["fnread("]
 notes = ["context context"]
+reads = ['type_path "Context"']
 
 [[case]]
 export = "SchemaWrite"
 name = "crate override and a field schema type"
 input = '#[wincode(crate = crate::wire)] struct Message { #[wincode(with = "CustomSchema")] code: u32 }'
-contains = ["crate::wire::SchemaWrite<Config>forMessage", "typeSrc=Self", "fnwrite(writer:implcrate::wire::io::Writer"]
+contains = ["crate::wire::SchemaWrite<__WincodeConfig>forMessage", "typeSrc=Self", "fnwrite(writer:implcrate::wire::io::Writer"]
 reads = ['type_path "CustomSchema"']
 notes = ["crate crate", "with with"]
 
@@ -41,6 +42,84 @@ contains = [
 [[case]]
 export = "UninitBuilder"
 name = "contextual types cannot generate this builder"
-input = "#[wincode(context = Context)] struct Message { code: u32 }"
+input = "#[wincode(context = \"Context\")] struct Message { code: u32 }"
 excludes = ["MessageUninitBuilder"]
 notes = ["context context"]
+
+[[case]]
+export = "SchemaRead"
+name = "a generic container reads its payload but skips the cache"
+input = "pub struct Packet<T, C: Default> where T: Clone { payload: Vec<T>, #[wincode(skip)] cache: C }"
+contains = ["forPacket<T,C>", "Vec<T>:::wincode::SchemaRead<'de,__WincodeConfig,Dst=Vec<T>>", "T:Clone"]
+excludes = ["C:::wincode::SchemaRead"]
+notes = ["skip skip"]
+
+[[case]]
+export = "SchemaWrite"
+name = "the configuration parameter follows the written type and const parameters"
+input = "enum Data<T, const N: usize = 16> { Bytes([T; N]), None }"
+contains = ["unsafeimpl<T,constN:usize,__WincodeConfig:", "forData<T,N>", "[T;N]:::wincode::SchemaWrite<__WincodeConfig,Src=[T;N]>"]
+
+[[case]]
+export = "SchemaRead"
+name = "borrowed fields tie the input lifetime to the owner"
+input = "struct Name<'a>(&'a str);"
+contains = ["impl<'de:'a,'a,__WincodeConfig:", "forName<'a>"]
+
+[[case]]
+export = "UninitBuilder"
+name = "initialization preserves the owner's generics including a type named Config"
+input = "pub struct Cell<Config: Copy = u32> where Config: Default { value: Config }"
+contains = ["CellUninitBuilder<'_wincode_inner,Config,__WincodeConfig>whereConfig:Default", "MaybeUninit<Cell<Config>>", "pubfnwrite_value(&mutself,value:Config)"]
+
+[[case]]
+export = "SchemaRead"
+name = "generic adapters require their own schema predicate"
+input = 'struct Wrapper<T> { #[wincode(with = "containers::Vec<_, BincodeLen>")] inner: Vec<T> }'
+excludes = ["impl"]
+reads = ['type_path "containers::Vec<_, BincodeLen>"']
+notes = ["with with"]
+
+[[case]]
+export = "SchemaWrite"
+name = "generic adapters require their own schema predicate"
+input = 'struct Wrapper<T> { #[wincode(with = "containers::Vec<_, BincodeLen>")] inner: Vec<T> }'
+excludes = ["impl"]
+reads = ['type_path "containers::Vec<_, BincodeLen>"']
+notes = ["with with"]
+
+[[case]]
+export = "SchemaRead"
+name = "a generic slice is read with the input lifetime"
+input = "struct Borrowed<'a, T> { payload: &'a [T] }"
+contains = ["&'de[T]:::wincode::SchemaRead<'de,__WincodeConfig,Dst=&'de[T]>"]
+excludes = ["Dst=&'a[T]"]
+
+[[case]]
+export = "UninitBuilder"
+name = "owner lifetimes precede the storage lifetime and generic defaults are removed"
+input = "pub struct Label<'a, T: Copy, const N: usize = 2> { name: &'a str, bytes: [T; N] }"
+contains = ["structLabelUninitBuilder<'a,'_wincode_inner,T:Copy,constN:usize,__WincodeConfig:", "LabelUninitBuilder<'a,'_wincode_inner,T,N,__WincodeConfig>", "fnread_bytes<'de>", "fninit_name_with("]
+excludes = ["constN:usize=2"]
+
+[[case]]
+export = "SchemaRead"
+name = "a static reference cannot borrow from a shorter input"
+input = "struct Bytes(&'static str);"
+contains = ["&'staticstr:::wincode::SchemaRead<'de,__WincodeConfig,Dst=&'staticstr>"]
+excludes = ["&'destr"]
+
+[[case]]
+export = "SchemaRead"
+name = "an ordinary borrowed field still reads from the input with a context"
+input = "#[wincode(context = \"Context\")] struct View<'a, T: 'static> { data: &'a T }"
+contains = ["impl<'de:'a,'a,T:'static,", "SchemaReadContext::<'de,__WincodeConfig,Context>", "&'deT:::wincode::SchemaRead<'de,__WincodeConfig,Dst=&'deT>"]
+notes = ["context context"]
+reads = ['type_path "Context"']
+
+[[case]]
+export = "SchemaRead"
+name = "only fields marked context use the contextual constraint"
+input = '#[wincode(context = "()")] struct Envelope<T, U> { #[wincode(context)] payload: T, tag: U }'
+contains = ["T:::wincode::SchemaReadContext<'de,__WincodeConfig,(),Dst=T>", "U:::wincode::SchemaRead<'de,__WincodeConfig,Dst=U>"]
+notes = ["context context", "context context"]

@@ -45,3 +45,26 @@ fn rewritten_generic() {
     let _: GenericChoice<u32> = GenericChoice::Plain(Plain(1));
     let _ = GenericChoice::Named(Holder(2u32));
 }
+
+#[dispatch]
+enum Dispatch<'a, T: Clone = u16, const N: usize = 4>
+where
+    T: 'a,
+{
+    Plain,
+    Borrowed(&'a [T; N]),
+}
+
+fn generic_defaults() -> Dispatch<'static> {
+    Dispatch::Plain(Plain(1))
+}
+
+#[dispatch(GenericChoice<T>)]
+trait Describe<T> {
+    fn describe(&self, value: T) -> T {
+        value
+    }
+}
+
+impl<T> Describe<T> for Holder<T> {}
+impl<T> Describe<T> for Plain {}

@@ -33,3 +33,18 @@ where
 pub fn pair<T: 'static, U: Clone + 'static>(value: &Pair<T, U>) -> &Pair<T, U> {
     value.transform()
 }
+
+#[derive(Yokeable)]
+#[yoke(prove_covariance_manually)]
+pub struct Wrapped<'data>(pub Text<'data>);
+
+pub fn manual<'a>(value: &'a Wrapped<'static>) -> &'a Wrapped<'a> {
+    value.transform()
+}
+
+#[derive(Yokeable)]
+pub struct View<'data, T: Clone, U = u8>(pub &'data str, pub T, pub U);
+
+pub fn view<'a>(value: &'a View<'static, u32>) -> &'a View<'a, u32> {
+    value.transform()
+}

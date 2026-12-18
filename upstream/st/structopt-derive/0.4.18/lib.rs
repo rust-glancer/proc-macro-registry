@@ -20,6 +20,21 @@ mod tests {
         pub cache: u8,
     }
 
+    fn check_count(value: String) -> Result<(), String> {
+        value
+            .parse::<usize>()
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    }
+
+    #[derive(Cli)]
+    pub struct Command<T: structopt::StructOpt + 'static> {
+        #[structopt(flatten)]
+        pub args: T,
+        #[structopt(long, default_value, validator(check_count))]
+        pub jobs: usize,
+    }
+
     #[derive(Cli)]
     pub enum Operation {
         Scan {
@@ -35,6 +50,10 @@ mod tests {
         let defaults = Limits::from_clap(&matches);
         assert_eq!(defaults.limit, 10);
         assert_eq!(defaults.cache, 1);
+
+        let command = Command::<Limits>::from_iter_safe(["cli", "--jobs", "2"]).unwrap();
+        assert_eq!(command.jobs, 2);
+        assert_eq!(command.args.limit, 10);
 
         let operation = Operation::from_iter_safe(["cli", "scan", "--limit", "1a"]).unwrap();
         assert!(matches!(operation, Operation::Scan { limits } if limits.limit == 26));

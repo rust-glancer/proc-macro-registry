@@ -153,8 +153,65 @@ notes = ["via via", "rejection rejection", "request_state state"]
 
 [[case]]
 export = "FromRequest"
-name = "state delegation stays unknown until its marker can be represented"
+name = "delegating the whole struct to State adds the request marker"
 input = "#[from_request(via(axum::extract::State))] struct AppState;"
-excludes = ["impl"]
+contains = ["impl<M>::axum::extract::FromRequest<AppState,M>forAppState", "axum::extract::State<Self>:::axum::extract::FromRequest<AppState,M>", "typeRejection=::axum::response::Response"]
 reads = ["ty axum::extract::State"]
 notes = ["via via"]
+
+[[case]]
+export = "FromRequest"
+name = "field extractors infer the state without delegating the container"
+input = """
+struct Request {
+    #[from_request(via(State))]
+    state: AppState,
+    #[from_request(via(axum::Json))]
+    body: Payload,
+}
+"""
+contains = ["impl::axum::extract::FromRequest<AppState>forRequest", "typeRejection=::axum::response::Response"]
+excludes = ["<Self>", "AppState,M"]
+reads = ["ty State", "ty axum::Json"]
+notes = ["via via", "via via"]
+
+[[case]]
+export = "FromRequestParts"
+name = "the application state overrides the type of a delegated field"
+input = "#[from_request(state(App))] struct Auth(#[from_request(via(axum::extract::State))] AuthToken);"
+contains = ["impl::axum::extract::FromRequestParts<App>forAuth"]
+reads = ["ty App", "ty axum::extract::State"]
+notes = ["request_state state", "via via"]
+
+[[case]]
+export = "FromRequest"
+name = "newtype delegates its inner type and converts the rejection"
+input = "#[from_request(via(axum::Json), rejection(BadBody))] struct JsonBody<U>(pub U);"
+contains = ["impl<S,T>::axum::extract::FromRequest<S>forJsonBody<T>", "axum::Json<T>:::axum::extract::FromRequest<S>", "BadBody:::core::convert::From<<axum::Json<T>as::axum::extract::FromRequest<S>>::Rejection>"]
+reads = ["ty axum::Json", "ty BadBody"]
+notes = ["via via", "rejection rejection"]
+
+[[case]]
+export = "FromRequest"
+name = "delegated state and the generic newtype keep separate parameters"
+input = "#[from_request(via(State), state(App))] struct Context<T>(T);"
+contains = ["impl<M,T>::axum::extract::FromRequest<App,M>forContext<T>", "State<T>:::axum::extract::FromRequest<App,M>"]
+reads = ["ty State", "ty App"]
+notes = ["via via", "request_state state"]
+
+[[case]]
+export = "FromRequestParts"
+name = "an enum delegated to State uses itself as state without a marker"
+input = "#[from_request(via(State))] enum Mode { Read, Write }"
+contains = ["impl::axum::extract::FromRequestParts<Mode>forMode", "typeRejection=::axum::response::Response"]
+excludes = ["where", "Mode,M"]
+reads = ["ty State"]
+notes = ["via via"]
+
+[[case]]
+export = "FromRequest"
+name = "field and container delegation cannot be combined"
+input = "#[from_request(via(Json))] struct Payload(#[from_request(via(State))] AppState);"
+excludes = ["impl"]
+reads = ["ty Json", "ty State"]
+notes = ["via via", "via via"]

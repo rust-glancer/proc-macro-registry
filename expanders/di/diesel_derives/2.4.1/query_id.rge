@@ -1,59 +1,30 @@
 macro_rules! QueryId {
     derive() ($s:struct_or_enum) => {
-        ${let parameters = match s.impl_generics {
-              () => { (() () true; false) };
-              (<$p:lifetime>) => { ((<$p>) (<'static>) true; false) };
-              (<$t:ident>) => {
-                  ((<$t: ::diesel::query_builder::QueryId>)
-                   (<<$t as ::diesel::query_builder::QueryId>::QueryId>)
-                   <$t as ::diesel::query_builder::QueryId>::HAS_STATIC_QUERY_ID;
-                   <$t as ::diesel::query_builder::QueryId>::IS_WINDOW_FUNCTION)
-              };
-              (<$a:ident, $b:ident>) => {
-                  ((<$a: ::diesel::query_builder::QueryId, $b: ::diesel::query_builder::QueryId>)
-                   (<<$a as ::diesel::query_builder::QueryId>::QueryId, <$b as ::diesel::query_builder::QueryId>::QueryId>)
-                   <$a as ::diesel::query_builder::QueryId>::HAS_STATIC_QUERY_ID
-                       && <$b as ::diesel::query_builder::QueryId>::HAS_STATIC_QUERY_ID;
-                   <$a as ::diesel::query_builder::QueryId>::IS_WINDOW_FUNCTION
-                       || <$b as ::diesel::query_builder::QueryId>::IS_WINDOW_FUNCTION)
-              };
-              (<$a:ident, $b:ident, $c:ident>) => {
-                  ((<$a: ::diesel::query_builder::QueryId, $b: ::diesel::query_builder::QueryId, $c: ::diesel::query_builder::QueryId>)
-                   (<<$a as ::diesel::query_builder::QueryId>::QueryId, <$b as ::diesel::query_builder::QueryId>::QueryId, <$c as ::diesel::query_builder::QueryId>::QueryId>)
-                   <$a as ::diesel::query_builder::QueryId>::HAS_STATIC_QUERY_ID
-                       && <$b as ::diesel::query_builder::QueryId>::HAS_STATIC_QUERY_ID
-                       && <$c as ::diesel::query_builder::QueryId>::HAS_STATIC_QUERY_ID;
-                   <$a as ::diesel::query_builder::QueryId>::IS_WINDOW_FUNCTION
-                       || <$b as ::diesel::query_builder::QueryId>::IS_WINDOW_FUNCTION
-                       || <$c as ::diesel::query_builder::QueryId>::IS_WINDOW_FUNCTION)
-              };
-              (<$a:ident, $b:ident, $c:ident, $d:ident>) => {
-                  ((<$a: ::diesel::query_builder::QueryId, $b: ::diesel::query_builder::QueryId, $c: ::diesel::query_builder::QueryId, $d: ::diesel::query_builder::QueryId>)
-                   (<<$a as ::diesel::query_builder::QueryId>::QueryId, <$b as ::diesel::query_builder::QueryId>::QueryId, <$c as ::diesel::query_builder::QueryId>::QueryId, <$d as ::diesel::query_builder::QueryId>::QueryId>)
-                   <$a as ::diesel::query_builder::QueryId>::HAS_STATIC_QUERY_ID
-                       && <$b as ::diesel::query_builder::QueryId>::HAS_STATIC_QUERY_ID
-                       && <$c as ::diesel::query_builder::QueryId>::HAS_STATIC_QUERY_ID
-                       && <$d as ::diesel::query_builder::QueryId>::HAS_STATIC_QUERY_ID;
-                   <$a as ::diesel::query_builder::QueryId>::IS_WINDOW_FUNCTION
-                       || <$b as ::diesel::query_builder::QueryId>::IS_WINDOW_FUNCTION
-                       || <$c as ::diesel::query_builder::QueryId>::IS_WINDOW_FUNCTION
-                       || <$d as ::diesel::query_builder::QueryId>::IS_WINDOW_FUNCTION)
-              };
-              (<const $n:ident : $ty:ty>) => {
-                  ((<const $n: $ty>) (<$n>) true; false)
-              };
-              _ => {};
-          }
-          let [parts] = parameters.entries(((($header:tokens) ($id:tokens) $static_id:expr; $window:expr)))
-          let window = {
-              ${when any s.options(diesel, (diesel_internal_is_window = true)) { true }}
-              ${when none s.options(diesel, (diesel_internal_is_window = true)) { ${parts.window} }}
+        // Lifetime arguments become 'static. Const arguments keep their place,
+        // and only type parameters participate in the two query flags.
+        ${let types = select {
+              for p in s.generics.params
+              let (type) = p.kind
+              yield p
           } {
-              impl ${parts.header} ::diesel::query_builder::QueryId for ${s.ty} ${s.where_clause} {
-                  type QueryId = ${s.name}${parts.id};
-                  const HAS_STATIC_QUERY_ID: bool = ${parts.static_id};
-                  const IS_WINDOW_FUNCTION: bool = $window;
-              }
-          }}
+            impl ${s.impl_generics} ::diesel::query_builder::QueryId for ${s.ty}
+            ${s.where_clause(${for p in types { ${p.name}: ::diesel::query_builder::QueryId, }})} {
+                type QueryId = ${s.name}${when any s.generics.params {
+                    <${for p in s.generics.params sep(,) match p.kind {
+                        (lifetime) => { 'static };
+                        (type) => { <${p.name} as ::diesel::query_builder::QueryId>::QueryId };
+                        _ => { ${p.name} };
+                    }}>
+                }};
+                const HAS_STATIC_QUERY_ID: bool =
+                    ${for p in types { <${p.name} as ::diesel::query_builder::QueryId>::HAS_STATIC_QUERY_ID && }} true;
+                const IS_WINDOW_FUNCTION: bool = ${match {
+                    when any s.options(diesel, (diesel_internal_is_window = true)) => { true };
+                    _ => {
+                        ${for p in types { <${p.name} as ::diesel::query_builder::QueryId>::IS_WINDOW_FUNCTION || }} false
+                    };
+                }};
+            }
+        }}
     };
 }

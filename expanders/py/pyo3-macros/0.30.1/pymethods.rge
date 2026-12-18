@@ -1,0 +1,45 @@
+macro_rules! pymethods {
+    // The Rust methods stay in the impl. Python wrappers use the defaults
+    // and extraction callbacks even when the Rust bodies never mention them.
+    attr($args:tokens) ($i:impl_item) => keep reads {
+        ${let () = i.trait_path let () = i.impl_generics let () = i.where_clause {
+            ${for opt in args.entries((crate = $path:literal)) {
+                note(${opt.head}, runtime);
+                path_in_string(${opt.path}, module);
+            }}
+            ${for m in i.members let (method) = m.kind {
+                ${for a in m.attrs(#[$head:ident $tail:tokens]) match a.head {
+                    (new) => { note(${a.head}, new); };
+                    (getter) => { note(${a.head}, getter); };
+                    (setter) => { note(${a.head}, setter); };
+                    (classmethod) => { note(${a.head}, classmethod); };
+                    (staticmethod) => { note(${a.head}, staticmethod); };
+                    (classattr) => { note(${a.head}, classattr); };
+                    _ => {};
+                }}
+                ${for attr in m.attrs(#[pyo3($opts:tokens)]) {
+                    ${for opt in attr.opts.entries((name = $name:literal)) { note(${opt.head}, name); }}
+                    ${for opt in attr.opts.entries((text_signature = $text:tt)) { note(${opt.head}, text_signature); }}
+                    ${for opt in attr.opts.entries((signature = ($params:tokens))) {
+                        note(${opt.head}, signature);
+                        ${for param in opt.params.entries(
+                            ($name:ident $(= $default:expr)?), (/), (*), (* $arg:ident), (** $arg:ident)
+                        ) match param.head {
+                            (/) => {};
+                            (*) => {};
+                            _ => { $(expr(${param.default});)? };
+                        }}
+                    }}
+                }}
+                ${for p in m.params
+                  for attr in p.attrs(#[pyo3($opts:tokens)])
+                  for opt in attr.opts.entries((from_py_with = $callback:path)) {
+                      note(${opt.head}, from_py_with);
+                      expr(${opt.callback});
+                  }}
+            }}
+            ${for m in i.members let (const) = m.kind
+              for a in m.attrs(#[$head:ident]) let (classattr) = a.head { note(${a.head}, classattr); }}
+        }}
+    };
+}

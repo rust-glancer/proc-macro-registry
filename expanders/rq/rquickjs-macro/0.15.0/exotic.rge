@@ -1,0 +1,75 @@
+macro_rules! exotic {
+    attr() ($i:impl_item) => {
+        ${let () = i.trait_path
+          let () = i.impl_generics
+          let ($owner:ident) = i.self_ty
+          let selected = select {
+              for m in i.members let (method) = m.kind
+              when any m.options(qjs, (get), (set), (delete), (has), (get_own_property), (get_own_property_names))
+              yield m
+          }
+          when none { for m in selected let () = m.receiver }
+          {
+            // Only methods with a property hook survive the original impl.
+            ${i.outer_attrs}
+            impl $owner {
+                ${for m in selected {
+                    ${for a in m.attrs(#[$attr:tokens]) when none { let (qjs($args:tokens)) = a.attr } {
+                        #[${a.attr}]
+                    }}
+                    ${m.signature} ${m.body}
+                }}
+            }
+
+            // User hooks and default implementations expose the same six
+            // callbacks to the class. The receiver is always a JS cell.
+            mod ${concat(__impl_exotic_, $owner, __)} {
+                pub use super::*;
+                pub(crate) struct ExoticImpl;
+
+                impl ExoticImpl {
+                    pub fn exotic_get_property<'js>(
+                        this: &::rquickjs::class::JsCell<'js, $owner>,
+                        ctx: &::rquickjs::Ctx<'js>, atom: ::rquickjs::Atom<'js>, receiver: ::rquickjs::Value<'js>,
+                    ) -> ::rquickjs::Result<::rquickjs::Value<'js>> { unimplemented!() }
+
+                    pub fn exotic_set_property<'js>(
+                        this: &::rquickjs::class::JsCell<'js, $owner>,
+                        ctx: &::rquickjs::Ctx<'js>, atom: ::rquickjs::Atom<'js>,
+                        receiver: ::rquickjs::Value<'js>, value: ::rquickjs::Value<'js>,
+                    ) -> ::rquickjs::Result<bool> { unimplemented!() }
+
+                    pub fn exotic_delete_property<'js>(
+                        this: &::rquickjs::class::JsCell<'js, $owner>,
+                        ctx: &::rquickjs::Ctx<'js>, atom: ::rquickjs::Atom<'js>,
+                    ) -> ::rquickjs::Result<bool> { unimplemented!() }
+
+                    pub fn exotic_has_property<'js>(
+                        this: &::rquickjs::class::JsCell<'js, $owner>,
+                        ctx: &::rquickjs::Ctx<'js>, atom: ::rquickjs::Atom<'js>,
+                    ) -> ::rquickjs::Result<bool> { unimplemented!() }
+
+                    pub fn exotic_get_own_property<'js>(
+                        this: &::rquickjs::class::JsCell<'js, $owner>,
+                        ctx: &::rquickjs::Ctx<'js>, atom: ::rquickjs::Atom<'js>,
+                    ) -> ::rquickjs::Result<Option<::rquickjs::class::PropertyDescriptor<'js>>> { unimplemented!() }
+
+                    pub fn exotic_get_own_property_names<'js>(
+                        this: &::rquickjs::class::JsCell<'js, $owner>, ctx: &::rquickjs::Ctx<'js>,
+                    ) -> ::rquickjs::Result<Vec<::rquickjs::class::PropertyName<'js>>> { unimplemented!() }
+                }
+            }
+          }}
+    } reads {
+        ${for m in i.members let (method) = m.kind for opt in m.options(qjs, ($key:ident))
+          match opt.key {
+              (get) => { note(${opt.key}, get); };
+              (set) => { note(${opt.key}, set); };
+              (delete) => { note(${opt.key}, delete); };
+              (has) => { note(${opt.key}, has); };
+              (get_own_property) => { note(${opt.key}, get_own_property); };
+              (get_own_property_names) => { note(${opt.key}, get_own_property_names); };
+              _ => {};
+          }}
+    };
+}

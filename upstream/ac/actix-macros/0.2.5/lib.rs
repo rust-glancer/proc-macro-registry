@@ -39,3 +39,13 @@ async fn generic<T>(value: T) -> T {
 }
 
 const _: fn(u32) -> u32 = generic::<u32>;
+
+#[actix_rt::main]
+async fn choose<'a, T: Copy, const N: usize>(values: &'a [T; N]) -> &'a T
+where
+    T: Send,
+{
+    &values[0]
+}
+
+const _: fn(&[u8; 2]) -> &u8 = choose::<u8, 2>;

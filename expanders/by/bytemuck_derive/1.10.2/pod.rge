@@ -16,24 +16,49 @@ macro_rules! Pod {
           let layout = match kind {
               (no_padding) => { supported };
               (c) => {
-                  ${let [_] = d.fields
-                    let () = d.impl_generics { supported }}
+                  ${match {
+                      when any { let [_] = d.fields let () = d.impl_generics } => { supported };
+                      _ => {
+                          // A C record can have padding between fields or after the
+                          // last one. Equal-width primitive fields and their arrays
+                          // can be placed back to back. Leave other layouts undecided.
+                          ${let () = d.impl_generics
+                            let widths = {
+                                ${for field in d.fields
+                                  let elem = match field.ty {
+                                      ([$item:ty; $count:expr]) => { $item };
+                                      _ => { ${field.ty} };
+                                  }
+                                  match {
+                                      when any elem.entries((u8), (i8)) => { byte };
+                                      when any elem.entries((u16), (i16)) => { half };
+                                      when any elem.entries((u32), (i32), (f32)) => { word };
+                                      when any elem.entries((u64), (i64), (f64)) => { double };
+                                      when any elem.entries((u128), (i128)) => { quad };
+                                      when any elem.entries((usize), (isize)) => { pointer };
+                                      _ => { unknown };
+                                  }}
+                            }
+                            match widths {
+                                ($(byte)+) => { supported };
+                                ($(half)+) => { supported };
+                                ($(word)+) => { supported };
+                                ($(double)+) => { supported };
+                                ($(quad)+) => { supported };
+                                ($(pointer)+) => { supported };
+                                _ => {};
+                            }}
+                      };
+                  }}
               };
               _ => {};
           }
           let [_] = layout.entries((supported))
-          let bounds = match d.impl_generics {
-              () => { supported (${d.where_clause}) };
-              (<$p:ident>) => {
-                  supported (where $p: ::bytemuck::Pod,
-                  ${let (where $rest:tokens) = d.where_clause { $rest }})
-              };
-              _ => {};
-          }
-          let [supported] = bounds.entries((supported ($clause:tokens)))
           {
-              unsafe impl ${d.impl_generics} ::bytemuck::Pod
-                  for ${d.ty} ${supported.clause} {}
+              unsafe impl ${d.impl_generics} ::bytemuck::Pod for ${d.ty}
+              ${d.where_clause(
+                  ${for p in d.generics.params let (type) = p.kind { ${p.name}: ::bytemuck::Pod, }}
+              )} {}
           }}
     } reads {
         ${for option in d.options(bytemuck, ($key:ident = $path:literal))

@@ -45,6 +45,56 @@ excludes = ["#[derive(Debug,Clone,Copy,Default)]"]
 
 [[case]]
 export = "middleware"
-name = "qualified and extracted arguments require separate middleware handling"
-input = "async fn audit(client: Client, request: Request, next: Next) -> Response { next.run(request).await }"
-miss = true
+name = "extracted arguments are omitted from the middleware constructor"
+input = "async fn audit(client: Client, request: laravel::http::Request, next: Next) -> Response { next.run(request).await }"
+contains = ["structaudit;", "asyncfnaudit(client:Client,request:laravel::http::Request,next:Next)"]
+excludes = ["structaudit(Client)"]
+
+[[case]]
+export = "Authenticatable"
+name = "the marked ID and username override conventional field names"
+input = '''
+struct User {
+    id: u32,
+    #[auth(id)] key: u64,
+    #[auth(username)] handle: String,
+    email: String,
+    password: PasswordHash,
+    remember_token: Option<RememberToken>,
+}
+'''
+contains = ["impl::laravel::auth::AuthenticatableforUser", "typeId=u64;", "fnauth_id(&self)->u64", "LOGIN_FIELD:&'staticstr=stringify!(handle)", "fnremember_token(&self)->::core::option::Option<&str>"]
+notes = ["user_id id", "username username"]
+
+[[case]]
+export = "Authenticatable"
+name = "a generic user keeps its ID type and bounds"
+input = '''
+struct User<T> where T: Clone {
+    id: T,
+    #[auth(password)] hash: PasswordHash,
+    #[auth(remember_token)] token: RememberToken,
+}
+'''
+contains = ["impl<T>::laravel::auth::AuthenticatableforUser<T>whereT:Clone", "typeId=T;"]
+excludes = ["LOGIN_FIELD"]
+notes = ["password password", "remember_token remember_token"]
+
+[[case]]
+export = "Authenticatable"
+name = "a missing remember token does not publish an impl"
+input = "struct User { id: u32, password: PasswordHash }"
+excludes = ["impl"]
+
+[[case]]
+export = "MustVerifyEmail"
+name = "custom roles choose the address and verification status"
+input = "struct User { #[auth(email)] address: String, #[auth(email_verified_at)] verified: bool }"
+contains = ["impl::laravel::auth::MustVerifyEmailforUser", "fnemail_for_verification(&self)->&str", "fnhas_verified_email(&self)->bool"]
+notes = ["email email", "verified email_verified_at"]
+
+[[case]]
+export = "MustVerifyEmail"
+name = "the session guard cannot register a generic user"
+input = "struct User<T> { id: T, email: String, email_verified_at: bool }"
+excludes = ["impl"]

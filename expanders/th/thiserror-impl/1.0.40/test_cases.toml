@@ -7,6 +7,7 @@ name = "only from fields convert"
 input = "enum Error { Io(#[from] std::io::Error), Utf8(#[source] Utf8Error) }"
 contains = ["From<std::io::Error>forError"]
 excludes = ["From<Utf8Error>"]
+notes = ["from from", "source source"]
 
 [[case]]
 export = "Error"
@@ -14,6 +15,7 @@ name = "optional source"
 input = "struct Error { #[from] cause: Option<Cause> }"
 contains = ["From<Cause>forError"]
 excludes = ["From<Option"]
+notes = ["from from"]
 
 [[case]]
 export = "Error"
@@ -21,6 +23,7 @@ name = "conditional helpers and variants follow the caller config"
 input = "enum Error { Active(#[cfg_attr(all(), from)] Io), Plain(#[cfg_attr(any(), from)] Other), #[cfg(any())] Hidden(#[from] HiddenError) }"
 contains = ["From<Io>forError"]
 excludes = ["From<Other>", "From<HiddenError>"]
+notes = ["from from"]
 
 [[case]]
 export = "Error"
@@ -44,6 +47,7 @@ version = "2.0.21"
 input = "enum LoadFailure { #[error(transparent)] Read(std::io::Error), #[error(\"unknown\")] Other }"
 contains = ["impl::core::error::ErrorforLoadFailure", "impl::core::fmt::DisplayforLoadFailure", "fnsource("]
 excludes = ["From<std::io::Error>"]
+notes = ["transparent transparent"]
 
 [[case]]
 export = "Error"
@@ -54,8 +58,66 @@ excludes = ["impl::core::fmt::Display", "fnsource("]
 
 [[case]]
 export = "Error"
-name = "source method and Display depend on inferred generic bounds"
+name = "a generic source needs Error and a static lifetime while the format bound stays unknown"
 version = "2.0.21"
 input = 'enum LoadFailure<Inner> { #[error("load")] Read(#[from] Inner) }'
-contains = ["impl<Inner>::core::convert::From<Inner>forLoadFailure<Inner>"]
-excludes = ["impl<Inner>::core::error::Error", "impl<Inner>::core::fmt::Display"]
+contains = [
+    "impl<Inner>::core::convert::From<Inner>forLoadFailure<Inner>",
+    "impl<Inner>::core::error::ErrorforLoadFailure<Inner>whereInner:::core::error::Error+'static,Self:::core::fmt::Debug+::core::fmt::Display",
+    "fnsource(",
+]
+excludes = ["impl<Inner>::core::fmt::Display"]
+notes = ["from from"]
+
+[[case]]
+version = "1.0.40"
+export = "Error"
+name = "a borrowed diagnostic keeps the lifetime and reads the format helper"
+input = '''#[error("unknown {}", describe(.name))] struct Unknown<'a> { name: &'a str }'''
+contains = ["impl<'a>::core::error::ErrorforUnknown<'a>", "impl<'a>::core::fmt::DisplayforUnknown<'a>"]
+reads = ["expr describe"]
+
+[[case]]
+export = "Error"
+name = "a named format argument can call a module helper on the variant's field"
+input = '''enum Error { #[error("expected {kind}", kind = crate::label(*.code))] Invalid { code: u8 } }'''
+reads = ["expr crate label"]
+
+[[case]]
+export = "Error"
+name = "a transparent generic source delegates both traits"
+input = "#[error(transparent)] struct Wrapper<E>(#[from] E);"
+contains = [
+    "impl<E>::core::error::ErrorforWrapper<E>whereE:::core::error::Error,Self:::core::fmt::Debug+::core::fmt::Display",
+    "impl<E>::core::fmt::DisplayforWrapper<E>whereE:::core::fmt::Display",
+    "impl<E>::core::convert::From<E>forWrapper<E>",
+]
+notes = ["from from", "transparent transparent"]
+
+[[case]]
+version = "2.0.21"
+export = "Error"
+name = "backtraces can be captured when converting a source"
+input = '''
+enum Failure {
+    #[error("read")] Read { #[from] source: ReadError, trace: std::backtrace::Backtrace },
+    #[error("write")] Write(#[from] WriteError, #[backtrace] Option<Backtrace>),
+}
+'''
+contains = ["From<ReadError>forFailure", "From<WriteError>forFailure"]
+notes = ["from from", "from from", "backtrace backtrace"]
+
+[[case]]
+export = "Error"
+name = "a source and unrelated field cannot be initialized by From"
+input = "struct Context { #[from] source: IoError, key: String }"
+excludes = ["From<IoError>"]
+notes = ["from from"]
+
+[[case]]
+export = "Error"
+name = "transparent wrapper bounds refer to the full error type"
+input = "#[error(transparent)] struct Boxed<E>(Box<E>);"
+contains = ["whereBox<E>:::core::error::Error,Self:", "whereBox<E>:::core::fmt::Display"]
+excludes = ["whereE:::core::error::Error"]
+notes = ["transparent transparent"]

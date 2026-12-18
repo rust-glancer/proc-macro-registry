@@ -18,7 +18,25 @@ macro_rules! FromArgs {
               }
           }}
     } reads {
+        ${for attr in owner.attrs(#[argh($options:tokens)])
+          for opt in attr.options.entries(
+              (subcommand), (name = $value:literal), (short = $value:literal),
+              (description = $value:literal), (help_triggers($args:tokens)),
+              (usage = $value:literal), (example = $value:literal),
+              (note = $value:literal), (error_code($args:tokens))
+          ) match opt.head {
+              (name) => { note(${opt.head}, command_name); };
+              (short) => { note(${opt.head}, command_short); };
+              _ => { note(${opt.head}, ${opt.head}); };
+          }}
         ${for field in owner.fields for attr in field.attrs(#[argh($options:tokens)]) {
+            ${for opt in attr.options.entries(
+                (switch), (option), (positional), (arg_name = $name:literal),
+                (description = $text:literal), (usage)
+            ) match opt.head {
+                (usage) => { note(${opt.head}, field_usage); };
+                _ => { note(${opt.head}, ${opt.head}); };
+            }}
             ${for opt in attr.options.entries((from_str_fn($path:path))) {
                 note(${opt.head}, from_str_fn);
                 expr(${opt.path});
@@ -37,6 +55,12 @@ macro_rules! FromArgs {
 
     derive() ($owner:enum_item) => {
         ${let [_] = owner.options(argh, (subcommand))
+          let dynamic = select {
+              for variant in owner.variants
+              when any variant.options(argh, (dynamic))
+              yield variant
+          }
+          when none { when any dynamic when none { let [_] = dynamic } }
           when none {
               for variant in owner.variants
               when none { let ($(#[$attr:meta])* $name:ident ($ty:ty $(,)?)) = variant }
@@ -58,11 +82,10 @@ macro_rules! FromArgs {
                           <${field.ty} as argh::SubCommand>::COMMAND,
                       }}
                 ];
-                ${when any {
-                    for variant in owner.variants
-                    for opt in variant.options(argh, (dynamic))
-                } {
-                    fn dynamic_commands() -> &'static [&'static argh::CommandInfo] { unimplemented!() }
+                ${let [v] = dynamic let [field] = v.fields {
+                    fn dynamic_commands() -> &'static [&'static argh::CommandInfo] {
+                        <${field.ty} as argh::DynamicSubCommand>::commands()
+                    }
                 }}
             }
         }}

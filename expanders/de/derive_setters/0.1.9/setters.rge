@@ -15,6 +15,10 @@ macro_rules! Setters {
               ${let [custom] = s.options(setters, (prefix = $text:literal)) { ${custom.text} }}
               ${let [] = s.options(setters, (prefix = $text:literal)) { "" }}
           }
+          let runtime = match {
+              when any s.options(setters, (no_std)) => { core };
+              _ => { std };
+          }
           let members = {
               ${for f in s.fields
                 let local = {
@@ -51,14 +55,18 @@ macro_rules! Setters {
                       } { yes, }}
                 }
                 when any enabled.entries((yes))
-                let [] = f.options(setters, (rename = $name:literal))
-                let method = match prefix {
-                    ("") => { ${f.name} };
-                    ("set_") => { ${concat(set_, ${f.name})} };
-                    ("with_") => { ${concat(with_, ${f.name})} };
-                    _ => {};
+                let method = {
+                    ${let [name] = f.options(setters, (rename = $text:literal)) {
+                        ${concat("", ${name.text})}
+                    }}
+                    ${let [] = f.options(setters, (rename = $text:literal))
+                      match prefix {
+                          ("") => { ${f.name} };
+                          ($text:literal) => { ${concat($text, ${f.name})} };
+                          _ => {};
+                      }}
                 }
-                let [name] = method.entries(($method:ident))
+                let ($name:ident) = method
                 let borrow_self = {
                     ${when any local.entries((on(borrow_self))) { on }}
                     ${when none local.entries((on(borrow_self)), (off(borrow_self)))
@@ -90,7 +98,7 @@ macro_rules! Setters {
                 }
                 let [arg] = inner.entries(($storage:ident($ty:ty)))
                 let parameter = match into {
-                    (on) => { impl ::core::convert::Into<${arg.ty}> };
+                    (on) => { impl ::$runtime::convert::Into<${arg.ty}> };
                     _ => { ${arg.ty} };
                 }
                 let value = match into {
@@ -115,7 +123,7 @@ macro_rules! Setters {
                 }
                 let [signature] = receiver.entries((($receiver:tokens) ($result:tokens) ($attr:tokens))) {
                   ${signature.attr}
-                  pub fn ${name.method}(${signature.receiver} $params) -> ${signature.result} {
+                  pub fn $name(${signature.receiver} $params) -> ${signature.result} {
                       self.${f.name} = $value;
                       self
                   }
@@ -125,6 +133,22 @@ macro_rules! Setters {
             impl ${s.impl_generics} ${s.ty} ${s.where_clause} { $members }
         }}
     } reads {
+        ${for a in s.attrs(#[setters($args:tokens)])
+          for delegate in a.args.entries((generate_delegates($options:tokens))) {
+              note(${delegate.head}, generate_delegates);
+              ${for opt in delegate.options.entries(($key:ident = $text:literal))
+                match opt.key {
+                    (ty) => {
+                        note(${opt.head}, delegate_type);
+                        path_in_string(${opt.text}, type);
+                    };
+                    (field) => { note(${opt.head}, delegate_field); };
+                    (method) => { note(${opt.head}, delegate_method); };
+                    (prefix) => { note(${opt.head}, delegate_prefix); };
+                    (generics) => { note(${opt.head}, delegate_generics); };
+                    _ => {};
+                }}
+          }}
         ${let attrs = {
               ${for a in s.attrs(#[setters($args:tokens)]) { options(${a.args}), }}
               ${for f in s.fields for a in f.attrs(#[setters($args:tokens)]) { options(${a.args}), }}
@@ -132,6 +156,11 @@ macro_rules! Setters {
           for a in attrs.entries((options($args:tokens)))
           for opt in a.args.entries(($key:ident $(= $flag:literal)?))
           match opt.key {
+              (no_std) => { note(${opt.key}, no_std); };
+              (bool) => { note(${opt.key}, bool); };
+              (generate) => { note(${opt.key}, generate); };
+              (generate_private) => { note(${opt.key}, generate_private); };
+              (generate_public) => { note(${opt.key}, generate_public); };
               (borrow_self) => { note(${opt.key}, borrow_self); };
               (into) => { note(${opt.key}, into); };
               (strip_option) => { note(${opt.key}, strip_option); };

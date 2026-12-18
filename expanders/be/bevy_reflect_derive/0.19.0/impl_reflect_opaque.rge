@@ -1,21 +1,43 @@
 macro_rules! impl_reflect_opaque {
-    // Simple local types retain the reflection traits and public method signatures.
-    ($owner:ident $(($($registration:ident),* $(,)?))?) => {
-        impl bevy_reflect::Reflect for $owner {}
-        impl bevy_reflect::PartialReflect for $owner {}
-        impl bevy_reflect::Typed for $owner {
-            fn type_info() -> &'static bevy_reflect::TypeInfo { unimplemented!() }
-        }
-        impl bevy_reflect::GetTypeRegistration for $owner {
-            fn get_type_registration() -> bevy_reflect::TypeRegistration { unimplemented!() }
-        }
-        impl bevy_reflect::TypePath for $owner {
-            fn type_path() -> &'static str { unimplemented!() }
-            fn short_type_path() -> &'static str { unimplemented!() }
-        }
-        impl bevy_reflect::FromReflect for $owner {
-            fn from_reflect(value: &dyn bevy_reflect::PartialReflect)
-                -> ::core::option::Option<Self> { unimplemented!() }
-        }
+    ($(#[$attr:meta])* $((in $namespace:path $(as $alias:ident)?))?
+     $(:: $first:ident ::)? $($part:ident)::+
+     $(<$($param:ident $(: $bound:path $(+ $more:path)* $(+ ? $relaxed:ident)?)?),+ $(,)?>)?
+     $(($registrations:tokens))?) => {
+        ${let flags = { $($registrations)? }
+          let generics = { $(<$($param $(: $bound $(+ $more)* $(+ ? $relaxed)?)?),+>)? }
+          let target = { $(:: $first ::)? $($part)::+ $(<$($param),+>)? }
+          // With no module Bevy checks this name in a scope without imports.
+          let module = { $($namespace)? $($first)? }
+          when none {
+              let () = module
+              when none target.entries((bool), (char), (f32), (f64),
+                  (u8), (u16), (u32), (u64), (u128), (usize),
+                  (i8), (i16), (i32), (i64), (i128), (isize))
+          }
+          let bounds = {
+              $(where $target: ::core::any::Any + ::core::marker::Send + ::core::marker::Sync,
+                  $($param: bevy_reflect::TypePath,)+)?
+          } {
+              impl $generics bevy_reflect::Reflect for $target $bounds {}
+              impl $generics bevy_reflect::PartialReflect for $target $bounds {}
+              impl $generics bevy_reflect::Typed for $target $bounds {
+                  fn type_info() -> &'static bevy_reflect::TypeInfo { unimplemented!() }
+              }
+              impl $generics bevy_reflect::GetTypeRegistration for $target $bounds {
+                  fn get_type_registration() -> bevy_reflect::TypeRegistration { unimplemented!() }
+              }
+              ${when none flags.entries((type_path = false)) {
+                  impl $generics bevy_reflect::TypePath for $target $bounds {
+                      fn type_path() -> &'static str { unimplemented!() }
+                      fn short_type_path() -> &'static str { unimplemented!() }
+                  }
+              }}
+              impl $generics bevy_reflect::FromReflect for $target $bounds {
+                  fn from_reflect(value: &dyn bevy_reflect::PartialReflect)
+                      -> ::core::option::Option<Self> { unimplemented!() }
+              }
+          }}
+    } reads {
+        ty($(:: $first ::)? $($part)::+);
     };
 }

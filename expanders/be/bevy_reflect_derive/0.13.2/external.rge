@@ -1,0 +1,45 @@
+macro_rules! {
+    exports $export { impl_type_path, impl_reflect_value }
+
+    // Imported types use (in module). An absolute path can supply its own module.
+    ($(#[$attr:meta])* $((in $module:path $(as $alias:ident)?))?
+     $(:: $first:ident ::)? $($part:ident)::+
+     $($(::)? <$($lt:lifetime $(: $outlives:lifetime)? $(,)?)?
+        $($param:ident $(: $bound:path $(+ $more:path)* $(+ ? $relaxed:ident)?)?),* $(,)?>)?
+     $(($traits:tokens))?) => {
+        ${let mode = { $export }
+          let name = { $(:: $first ::)? $($part)::+ }
+          let ($path:path) = name
+          let registrations = { $($traits)? }
+          when none { let (impl_type_path) = mode when none { let () = registrations } }
+          let generics = { $(<$($lt $(: $outlives)?,)? $($param $(: $bound $(+ $more)* $(+ ? $relaxed)?)?),*>)? }
+          let target = { $path $(<$($lt,)? $($param),*>)? }
+          let bounds = {
+              $(where $target: ::core::any::Any + ::core::marker::Send + ::core::marker::Sync,
+                  $($param: bevy_reflect::TypePath,)*)?
+          }
+          {
+              ${when none registrations.entries((type_path = false)) {
+                  impl $generics bevy_reflect::TypePath for $target $bounds {
+                      fn type_path() -> &'static str { unimplemented!() }
+                      fn short_type_path() -> &'static str { unimplemented!() }
+                  }
+              }}
+              ${let (impl_reflect_value) = mode {
+                  impl $generics bevy_reflect::Reflect for $target $bounds {}
+                  impl $generics bevy_reflect::Typed for $target $bounds {
+                      fn type_info() -> &'static bevy_reflect::TypeInfo { unimplemented!() }
+                  }
+                  impl $generics bevy_reflect::GetTypeRegistration for $target $bounds {
+                      fn get_type_registration() -> bevy_reflect::TypeRegistration { unimplemented!() }
+                  }
+                  impl $generics bevy_reflect::FromReflect for $target $bounds {
+                      fn from_reflect(value: &dyn bevy_reflect::Reflect)
+                          -> ::core::option::Option<Self> { unimplemented!() }
+                  }
+              }}
+          }}
+    } reads {
+        ty($(:: $first ::)? $($part)::+);
+    };
+}
