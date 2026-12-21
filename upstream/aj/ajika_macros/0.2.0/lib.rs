@@ -1,9 +1,18 @@
-use std::sync::Arc;
+use std::{collections::HashMap, sync::Arc};
 
 use ajika as runtime;
 
 #[ajika::interned(name = "expander-witness-files")]
 pub struct FileId { path: String }
+
+pub fn path_for_file<'db>(
+    db: &ajika::Db<'db>,
+    files: &ajika::Output<HashMap<FileId, String>>,
+    id: FileId,
+) -> ajika::Result<Option<&'db String>> {
+    let paths = files.value_ref(db)?;
+    Ok(paths.get(&id))
+}
 
 #[ajika::input(key = u32, durability = High)]
 pub struct Settings {
