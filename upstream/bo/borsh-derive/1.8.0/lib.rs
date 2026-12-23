@@ -1,4 +1,4 @@
-use borsh::{
+use wire::{
     BorshDeserialize as Read, BorshDeserializeBounded as ReadBounded, BorshSchema as Describe,
     BorshSerialize as Write,
 };
@@ -16,7 +16,7 @@ impl Packet {
         self.derived = self.id + 1;
     }
 
-    fn initialize_bounded(&mut self, _budget: &mut borsh::Budget) -> borsh::io::Result<()> {
+    fn initialize_bounded(&mut self, _budget: &mut wire::Budget) -> wire::io::Result<()> {
         self.initialize();
         Ok(())
     }
@@ -32,23 +32,23 @@ pub enum Code {
 #[test]
 fn callers_can_use_the_generated_borsh_traits() {
     let packet = Packet { id: 7, derived: 0 };
-    let bytes = borsh::to_vec(&packet).unwrap();
-    let decoded: Packet = borsh::from_slice(&bytes).unwrap();
+    let bytes = wire::to_vec(&packet).unwrap();
+    let decoded: Packet = wire::from_slice(&bytes).unwrap();
     assert_eq!(decoded, Packet { id: 7, derived: 8 });
 
-    let mut budget = borsh::Budget::from_bytes(64);
-    let decoded: Packet = borsh::from_slice_bounded(&bytes, &mut budget).unwrap();
+    let mut budget = wire::Budget::from_bytes(64);
+    let decoded: Packet = wire::from_slice_bounded(&bytes, &mut budget).unwrap();
     assert_eq!(decoded, Packet { id: 7, derived: 8 });
-    let _: borsh::schema::Declaration = <Packet as borsh::BorshSchema>::declaration();
-    assert_eq!(borsh::to_vec(&Code::End).unwrap(), [9]);
+    let _: wire::schema::Declaration = <Packet as wire::BorshSchema>::declaration();
+    assert_eq!(wire::to_vec(&Code::End).unwrap(), [9]);
 }
 
-#[derive(BorshSerialize)]
+#[derive(wire::BorshSerialize)]
 pub struct Marker<T> {
     #[borsh(skip)]
     pub inner: T,
 }
 
-pub fn write_marker<T>(marker: &Marker<T>) -> borsh::io::Result<Vec<u8>> {
-    borsh::to_vec(marker)
+pub fn write_marker<T>(marker: &Marker<T>) -> wire::io::Result<Vec<u8>> {
+    wire::to_vec(marker)
 }

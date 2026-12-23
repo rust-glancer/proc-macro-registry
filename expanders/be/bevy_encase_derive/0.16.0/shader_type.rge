@@ -1,0 +1,61 @@
+macro_rules! ShaderType {
+    derive() ($d:named_struct) => {
+        // A size override may make the last field a runtime-sized array. Such a
+        // struct has CalculateSizeFor instead of ShaderSize.
+        ${let () = d.impl_generics
+          when any d.fields
+          when none { for f in d.fields for a in f.attrs(size) }
+          when none { for f in d.fields for a in f.attrs(align) }
+          let runtime = { ${crate_path(
+              ::bevy_render::render_resource::encase,
+              ::bevy::render::render_resource::encase,
+              ::encase
+          )}::private }
+          let count = { { 0usize ${for f in d.fields { + { let _ = stringify!(${f.name}); 1usize } }} } }
+          {
+              impl ${runtime}::ShaderType for ${d.name}
+              where ${for f in d.fields { ${f.ty}: ${runtime}::ShaderSize, }}
+              {
+                  type ExtraMetadata = ${runtime}::StructMetadata<${count}>;
+                  const METADATA: ${runtime}::Metadata<Self::ExtraMetadata> = unimplemented!();
+                  const UNIFORM_COMPAT_ASSERT: fn() = || unimplemented!();
+                  fn size(&self) -> ::core::num::NonZeroU64 { unimplemented!() }
+              }
+
+              impl ${runtime}::ShaderSize for ${d.name}
+              where ${for f in d.fields { ${f.ty}: ${runtime}::ShaderSize, }}
+              {}
+
+              impl ${runtime}::WriteInto for ${d.name}
+              where
+                  Self: ${runtime}::ShaderType<ExtraMetadata = ${runtime}::StructMetadata<${count}>>,
+                  ${for f in d.fields { for<'__> ${f.ty}: ${runtime}::WriteInto, }}
+              {
+                  fn write_into<B: ${runtime}::BufferMut>(&self, writer: &mut ${runtime}::Writer<B>) { unimplemented!() }
+              }
+
+              impl ${runtime}::ReadFrom for ${d.name}
+              where
+                  Self: ${runtime}::ShaderType<ExtraMetadata = ${runtime}::StructMetadata<${count}>>,
+                  ${for f in d.fields { for<'__> ${f.ty}: ${runtime}::ReadFrom, }}
+              {
+                  fn read_from<B: ${runtime}::BufferRef>(&mut self, reader: &mut ${runtime}::Reader<B>) { unimplemented!() }
+              }
+
+              impl ${runtime}::CreateFrom for ${d.name}
+              where
+                  Self: ${runtime}::ShaderType<ExtraMetadata = ${runtime}::StructMetadata<${count}>>,
+                  ${for f in d.fields { for<'__> ${f.ty}: ${runtime}::CreateFrom, }}
+              {
+                  fn create_from<B: ${runtime}::BufferRef>(reader: &mut ${runtime}::Reader<B>) -> Self { unimplemented!() }
+              }
+          }}
+    } reads {
+        ${for f in d.fields for attr in f.attrs(#[$key:ident($value:tokens)])
+          match attr.key {
+              (align) => { note(${attr.key}, align); };
+              (size) => { note(${attr.key}, size); };
+              _ => {};
+          }}
+    };
+}

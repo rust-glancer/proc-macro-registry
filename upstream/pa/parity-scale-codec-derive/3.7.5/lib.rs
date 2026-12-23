@@ -1,4 +1,4 @@
-use parity_scale_codec as wire;
+use scale as wire;
 use wire::{
     CompactAs as CompactValue, Decode as Read, DecodeWithMemTracking as Track, Encode as Write,
     MaxEncodedLen as MaxLen,

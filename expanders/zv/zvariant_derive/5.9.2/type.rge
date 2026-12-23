@@ -1,7 +1,8 @@
 macro_rules! Type {
     derive() ($d:struct_or_enum) => {
         // A string-valued crate override cannot be turned into a Rust path by the rule.
-        ${let [] = d.options(zbus, (crate = $path:literal))
+        ${let zv = { ::${package_path("zvariant", "zbus"::zvariant)} }
+          let [] = d.options(zbus, (crate = $path:literal))
           let [] = d.options(zvariant, (crate = $path:literal))
           let explicit = {
               ${for item in d.options(zbus, (signature = $value:literal)) { (${item.value}) }}
@@ -38,34 +39,85 @@ macro_rules! Type {
               _ => {};
           }
           let implicit = match shape {
-              (unit) => { &::zvariant::Signature::Unit };
-              (empty) => { &::zvariant::Signature::U8 };
+              (unit) => { &$zv::Signature::Unit };
+              (empty) => { &$zv::Signature::U8 };
               (newtype) => {
-                  ${let [field] = d.fields { <${field.ty} as ::zvariant::Type>::SIGNATURE }}
+                  ${let [field] = d.fields { <${field.ty} as $zv::Type>::SIGNATURE }}
               };
               (structure) => {
-                  &::zvariant::Signature::Structure(::zvariant::signature::Fields::Static {
-                      fields: &[${for field in d.fields sep(,) { <${field.ty} as ::zvariant::Type>::SIGNATURE }}],
+                  &$zv::Signature::Structure($zv::signature::Fields::Static {
+                      fields: &[${for field in d.fields sep(,) { <${field.ty} as $zv::Type>::SIGNATURE }}],
                   })
               };
               (enumeration) => {
                   ${let repr = { ${for attr in d.attrs(#[repr($ty:ty)]) { (${attr.ty}) }} }
                   match repr {
-                      () => { <u32 as ::zvariant::Type>::SIGNATURE };
-                      (($t:ty)) => { <$t as ::zvariant::Type>::SIGNATURE };
+                      () => { <u32 as $zv::Type>::SIGNATURE };
+                      (($t:ty)) => { <$t as $zv::Type>::SIGNATURE };
                       _ => {};
                   }}
               };
               _ => {};
           }
+          // The standalone signature! macro always emits ::zvariant. The derive
+          // builds the value itself, using the same path as the Type impl.
           let signature = match explicit {
-              (($sig:literal)) => { &::zvariant::signature!($sig) };
               () => { $implicit };
+              (($sig:literal)) => {
+                  ${let value = match sig {
+                        ("dict") => { "a{sv}" };
+                        _ => { $sig };
+                    }
+                    match value {
+                        ("") => { &$zv::Signature::Unit };
+                        ("b") => { &$zv::Signature::Bool };
+                        ("y") => { &$zv::Signature::U8 };
+                        ("n") => { &$zv::Signature::I16 };
+                        ("q") => { &$zv::Signature::U16 };
+                        ("i") => { &$zv::Signature::I32 };
+                        ("u") => { &$zv::Signature::U32 };
+                        ("x") => { &$zv::Signature::I64 };
+                        ("t") => { &$zv::Signature::U64 };
+                        ("d") => { &$zv::Signature::F64 };
+                        ("s") => { &$zv::Signature::Str };
+                        ("g") => { &$zv::Signature::Signature };
+                        ("o") => { &$zv::Signature::ObjectPath };
+                        ("v") => { &$zv::Signature::Variant };
+                        ("as") => {
+                            &$zv::Signature::Array($zv::signature::Child::Static {
+                                child: &$zv::Signature::Str,
+                            })
+                        };
+                        ("ay") => {
+                            &$zv::Signature::Array($zv::signature::Child::Static {
+                                child: &$zv::Signature::U8,
+                            })
+                        };
+                        ("a{sv}") => {
+                            &$zv::Signature::Dict {
+                                key: $zv::signature::Child::Static { child: &$zv::Signature::Str },
+                                value: $zv::signature::Child::Static { child: &$zv::Signature::Variant },
+                            }
+                        };
+                        ("a{ss}") => {
+                            &$zv::Signature::Dict {
+                                key: $zv::signature::Child::Static { child: &$zv::Signature::Str },
+                                value: $zv::signature::Child::Static { child: &$zv::Signature::Str },
+                            }
+                        };
+                        ("(su)") => {
+                            &$zv::Signature::Structure($zv::signature::Fields::Static {
+                                fields: &[&$zv::Signature::Str, &$zv::Signature::U32],
+                            })
+                        };
+                        _ => { unimplemented!() };
+                    }}
+              };
               _ => {};
           }
           when none { let () = signature } {
-              impl ${d.impl_generics} ::zvariant::Type for ${d.ty} ${d.where_clause} {
-                  const SIGNATURE: &'static ::zvariant::Signature = $signature;
+              impl ${d.impl_generics} $zv::Type for ${d.ty} ${d.where_clause} {
+                  const SIGNATURE: &'static $zv::Signature = $signature;
               }
           }}
     } reads {
